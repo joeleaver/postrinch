@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use postrinch_ofscp::ofscp_core::Actor;
 use postrinch_ofscp::ofscp_core::wire::{DiscoveryDocument, ErrorCode};
-use postrinch_ofscp::{Endpoint, Identity};
+use postrinch_ofscp::{Endpoint, Identity, SKEW_WINDOW_SECS};
 use postrinch_store::{SocialAccount, SocialAccountState};
 
 use crate::sync::Synced;
@@ -69,16 +69,34 @@ impl Social {
     ///
     /// While [`Social::keep_connected`] is on, the new account goes live.
     pub async fn add(&self, found: &Found, password: &str) -> SocialResult<Added> {
-        let added = self.add_held(found, password).await?;
+        self.add_reporting(found, password, || {}).await
+    }
+
+    /// [`Social::add`], calling `signed_in` once the password was taken
+    /// and this computer's key registered, before the first sync: the
+    /// window shows the steps as they pass.
+    pub async fn add_reporting(
+        &self,
+        found: &Found,
+        password: &str,
+        signed_in: impl FnOnce() + Send,
+    ) -> SocialResult<Added> {
+        let added = self.add_held(found, password, signed_in).await?;
         self.live_if_kept(&added.account.actor).await;
         Ok(added)
     }
 
-    async fn add_held(&self, found: &Found, password: &str) -> SocialResult<Added> {
+    async fn add_held(
+        &self,
+        found: &Found,
+        password: &str,
+        signed_in: impl FnOnce() + Send,
+    ) -> SocialResult<Added> {
         let actor = &found.actor;
         let _held = self.hold(actor).await;
         self.refuse_if_added(actor).await?;
         let identity = Arc::new(self.sign_in(actor, password).await?);
+        signed_in();
         match self.keep_and_sync(&identity).await {
             Ok(added) => Ok(added),
             Err(e) => {
@@ -110,6 +128,18 @@ impl Social {
             .await?;
         let account = self.account(identity.actor()).await?;
         Ok(Added { account, synced })
+    }
+
+    /// How far `actor`'s home provider's clock is from this computer's, in
+    /// seconds, as its last answer's `Date` header said; 0 before it has
+    /// answered, or for what is not an actor. The window says it when a
+    /// provider refuses Postrinch's clock ([`SocialError::ClockSkewed`]).
+    pub fn clock_offset_secs(&self, actor: &str) -> i64 {
+        parse_actor(actor).map_or(0, |actor| {
+            self.transport
+                .clock(&Endpoint::home_of(&actor))
+                .offset_secs()
+        })
     }
 
     /// Sign `actor` in again with `password`: a new device key, kept in
@@ -237,7 +267,9 @@ impl Social {
         }
     }
 
-    /// Log in and register a new key (§4.1.2, §4.3).
+    /// Log in and register a new key (§4.1.2, §4.3). A refusal is the
+    /// password's, unless the provider's clock is too far from this one's
+    /// for the key's registration, which is signed, to be taken.
     async fn sign_in(&self, actor: &Actor, password: &str) -> SocialResult<Identity> {
         let provider = self.transport.provider(Endpoint::home_of(actor));
         match provider
@@ -246,9 +278,16 @@ impl Social {
         {
             Ok(identity) => Ok(identity),
             Err(e) if e.problem().is_some_and(|p| p.is(&ErrorCode::Unauthorized)) => {
-                Err(SocialError::WrongPassword {
-                    actor: actor.to_string(),
-                })
+                if provider.clock().offset_secs().abs() >= SKEW_WINDOW_SECS {
+                    Err(SocialError::Unusable {
+                        actor: actor.to_string(),
+                        state: SocialAccountState::ClockSkewed,
+                    })
+                } else {
+                    Err(SocialError::WrongPassword {
+                        actor: actor.to_string(),
+                    })
+                }
             }
             Err(e) => Err(e.into()),
         }

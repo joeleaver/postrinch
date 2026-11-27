@@ -1,0 +1,248 @@
+//! The profile dialog's state (design/mockups/ofscp-authoring.html,
+//! "Profile and avatar"): the account's name, about line and picture. A new
+//! picture is cropped to a square here and goes to the provider through
+//! the outbox, uploaded first; the profile shows changed at once. The
+//! window part is `ui/social_profile`, the cropping `social_crop`.
+
+use std::sync::Arc;
+
+use base64::Engine as _;
+use ::image::RgbaImage;
+use ::image::imageops::FilterType;
+use postrinch_store::{AvatarChange, ProfileChange};
+use rinch::prelude::*;
+
+use crate::social_accounts::SocialAccountRow;
+use crate::social_crop::{self, Crop, FRAME, MAX_ZOOM};
+use crate::state::State;
+
+/// A new picture, decoded, and a smaller copy the frame shows.
+#[derive(Debug, Clone)]
+pub struct Picture {
+    pub image: Arc<RgbaImage>,
+    /// What the frame shows, as a `data:` URL: at most as large as the
+    /// frame shows it at the slider's end.
+    pub shown: String,
+}
+
+impl PartialEq for Picture {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.image, &other.image)
+    }
+}
+
+/// The dialog's state. `Copy`, like the window's state.
+#[derive(Clone, Copy)]
+pub struct ProfileUi {
+    /// The account whose profile is open; none when the dialog is closed.
+    pub actor: Signal<Option<String>>,
+    pub name: Signal<String>,
+    pub about: Signal<String>,
+    /// The name and about line as they were when the dialog opened.
+    pub was: Signal<(String, String)>,
+    /// A new picture, once chosen, dropped or pasted.
+    pub picture: Signal<Option<Picture>>,
+    /// Where the new picture sits in the frame.
+    pub crop: Signal<Option<Crop>>,
+    /// The zoom slider, 0 to 100.
+    pub zoom: Signal<f64>,
+    /// Reading a picture.
+    pub reading: Signal<bool>,
+    /// A file is dragged over the frame.
+    pub over: Signal<bool>,
+    pub error: Signal<Option<String>>,
+    /// Bumped whenever the dialog opens or closes, so a picture read for
+    /// one is not shown in another.
+    pub generation: Signal<u64>,
+}
+
+impl ProfileUi {
+    pub fn new() -> Self {
+        Self {
+            actor: Signal::new(None),
+            name: Signal::new(String::new()),
+            about: Signal::new(String::new()),
+            was: Signal::new((String::new(), String::new())),
+            picture: Signal::new(None),
+            crop: Signal::new(None),
+            zoom: Signal::new(0.0),
+            reading: Signal::new(false),
+            over: Signal::new(false),
+            error: Signal::new(None),
+            generation: Signal::new(0),
+        }
+    }
+
+    /// "Profile…" on an account's page.
+    pub fn open(self, row: &SocialAccountRow) {
+        let name = row.info.display_name.clone().unwrap_or_default();
+        let about = row.info.bio.clone().unwrap_or_default();
+        self.was.set((name.clone(), about.clone()));
+        self.name.set(name);
+        self.about.set(about);
+        self.clear_picture();
+        self.error.set(None);
+        self.generation.update(|g| *g += 1);
+        self.actor.set(Some(row.info.actor.clone()));
+    }
+
+    pub fn close(self) {
+        self.actor.set(None);
+        self.clear_picture();
+        self.generation.update(|g| *g += 1);
+    }
+
+    fn clear_picture(self) {
+        self.picture.set(None);
+        self.crop.set(None);
+        self.zoom.set(0.0);
+        self.reading.set(false);
+        self.over.set(false);
+    }
+
+    /// Read a picture from a file's or a paste's bytes, off the window's
+    /// thread: a large one takes a moment.
+    pub fn take(self, bytes: Vec<u8>) {
+        let generation = self.generation.get();
+        self.reading.set(true);
+        self.error.set(None);
+        std::thread::spawn(move || {
+            let read = social_crop::decode(&bytes).and_then(|image| {
+                let shown = shown_url(&image)?;
+                Ok(Picture {
+                    image: Arc::new(image),
+                    shown,
+                })
+            });
+            rinch::run_on_main_thread(move || self.read(generation, read));
+        });
+    }
+
+    /// A picture pasted: its pixels, as the clipboard gives them.
+    pub fn take_pixels(self, width: u32, height: u32, rgba: Vec<u8>) {
+        match RgbaImage::from_raw(width, height, rgba).map(|image| social_crop::png(&image)) {
+            Some(Ok(png)) => self.take(png),
+            Some(Err(e)) => self.error.set(Some(e)),
+            None => self
+                .error
+                .set(Some("The pasted picture could not be read.".into())),
+        }
+    }
+
+    fn read(self, generation: u64, read: Result<Picture, String>) {
+        if self.generation.get() != generation || self.actor.get().is_none() {
+            return;
+        }
+        self.reading.set(false);
+        match read {
+            Ok(picture) => {
+                self.crop
+                    .set(Some(Crop::new(picture.image.width(), picture.image.height())));
+                self.zoom.set(0.0);
+                self.picture.set(Some(picture));
+            }
+            Err(e) => self.error.set(Some(e)),
+        }
+    }
+
+    /// The slider moved, to `percent` of the way from no zoom to the most.
+    pub fn zoom_to(self, percent: f64) {
+        self.zoom.set(percent);
+        let zoom = 1.0 + (MAX_ZOOM - 1.0) * (percent.clamp(0.0, 100.0) as f32 / 100.0);
+        self.crop.update(|c| {
+            if let Some(crop) = c {
+                *crop = crop.zoomed(zoom);
+            }
+        });
+    }
+
+    /// Drag the picture in the frame by the mouse having moved from where
+    /// it went down: `from` is the picture's place then.
+    pub fn drag(self, from: (f32, f32), moved: (f32, f32)) {
+        self.crop.update(|c| {
+            if let Some(crop) = c {
+                *crop = crop.moved_to(from.0 + moved.0, from.1 + moved.1);
+            }
+        });
+    }
+
+    /// What Save sends, or `None` when nothing changed.
+    fn change(self) -> Result<Option<ProfileChange>, String> {
+        let (was_name, was_about) = self.was.get();
+        let (name, about) = (self.name.get(), self.about.get());
+        let display_name = (name.trim() != was_name.trim()).then(|| name.trim().to_owned());
+        let bio = (about.trim() != was_about.trim()).then(|| about.trim().to_owned());
+        let avatar = match (self.picture.get(), self.crop.get()) {
+            (Some(picture), Some(crop)) => {
+                let png = social_crop::cropped_png(&picture.image, &crop)?;
+                let commands = crate::actions::commands()
+                    .ok_or_else(|| "Postrinch is still starting.".to_owned())?;
+                let media = commands
+                    .keep_social_picture(&png, "avatar.png")
+                    .map_err(|e| e.to_string())?;
+                Some(AvatarChange::Set { media })
+            }
+            _ => None,
+        };
+        if display_name.is_none() && bio.is_none() && avatar.is_none() {
+            return Ok(None);
+        }
+        Ok(Some(ProfileChange {
+            display_name,
+            bio,
+            avatar,
+        }))
+    }
+
+    /// Save: the change is queued and the provider told, and the dialog
+    /// closes.
+    pub fn save(self, state: State) {
+        let Some(actor) = self.actor.get() else {
+            return;
+        };
+        if self.reading.get() {
+            return;
+        }
+        let change = match self.change() {
+            Ok(Some(change)) => change,
+            Ok(None) => return self.close(),
+            Err(e) => return self.error.set(Some(e)),
+        };
+        let Some(commands) = crate::actions::commands() else {
+            return;
+        };
+        match commands.change_social_profile(&actor, &change) {
+            Ok(_) => {
+                crate::social_engine::nudge_outbox(&actor);
+                state.social.accounts.changed(state);
+                self.close();
+            }
+            Err(e) => self.error.set(Some(e.to_string())),
+        }
+    }
+}
+
+/// `image` as the frame shows it at most, as a PNG `data:` URL.
+fn shown_url(image: &RgbaImage) -> Result<String, String> {
+    let most = (FRAME * MAX_ZOOM) as u32;
+    let short = image.width().min(image.height());
+    let png = if short > most {
+        let by = most as f32 / short as f32;
+        let (w, h) = (
+            ((image.width() as f32 * by).round() as u32).max(1),
+            ((image.height() as f32 * by).round() as u32).max(1),
+        );
+        social_crop::png(&::image::imageops::resize(image, w, h, FilterType::Triangle))?
+    } else {
+        social_crop::png(image)?
+    };
+    Ok(data_url("image/png", &png))
+}
+
+/// Bytes as a `data:` URL an `img` shows.
+pub fn data_url(mime: &str, bytes: &[u8]) -> String {
+    format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    )
+}

@@ -206,11 +206,18 @@ fn a_profile_change_shows_at_once() {
             .contains("must be a picture")
     );
 
-    let picture = DraftMedia::Kept {
-        blob: world.store.put_social_kept_bytes(b"\x89PNG").unwrap(),
-        name: "me.png".into(),
-        mime: None,
+    let picture = world
+        .commands
+        .keep_social_picture(b"\x89PNG", "me.png")
+        .unwrap();
+    let DraftMedia::Kept { blob, mime, .. } = &picture else {
+        panic!("kept: {picture:?}");
     };
+    assert_eq!(mime.as_deref(), Some("image/png"));
+    assert_eq!(
+        world.store.social_kept_bytes(blob).unwrap().as_deref(),
+        Some(&b"\x89PNG"[..])
+    );
     let change = ProfileChange {
         display_name: Some(" Ada L. ".into()),
         bio: Some("Counting".into()),

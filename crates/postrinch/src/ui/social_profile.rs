@@ -1,0 +1,188 @@
+//! The profile dialog (design/mockups/ofscp-authoring.html, "Profile and
+//! avatar"): name, about line, and a picture chosen, dropped or pasted,
+//! zoomed with the slider and dragged to place in the square frame, the
+//! ring showing where it is cut round. The state is `social_profile`.
+
+use rinch::prelude::*;
+
+use crate::social_add_flow::shown_actor;
+use crate::social_profile::ProfileUi;
+use crate::state::State;
+
+#[component]
+pub fn social_profile_dialog(state: State) -> NodeHandle {
+    let ui = state.social.accounts.profile;
+    let avatars = state.social.accounts.avatars;
+    // A picture pasted while the dialog is open is taken as the new one.
+    on_app_key(move |key: &KeyEventData| {
+        if ui.actor.get().is_none() || !key.is_down() || !key.ctrl || !key.key.eq_ignore_ascii_case("v") {
+            return false;
+        }
+        if !rinch::clipboard::has_image() {
+            return false;
+        }
+        paste(ui);
+        true
+    });
+    let current = move || {
+        let actor = ui.actor.get()?.to_ascii_lowercase();
+        avatars.with(|a| a.get(&actor).cloned())
+    };
+    rsx! {
+        Modal {
+            opened_fn: move || ui.actor.get().is_some(),
+            onclose: move || ui.close(),
+            title: "",
+            size: "md",
+            div { class: "dialog social-profile",
+                onfiledragenter: move || ui.over.set(true),
+                onfiledragleave: move || ui.over.set(false),
+                ondropfiles: move |dropped: Vec<rinch::file::LocalFile>| {
+                    ui.over.set(false);
+                    if let Some(file) = dropped.into_iter().next() {
+                        read_file(ui, file);
+                    }
+                },
+                h2 { class: "dialog-title", "Your profile" }
+                p { class: "dialog-hint",
+                    {|| format!(
+                        "{} · seen by everyone your privacy settings allow",
+                        shown_actor(&ui.actor.get().unwrap_or_default())
+                    )}
+                }
+                div { class: "profile-top",
+                    div {
+                        class: {|| if ui.over.get() { "profile-crop profile-over" } else { "profile-crop" }},
+                        onmousedown: move || start_drag(ui),
+                        if let Some(picture) = ui.picture.get() {
+                            img {
+                                class: "profile-pic",
+                                src: {picture.shown.clone()},
+                                style: {|| ui.crop.get().map(|c| c.style()).unwrap_or_default()},
+                            }
+                        } else if let Some(url) = current() {
+                            img { class: "profile-pic profile-whole", src: {url.clone()} }
+                        } else {
+                            div { class: "profile-empty",
+                                {|| if ui.reading.get() { "Reading…" } else { "No picture" }}
+                            }
+                        }
+                        div { class: "profile-ring" }
+                    }
+                    div { class: "profile-fields",
+                        div { class: "add-field",
+                            span { class: "add-label", "Name" }
+                            TextInput {
+                                size: "sm",
+                                value_fn: move || ui.name.get(),
+                                oninput: move |v: String| ui.name.set(v),
+                            }
+                        }
+                        div { class: "add-field",
+                            span { class: "add-label", "About" }
+                            TextInput {
+                                size: "sm",
+                                value_fn: move || ui.about.get(),
+                                oninput: move |v: String| ui.about.set(v),
+                            }
+                        }
+                    }
+                }
+                div { class: "profile-zoom",
+                    div { class: "profile-slider",
+                        Slider {
+                            min: 0.0,
+                            max: 100.0,
+                            step: 1.0,
+                            size: "sm",
+                            disabled: {|| ui.picture.get().is_none()},
+                            value_signal: ui.zoom,
+                            onchange: move |v: f64| ui.zoom_to(v),
+                        }
+                    }
+                    span { class: "settings-hint", "Zoom · drag to place" }
+                    span { class: "add-spacer" }
+                    Button { variant: "default", size: "sm", onclick: move || choose(ui), "Choose picture…" }
+                }
+                p { class: "settings-hint", "Drop a picture here or paste one. It is cropped to a square and uploaded." }
+                for error in ui.error.get() {
+                    p { key: error.clone(), class: "add-error", {error.clone()} }
+                }
+                div { class: "dialog-actions",
+                    Button { variant: "default", size: "sm", onclick: move || ui.close(), "Cancel" }
+                    Button { variant: "filled", size: "sm", onclick: move || ui.save(state), "Save" }
+                }
+            }
+        }
+    }
+}
+
+/// Drag the new picture in the frame from where the mouse went down.
+fn start_drag(ui: ProfileUi) {
+    let (Some(crop), Some(start)) = (ui.crop.get(), Drag::start_context()) else {
+        return;
+    };
+    let from = (crop.x, crop.y);
+    let (sx, sy) = (start.mouse_x, start.mouse_y);
+    Drag::absolute()
+        .on_move(move |x, y| ui.drag(from, (x - sx, y - sy)))
+        .start();
+}
+
+/// "Choose picture…": a file from this computer.
+fn choose(ui: ProfileUi) {
+    let picked = rinch::dialogs::open_file()
+        .add_filter("Pictures", &["png", "jpg", "jpeg", "gif", "webp"])
+        .pick_file();
+    let Some(path) = picked else {
+        return;
+    };
+    match rinch::file::LocalFile::from_path(&path) {
+        Ok(file) => read_file(ui, file),
+        Err(e) => ui
+            .error
+            .set(Some(format!("{} could not be read: {e}", path.display()))),
+    }
+}
+
+/// Read a file chosen or dropped as the new picture.
+fn read_file(ui: ProfileUi, file: rinch::file::LocalFile) {
+    let name = file.name().to_owned();
+    file.read(move |read| match read {
+        Ok(bytes) => ui.take(bytes),
+        Err(e) => ui.error.set(Some(format!("{name} could not be read: {e}"))),
+    });
+}
+
+/// The clipboard's picture, read off the window's thread.
+fn paste(ui: ProfileUi) {
+    rinch::clipboard::paste_image_async(move |pasted| {
+        let pasted = pasted.map(|image| {
+            (
+                image.width as u32,
+                image.height as u32,
+                image.bytes.into_owned(),
+            )
+        });
+        rinch::run_on_main_thread(move || match pasted {
+            Ok((width, height, rgba)) => ui.take_pixels(width, height, rgba),
+            Err(e) => ui
+                .error
+                .set(Some(format!("The pasted picture could not be read: {e}"))),
+        });
+    });
+}
+
+pub const CSS: &str = r#"
+.social-profile { gap: 10px; }
+.profile-top { display: flex; gap: 18px; align-items: flex-start; }
+.profile-crop { width: 128px; height: 128px; position: relative; border-radius: 10px; overflow: hidden; flex-shrink: 0; background: var(--panel); cursor: grab; }
+.profile-over { outline: 2px solid var(--accent); }
+.profile-pic { position: absolute; }
+.profile-whole { inset: 0; width: 128px; height: 128px; }
+.profile-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--faint); font-size: 12px; }
+.profile-ring { position: absolute; inset: 8px; border-radius: 50%; box-shadow: 0 0 0 40px rgba(0,0,0,.45); border: 2px solid #fff; pointer-events: none; }
+.profile-fields { flex: 1; display: flex; flex-direction: column; gap: 10px; }
+.profile-zoom { display: flex; gap: 8px; align-items: center; }
+.profile-slider { width: 150px; }
+"#;

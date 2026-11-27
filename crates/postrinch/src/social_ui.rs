@@ -46,6 +46,8 @@ pub struct SocialUi {
     /// rail's badge: loaded with the notices (notify.rs), Social shown or
     /// not.
     pub noticed: Signal<usize>,
+    /// The social accounts in Settings: adding them, their profiles.
+    pub accounts: crate::social_accounts::SocialAccountsUi,
 }
 
 /// What the panel offers to put in a view.
@@ -68,6 +70,7 @@ impl SocialUi {
             choices: Signal::new(Choices::default()),
             changed: Signal::new(0),
             noticed: Signal::new(0),
+            accounts: crate::social_accounts::SocialAccountsUi::new(),
         }
     }
 

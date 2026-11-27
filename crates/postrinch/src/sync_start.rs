@@ -1,12 +1,14 @@
 //! Starting sync: the [`MailSync`] façade over every account, Google
 //! accounts' over the Gmail API when Google sign-in is set up in this copy
 //! of Postrinch, IMAP accounts' always, kept in sync and sending on a
-//! thread of its own.
+//! thread of its own; and the OFSCP engine, its social accounts kept live
+//! on the same runtime (`social_engine`).
 
 use std::sync::Arc;
 use std::thread;
 
 use postrinch_model::{EmailAddress, Provider};
+use postrinch_social::Social;
 use postrinch_store::Store;
 use postrinch_sync::google::{ClientConfig, GmailApi, GmailSync, GoogleAuth};
 use postrinch_sync::imap::{Connector, ImapOAuth, ImapSecrets, ImapSync, OAuthClients, TlsConfig};
@@ -16,6 +18,7 @@ use rinch::prelude::*;
 use tokio::runtime::Handle;
 use tokio::sync::Notify;
 
+use crate::social_engine::{self, SocialLive};
 use crate::sync::{AccountSync, PassEnd, report};
 
 /// What the window needs to act on accounts while sync runs.
@@ -34,6 +37,9 @@ pub struct SyncHandle {
     pub wake: Arc<Notify>,
     /// Sends the changes made here at once.
     pub send: Arc<Notify>,
+    /// The OFSCP engine: adding, signing in and removing social accounts,
+    /// and their outboxes.
+    pub social: Social,
     mail: MailSync,
 }
 
@@ -90,7 +96,8 @@ impl SyncOff {
 /// Start keeping every account in sync, and sending the changes made here,
 /// on a thread of its own. `status` follows what each account's sync is
 /// doing; `revision` is bumped when the store changed; `ended` names each
-/// account whose pass ended (`report`). Fails, saying why,
+/// account whose pass ended (`report`); `live` is what the engine's
+/// events reload. Fails, saying why,
 /// when sync cannot run at all; with it running, says why Google accounts
 /// are off when this copy has no Google sign-in and the store has Google
 /// accounts to miss it.
@@ -99,6 +106,7 @@ pub fn start(
     status: Signal<Vec<AccountSync>>,
     revision: Signal<u64>,
     ended: Signal<Option<PassEnd>>,
+    live: SocialLive,
 ) -> Result<(SyncHandle, Option<SyncOff>), SyncOff> {
     let (auth, google_off) = match google() {
         Ok(auth) => (Some(auth), None),
@@ -128,6 +136,7 @@ pub fn start(
         imap_oauth.clone(),
     );
     let mail = MailSync::new(store.clone(), gmail, imap);
+    let social = social_engine::engine(store.clone()).map_err(SyncOff::not_started)?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -142,8 +151,10 @@ pub fn start(
         runtime: runtime.handle().clone(),
         wake: wake.clone(),
         send: send.clone(),
+        social: social.clone(),
         mail: mail.clone(),
     };
+    social_engine::run(&social, runtime.handle(), live);
     let options = KeepOptions::default();
     thread::Builder::new()
         .name("sync".into())
