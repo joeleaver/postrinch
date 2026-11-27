@@ -1,0 +1,248 @@
+//! One message in a stream or thread, after the Social mockup: the
+//! author's face and name (left out when it goes on their run), the time,
+//! the body, its reactions, "N replies", and the toolbar that shows on
+//! hover (☺ react, ↩ reply in a thread, ✎ edit, ⋯ more). The person's own
+//! message shows faded until its provider has it.
+
+use rinch::prelude::*;
+
+use crate::social_compose::Composer;
+use crate::social_stream_shown::{
+    QUICK_REACTIONS, Shown, author_names, edited, face_color, initial, may_edit, pending_line,
+    reaction_text, replies_line, time_of,
+};
+use crate::state::State;
+
+/// Where a message is shown, which changes what it offers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Context {
+    /// Whether the place takes reactions.
+    pub may_react: bool,
+    /// Whether it is in the thread pane, where ↩ and "N replies" have no
+    /// thread to open.
+    pub in_thread: bool,
+}
+
+#[component]
+pub fn social_message(
+    state: State,
+    shown: Shown,
+    cont: bool,
+    /// The time as shown; `None` for the time alone under its day.
+    when: Option<String>,
+    composer: Composer,
+    context: Context,
+) -> NodeHandle {
+    let item = shown.item.clone();
+    let m = item.message.clone();
+    let key = format!("{}|{}", m.place, m.id);
+    let now_ms = jiff::Timestamp::now().as_millisecond();
+    let editable = may_edit(&item, now_ms);
+    let (name, address) = author_names(&m.author);
+    let time = when.unwrap_or_else(|| time_of(m.created, crate::dates::now().time_zone()));
+    let mut class = String::from("smsg");
+    if cont {
+        class.push_str(" cont");
+    }
+    if !item.posted || item.pending.as_ref().is_some_and(|p| !p.refused) {
+        class.push_str(" sending");
+    }
+    let face = rsx! {
+        span { class: "smsg-av", style: format!("background: {}", face_color(&m.author)),
+            {initial(&m.author)}
+        }
+    };
+    let who = (!cont).then(|| {
+        let place = shown.place.clone().map(|p| rsx! { span { class: "smsg-place", {p} } });
+        let (name, address, time) = (name.clone(), address.clone(), time.clone());
+        rsx! {
+            div { class: "smsg-who",
+                b { {name} }
+                span { class: "smsg-h", {address} }
+                {place}
+                span { class: "smsg-time", {time} }
+            }
+        }
+    });
+    let body = if m.deleted {
+        rsx! { div { class: "smsg-gone", "This message was deleted." } }
+    } else {
+        let html = shown.html.clone();
+        rsx! {
+            div { class: "smsg-body",
+                HtmlView { html: html, onlink: move |href: String| crate::links::open(&href) }
+            }
+        }
+    };
+    let edited_note = (!m.deleted && edited(&m)).then(|| rsx! { span { class: "smsg-edited", "(edited)" } });
+    let pending = pending_line(&item).map(|line| rsx! { div { class: "smsg-pending", {line} } });
+    let reacts: Vec<NodeHandle> = m
+        .reactions
+        .iter()
+        .map(|r| {
+            let (item, k) = (item.clone(), r.key.clone());
+            let class = if r.mine { "smsg-react mine" } else { "smsg-react" };
+            let text = reaction_text(r);
+            let on = context.may_react && item.posted;
+            rsx! {
+                button { class: class, disabled: !on,
+                    onclick: move || if on { state.react_social(&item, &k) },
+                    {text}
+                }
+            }
+        })
+        .collect();
+    let reacts = (!reacts.is_empty()).then(|| rsx! { div { class: "smsg-reacts", {reacts} } });
+    let replies = replies_line(item.replies)
+        .filter(|_| !context.in_thread)
+        .map(|line| {
+            let item = item.clone();
+            rsx! {
+                button { class: "smsg-replies", onclick: move || state.open_social_thread(&item), {line} }
+            }
+        });
+    let tools = tools(__scope, state, shown.clone(), key.clone(), editable, composer, context);
+    rsx! {
+        div { class: class,
+            {face}
+            div { class: "smsg-main",
+                {who}
+                {body}
+                {edited_note}
+                {pending}
+                {reacts}
+                {replies}
+            }
+            {tools}
+        }
+    }
+}
+
+/// The toolbar shown on hover, and the menu one of its buttons opened.
+#[component]
+fn tools(
+    state: State,
+    shown: Shown,
+    key: String,
+    editable: bool,
+    composer: Composer,
+    context: Context,
+) -> NodeHandle {
+    let item = shown.item.clone();
+    let m = &item.message;
+    if m.deleted {
+        return rsx! { span {} };
+    }
+    let posted = item.posted;
+    let open_menu = {
+        let key = key.clone();
+        Memo::new(move || {
+            state
+                .social
+                .stream
+                .menu
+                .get()
+                .filter(|(k, _)| *k == key)
+                .map(|(_, react)| react)
+        })
+    };
+    let toggle = move |key: String, react: bool| {
+        state.social.stream.menu.update(|open| {
+            *open = match open {
+                Some((k, r)) if *k == key && *r == react => None,
+                _ => Some((key, react)),
+            };
+        });
+    };
+    let react_button = (posted && context.may_react).then(|| {
+        let key = key.clone();
+        rsx! { button { class: "smsg-tool", title: "React", onclick: move || toggle(key.clone(), true), "\u{263a}" } }
+    });
+    let reply_button = (posted && !context.in_thread).then(|| {
+        let item = item.clone();
+        rsx! { button { class: "smsg-tool", title: "Reply in thread", onclick: move || state.open_social_thread(&item), "\u{21a9}" } }
+    });
+    let edit_button = editable.then(|| {
+        let item = item.clone();
+        rsx! { button { class: "smsg-tool", title: "Edit", onclick: move || state.edit_social(composer, &item), "\u{270e}" } }
+    });
+    let more_key = key.clone();
+    let pick_item = item.clone();
+    let unread_item = item.clone();
+    let delete_item = item.clone();
+    let mine = crate::social_stream_shown::is_mine(m);
+    rsx! {
+        div {
+            class: {move || if open_menu.get().is_some() { "smsg-tools open" } else { "smsg-tools" }},
+            {react_button}
+            {reply_button}
+            {edit_button}
+            button { class: "smsg-tool", title: "More", onclick: move || toggle(more_key.clone(), false), "\u{22ef}" }
+            if open_menu.get() == Some(true) {
+                {
+                    let picks: Vec<NodeHandle> = QUICK_REACTIONS
+                        .iter()
+                        .map(|&emoji| {
+                            let item = pick_item.clone();
+                            rsx! { button { class: "smsg-pick", onclick: move || state.react_social(&item, emoji), {emoji} } }
+                        })
+                        .collect();
+                    rsx! { div { class: "smsg-menu picks", {picks} } }
+                }
+            }
+            if open_menu.get() == Some(false) {
+                div { class: "smsg-menu",
+                    if posted && !mine {
+                        button { class: "smsg-menu-item", onclick: {
+                            let item = unread_item.clone();
+                            move || state.mark_social_unread(&item)
+                        }, "Mark unread" }
+                    }
+                    if mine {
+                        button { class: "smsg-menu-item red", onclick: {
+                            let item = delete_item.clone();
+                            move || state.ask_delete_social(&item)
+                        }, "Delete\u{2026}" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub const CSS: &str = r#"
+.smsg { display: grid; grid-template-columns: 40px 1fr; gap: 8px; padding: 5px 8px; border-radius: 6px; position: relative; }
+.smsg:hover { background: var(--row-hover); }
+.smsg:hover .smsg-tools, .smsg-tools.open { display: flex; }
+.smsg.cont { padding-top: 0; }
+.smsg.cont > .smsg-av { visibility: hidden; height: 0; }
+.smsg.sending .smsg-main { opacity: .6; }
+.smsg-av { width: 34px; height: 34px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+.smsg-main { min-width: 0; }
+.smsg-who { font-size: 13px; }
+.smsg-who b { font-weight: 600; }
+.smsg-h { color: var(--faint); margin-left: 4px; }
+.smsg-place { display: inline-block; font-size: 11.5px; color: var(--ink-2); background: var(--hover); border-radius: 9px; padding: 0 7px; margin-left: 6px; }
+.smsg-time { color: var(--faint); margin-left: 8px; font-size: 12px; }
+.smsg-body { font-size: 14px; line-height: 1.45; }
+.smsg-body .mention { background: var(--mark); border-radius: 3px; padding: 0 2px; }
+.smsg-body code { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12.5px; background: var(--hover); padding: 1px 4px; border-radius: 4px; }
+.smsg-gone { font-size: 13px; color: var(--faint); font-style: italic; }
+.smsg-edited { color: var(--faint); font-size: 12px; }
+.smsg-pending { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.smsg-reacts { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
+.smsg-react { border: 1px solid var(--line); border-radius: 10px; padding: 0 7px; font-size: 12px; background: var(--surface); color: var(--ink); cursor: pointer; }
+.smsg-react.mine { border-color: var(--accent); background: var(--accent-tint); color: var(--accent-ink); }
+.smsg-react[disabled] { cursor: default; }
+.smsg-replies { margin-top: 4px; border: none; background: none; padding: 0; font-size: 12.5px; color: var(--accent); font-weight: 600; cursor: pointer; }
+.smsg-tools { position: absolute; right: 8px; top: -10px; display: none; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 2px; box-shadow: 0 2px 6px rgba(0,0,0,.08); z-index: 2; }
+.smsg-tool { width: 26px; height: 24px; display: flex; align-items: center; justify-content: center; border: none; border-radius: 4px; background: none; font-size: 13px; color: var(--ink-2); cursor: pointer; }
+.smsg-tool:hover { background: var(--hover); }
+.smsg-menu { position: absolute; right: 0; top: 28px; display: flex; flex-direction: column; min-width: 150px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 6px 18px rgba(0,0,0,.12); z-index: 3; }
+.smsg-menu.picks { flex-direction: row; min-width: 0; }
+.smsg-pick { width: 30px; height: 30px; border: none; border-radius: 6px; background: none; font-size: 16px; cursor: pointer; }
+.smsg-pick:hover { background: var(--hover); }
+.smsg-menu-item { border: none; background: none; text-align: left; padding: 6px 10px; border-radius: 5px; font-size: 13px; color: var(--ink); cursor: pointer; }
+.smsg-menu-item:hover { background: var(--hover); }
+.smsg-menu-item.red { color: var(--trouble); }
+"#;

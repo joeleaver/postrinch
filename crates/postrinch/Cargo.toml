@@ -24,6 +24,7 @@ dark-light = "3"
 dirs = "7"
 jiff = "0.2"
 open = "5"
+png = "0.18"
 reqwest = { version = "0.13", features = ["blocking"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
