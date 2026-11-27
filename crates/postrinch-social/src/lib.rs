@@ -48,6 +48,8 @@
 //! only what is not up yet; and the media messages carry, and avatars,
 //! are fetched into a bounded cache on disk and served from it again
 //! ([`Social::fetch_media`], [`Social::fetch_avatar`], [`MediaOptions`]).
+//! A draft's files go up as they join the composer's tray, before Send
+//! ([`Social::upload_draft_media`], [`Social::draft_uploads`]).
 
 mod accounts;
 mod error;
@@ -73,7 +75,7 @@ pub use error::{SocialError, SocialResult};
 pub use keys::DeviceKeys;
 pub use live::{LiveEvent, LiveOptions, MessageChange, SessionStatus};
 pub use media::{CachedMedia, MediaOptions, MediaRef, UploadProgress};
-pub use outbox::Sent;
+pub use outbox::{DraftFileUpload, DraftUploadState, Sent};
 pub use postrinch_sync_core::Keychain;
 pub use sync::Synced;
 

@@ -1,5 +1,6 @@
 //! Social (OFSCP) accounts and what they hold: groups, places, views,
-//! messages, media, drafts, notifications and the outbox. See
+//! messages, media, drafts (and their files' uploads), notifications and the
+//! outbox. See
 //! docs/ofscp.md §"Storage (rhypedb)" and the social types in
 //! `schema.rhype`.
 //!
@@ -13,6 +14,7 @@
 
 mod accounts;
 mod changes;
+mod draft_uploads;
 mod drafts;
 mod groups;
 mod media;
@@ -28,6 +30,7 @@ use rhypedb_engine::CompareOp;
 use serde::de::DeserializeOwned;
 
 pub use changes::*;
+pub use draft_uploads::DraftUploadKept;
 pub use media_cache::Trimmed;
 pub use messages::MessagePut;
 pub use outbox::TakeBack;

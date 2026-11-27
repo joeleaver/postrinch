@@ -64,7 +64,9 @@ impl Commands {
             .filter(|d| self.sees_social(&d.account)))
     }
 
-    /// Delete a draft. Returns whether there was one this caller sees.
+    /// Delete a draft, and what came of uploading its files (the engine's
+    /// `cancel_draft_uploads` stops any still going up). Returns whether
+    /// there was one this caller sees.
     pub fn remove_social_draft(&self, id: &str) -> CommandResult<bool> {
         if self.social_draft(id)?.is_none() {
             return Ok(false);

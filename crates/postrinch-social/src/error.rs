@@ -23,6 +23,13 @@ pub enum SocialError {
     /// No such account on this computer.
     #[error("no account {0}")]
     NoAccount(String),
+    /// The account has no such draft.
+    #[error("{actor} has no draft {draft}")]
+    NoDraft { actor: String, draft: String },
+    /// The draft does not carry the file asked about: save it with the
+    /// file first.
+    #[error("draft {draft} does not carry {file:?}")]
+    NotOnDraft { draft: String, file: String },
     /// The provider refused the handle and password (§4.1.2).
     #[error("{actor}: the handle or password is wrong")]
     WrongPassword { actor: String },

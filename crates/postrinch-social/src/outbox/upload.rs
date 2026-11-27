@@ -11,6 +11,13 @@
 //! yet. The spec's upload is one request, so a file cut off part-way is
 //! sent again from its start.
 //!
+//! A change sent from a draft may find its files up already, or going
+//! up: a draft's files are uploaded as they join its tray ([`super::tray`]),
+//! and Send hands what is up to the change. Each file of a change is
+//! uploaded once at a time, under its own lock ([`file_key`]), so the
+//! outbox waits for a draft's upload still running and then sends what it
+//! made, rather than uploading the file again.
+//!
 //! A provider keeps an upload nothing posted for at least 24 hours (§5.8),
 //! so one older than [`crate::MediaOptions::upload_fresh`] is not trusted
 //! to be there: the change keeps its files as picked, and such a file is
@@ -19,14 +26,16 @@
 //! Uploading is not sending: the change is not marked tried, so it can
 //! still be taken back, and a failed upload is not counted as an attempt.
 
-use postrinch_ofscp::http::{MediaUpload, Source};
+use postrinch_ofscp::http::{Client, MediaUpload, Source};
+use postrinch_ofscp::ofscp_core::Authority;
 use postrinch_store::{ContentKind, DraftMedia, SocialChange, SocialOutboxEntry, SocialPlace};
+use serde_json::Value;
 
-use super::outcome::{Outcome, outcome_of};
+use super::outcome::{Failure, Outcome, failure_of};
 use super::send::Sender;
 use super::target::Target;
 use crate::media::now_ms;
-use crate::media::progress::{UploadProgress, Watching};
+use crate::media::progress::{UploadProgress, Watching, file_key};
 use crate::{Social, SocialResult};
 
 /// What uploading a change's files came to.
@@ -49,8 +58,7 @@ impl Social {
         place: &SocialPlace,
         target: &Target,
     ) -> SocialResult<Uploaded> {
-        let fresh = i64::try_from(self.media.options.upload_fresh.as_millis()).unwrap_or(i64::MAX);
-        let since = now_ms().saturating_sub(fresh);
+        let since = self.fresh_since();
         let pending = to_upload(sender, place, &entry, since).await?;
         if pending.is_empty() {
             return Ok(Uploaded::Ready(Box::new(
@@ -62,40 +70,40 @@ impl Social {
         let client = sender.client(&home);
         let mut entry = entry;
         for (file, media) in pending.iter().enumerate() {
-            let upload = match self.upload_of(media).await? {
-                Ok(upload) => upload,
-                Err(why) => return Ok(Uploaded::Not(Outcome::Refused(why))),
+            // Waits for a draft's upload of the file still running.
+            let _file = self
+                .media
+                .files
+                .hold(file_key(&entry.account, &entry.client_id, media))
+                .await;
+            let (account, client_id) = (entry.account.clone(), entry.client_id.clone());
+            let now = self
+                .blocking(move |store| store.social_change(&account, &client_id))
+                .await?;
+            match now {
+                Some(now) => entry = now,
+                None => return Ok(Uploaded::TakenBack),
+            }
+            if entry.uploaded_since(media, since).is_some() {
+                continue;
+            }
+            let progress = UploadProgress {
+                account: entry.account.clone(),
+                client_id: entry.client_id.clone(),
+                place: entry.place.clone(),
+                file,
+                files: pending.len(),
+                name: media.file_name().unwrap_or_default(),
+                media: media.clone(),
+                sent: 0,
+                total: 0,
             };
-            let upload = match &holder {
-                Some(holder) => upload.target(holder.clone()),
-                None => upload,
-            };
-            let watching = Watching::start(
-                &self.media.uploads,
-                &self.live,
-                UploadProgress {
-                    account: entry.account.clone(),
-                    client_id: entry.client_id.clone(),
-                    place: entry.place.clone(),
-                    file,
-                    files: pending.len(),
-                    name: media.file_name().unwrap_or_default(),
-                    sent: 0,
-                    total: 0,
-                },
-            );
-            let uploaded = client.upload(&upload, Some(watching.callback())).await;
-            drop(watching);
-            let attachment = match sender.checked(&client, uploaded).await {
+            let uploaded = self
+                .upload_one(sender, &client, holder.as_ref(), progress)
+                .await?;
+            let attachment = match uploaded {
                 Ok(attachment) => attachment,
-                Err(error) => return Ok(Uploaded::Not(not_uploaded(outcome_of(error)?))),
-            };
-            let attachment = match serde_json::to_value(&attachment) {
-                Ok(value) => value,
-                Err(e) => {
-                    let why = format!("the uploaded attachment does not encode: {e}");
-                    return Ok(Uploaded::Not(Outcome::Refused(why)));
-                }
+                Err(failure) => return Ok(Uploaded::Not(not_uploaded(failure))),
             };
             let (account, client_id, media) = (
                 entry.account.clone(),
@@ -115,6 +123,44 @@ impl Social {
         Ok(Uploaded::Ready(Box::new(
             entry.change_uploaded_since(since),
         )))
+    }
+
+    /// The oldest an upload may be and still be posted: one made before
+    /// is made again ([`crate::MediaOptions::upload_fresh`]).
+    pub(crate) fn fresh_since(&self) -> i64 {
+        let fresh = i64::try_from(self.media.options.upload_fresh.as_millis()).unwrap_or(i64::MAX);
+        now_ms().saturating_sub(fresh)
+    }
+
+    /// Upload the file `progress` names to the home provider `client`
+    /// reaches, naming `holder` as its target when given, telling how far
+    /// it has got as it goes. The Attachment it gave back, whole; or what
+    /// the failure means. An error that is the engine's or the account's
+    /// is given back as it is.
+    pub(crate) async fn upload_one(
+        &self,
+        sender: &Sender<'_>,
+        client: &Client,
+        holder: Option<&Authority>,
+        progress: UploadProgress,
+    ) -> SocialResult<Result<Value, Failure>> {
+        let upload = match self.upload_of(&progress.media).await? {
+            Ok(upload) => upload,
+            Err(why) => return Ok(Err(Failure::Refused(why))),
+        };
+        let upload = match holder {
+            Some(holder) => upload.target(holder.clone()),
+            None => upload,
+        };
+        let watching = Watching::start(&self.media.uploads, &self.live, progress);
+        let uploaded = client.upload(&upload, Some(watching.callback())).await;
+        drop(watching);
+        let attachment = match sender.checked(client, uploaded).await {
+            Ok(attachment) => attachment,
+            Err(error) => return Ok(Err(failure_of(error)?)),
+        };
+        Ok(serde_json::to_value(&attachment)
+            .map_err(|e| Failure::Refused(format!("the uploaded attachment does not encode: {e}"))))
     }
 
     /// The upload of `media`; why not, when it can never be made (the
@@ -171,9 +217,9 @@ async fn to_upload(
 
 /// What a failed upload means for its change: it is not sent, so a
 /// failure for now is not an attempt.
-fn not_uploaded(outcome: Outcome) -> Outcome {
-    match outcome {
-        Outcome::Again { error, retry_after } => Outcome::NotUploaded { error, retry_after },
-        other => other,
+fn not_uploaded(failure: Failure) -> Outcome {
+    match failure {
+        Failure::Again { error, retry_after } => Outcome::NotUploaded { error, retry_after },
+        Failure::Refused(error) => Outcome::Refused(error),
     }
 }

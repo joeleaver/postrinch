@@ -48,24 +48,52 @@ impl Outcome {
     }
 }
 
+/// What a failed request (or upload) means for the change it is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Failure {
+    /// Refused for good: asking again would be refused again.
+    Refused(String),
+    /// Failed for now: tried again later, no sooner than `retry_after`
+    /// when the provider gave one.
+    Again {
+        error: String,
+        retry_after: Option<Duration>,
+    },
+}
+
+impl From<Failure> for Outcome {
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failure::Refused(error) => Outcome::Refused(error),
+            Failure::Again { error, retry_after } => Outcome::Again { error, retry_after },
+        }
+    }
+}
+
 /// What `error`, the failure of a request carrying a change, means for
 /// it; an error that is the engine's or the account's (the account can no
-/// longer sign, the store failed) ends the pass instead.
-pub(crate) fn outcome_of(error: SocialError) -> SocialResult<Outcome> {
+/// longer sign, the store failed) is given back instead.
+pub(crate) fn failure_of(error: SocialError) -> SocialResult<Failure> {
     match error {
         SocialError::Transport(error) if is_refusal(&error) => {
-            Ok(Outcome::Refused(error.to_string()))
+            Ok(Failure::Refused(error.to_string()))
         }
-        SocialError::Transport(error) => Ok(Outcome::Again {
+        SocialError::Transport(error) => Ok(Failure::Again {
             retry_after: error.problem().and_then(|p| p.retry_after),
             error: error.to_string(),
         }),
-        SocialError::Socket(error) => Ok(Outcome::Again {
+        SocialError::Socket(error) => Ok(Failure::Again {
             error: error.to_string(),
             retry_after: None,
         }),
         other => Err(other),
     }
+}
+
+/// [`failure_of`], as the outcome of a change; an error that is the
+/// engine's or the account's ends the pass.
+pub(crate) fn outcome_of(error: SocialError) -> SocialResult<Outcome> {
+    failure_of(error).map(Outcome::from)
 }
 
 /// Whether `error` is the provider refusing the request for what it asks:

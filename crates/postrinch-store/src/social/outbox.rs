@@ -25,27 +25,60 @@ impl Store {
         change: &SocialChange,
         created: i64,
     ) -> StoreResult<SocialOutboxEntry> {
-        let key = scoped(account, client_id);
+        self.social_locked(|| self.queue_locked(account, client_id, place, change, created))
+    }
+
+    /// Queue `change`, made from the draft `draft` (the change's client id),
+    /// as [`Store::queue_social_change`] does, and in the same step hand it
+    /// the uploads of the draft's files made for its place, then forget
+    /// the draft and its uploads. An upload that finishes meanwhile lands
+    /// on the draft before, or on the change after
+    /// ([`Store::social_draft_uploaded`]).
+    pub fn queue_social_draft(
+        &self,
+        account: &str,
+        draft: &str,
+        place: Option<&str>,
+        change: &SocialChange,
+        created: i64,
+    ) -> StoreResult<SocialOutboxEntry> {
         self.social_locked(|| {
-            if let Some(queued) = self.social_record(OUTBOX, KEY, &key)? {
-                return Ok(queued);
-            }
-            let entry = SocialOutboxEntry {
-                account: social_account_key(account),
-                client_id: client_id.to_owned(),
-                place: place.map(str::to_owned),
-                seq: self.next_social_seq()?,
-                change: change.clone(),
-                created,
-                tried: false,
-                attempts: 0,
-                error: None,
-                refused: false,
-                uploads: Vec::new(),
-            };
-            self.write_social_change(&key, &entry)?;
+            let mut entry = self.queue_locked(account, draft, place, change, created)?;
+            self.hand_over_social_draft_uploads(&mut entry)?;
+            self.rewrite_social_change(&entry)?;
+            self.remove_social_draft_locked(draft)?;
             Ok(entry)
         })
+    }
+
+    /// [`Store::queue_social_change`]; called with the social lock held.
+    fn queue_locked(
+        &self,
+        account: &str,
+        client_id: &str,
+        place: Option<&str>,
+        change: &SocialChange,
+        created: i64,
+    ) -> StoreResult<SocialOutboxEntry> {
+        let key = scoped(account, client_id);
+        if let Some(queued) = self.social_record(OUTBOX, KEY, &key)? {
+            return Ok(queued);
+        }
+        let entry = SocialOutboxEntry {
+            account: social_account_key(account),
+            client_id: client_id.to_owned(),
+            place: place.map(str::to_owned),
+            seq: self.next_social_seq()?,
+            change: change.clone(),
+            created,
+            tried: false,
+            attempts: 0,
+            error: None,
+            refused: false,
+            uploads: Vec::new(),
+        };
+        self.write_social_change(&key, &entry)?;
+        Ok(entry)
     }
 
     /// The next sequence number, never one taken before: the last one is
@@ -70,6 +103,28 @@ impl Store {
             .json(RECORD, entry);
         self.social_put(OUTBOX, KEY, key, fields)?;
         Ok(())
+    }
+
+    /// Write `entry` again, as it is now.
+    pub(super) fn rewrite_social_change(&self, entry: &SocialOutboxEntry) -> StoreResult<()> {
+        self.write_social_change(&scoped(&entry.account, &entry.client_id), entry)
+    }
+
+    /// The change `account` queued as `client_id`, if it is still queued.
+    pub fn social_change(
+        &self,
+        account: &str,
+        client_id: &str,
+    ) -> StoreResult<Option<SocialOutboxEntry>> {
+        self.queued_social_change(account, client_id)
+    }
+
+    pub(super) fn queued_social_change(
+        &self,
+        account: &str,
+        client_id: &str,
+    ) -> StoreResult<Option<SocialOutboxEntry>> {
+        self.social_record(OUTBOX, KEY, &scoped(account, client_id))
     }
 
     /// An account's queued changes, in the order they were made.

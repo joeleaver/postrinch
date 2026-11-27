@@ -343,6 +343,38 @@ pub struct SocialDraft {
     pub attachments: Vec<DraftMedia>,
 }
 
+/// A file of a draft, uploaded as it joined the draft's tray, before the
+/// draft is sent; or why it could not be. Kept while the draft carries the
+/// file: sending the draft hands an upload to its queued change
+/// ([`SocialOutboxEntry::uploads`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SocialDraftUpload {
+    /// The account's actor.
+    pub account: String,
+    /// The draft's id.
+    pub draft: String,
+    /// The file as the draft carries it.
+    pub media: DraftMedia,
+    /// The place it was uploaded for, which says the upload's `target`;
+    /// `None` when the draft had none yet. An upload for another place
+    /// than the draft goes to is not used.
+    pub place: Option<String>,
+    /// When it was uploaded, or failed.
+    pub at: i64,
+    pub result: DraftUploadResult,
+}
+
+/// What came of uploading a draft's file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "result")]
+pub enum DraftUploadResult {
+    /// It is up: the Attachment its provider gave back, whole.
+    Uploaded { attachment: Value },
+    /// It could not be uploaded, and why; `refused` when it never will be
+    /// as it is (the file is gone, or the provider refused it).
+    Failed { error: String, refused: bool },
+}
+
 /// A notification from an account's home provider.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SocialNotification {

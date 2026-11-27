@@ -1,6 +1,7 @@
 //! Posts, replies and messages being written, kept as the person types so
 //! they survive a restart.
 
+use super::draft_uploads::UPLOAD;
 use super::{DraftMedia, KEY, RECORD, SocialDraft, scoped, social_account_key};
 use crate::codec::{Fields, FieldsBuilder};
 use crate::{Store, StoreResult};
@@ -9,6 +10,8 @@ const DRAFT: &str = "SocialDraft";
 
 impl Store {
     /// Keep a draft, replacing the one with its id.
+    /// The uploads of files it no longer carries are forgotten
+    /// (draft_uploads.rs).
     pub fn put_social_draft(&self, draft: &SocialDraft) -> StoreResult<()> {
         let place = draft.place.as_ref().map(|p| scoped(&draft.account, p));
         let fields = FieldsBuilder::new()
@@ -16,8 +19,10 @@ impl Store {
             .opt_str("place", place)
             .datetime("updated", draft.updated)
             .json(RECORD, draft);
-        self.social_put(DRAFT, KEY, &draft.id, fields)?;
-        Ok(())
+        self.social_locked(|| {
+            self.social_put(DRAFT, KEY, &draft.id, fields)?;
+            self.prune_social_draft_uploads(draft)
+        })
     }
 
     /// The draft with this id.
@@ -42,14 +47,24 @@ impl Store {
         Ok(newest_first(drafts))
     }
 
-    /// Delete a draft. Returns whether it was here.
+    /// Delete a draft, and the uploads of its files. Returns whether it
+    /// was here.
     pub fn remove_social_draft(&self, id: &str) -> StoreResult<bool> {
+        self.social_locked(|| self.remove_social_draft_locked(id))
+    }
+
+    /// [`Store::remove_social_draft`]; called with the social lock held.
+    pub(super) fn remove_social_draft_locked(&self, id: &str) -> StoreResult<bool> {
+        self.social_remove_where(UPLOAD, "draft", id)?;
         self.social_remove(DRAFT, KEY, id)
     }
 
-    /// Delete every draft of `account`.
+    /// Delete every draft of `account`, and the uploads of their files.
     pub(super) fn remove_social_drafts(&self, account: &str) -> StoreResult<usize> {
-        self.social_remove_where(DRAFT, "account", &social_account_key(account))
+        self.social_locked(|| {
+            self.remove_social_draft_uploads_of(account)?;
+            self.social_remove_where(DRAFT, "account", &social_account_key(account))
+        })
     }
 
     /// Take the place (and the message answered there) off the drafts

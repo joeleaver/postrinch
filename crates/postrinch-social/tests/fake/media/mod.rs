@@ -4,6 +4,7 @@
 
 mod avatar;
 mod cache;
+mod tray;
 mod uploads;
 
 use std::path::{Path, PathBuf};
