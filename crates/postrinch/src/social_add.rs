@@ -12,7 +12,7 @@ use crate::actions::Notice;
 use crate::social_accounts::on_engine;
 use crate::social_add_flow::{
     Failed, SocialStep, domain_of, handle_typed, look_up_failed, shown_actor, sign_in_failed,
-    skew_text, sign_up_page,
+    sign_up_page, skew_text,
 };
 use crate::state::State;
 
@@ -119,7 +119,9 @@ impl SocialAddUi {
         }
         let handle = handle_typed(&self.handle.get());
         if handle.is_empty() {
-            return self.error.set(Some("Enter your handle: you@provider.".into()));
+            return self
+                .error
+                .set(Some("Enter your handle: you@provider.".into()));
         }
         self.error.set(None);
         self.busy.set(true);
@@ -187,10 +189,14 @@ impl SocialAddUi {
                             }));
                         }
                     }
-                    Ok((Err(e), offset)) if here => {
-                        self.failed(sign_in_failed(SocialStep::Found, &e), domain_of(&actor), offset)
+                    Ok((Err(e), offset)) if here => self.failed(
+                        sign_in_failed(SocialStep::Found, &e),
+                        domain_of(&actor),
+                        offset,
+                    ),
+                    Ok((Err(e), _)) => {
+                        away(state, format!("{} was not added: {e}", shown_actor(&actor)))
                     }
-                    Ok((Err(e), _)) => away(state, format!("{} was not added: {e}", shown_actor(&actor))),
                     Err(e) if here => self.failed(
                         Failed::On {
                             step: SocialStep::Found,
@@ -236,15 +242,20 @@ impl SocialAddUi {
                 state.social.accounts.changed(state);
                 if !self.current(generation) {
                     if let Ok((Err(e), _)) = &answer {
-                        away(state, format!("{} was not signed in again: {e}", shown_actor(&actor)));
+                        away(
+                            state,
+                            format!("{} was not signed in again: {e}", shown_actor(&actor)),
+                        );
                     }
                     return;
                 }
                 match answer {
                     Ok((Ok(_), _)) => self.close(),
-                    Ok((Err(e), offset)) => {
-                        self.failed(sign_in_failed(SocialStep::Again, &e), domain_of(&actor), offset)
-                    }
+                    Ok((Err(e), offset)) => self.failed(
+                        sign_in_failed(SocialStep::Again, &e),
+                        domain_of(&actor),
+                        offset,
+                    ),
                     Err(e) => {
                         self.busy.set(false);
                         self.error.set(Some(e));

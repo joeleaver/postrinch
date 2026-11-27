@@ -83,12 +83,18 @@ pub fn pending_line(row: &SocialAccountRow) -> Option<(String, bool)> {
     let pending = row.info.pending.as_ref()?;
     let domain = domain_of(&row.info.actor);
     Some(match (&pending.error, pending.refused) {
-        (Some(error), true) => (format!("{domain} refused the profile change: {error}"), true),
+        (Some(error), true) => (
+            format!("{domain} refused the profile change: {error}"),
+            true,
+        ),
         (Some(error), false) => (
             format!("The profile change has not reached {domain} yet: {error}. It is tried again."),
             true,
         ),
-        (None, _) => (format!("The profile change is on its way to {domain}."), false),
+        (None, _) => (
+            format!("The profile change is on its way to {domain}."),
+            false,
+        ),
     })
 }
 
@@ -232,7 +238,10 @@ mod tests {
     #[test]
     fn the_state_is_said_as_the_mockup_says_it() {
         assert_eq!(row_line(SocialAccountState::Active, true), "Connected");
-        assert_eq!(row_line(SocialAccountState::NeedsSignIn, false), "Needs to sign in");
+        assert_eq!(
+            row_line(SocialAccountState::NeedsSignIn, false),
+            "Needs to sign in"
+        );
         let full = state_line(SocialAccountState::NeedsSignIn, false, "joe@forumall.app");
         assert!(full.starts_with("Needs to sign in: forumall.app no longer accepts"));
         assert_eq!(connected_line(&[]), "—");

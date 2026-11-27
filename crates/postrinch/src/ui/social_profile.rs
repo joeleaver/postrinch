@@ -15,7 +15,11 @@ pub fn social_profile_dialog(state: State) -> NodeHandle {
     let avatars = state.social.accounts.avatars;
     // A picture pasted while the dialog is open is taken as the new one.
     on_app_key(move |key: &KeyEventData| {
-        if ui.actor.get().is_none() || !key.is_down() || !key.ctrl || !key.key.eq_ignore_ascii_case("v") {
+        if ui.actor.get().is_none()
+            || !key.is_down()
+            || !key.ctrl
+            || !key.key.eq_ignore_ascii_case("v")
+        {
             return false;
         }
         if !rinch::clipboard::has_image() {

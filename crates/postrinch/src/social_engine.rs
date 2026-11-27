@@ -209,7 +209,9 @@ pub fn told_by(event: &LiveEvent) -> Told {
         LiveEvent::Connected { .. }
         | LiveEvent::Disconnected { .. }
         | LiveEvent::Presence { .. }
-        | LiveEvent::Typing { .. } => Told::default(),
+        | LiveEvent::Typing { .. }
+        // Upload progress is the composer's to show, not a reload.
+        | LiveEvent::Uploading(_) => Told::default(),
     }
 }
 

@@ -87,10 +87,9 @@ pub fn look_up_failed(handle: &str, error: &SocialError) -> Failed {
             format!("“{handle}” is not a handle. A handle is written you@provider.")
         }
         SocialError::AlreadyAdded(actor) => format!("{} is already added.", shown_actor(actor)),
-        SocialError::Transport(e) => format!(
-            "No OFSCP provider answered at {}: {e}",
-            domain_of(handle)
-        ),
+        SocialError::Transport(e) => {
+            format!("No OFSCP provider answered at {}: {e}", domain_of(handle))
+        }
         other => other.to_string(),
     };
     Failed::On {

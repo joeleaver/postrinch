@@ -59,15 +59,12 @@ impl Commands {
     pub fn social_account_facts(&self, actor: &str) -> CommandResult<SocialAccountFacts> {
         let account = self.check_social(actor)?;
         let domain = actor_domain(&account.actor);
-        let provider = self
-            .store
-            .social_provider(&domain)?
-            .and_then(|p| {
-                p.discovery
-                    .pointer("/provider/software/name")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_owned)
-            });
+        let provider = self.store.social_provider(&domain)?.and_then(|p| {
+            p.discovery
+                .pointer("/provider/software/name")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        });
         let member: Vec<_> = self
             .store
             .social_groups(&account.actor)?

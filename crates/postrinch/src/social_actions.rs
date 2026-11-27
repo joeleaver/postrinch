@@ -148,7 +148,7 @@ impl State {
         };
         let on = !place.place.followed;
         match commands.follow_social_place(&place.place.account, &place.place.id, on) {
-            Ok(_) => self.bump_social(),
+            Ok(_) => self.queued(&place.place.account),
             Err(e) => self.error.set(Some(e.to_string())),
         }
     }
@@ -159,7 +159,7 @@ impl State {
             return;
         };
         match commands.set_social_place_notices(&place.account, &place.id, notices) {
-            Ok(_) => self.bump_social(),
+            Ok(_) => self.queued(&place.account),
             Err(e) => self.change_error(e.to_string()),
         }
     }
@@ -170,7 +170,7 @@ impl State {
             return;
         };
         match commands.set_social_group_notices(&group.account, &group.uri, notices) {
-            Ok(_) => self.bump_social(),
+            Ok(_) => self.queued(&group.account),
             Err(e) => self.change_error(e.to_string()),
         }
     }
@@ -197,5 +197,12 @@ impl State {
 
     fn bump_social(self) {
         self.social.changed.update(|n| *n += 1);
+    }
+
+    /// A change was queued for `account`'s outbox: it shows at once, and
+    /// the engine is told to send it now.
+    fn queued(self, account: &str) {
+        self.bump_social();
+        crate::social_engine::nudge_outbox(account);
     }
 }

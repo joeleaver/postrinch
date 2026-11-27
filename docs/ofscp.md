@@ -352,7 +352,7 @@ when an account is deleted.
   `@handle` at their home and served for `MediaOptions::avatar_ttl` (24 h) before the
   profile is read again; the picture is fetched again only when the profile names
   another. `postrinch-cli ofscp send` and `ofscp avatar` drive both from the command line.
-  - Notices settings and the profile are queued but not sent yet (rows 14 and 22).
+  - The profile is sent home, its new picture uploaded first (row 14). Notices settings are queued but not sent yet (row 22).
 - **Private messages:** sending goes to the recipient's provider, then the pointer is written
   at home (best effort). A reply whose parent is held by the other side names that provider
   in `reference.provider`, as parents are keyed by (provider, id); one held by the

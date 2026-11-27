@@ -110,7 +110,11 @@ impl SocialAccountsUi {
         let started = on_engine(
             move |social: Social| async move { social.remove(&asked).await },
             move |answer| {
-                if self.shown.get().is_some_and(|s| s.eq_ignore_ascii_case(&actor)) {
+                if self
+                    .shown
+                    .get()
+                    .is_some_and(|s| s.eq_ignore_ascii_case(&actor))
+                {
                     self.shown.set(None);
                 }
                 self.changed(state);
@@ -132,6 +136,7 @@ impl State {
     /// state or profile.
     pub fn load_accounts(self, ask: impl Fn(Request) + 'static) {
         let reload = self.social.accounts.reload;
+        self.social.accounts.load_avatars();
         rinch::Effect::new(move || {
             self.revision.get();
             reload.get();

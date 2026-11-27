@@ -12,7 +12,10 @@ fn a_handle_loses_its_spaces_and_a_leading_at() {
 
 #[test]
 fn discovery_failing_leaves_the_person_on_the_handle() {
-    let added = look_up_failed("joe@forumall.app", &SocialError::AlreadyAdded("joe@forumall.app".into()));
+    let added = look_up_failed(
+        "joe@forumall.app",
+        &SocialError::AlreadyAdded("joe@forumall.app".into()),
+    );
     assert_eq!(
         added,
         Failed::On {
@@ -21,7 +24,13 @@ fn discovery_failing_leaves_the_person_on_the_handle() {
         }
     );
     let gone = look_up_failed("joe", &SocialError::Task("x".into()));
-    assert!(matches!(gone, Failed::On { step: SocialStep::Handle, .. }));
+    assert!(matches!(
+        gone,
+        Failed::On {
+            step: SocialStep::Handle,
+            ..
+        }
+    ));
 }
 
 #[test]
@@ -37,7 +46,9 @@ fn a_wrong_password_goes_back_to_the_step_that_asked_for_it() {
         }
     );
     let other = sign_in_failed(SocialStep::Found, &SocialError::Task("lost".into()));
-    assert!(matches!(other, Failed::On { step: SocialStep::Found, error } if error.contains("lost")));
+    assert!(
+        matches!(other, Failed::On { step: SocialStep::Found, error } if error.contains("lost"))
+    );
 }
 
 #[test]

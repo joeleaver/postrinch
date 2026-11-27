@@ -6,9 +6,9 @@
 
 use std::sync::Arc;
 
-use base64::Engine as _;
 use ::image::RgbaImage;
 use ::image::imageops::FilterType;
+use base64::Engine as _;
 use postrinch_store::{AvatarChange, ProfileChange};
 use rinch::prelude::*;
 
@@ -136,8 +136,10 @@ impl ProfileUi {
         self.reading.set(false);
         match read {
             Ok(picture) => {
-                self.crop
-                    .set(Some(Crop::new(picture.image.width(), picture.image.height())));
+                self.crop.set(Some(Crop::new(
+                    picture.image.width(),
+                    picture.image.height(),
+                )));
                 self.zoom.set(0.0);
                 self.picture.set(Some(picture));
             }
@@ -232,7 +234,12 @@ fn shown_url(image: &RgbaImage) -> Result<String, String> {
             ((image.width() as f32 * by).round() as u32).max(1),
             ((image.height() as f32 * by).round() as u32).max(1),
         );
-        social_crop::png(&::image::imageops::resize(image, w, h, FilterType::Triangle))?
+        social_crop::png(&::image::imageops::resize(
+            image,
+            w,
+            h,
+            FilterType::Triangle,
+        ))?
     } else {
         social_crop::png(image)?
     };

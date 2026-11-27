@@ -55,10 +55,17 @@ fn what_the_frame_shows_is_what_is_cropped() {
 fn a_large_crop_is_uploaded_smaller() {
     let picture = RgbaImage::new(1200, 1000);
     let png = cropped_png(&picture, &Crop::new(1200, 1000)).unwrap();
-    assert_eq!(decode(&png).unwrap().dimensions(), (UPLOAD_SIDE, UPLOAD_SIDE));
+    assert_eq!(
+        decode(&png).unwrap().dimensions(),
+        (UPLOAD_SIDE, UPLOAD_SIDE)
+    );
 }
 
 #[test]
 fn what_is_not_a_picture_says_so() {
-    assert!(decode(b"not a picture").unwrap_err().contains("not a picture"));
+    assert!(
+        decode(b"not a picture")
+            .unwrap_err()
+            .contains("not a picture")
+    );
 }

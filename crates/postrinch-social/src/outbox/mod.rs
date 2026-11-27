@@ -32,13 +32,15 @@
 //! told there is more ([`Social::outbox_changed`]), when a session catches
 //! up after connecting, and again with backoff while a change fails.
 //!
-//! Notices settings and the profile are queued by the commands but sent
-//! by the engines of those features (the plan's rows 14 and 22): a pass
-//! leaves them queued and untried.
+//! The profile, a change of no place, goes home, its picture uploaded
+//! first ([`profile`]). Notices settings are queued by the commands but
+//! sent by the engine of that feature (the plan's row 22): a pass leaves
+//! them queued and untried.
 
 mod content;
 mod marks;
 mod outcome;
+mod profile;
 pub(crate) mod run;
 mod send;
 mod target;
@@ -157,6 +159,9 @@ impl Social {
         if unsent_here(&entry.change) {
             return Ok(Some(Outcome::NotSentHere));
         }
+        if let SocialChange::Profile(_) = entry.change {
+            return self.send_profile(sender, entry).await;
+        }
         let (place, target) = match self.place_of(sender, entry).await? {
             Ok(found) => found,
             Err(outcome) => return Ok(Some(outcome)),
@@ -164,7 +169,7 @@ impl Social {
         // Uploaded before the account is held: an upload can take long,
         // and signing out or in again need not wait for it.
         let change = match self
-            .upload_files(sender, entry.clone(), &place, &target)
+            .upload_files(sender, entry.clone(), Some(&place), Some(&target))
             .await?
         {
             Uploaded::Ready(change) => *change,
@@ -204,9 +209,10 @@ impl Social {
             }
             SocialChange::Read { message } => sender.read(&going, message).await,
             SocialChange::Follow { on, .. } => sender.follow(&going, *on).await,
-            SocialChange::ChannelNotices { .. }
-            | SocialChange::GroupNotices { .. }
-            | SocialChange::Profile(_) => Ok(Outcome::NotSentHere),
+            // Sent above, by `send_profile`, or not sent here at all.
+            SocialChange::Profile(_)
+            | SocialChange::ChannelNotices { .. }
+            | SocialChange::GroupNotices { .. } => Ok(Outcome::NotSentHere),
         };
         settled(sent).map(Some)
     }
@@ -366,12 +372,10 @@ enum Recorded {
 }
 
 /// Whether `change` is one of the features another engine sends (notices
-/// settings, the profile): it is left queued for it.
+/// settings): it is left queued for it.
 fn unsent_here(change: &SocialChange) -> bool {
     matches!(
         change,
-        SocialChange::ChannelNotices { .. }
-            | SocialChange::GroupNotices { .. }
-            | SocialChange::Profile(_)
+        SocialChange::ChannelNotices { .. } | SocialChange::GroupNotices { .. }
     )
 }
