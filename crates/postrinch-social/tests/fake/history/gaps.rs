@@ -169,3 +169,21 @@ async fn a_lost_cursor_of_a_development_build_is_begun_again_from_the_newest() {
     s.all_older().await;
     assert_eq!(s.kept(), s.there(0, 230));
 }
+
+#[tokio::test]
+async fn where_a_development_build_scrolled_to_is_not_gone_on_from() {
+    // Scrolling on from there, or the beginning found before, says nothing
+    // of a gap above.
+    for complete in [false, true] {
+        let s = Scroll::synced(160).await;
+        if complete {
+            s.all_older().await;
+        }
+        s.post(120);
+        s.change_cursors(|c| c.reach = None);
+        assert!(s.has_older().await, "complete: {complete}");
+        s.all_older().await;
+        assert_eq!(s.kept(), s.there(0, 280), "complete: {complete}");
+        assert!(!s.has_older().await);
+    }
+}

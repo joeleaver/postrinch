@@ -4,7 +4,7 @@
 //! received, the other provider what they sent, each with its own cursors.
 
 use postrinch_ofscp::ofscp_core::{Actor, Authority, DmId};
-use postrinch_store::{Mark, PlaceCursors, PlaceKind, SocialPlace, Store, StoreResult};
+use postrinch_store::{Mark, PlaceCursors, PlaceKind, PlaceSide, SocialPlace, Store, StoreResult};
 
 use crate::conversations::sent_provider;
 use crate::live::held_at;
@@ -51,13 +51,21 @@ impl Side {
     pub(super) fn is_as_asked(&self, cursors: &mut PlaceCursors) -> bool {
         let now = cursors.side(self.sent);
         let bottom = now.reach.as_ref().and_then(|r| r.bottom.as_ref());
-        *now.older == self.older && *now.complete == self.complete && bottom == self.bottom.as_ref()
+        *now.older == self.older
+            && is_complete(&now) == self.complete
+            && bottom == self.bottom.as_ref()
     }
 
     /// The time below which its messages may be missing.
     fn below(&self) -> i64 {
         self.bottom.as_ref().map_or(i64::MAX, |bottom| bottom.at)
     }
+}
+
+/// Whether the beginning of a side is here, and all from there on. A
+/// development build's store, with no run, may say so above a gap.
+fn is_complete(side: &PlaceSide<'_>) -> bool {
+    *side.complete && side.reach.is_some()
 }
 
 impl At {
@@ -88,7 +96,7 @@ impl At {
                 holder,
                 sent,
                 older: kept.older.take(),
-                complete: *kept.complete,
+                complete: is_complete(&kept),
                 bottom: kept.reach.take().and_then(|reach| reach.bottom),
             }
         };

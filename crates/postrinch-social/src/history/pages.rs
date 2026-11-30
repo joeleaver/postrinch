@@ -56,7 +56,7 @@ impl Social {
             at,
             side,
         };
-        if let Some(cursor) = &side.older {
+        if let (Some(cursor), Some(_)) = (&side.older, &side.bottom) {
             let request = PageRequest::after(cursor.clone(), Direction::Backward);
             match asking.fetch(&request).await {
                 Err(error) if is_bad_request(&error) => {
