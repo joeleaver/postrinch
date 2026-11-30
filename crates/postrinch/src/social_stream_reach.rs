@@ -1,16 +1,18 @@
 //! How far back each place of a stream goes, read from the engine on the
 //! loader's thread (docs/ofscp.md "Scrolling back").
 //!
-//! The engine reads when every message of a place was made to say it, so
-//! what it said is kept until the place's cursors for older pages change,
-//! which each page kept changes.
+//! The engine reads a place's message ids to say it, though what it says
+//! comes of the place's cursors alone. So what it said is kept until those
+//! that say it change, as they do with each page kept.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use postrinch_commands::SocialPlaceInfo;
 use postrinch_social::Social;
-use postrinch_store::{PlaceCursors, PlaceRef, SocialAccountState, social_account_key};
+use postrinch_store::{
+    Mark, PlaceCursors, PlaceRef, Reach as Run, SocialAccountState, social_account_key,
+};
 use tokio::runtime::Handle;
 
 use crate::social_stream_older::{Reach, holds};
@@ -19,30 +21,38 @@ use crate::social_ui::place_ref;
 /// What the engine said of each place, by account and place.
 pub type Known = Arc<Mutex<HashMap<(String, String), (Older, Option<i64>)>>>;
 
-/// Where a place's older pages start, which says whether what is kept of
-/// how far it goes back still holds.
+/// What a place's cursors say of how far back it goes, which says whether
+/// what is kept of it still holds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Older {
+    home: Side,
+    sent: Side,
+}
+
+/// The same of one of its providers.
+#[derive(Debug, Clone, PartialEq)]
+struct Side {
     older: Option<String>,
     complete: bool,
-    older_sent: Option<String>,
-    sent_complete: bool,
+    /// Where its run starts; the outer `None` when it has no run.
+    bottom: Option<Option<Mark>>,
 }
 
 impl Older {
     fn of(cursors: &PlaceCursors) -> Self {
+        let bottom = |run: &Option<Run>| run.as_ref().map(|r| r.bottom.clone());
         Self {
-            older: cursors.older.clone(),
-            complete: cursors.complete,
-            older_sent: cursors.older_sent.clone(),
-            sent_complete: cursors.sent_complete,
+            home: Side {
+                older: cursors.older.clone(),
+                complete: cursors.complete,
+                bottom: bottom(&cursors.reach),
+            },
+            sent: Side {
+                older: cursors.older_sent.clone(),
+                complete: cursors.sent_complete,
+                bottom: bottom(&cursors.reach_sent),
+            },
         }
-    }
-
-    /// Whether a page was ever kept of it: until then its messages may
-    /// come and go with no cursor to tell.
-    fn known(&self) -> bool {
-        self.older.is_some() || self.complete
     }
 }
 
@@ -121,12 +131,10 @@ impl Reaches {
                 return None;
             }
         };
-        if older.known() && below != Some(i64::MAX) {
-            self.known
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .insert(key, (older, below));
-        }
+        self.known
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key, (older, below));
         below
     }
 }

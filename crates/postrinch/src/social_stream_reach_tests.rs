@@ -25,50 +25,73 @@ fn read(w: &World, r: &Reaches, skip: &[PlaceRef]) -> Vec<(String, i64)> {
     found
 }
 
-fn set_cursors(w: &World, id: &str, older: Option<&str>, complete: bool) {
+/// The place's cursors, with a run down to `bottom`, if it has one.
+fn set_cursors(w: &World, id: &str, older: Option<&str>, complete: bool, bottom: Option<i64>) {
     let mut place = w.store.social_place(ADA, id).unwrap().unwrap();
     place.cursors.older = older.map(str::to_owned);
     place.cursors.complete = complete;
+    place.cursors.reach = bottom.map(|at| {
+        let mark = Some(Mark {
+            at,
+            id: format!("m{at}"),
+        });
+        Run {
+            top: mark.clone(),
+            bottom: mark,
+        }
+    });
     w.store.put_social_place(&place).unwrap();
 }
 
 #[test]
 fn each_place_says_how_far_back_it_goes() {
     let (w, rt) = (world(), runtime());
-    w.put("m1", "bob@far.example", 7);
     let r = reaches(&w, &rt);
-    set_cursors(&w, GENERAL, Some("c1"), false);
+    set_cursors(&w, GENERAL, Some("c1"), false, Some(7));
     let all = [(GENERAL.to_owned(), 7), (HELP.to_owned(), i64::MAX)];
     assert_eq!(read(&w, &r, &[]), all);
     assert_eq!(read(&w, &r, &[to(HELP).place]), all[..1]);
     // At its beginning a place asks for nothing, and the cursors say so.
-    set_cursors(&w, GENERAL, None, true);
+    set_cursors(&w, GENERAL, None, true, Some(7));
     assert_eq!(read(&w, &r, &[]), all[1..]);
 }
 
 #[test]
-fn what_is_known_holds_until_a_page_moves_the_cursor() {
+fn what_is_known_holds_until_the_cursors_say_otherwise() {
     let (w, rt) = (world(), runtime());
-    w.put("m2", "bob@far.example", 7);
-    set_cursors(&w, GENERAL, Some("c1"), false);
     let r = reaches(&w, &rt);
-    assert_eq!(read(&w, &r, &[])[0].1, 7);
-    // Read again only with a cursor that moved; a page moves both.
-    w.put("m1", "bob@far.example", 3);
-    assert_eq!(read(&w, &r, &[])[0].1, 7);
-    set_cursors(&w, GENERAL, Some("c0"), false);
-    assert_eq!(read(&w, &r, &[])[0].1, 3);
+    let below = || read(&w, &r, &[])[0].1;
+    // With no run, or one above a gap, nothing is known to be whole.
+    assert_eq!(below(), i64::MAX);
+    set_cursors(&w, GENERAL, Some("c1"), false, Some(7));
+    assert_eq!(below(), 7);
+    set_cursors(&w, GENERAL, Some("c0"), false, Some(3));
+    assert_eq!(below(), 3);
+    // A run begun again asks from a cursor it may have had before.
+    set_cursors(&w, GENERAL, Some("c0"), false, Some(9));
+    assert_eq!(below(), 9);
+    set_cursors(&w, GENERAL, Some("c0"), false, None);
+    assert_eq!(below(), i64::MAX);
 }
 
 #[test]
-fn a_place_with_no_page_kept_is_read_each_time() {
+fn what_is_known_is_not_read_again_for_a_newer_message() {
     let (w, rt) = (world(), runtime());
+    set_cursors(&w, GENERAL, Some("c1"), false, Some(7));
     let r = reaches(&w, &rt);
-    assert_eq!(read(&w, &r, &[])[0].1, i64::MAX);
-    w.put("m2", "bob@far.example", 7);
-    assert_eq!(read(&w, &r, &[])[0].1, 7);
-    w.put("m1", "bob@far.example", 3);
-    assert_eq!(read(&w, &r, &[])[0].1, 3);
+    read(&w, &r, &[]);
+    // What no reading of the store gives, to tell what is kept from it.
+    for (_, below) in r.known.lock().unwrap().values_mut() {
+        *below = Some(5);
+    }
+    let mut place = w.store.social_place(ADA, GENERAL).unwrap().unwrap();
+    place.cursors.live = Some("l2".into());
+    place.cursors.reach.as_mut().unwrap().top = Some(Mark {
+        at: 12,
+        id: "m12".into(),
+    });
+    w.store.put_social_place(&place).unwrap();
+    assert_eq!(read(&w, &r, &[])[0].1, 5);
 }
 
 #[test]
