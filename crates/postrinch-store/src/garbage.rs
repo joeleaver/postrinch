@@ -6,34 +6,37 @@
 //! for before it begins ([`Store::collect`]); and a file attached to mail
 //! still being written is held, in memory, until the mail is queued.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use crate::{Store, StoreResult, codec, messages};
 
-/// Files attached to mail being written, and by how many attachings.
+/// Files something being written holds, which nothing stored refers to
+/// yet. They are held until Postrinch closes: which of what is written with
+/// the same file took it, and whether it is still open, is not known.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Held(Arc<Mutex<HashMap<String, usize>>>);
+pub(crate) struct Held(Arc<Mutex<Holds>>);
+
+#[derive(Debug, Default)]
+struct Holds {
+    /// Attached to mail.
+    mail: HashSet<String>,
+    /// Picked for a social post or profile.
+    social: HashSet<String>,
+}
 
 impl Held {
-    fn files(&self) -> MutexGuard<'_, HashMap<String, usize>> {
+    fn holds(&self) -> MutexGuard<'_, Holds> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub(crate) fn hold(&self, hash: String) {
-        *self.files().entry(hash).or_default() += 1;
+    pub(crate) fn hold_for_mail(&self, hash: String) {
+        self.holds().mail.insert(hash);
     }
 
-    /// Mail that attaches it is queued, and refers to it from now.
-    pub(crate) fn release(&self, hash: &str) {
-        let mut files = self.files();
-        if let Some(times) = files.get_mut(hash) {
-            *times -= 1;
-            if *times == 0 {
-                files.remove(hash);
-            }
-        }
+    pub(crate) fn hold_for_social(&self, hash: String) {
+        self.holds().social.insert(hash);
     }
 }
 
@@ -46,21 +49,35 @@ impl Store {
     /// between storing a blob and what refers to it, and so is what mail
     /// being written attaches. Returns how many were deleted.
     pub fn collect_garbage(&self, grace: Duration) -> StoreResult<usize> {
-        Ok(self.collect(grace)?.0)
+        Ok(self.collect(Some(grace))?.0)
     }
 
-    /// [`Store::collect_garbage`], also returning whether a file nothing
-    /// refers to was kept for mail being written.
-    pub(crate) fn collect(&self, grace: Duration) -> StoreResult<(usize, bool)> {
+    /// [`Store::collect_garbage`] after a removal: of mail's files alone,
+    /// however new, but none something social being written may hold.
+    /// Also returns whether a file nothing refers to was kept for something
+    /// being written.
+    pub(crate) fn collect_unused(&self) -> StoreResult<(usize, bool)> {
+        self.collect(None)
+    }
+
+    /// After a removal, if there is no `grace`.
+    fn collect(&self, grace: Option<Duration>) -> StoreResult<(usize, bool)> {
         let _one = self.collect_lock.lock().unwrap_or_else(|e| e.into_inner());
         let (blobs, cache) = {
-            // No message is between its file and what refers to it.
+            // Nothing is between its file and what refers to it, or its hold.
             let _held = self.referring.write().unwrap_or_else(|e| e.into_inner());
             (self.blobs.collecting(), self.media_cache.collecting())
         };
-        // Before what is queued is read: what is released after this is
-        // still in here, and what was released before it is queued.
-        let held: HashSet<String> = self.held.files().keys().cloned().collect();
+        let held: HashSet<String> = {
+            let holds = self.held.holds();
+            let social = grace.is_none().then_some(&holds.social);
+            holds
+                .mail
+                .iter()
+                .chain(social.into_iter().flatten())
+                .cloned()
+                .collect()
+        };
         let mut referenced: HashSet<String> = self
             .db
             .scan_type_projected(messages::TYPE, &["raw_sha256"])?
@@ -74,10 +91,16 @@ impl Store {
         }
         referenced.extend(self.social_draft_blobs()?);
         referenced.extend(self.social_outbox_blobs()?);
-        let kept = blobs.retain(|h| referenced.contains(h) || held.contains(h), grace)?;
+        let kept = blobs.retain(
+            |h| referenced.contains(h) || held.contains(h),
+            grace.unwrap_or_default(),
+        )?;
+        let spared = held.iter().any(|h| !referenced.contains(h));
+        let Some(grace) = grace else {
+            return Ok((kept, spared));
+        };
         let cached: HashSet<String> = self.social_media_blobs()?.into_iter().collect();
         let uncached = cache.retain(|hash| cached.contains(hash), grace)?;
-        let spared = held.iter().any(|h| !referenced.contains(h));
         Ok((kept + uncached, spared))
     }
 }
@@ -100,7 +123,7 @@ mod tests {
             .put_account(&Account::new(me.clone(), Provider::Google))
             .unwrap();
         let blob = store.put_attachment(b"the rota").unwrap();
-        assert_eq!(store.collect(Duration::ZERO).unwrap(), (0, true));
+        assert_eq!(store.collect_unused().unwrap(), (0, true));
 
         let mut draft = Draft::new(me);
         draft.attachments = vec![DraftAttachment {
@@ -111,10 +134,23 @@ mod tests {
             origin: AttachmentOrigin::Person,
         }];
         let queued = store.queue_outgoing(&draft, OutgoingKind::Send).unwrap();
-        assert_eq!(store.collect(Duration::ZERO).unwrap(), (0, false));
+        assert_eq!(store.collect_unused().unwrap(), (0, false));
         assert!(store.attachment_bytes(&blob).unwrap().is_some());
 
+        // Another message may hold the same file.
         store.outgoing_done(queued).unwrap();
-        assert_eq!(store.collect(Duration::ZERO).unwrap(), (1, false));
+        assert_eq!(store.collect_unused().unwrap(), (0, true));
+        drop(store);
+        let store = Store::open(dir.path()).unwrap();
+        assert_eq!(store.collect_unused().unwrap(), (1, false));
+    }
+
+    #[test]
+    fn a_removal_leaves_what_is_picked_for_a_social_post() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let blob = store.put_social_kept_bytes(b"a picture").unwrap();
+        store.collect_unused().unwrap();
+        assert!(store.social_kept_bytes(&blob).unwrap().is_some());
     }
 }

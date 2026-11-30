@@ -100,6 +100,14 @@ impl GmailSync {
         account: &EmailAddress,
         progress: ProgressFn,
     ) -> SyncResult<SyncReport> {
+        self.bound_to(account)?.sync_bound(account, progress).await
+    }
+
+    async fn sync_bound(
+        &self,
+        account: &EmailAddress,
+        progress: ProgressFn,
+    ) -> SyncResult<SyncReport> {
         let started = outbox::now();
         let result = self.sync_from_cursor(account, &progress).await;
         if result.is_ok() {

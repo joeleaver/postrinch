@@ -119,11 +119,11 @@ fn gone(key: &str) -> StoreError {
 
 impl Store {
     pub(crate) fn here(&self) -> RwLockReadGuard<'_, Here> {
-        self.gate.read().unwrap_or_else(|e| e.into_inner())
+        self.here.read().unwrap_or_else(|e| e.into_inner())
     }
 
     pub(crate) fn here_mut(&self) -> RwLockWriteGuard<'_, Here> {
-        self.gate.write().unwrap_or_else(|e| e.into_inner())
+        self.here.write().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Refuses a write for an account that is not here, or (through a
@@ -144,7 +144,10 @@ impl Store {
     /// again after a removal it has another name.
     pub fn name_as_added(&self, account: &EmailAddress) -> String {
         let key = account.key();
-        let number = self.here().present.get(&key).copied().unwrap_or(0);
+        let number = match &self.bound {
+            Some((bound, number)) if *bound == key => *number,
+            _ => self.here().present.get(&key).copied().unwrap_or(0),
+        };
         format!("{key}{SEP}{number}")
     }
 
@@ -154,6 +157,11 @@ impl Store {
     /// added again since, and it finds no account.
     pub fn bound_to(&self, account: &EmailAddress) -> StoreResult<Store> {
         let key = account.key();
+        if self.bound.as_ref().is_some_and(|(bound, _)| *bound == key) {
+            // As it was when it was bound, which may not be as it is now.
+            self.may_write(&self.here(), Some(&key))?;
+            return Ok(self.clone());
+        }
         let number = self.here().present.get(&key).copied();
         let number = number.ok_or_else(|| StoreError::UnknownAccount(account.clone()))?;
         Ok(Store {

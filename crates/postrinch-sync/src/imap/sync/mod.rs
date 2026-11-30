@@ -199,6 +199,14 @@ impl ImapSync {
         account: &EmailAddress,
         progress: ProgressFn,
     ) -> SyncResult<SyncReport> {
+        self.bound_to(account)?.sync_bound(account, progress).await
+    }
+
+    async fn sync_bound(
+        &self,
+        account: &EmailAddress,
+        progress: ProgressFn,
+    ) -> SyncResult<SyncReport> {
         let started = places::now();
         let result = self
             .over(account, Lane::Sync, async |conn| {

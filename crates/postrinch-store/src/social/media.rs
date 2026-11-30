@@ -68,7 +68,10 @@ impl Store {
     /// [`DraftMedia::Kept`](super::DraftMedia::Kept). Kept while a draft or
     /// a queued change refers to them (see [`Store::collect_garbage`]).
     pub fn put_social_kept_bytes(&self, bytes: &[u8]) -> StoreResult<String> {
-        Ok(self.blobs.put(bytes)?)
+        let _referring = self.referring.read().unwrap_or_else(|e| e.into_inner());
+        let hash = self.blobs.put(bytes)?;
+        self.held.hold_for_social(hash.clone());
+        Ok(hash)
     }
 
     /// The picked or pasted bytes kept under `blob`, if they are still

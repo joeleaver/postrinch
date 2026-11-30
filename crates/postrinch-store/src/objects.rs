@@ -189,8 +189,8 @@ impl Store {
         may: impl Fn(&Here) -> bool,
     ) -> StoreResult<bool> {
         let erased = conflicts_again(|| {
-            let here = self.here_mut();
-            if !may(&here) {
+            let _gate = self.gate.write().unwrap_or_else(|e| e.into_inner());
+            if !may(&self.here()) {
                 return Ok(false);
             }
             match self.db.delete(type_name, id) {
@@ -213,8 +213,8 @@ impl Store {
         mut write: impl FnMut() -> EngineResult<T>,
     ) -> StoreResult<T> {
         let value = conflicts_again(|| {
-            let here = self.here();
-            self.may_write(&here, owner)?;
+            let _gate = self.gate.read().unwrap_or_else(|e| e.into_inner());
+            self.may_write(&self.here(), owner)?;
             Ok(write()?)
         })?;
         self.count_write();

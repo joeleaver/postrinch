@@ -220,11 +220,14 @@ impl Store {
     pub(crate) fn forget_outbox(&self, account_key: &str) -> StoreResult<()> {
         let _order = self.outbox_lock.lock().unwrap_or_else(|e| e.into_inner());
         self.erase_owned(TYPE, "key", account_key)?;
-        self.with_outbox(|o| {
-            for entry in o.of_account(account_key) {
-                o.remove(entry.id);
-            }
-        })
+        self.with_outbox(|o| o.retain(|entry| entry.account.key() != account_key))
+    }
+
+    /// Forget the entries in memory of the accounts `gone` takes, whose
+    /// stored ones are deleted.
+    pub(crate) fn forget_outbox_if(&self, gone: impl Fn(&str) -> bool) -> StoreResult<()> {
+        let _order = self.outbox_lock.lock().unwrap_or_else(|e| e.into_inner());
+        self.with_outbox(|o| o.retain(|entry| !gone(&entry.account.key())))
     }
 
     fn outbox_all(&self) -> StoreResult<Vec<OutboxEntry>> {

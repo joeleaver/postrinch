@@ -26,6 +26,7 @@ mod imap_attempts;
 mod imap_state;
 mod keys;
 mod labels;
+mod leftovers;
 mod mailboxes;
 mod messages;
 mod objects;
@@ -35,6 +36,7 @@ mod outgoing;
 mod outgoing_put_off;
 mod people;
 mod removal;
+mod removal_record;
 mod rules;
 mod search_terms;
 mod sent_filing;
@@ -111,10 +113,15 @@ pub struct Store {
     /// How many messages each account has not downloaded, and when that
     /// was counted (see backfill.rs).
     undownloaded: Arc<Mutex<Option<KeptCounts>>>,
-    /// Which accounts are here (gate.rs): read during every write.
-    gate: Arc<RwLock<gate::Here>>,
+    /// Which accounts are here (gate.rs): held only to look or change it,
+    /// so it can be asked any time. Taken last.
+    here: Arc<RwLock<gate::Here>>,
+    /// Read during every write; written while an account's removal begins
+    /// and each time a removal deletes something, when no write may be
+    /// under way. Taken before `here`.
+    gate: Arc<RwLock<()>>,
     /// The account this store writes for, if it is bound to one
-    /// ([`Store::bound_to`]): its key and its number in `gate`.
+    /// ([`Store::bound_to`]): its key and its number in `here`.
     bound: Option<(String, u64)>,
     /// Read while something is stored that refers to a file, a person or
     /// an account by what was read before; written to wait until none is

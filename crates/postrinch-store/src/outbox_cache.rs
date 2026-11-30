@@ -61,6 +61,18 @@ impl OutboxCache {
         }
     }
 
+    pub(crate) fn retain(&mut self, keep: impl Fn(&OutboxEntry) -> bool) {
+        let going: Vec<u64> = self
+            .entries
+            .values()
+            .filter(|e| !keep(e))
+            .map(|e| e.id)
+            .collect();
+        for id in going {
+            self.remove(id);
+        }
+    }
+
     pub(crate) fn update(&mut self, id: u64, change: impl FnOnce(&mut OutboxEntry)) {
         if let Some(entry) = self.entries.get_mut(&id) {
             change(entry);

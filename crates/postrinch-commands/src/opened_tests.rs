@@ -93,8 +93,10 @@ fn copies_earlier_versions_made_go() {
         "18f3ab.html",
         "postrinch-a-b.html",
     ] {
-        fs::write(temp.join(name), b"x").unwrap();
+        let page = b"<!doctype html><html><head><meta charset=\"utf-8\"><title>T</title>";
+        fs::write(temp.join(name), page).unwrap();
     }
+    fs::write(temp.join("postrinch-notes.html"), b"<h1>Mine</h1>").unwrap();
     let kept = w.opened.keep(&w.me, &id("m1"), "a.pdf", b"x").unwrap();
 
     assert_eq!(w.opened.sweep_old(&temp).unwrap(), 0);
@@ -111,7 +113,8 @@ fn copies_earlier_versions_made_go() {
             "18f3ab.html",
             "postrinch-18f3ab.png",
             "postrinch-18f3ad.html",
-            "postrinch-a-b.html"
+            "postrinch-a-b.html",
+            "postrinch-notes.html"
         ],
         "only what Postrinch made"
     );
@@ -165,4 +168,17 @@ fn a_copy_a_program_has_open_goes_once_it_is_closed() {
 fn a_message_id_makes_a_plain_folder() {
     assert_eq!(folder_for(&id("../18f3:ab")), "18f3ab");
     assert_eq!(folder_for(&id("..")), "message");
+}
+
+#[test]
+fn copies_still_there_when_the_account_is_added_again_go() {
+    let w = world();
+    let old = w.opened.keep(&w.me, &id("m1"), "a.pdf", b"old").unwrap();
+    w.store.remove_account(&w.me).unwrap();
+    w.store
+        .put_account(&Account::new(w.me.clone(), Provider::Google))
+        .unwrap();
+    let new = w.opened.keep(&w.me, &id("m1"), "a.pdf", b"new").unwrap();
+    assert_eq!(w.opened.sweep().unwrap(), 0);
+    assert!(!old.exists() && new.exists());
 }

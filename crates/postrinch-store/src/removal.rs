@@ -16,46 +16,20 @@
 //! message holds. Views are the person's: they lose the account, and one
 //! that was of no other account goes.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::time::Duration;
 
 use postrinch_model::{EmailAddress, MessageHeaders, SavedView};
 use rhypedb_engine::EngineError;
 
 use crate::codec::{Fields, FieldsBuilder};
-use crate::gate::{self, Here, OWNED};
+use crate::gate::{self, OWNED};
 use crate::messages::{CONTENT, THREAD, TYPE as MESSAGE};
 use crate::people::TYPE as PERSON;
+use crate::removal_record::{COLLECT, ERASING, SHED, TO_TIDY, added_of, record_of};
 use crate::{Store, StoreError, StoreResult};
 
 const ACCOUNT: &str = "Account";
-const INFO: &str = "StoreInfo";
-/// A removal's record is named this and then the account's key.
-const REMOVAL: &str = "removal\u{1f}";
-/// `version` of a removal's record: its data is being deleted.
-const ERASING: u32 = 1;
-/// `version` of a removal's record: the store has nothing left of it, and
-/// what the window keeps for it is to be cleared.
-const TO_TIDY: u32 = 2;
-/// Set when a removal left files in the blob store that a message being
-/// written may still hold: they are collected at the next start.
-const COLLECT: &str = "collect";
-/// Set when data was deleted that the database's files still hold: they
-/// are written anew without it, at the next start if not at once.
-const SHED: &str = "shed";
-/// Where clearing up after removals by versions that kept no record has
-/// got to, which left much behind.
-const LEFTOVERS: &str = "leftovers";
-/// `version` of [`LEFTOVERS`]: the store is clear, the window's part is
-/// left.
-const LEFTOVERS_TO_TIDY: u32 = 1;
-/// `version` of [`LEFTOVERS`]: nothing is left to clear.
-const LEFTOVERS_CLEARED: u32 = 2;
-
-fn record_of(key: &str) -> String {
-    format!("{REMOVAL}{key}")
-}
-
 impl Store {
     /// Remove an account with everything the store keeps for it, as this
     /// module says. Returns how many files went from the blob store.
@@ -78,7 +52,10 @@ impl Store {
             return Err(StoreError::UnknownAccount(address.clone()));
         }
         self.put_info(&record_of(&key), ERASING)?;
-        self.here_mut().removal_begun(&key);
+        {
+            let _gate = self.gate.write().unwrap_or_else(|e| e.into_inner());
+            self.here_mut().removal_begun(&key);
+        }
         // A message being stored refers to people and a raw file made just
         // before it: wait for those under way, so none of that comes after
         // what nothing refers to is looked for.
@@ -107,8 +84,9 @@ impl Store {
             self.erase(&key)?;
             finished += 1;
         }
+        // What a removal meanwhile asks for is not taken for done here.
+        let _erase = self.erase_lock.lock().unwrap_or_else(|e| e.into_inner());
         if self.info(COLLECT)?.is_some() {
-            let _erase = self.erase_lock.lock().unwrap_or_else(|e| e.into_inner());
             self.collect_after_removal()?;
         }
         self.shed()?;
@@ -119,6 +97,13 @@ impl Store {
     /// cleared, by [`EmailAddress::key`].
     pub fn removed_accounts(&self) -> StoreResult<Vec<String>> {
         self.removals(TO_TIDY)
+    }
+
+    /// A number for the account as it was added this time: removed and
+    /// added again, it has another.
+    pub fn added_mark(&self, address: &EmailAddress) -> StoreResult<u32> {
+        // One added by a version that kept none has 0.
+        Ok(self.info(&added_of(&address.key()))?.unwrap_or(0))
     }
 
     /// What was kept outside the store for a removed account is cleared:
@@ -134,48 +119,6 @@ impl Store {
             }
             _ => Ok(()),
         }
-    }
-
-    /// Delete what removals by earlier versions left in the store: what
-    /// belongs to an account that is not here, people no mail refers to,
-    /// views' accounts that are not here, and files nothing refers to. Once
-    /// per store. Returns whether the window's own part is still to be
-    /// done ([`Store::leftovers_tidied`]).
-    pub fn clear_leftovers(&self) -> StoreResult<bool> {
-        let _erase = self.erase_lock.lock().unwrap_or_else(|e| e.into_inner());
-        match self.info(LEFTOVERS)? {
-            Some(LEFTOVERS_TO_TIDY) => return Ok(true),
-            Some(_) => return Ok(false),
-            None => {}
-        }
-        let absent = |here: &Here, key: &str| !here.has(key) && !here.erasing(key);
-        for (type_name, field) in OWNED {
-            for (id, owner) in self.owned(type_name, field, |_| true)? {
-                if absent(&self.here(), &owner) {
-                    // Asked again as it goes: an account added meanwhile
-                    // takes over what it finds.
-                    self.erase_object(type_name, id, |here| absent(here, &owner))?;
-                }
-            }
-        }
-        self.forget_in_views(|a| !self.is_here(a))?;
-        self.remove_unused_people()?;
-        self.collect_after_removal()?;
-        self.put_info(SHED, 1)?;
-        self.put_info(LEFTOVERS, LEFTOVERS_TO_TIDY)?;
-        self.shed()?;
-        Ok(true)
-    }
-
-    /// The window has cleared what earlier versions' removals left outside
-    /// the store.
-    pub fn leftovers_tidied(&self) -> StoreResult<()> {
-        self.put_info(LEFTOVERS, LEFTOVERS_CLEARED)
-    }
-
-    /// A store just made: no earlier version has removed anything from it.
-    pub(crate) fn has_no_leftovers(&self) -> StoreResult<()> {
-        self.put_info(LEFTOVERS, LEFTOVERS_CLEARED)
     }
 
     /// Read which accounts are here, as the store opens.
@@ -201,6 +144,11 @@ impl Store {
     }
 
     fn erase(&self, key: &str) -> StoreResult<usize> {
+        // Before the lock, which is held long by one at work: adding any
+        // account comes here.
+        if !self.here().erasing(key) {
+            return Ok(0);
+        }
         let _erase = self.erase_lock.lock().unwrap_or_else(|e| e.into_inner());
         if !self.here().erasing(key) {
             return Ok(0);
@@ -211,14 +159,14 @@ impl Store {
         self.forget_names(key)?;
         self.forget_outbox(key)?;
         self.forget_in_views(|a| a.key() == key)?;
-        // Threads one at a time, each with its messages: in one write with
-        // the account they would hold every other writer up.
+        // Threads one at a time, each with its messages, then the rest: in
+        // one write with the account they would hold every other writer up.
         self.erase_owned(THREAD, "key", key)?;
-        // The account, with whatever else is related to it.
-        self.erase_owned(ACCOUNT, "key", key)?;
         for (type_name, field) in OWNED {
             self.erase_owned(type_name, field, key)?;
         }
+        self.erase_owned(ACCOUNT, "key", key)?;
+        self.remove_info(&added_of(key))?;
         self.remove_unused_people()?;
         let files = self.collect_after_removal()?;
         self.forget_counts(key);
@@ -309,7 +257,7 @@ impl Store {
 
     /// Write the database's files anew without what removals deleted, which
     /// they hold until then, if that has not been done since.
-    fn shed(&self) -> StoreResult<()> {
+    pub(crate) fn shed(&self) -> StoreResult<()> {
         if self.info(SHED)?.is_none() {
             return Ok(());
         }
@@ -329,13 +277,15 @@ impl Store {
     ) -> StoreResult<()> {
         for (id, _) in self.owned(type_name, field, |owner| owner == key)? {
             self.erase_object(type_name, id, |_| true)?;
+            // Let the writers that waited for it go first.
+            std::thread::sleep(Duration::from_millis(1));
         }
         Ok(())
     }
 
     /// Take accounts out of the views that name them; a view left with none
     /// goes, as a view of no account is one of every account.
-    fn forget_in_views(&self, gone: impl Fn(&EmailAddress) -> bool) -> StoreResult<()> {
+    pub(crate) fn forget_in_views(&self, gone: impl Fn(&EmailAddress) -> bool) -> StoreResult<()> {
         // No view is saved or removed between being read and written.
         let _held = self.referring.write().unwrap_or_else(|e| e.into_inner());
         for mut view in self.views()? {
@@ -364,7 +314,7 @@ impl Store {
     }
 
     /// Delete the people no mail is from or to.
-    fn remove_unused_people(&self) -> StoreResult<()> {
+    pub(crate) fn remove_unused_people(&self) -> StoreResult<()> {
         let mut unused = Vec::new();
         for object in self.db.scan_type_projected(PERSON, &["address"])? {
             let id = Fields::new(PERSON, object).id();
@@ -390,8 +340,8 @@ impl Store {
 
     /// Delete the files nothing refers to, but those a message being
     /// written may hold, which are noted for the next start.
-    fn collect_after_removal(&self) -> StoreResult<usize> {
-        let (files, held) = self.collect(Duration::ZERO)?;
+    pub(crate) fn collect_after_removal(&self) -> StoreResult<usize> {
+        let (files, held) = self.collect_unused()?;
         if held {
             self.put_info(COLLECT, 1)?;
         } else {
@@ -402,7 +352,7 @@ impl Store {
 
     /// The ids of a type's objects whose account `wanted` takes, with that
     /// account's key.
-    fn owned(
+    pub(crate) fn owned(
         &self,
         type_name: &'static str,
         field: &str,
@@ -418,53 +368,6 @@ impl Store {
             }
         }
         Ok(found)
-    }
-
-    /// The accounts whose removal's record says `stage`.
-    fn removals(&self, stage: u32) -> StoreResult<Vec<String>> {
-        let mut found = BTreeMap::new();
-        for object in self.db.scan_type_projected(INFO, &["key", "version"])? {
-            let info = Fields::new(INFO, object);
-            if let Some(key) = info.str("key")?.strip_prefix(REMOVAL)
-                && info.u32("version")? == stage
-            {
-                found.insert(info.id(), key.to_owned());
-            }
-        }
-        Ok(found.into_values().collect())
-    }
-
-    /// The ids and versions of the StoreInfo objects named `key`: looked
-    /// for among them all, as a key that another starts with can be missed
-    /// after a reopen (rhypedb#27), and one address often starts another.
-    fn infos(&self, key: &str) -> StoreResult<Vec<(u64, u32)>> {
-        let mut found = Vec::new();
-        for object in self.db.scan_type_projected(INFO, &["key", "version"])? {
-            let info = Fields::new(INFO, object);
-            if info.str("key")? == key {
-                found.push((info.id(), info.u32("version")?));
-            }
-        }
-        Ok(found)
-    }
-
-    fn info(&self, key: &str) -> StoreResult<Option<u32>> {
-        Ok(self.infos(key)?.first().map(|(_, version)| *version))
-    }
-
-    fn put_info(&self, key: &str, version: u32) -> StoreResult<()> {
-        let fields = FieldsBuilder::new().str("key", key).u32("version", version);
-        match self.infos(key)?.first() {
-            Some((id, _)) => self.db_update(INFO, *id, fields.build()),
-            None => self.db_create(INFO, fields.build()).map(drop),
-        }
-    }
-
-    fn remove_info(&self, key: &str) -> StoreResult<()> {
-        for (id, _) in self.infos(key)? {
-            self.erase_object(INFO, id, |_| true)?;
-        }
-        Ok(())
     }
 }
 

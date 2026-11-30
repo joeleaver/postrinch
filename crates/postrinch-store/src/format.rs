@@ -85,6 +85,7 @@ pub(crate) fn open(root: &Path) -> StoreResult<Store> {
         writes: Arc::default(),
         stats: Arc::default(),
         undownloaded: Arc::default(),
+        here: Arc::default(),
         gate: Arc::default(),
         bound: None,
         referring: Arc::default(),

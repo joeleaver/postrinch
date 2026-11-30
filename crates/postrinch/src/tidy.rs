@@ -130,9 +130,14 @@ fn tidy_settings(store: &Store, state: State, leftovers: bool, files: bool) -> S
     if removed.is_empty() && !leftovers {
         return Ok(());
     }
-    let here = store.accounts()?.iter().map(|a| a.address.key()).collect();
+    let here: HashSet<String> = store.accounts()?.iter().map(|a| a.address.key()).collect();
     let gone = Gone {
-        removed: removed.clone(),
+        // One added again since has what it has from then.
+        removed: removed
+            .iter()
+            .filter(|r| !here.contains(*r))
+            .cloned()
+            .collect(),
         only: leftovers.then_some(here),
         people: store.known_people()?,
     };

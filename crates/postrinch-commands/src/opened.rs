@@ -11,7 +11,7 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -73,22 +73,25 @@ impl Opened {
         bytes: &[u8],
     ) -> io::Result<PathBuf> {
         let _copies = COPIES.lock().unwrap_or_else(|e| e.into_inner());
-        if self
-            .store
-            .account(account)
-            .map_err(io::Error::other)?
-            .is_none()
-        {
+        let here = self.store.account(account).map_err(io::Error::other)?;
+        if here.is_none() {
             return Err(io::Error::other(format!("{account} is not here any more")));
         }
         let dir = self
             .folder
-            .join(account_folder(&account.key()))
+            .join(self.account_folder(account)?)
             .join(folder_for(message));
         fs::create_dir_all(&dir)?;
         let path = dir.join(file_name(name));
         write_read_only(&path, bytes)?;
         Ok(path)
+    }
+
+    /// The folder of an account's copies: another one once it is removed
+    /// and added again, so what was in use at the removal still goes.
+    fn account_folder(&self, account: &EmailAddress) -> io::Result<String> {
+        let mark = self.store.added_mark(account).map_err(io::Error::other)?;
+        Ok(format!("a-{}-{mark:08x}", name_for(&account.key())))
     }
 
     /// Delete the copies of accounts that are not here. Returns how many
@@ -100,8 +103,8 @@ impl Opened {
             .accounts()
             .map_err(io::Error::other)?
             .iter()
-            .map(|a| account_folder(&a.address.key()))
-            .collect();
+            .map(|a| self.account_folder(&a.address))
+            .collect::<io::Result<_>>()?;
         let mut left = 0;
         for entry in entries(&self.folder)? {
             if !here.contains(&*entry.file_name().to_string_lossy()) {
@@ -132,7 +135,7 @@ impl Opened {
                 .and_then(|n| n.strip_prefix("postrinch-"))
                 .and_then(|n| n.strip_suffix(".html"))
                 .is_some_and(is_old_name);
-            if !old || !entry.file_type()?.is_file() {
+            if !old || !entry.file_type()?.is_file() || !is_old_page(&entry.path()) {
                 continue;
             }
             match fs::remove_file(entry.path()) {
@@ -208,11 +211,6 @@ fn write_read_only(path: &Path, bytes: &[u8]) -> io::Result<()> {
     fs::set_permissions(path, permissions)
 }
 
-/// The folder of an account's copies.
-fn account_folder(key: &str) -> String {
-    format!("a-{}", name_for(key))
-}
-
 /// A name that stands for `text`, without saying it.
 fn name_for(text: &str) -> String {
     let hash = Sha256::digest(text.as_bytes());
@@ -232,6 +230,15 @@ fn folder_for(message: &ProviderMessageId) -> String {
     } else {
         name
     }
+}
+
+/// Whether the file begins as every page those versions made did.
+fn is_old_page(path: &Path) -> bool {
+    const BEGINS: &[u8] = b"<!doctype html><html><head><meta charset=\"utf-8\"><title>";
+    let mut begins = [0; BEGINS.len()];
+    fs::File::open(path)
+        .and_then(|mut f| f.read_exact(&mut begins))
+        .is_ok_and(|()| begins == BEGINS)
 }
 
 fn is_old_name(name: &str) -> bool {

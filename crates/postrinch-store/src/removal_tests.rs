@@ -1,5 +1,6 @@
 //! What a removal deletes and what it keeps. removal_race_tests.rs has the
-//! ones that stop half way or meet other writers.
+//! ones that stop half way or meet other writers, leftovers_tests.rs what
+//! earlier versions' left.
 
 use postrinch_model::{
     Account, Answer, AttachmentOrigin, CalendarEvent, CalendarInfo, Day, Draft, DraftAttachment,
@@ -8,9 +9,14 @@ use postrinch_model::{
     ProviderMessageId, ProviderThreadId, SavedView, SystemLabel, Timestamp,
 };
 
+use std::collections::BTreeMap;
+
 use super::*;
 use crate::OutgoingKind;
+use crate::removal_record::INFO;
 
+#[path = "leftovers_tests.rs"]
+mod leftovers;
 #[path = "removal_race_tests.rs"]
 mod races;
 
@@ -170,9 +176,8 @@ fn fill(store: &Store, account: &EmailAddress) {
     store
         .change_messages(account, std::slice::from_ref(&m.id), &change)
         .unwrap();
-    let blob = store
-        .put_attachment(format!("{MARK} file").as_bytes())
-        .unwrap();
+    // Attached before Postrinch last started, so not held.
+    let blob = store.blobs.put(format!("{MARK} file").as_bytes()).unwrap();
     for (kind, blob) in [
         (OutgoingKind::Send, Some(blob)),
         (OutgoingKind::Keep, None),
@@ -431,44 +436,4 @@ fn an_account_whose_address_starts_anothers_is_removed_after_a_reopen() {
         store.removal_tidied(gone).unwrap();
         assert!(store.removed_accounts().unwrap().is_empty());
     }
-}
-
-/// As a version that deleted only the account, its calendars and proposed
-/// answers left it.
-#[test]
-fn what_earlier_versions_left_is_cleared_once() {
-    let (dir, store) = store_with(&["me@example.org", "other@example.org"]);
-    let (me, other) = (address("me@example.org"), address("other@example.org"));
-    fill(&store, &other);
-    let before = counts(&store);
-    fill(&store, &me);
-    store.put_view(&view("mine", &[&me])).unwrap();
-    for (type_name, field) in [(ACCOUNT, "key"), ("ProposedAnswer", "key")] {
-        for (id, _) in store.owned(type_name, field, |o| o == me.key()).unwrap() {
-            store.db.delete(type_name, id).unwrap();
-        }
-    }
-    store.remove_info(LEFTOVERS).unwrap();
-    drop(store);
-    let store = Store::open(dir.path()).unwrap();
-    assert!(!store.outgoing_for(&me).unwrap().is_empty(), "left behind");
-
-    assert!(store.clear_leftovers().unwrap());
-    let mut expected = before;
-    expected.insert("Label".into(), 1);
-    expected.insert(ACCOUNT.into(), 1);
-    assert_eq!(counts(&store), expected);
-    assert!(
-        store.clear_leftovers().unwrap(),
-        "the window's part is left"
-    );
-    store.leftovers_tidied().unwrap();
-    assert!(!store.clear_leftovers().unwrap());
-    assert_eq!(store.outbox(&other).unwrap().len(), 1);
-}
-
-#[test]
-fn a_new_store_has_no_leftovers() {
-    let (_dir, store) = store_with(&[]);
-    assert!(!store.clear_leftovers().unwrap());
 }

@@ -132,6 +132,8 @@ fn a_pass_of_the_account_as_it_was_writes_nothing_for_it_added_again() {
     );
     assert!(store.message(&me, &id("late")).unwrap().is_none());
     assert_ne!(store.name_as_added(&me), name);
+    assert_eq!(pass.name_as_added(&me), name);
+    assert!(pass.bound_to(&me).is_err());
     let m = message(&me, "new", "new@example.net", None);
     store.bound_to(&me).unwrap().put_message(&m, None).unwrap();
 }
@@ -184,4 +186,16 @@ fn writers_racing_a_removal_leave_nothing() {
     }
     erased(&store, dir.path());
     assert_eq!(store.collect_garbage(Duration::ZERO).unwrap(), 0);
+}
+
+/// A removal holds the gate while it deletes something; the window's
+/// thread asks for the accounts meanwhile.
+#[test]
+fn the_accounts_are_read_while_a_removal_deletes() {
+    let (_dir, store) = store_with(&["me@example.org"]);
+    let _deleting = store.gate.write().unwrap();
+    let (done, answer) = std::sync::mpsc::channel();
+    let other = store.clone();
+    std::thread::spawn(move || done.send(other.accounts().unwrap().len()));
+    assert_eq!(answer.recv_timeout(Duration::from_secs(20)), Ok(1));
 }

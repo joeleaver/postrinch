@@ -83,14 +83,14 @@ pub struct Outgoing {
 impl Store {
     /// Keep the bytes of a file attached to a draft, returning their
     /// SHA-256 for its [`postrinch_model::DraftAttachment`]. Stored once
-    /// however many drafts attach them; kept until the draft is queued, and
+    /// however many drafts attach them; kept until Postrinch closes, and
     /// then while queued mail refers to them (see
     /// [`Store::collect_garbage`]).
     pub fn put_attachment(&self, bytes: &[u8]) -> StoreResult<String> {
         // Held while no collection can begin between the two.
         let _referring = self.referring.read().unwrap_or_else(|e| e.into_inner());
         let hash = self.blobs.put(bytes)?;
-        self.held.hold(hash.clone());
+        self.held.hold_for_mail(hash.clone());
         Ok(hash)
     }
 
@@ -114,9 +114,6 @@ impl Store {
             .u32("attempts", 0)
             .bool("refused", false);
         let id = self.upsert(TYPE, "key", &key, fields.clone().build(), fields.build())?;
-        for attachment in &draft.attachments {
-            self.held.release(&attachment.blob);
-        }
         Ok(id)
     }
 
