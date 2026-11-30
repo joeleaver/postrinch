@@ -38,6 +38,9 @@ pub fn social_profile_dialog(state: State) -> NodeHandle {
             onclose: move || ui.close(),
             title: "",
             size: "md",
+            // The mockup's profile dialog is wider than the others: see
+            // `.profile-modal` below (the class is on the modal's root).
+            class: "profile-modal",
             div { class: "dialog social-profile",
                 onfiledragenter: move || ui.over.set(true),
                 onfiledragleave: move || ui.over.set(false),
@@ -58,15 +61,20 @@ pub fn social_profile_dialog(state: State) -> NodeHandle {
                     div {
                         class: {|| if ui.over.get() { "profile-crop profile-over" } else { "profile-crop" }},
                         onmousedown: move || start_drag(ui),
-                        if let Some(picture) = ui.picture.get() {
+                        // Keyed `for`s, not `if let`, so a new picture
+                        // replaces the one shown (rinch#2105).
+                        for picture in ui.picture.get() {
                             img {
+                                key: picture.id,
                                 class: "profile-pic",
                                 src: {picture.shown.clone()},
                                 style: {|| ui.crop.get().map(|c| c.style()).unwrap_or_default()},
                             }
-                        } else if let Some(url) = current() {
-                            img { class: "profile-pic profile-whole", src: {url.clone()} }
-                        } else {
+                        }
+                        for url in ui.picture.get().is_none().then(current).flatten() {
+                            img { key: url.clone(), class: "profile-pic profile-whole", src: {url.clone()} }
+                        }
+                        if ui.picture.get().is_none() && current().is_none() {
                             div { class: "profile-empty",
                                 {|| if ui.reading.get() { "Reading…" } else { "No picture" }}
                             }
@@ -104,7 +112,7 @@ pub fn social_profile_dialog(state: State) -> NodeHandle {
                             onchange: move |v: f64| ui.zoom_to(v),
                         }
                     }
-                    span { class: "settings-hint", "Zoom · drag to place" }
+                    span { class: "settings-hint profile-zoom-hint", "Zoom · drag to place" }
                     span { class: "add-spacer" }
                     Button { variant: "default", size: "sm", onclick: move || choose(ui), "Choose picture…" }
                 }
@@ -178,6 +186,7 @@ fn paste(ui: ProfileUi) {
 }
 
 pub const CSS: &str = r#"
+.profile-modal .rinch-modal { width: 520px; max-width: calc(100% - 32px); }
 .social-profile { gap: 10px; }
 .profile-top { display: flex; gap: 18px; align-items: flex-start; }
 .profile-crop { width: 128px; height: 128px; position: relative; border-radius: 10px; overflow: hidden; flex-shrink: 0; background: var(--panel); cursor: grab; }
@@ -188,5 +197,6 @@ pub const CSS: &str = r#"
 .profile-ring { position: absolute; inset: 8px; border-radius: 50%; box-shadow: 0 0 0 40px rgba(0,0,0,.45); border: 2px solid #fff; pointer-events: none; }
 .profile-fields { flex: 1; display: flex; flex-direction: column; gap: 10px; }
 .profile-zoom { display: flex; gap: 8px; align-items: center; }
-.profile-slider { width: 150px; }
+.profile-slider { width: 150px; flex-shrink: 0; }
+.profile-zoom-hint { margin: 0; white-space: nowrap; }
 "#;

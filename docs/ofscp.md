@@ -450,7 +450,10 @@ CI. Rows marked *spec* depend on the spec changes above, all merged on 2026-11-2
 - **Store and commands:** like the mail tests, including the guard that keeps messages small,
   cascades, and drafts surviving a restart.
 - **Window:** social accounts in the demo seed, and rinch visual tests for the rail, streams,
-  the editor and media.
+  the editor and media. To try the window by hand, `cargo run -p postrinch-ofscp-fake
+  --example serve -- <dir>` runs a fake provider with Ada and a group, writes its certificate
+  to `<dir>/root.pem` and prints Ada's actor; a window started with `SSL_CERT_FILE` naming the
+  system's roots plus that certificate adds Ada as any account is added.
 - **Interop:** `#[ignore]`d tests run by a CI job, like the GreenMail job, against Forumall (two
   instances, for federation), and against re-ofscp once it serves the protocol.
 

@@ -5,6 +5,7 @@
 //! window part is `ui/social_profile`, the cropping `social_crop`.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use ::image::RgbaImage;
 use ::image::imageops::FilterType;
@@ -16,9 +17,15 @@ use crate::social_accounts::SocialAccountRow;
 use crate::social_crop::{self, Crop, FRAME, MAX_ZOOM};
 use crate::state::State;
 
+/// The next picture's id.
+static PICTURES: AtomicU64 = AtomicU64::new(0);
+
 /// A new picture, decoded, and a smaller copy the frame shows.
 #[derive(Debug, Clone)]
 pub struct Picture {
+    /// Which picture this is, of all read since the window opened: the
+    /// frame's key.
+    pub id: u64,
     pub image: Arc<RgbaImage>,
     /// What the frame shows, as a `data:` URL: at most as large as the
     /// frame shows it at the slider's end.
@@ -110,6 +117,7 @@ impl ProfileUi {
             let read = social_crop::decode(&bytes).and_then(|image| {
                 let shown = shown_url(&image)?;
                 Ok(Picture {
+                    id: PICTURES.fetch_add(1, Ordering::Relaxed),
                     image: Arc::new(image),
                     shown,
                 })
