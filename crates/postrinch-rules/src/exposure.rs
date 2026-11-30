@@ -337,6 +337,15 @@ fn touches(action: &Action) -> Vec<&str> {
     }
 }
 
+/// A rule that changes what another looks at, with all that decides which
+/// mail it changes; names aside.
+#[derive(PartialEq)]
+struct Feeder {
+    rule: Rule,
+    stops: Vec<Rule>,
+    filters: BTreeSet<Filter>,
+}
+
 /// Whether the rules that change one of `looked_at` change it on other mail
 /// after the change than before, as `rule` could come to see. One that is
 /// off, and stays so, feeds nothing: it may go, or be narrowed.
@@ -370,7 +379,7 @@ fn fed_differently(before: &View<'_>, after: &View<'_>, rule: &Rule, looked_at: 
     };
     // Each in order, with all that decides which mail it changes: nothing
     // where that is only reduced.
-    let feeders = |view: &View<'_>| -> Vec<(u32, Option<(Rule, Vec<Rule>, BTreeSet<Filter>)>)> {
+    let feeders = |view: &View<'_>| -> Vec<(u32, Option<Feeder>)> {
         view.live()
             .filter(|r| feeds(r))
             .filter_map(|r| {
@@ -380,7 +389,13 @@ fn fed_differently(before: &View<'_>, after: &View<'_>, rule: &Rule, looked_at: 
                 }
                 let stops = view.stops(r.id).into_iter().map(unnamed).collect();
                 let filters = view.filters(r.id).into_iter().cloned().collect();
-                Some((r.id, Some((unnamed(r), stops, filters))))
+                let rule = unnamed(r);
+                let feeder = Feeder {
+                    rule,
+                    stops,
+                    filters,
+                };
+                Some((r.id, Some(feeder)))
             })
             .collect()
     };
