@@ -67,7 +67,7 @@ pub fn searches_by_label(settings: &Settings) -> bool {
         && rules
             .iter()
             .flat_map(searches)
-            .any(|q| contains_any(q, &["label", "l:", "in:", "category:", "has:"]))
+            .any(|q| contains_any(q, &["label", "l:", "in:", "category:"]))
 }
 
 /// An account's rules and where each runs, were Postrinch allowed to make

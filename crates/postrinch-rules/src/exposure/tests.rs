@@ -259,6 +259,8 @@ fn what_a_rule_looks_at_is_not_changed_under_it() {
         assert!(searches_by_label(&with(vec![other.clone(), forward()])));
         assert!(!searches_by_label(&with(vec![other])), "nothing forwards");
     }
+    let files = rule(1, vec![search("has:attachment")], vec![Action::NeverSpam]);
+    assert!(!searches_by_label(&with(vec![files, forward()])));
 }
 
 #[test]
