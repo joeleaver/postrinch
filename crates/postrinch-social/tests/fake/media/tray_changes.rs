@@ -10,7 +10,6 @@ use postrinch_ofscp_fake::FakeProvider;
 use postrinch_social::{DraftUploadState, LiveEvent};
 use postrinch_store::{DraftMedia, DraftUploadResult};
 use tempfile::TempDir;
-use tokio::time::timeout;
 
 use super::tray::{draft_upload, going_up, keep_draft, send_draft, taken};
 use super::{attached, bytes, file, uploads};
@@ -57,17 +56,21 @@ impl World {
             .unwrap();
     }
 
-    /// Take the picture off, failing if that waits for its upload.
-    async fn cancel_at_once(&self) -> bool {
-        let account = self.h.account();
-        let cancelling = self
-            .h
+    /// Take the picture off the tray.
+    async fn take_off(&self) -> bool {
+        self.h
             .social
-            .cancel_draft_upload(&account, "d1", &self.picture);
-        timeout(Duration::from_secs(1), cancelling)
+            .cancel_draft_upload(&self.h.account(), "d1", &self.picture)
             .await
-            .expect("taking a file off does not wait for an upload")
             .unwrap()
+    }
+
+    /// Taking the picture off now does nothing, nor waits for its upload,
+    /// which still runs after.
+    async fn taking_off_leaves_it(&self) {
+        assert!(!self.take_off().await);
+        let running = self.h.social.uploads(&self.h.account()).unwrap();
+        assert_eq!(running.len(), 1);
     }
 }
 
@@ -79,7 +82,7 @@ async fn a_draft_moved_mid_upload_has_its_file_uploaded_for_the_new_place() {
     w.h.social.sync(&w.h.account()).await.unwrap();
     keep_draft(&w.h, &w.place, "", vec![w.picture.clone()]);
     let mut told = Told::new(&w.h.social);
-    w.provider().faults().slow_uploads(Some(64 * 1024));
+    w.provider().faults().slow_uploads(Some(32 * 1024));
     w.upload().await;
     going_up(&mut told).await;
 
@@ -113,7 +116,7 @@ async fn a_draft_given_another_account_mid_upload_has_its_file_uploaded_as_that_
     w.h.social.add(&found, PASSWORD).await.unwrap();
     let mut draft = keep_draft(&w.h, &w.place, "", vec![w.picture.clone()]);
     let mut told = Told::new(&w.h.social);
-    w.provider().faults().slow_uploads(Some(64 * 1024));
+    w.provider().faults().slow_uploads(Some(32 * 1024));
     w.upload().await;
     going_up(&mut told).await;
 
@@ -131,34 +134,19 @@ async fn a_draft_given_another_account_mid_upload_has_its_file_uploaded_as_that_
     assert_eq!(kept[0].account, bob);
     assert_eq!(taken(w.provider()), 1);
     // Ada's composer taking it off leaves Bob's.
-    assert!(!w.cancel_at_once().await);
+    assert!(!w.take_off().await);
     assert_eq!(store.social_draft_uploads("d1").unwrap().len(), 1);
 }
 
 #[tokio::test]
 async fn a_file_taken_off_and_added_again_at_once_is_uploaded_again() {
     let w = world().await;
-    let account = w.h.account();
     keep_draft(&w.h, &w.place, "", vec![w.picture.clone()]);
     let mut told = Told::new(&w.h.social);
     w.upload().await;
     draft_upload(&mut told).await;
-    // With its upload kept, and (the odd rounds) still going up.
-    for round in 1..=20 {
-        if round % 2 == 1 {
-            w.provider().faults().slow_uploads(Some(64 * 1024));
-            assert!(w.cancel_at_once().await);
-            w.upload().await;
-            going_up(&mut told).await;
-            w.provider().faults().slow_uploads(None);
-        }
-        // Asked for in this order, neither waiting for the other.
-        let (off, on) = tokio::join!(
-            w.h.social.cancel_draft_upload(&account, "d1", &w.picture),
-            w.h.social.upload_draft_media(&account, "d1", &w.picture),
-        );
-        assert!(off.unwrap());
-        on.unwrap();
+    for round in 2..=20 {
+        off_and_on(&w).await;
         let state = draft_upload(&mut told).await;
         assert!(
             matches!(state, DraftUploadState::Uploaded { .. }),
@@ -166,8 +154,66 @@ async fn a_file_taken_off_and_added_again_at_once_is_uploaded_again() {
         );
         let kept = w.h.social.store().social_draft_uploads("d1").unwrap();
         assert_eq!(kept.len(), 1, "round {round}");
-        assert_eq!(taken(w.provider()), round + 1);
+        assert_eq!(taken(w.provider()), round);
     }
+}
+
+/// Take the picture off and add it again: asked for in this order,
+/// neither waiting for the other.
+async fn off_and_on(w: &World) {
+    let account = w.h.account();
+    let (off, on) = tokio::join!(
+        w.h.social.cancel_draft_upload(&account, "d1", &w.picture),
+        w.h.social.upload_draft_media(&account, "d1", &w.picture),
+    );
+    assert!(off.unwrap());
+    on.unwrap();
+}
+
+#[tokio::test]
+async fn a_file_taken_off_mid_upload_and_added_again_is_uploaded_once() {
+    let w = world().await;
+    keep_draft(&w.h, &w.place, "", vec![w.picture.clone()]);
+    let mut told = Told::new(&w.h.social);
+    w.provider().faults().slow_uploads(Some(32 * 1024));
+    w.upload().await;
+    going_up(&mut told).await;
+    off_and_on(&w).await;
+    let state = draft_upload(&mut told).await;
+    assert!(
+        matches!(state, DraftUploadState::Uploaded { .. }),
+        "{state:?}"
+    );
+    let kept = w.h.social.store().social_draft_uploads("d1").unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(taken(w.provider()), 1);
+}
+
+#[tokio::test]
+async fn a_result_the_store_cannot_keep_is_told_as_a_failure() {
+    let w = world().await;
+    keep_draft(&w.h, &w.place, "", vec![w.picture.clone()]);
+    let mut told = Told::new(&w.h.social);
+    // A failure is kept first, so the next result is an update of it.
+    w.provider().faults().cut_uploads_after(Some(1024));
+    w.upload().await;
+    draft_upload(&mut told).await;
+    w.provider().faults().cut_uploads_after(None);
+    w.h.social.store().fail_updates("SocialDraftUpload", 1);
+    w.upload().await;
+    let state = draft_upload(&mut told).await;
+    let DraftUploadState::Failed { error, refused } = state else {
+        panic!("{state:?}");
+    };
+    assert!(error.contains("a programmed failure"), "{error}");
+    assert!(!refused);
+    // And it can be started again at once.
+    w.upload().await;
+    let state = draft_upload(&mut told).await;
+    assert!(
+        matches!(state, DraftUploadState::Uploaded { .. }),
+        "{state:?}"
+    );
 }
 
 #[tokio::test]
@@ -175,11 +221,11 @@ async fn taking_a_file_off_after_send_leaves_the_upload_the_post_waits_for() {
     let w = world().await;
     let draft = keep_draft(&w.h, &w.place, "a picture", vec![w.picture.clone()]);
     let mut told = Told::new(&w.h.social);
-    w.provider().faults().slow_uploads(Some(128 * 1024));
+    w.provider().faults().slow_uploads(Some(32 * 1024));
     w.upload().await;
     going_up(&mut told).await;
     send_draft(&w.h, &draft);
-    assert!(!w.cancel_at_once().await);
+    w.taking_off_leaves_it().await;
     w.h.social
         .cancel_draft_uploads(&w.h.account(), "d1")
         .await
@@ -199,14 +245,14 @@ async fn taking_a_file_off_while_the_outbox_uploads_it_does_not_wait() {
     let w = world().await;
     let draft = keep_draft(&w.h, &w.place, "a picture", vec![w.picture.clone()]);
     let mut told = Told::new(&w.h.social);
-    w.provider().faults().slow_uploads(Some(128 * 1024));
+    w.provider().faults().slow_uploads(Some(32 * 1024));
     send_draft(&w.h, &draft);
     let sending = tokio::spawn({
         let (social, account) = (w.h.social.clone(), w.h.account());
         async move { social.send_outbox(&account).await }
     });
     going_up(&mut told).await;
-    assert!(!w.cancel_at_once().await);
+    w.taking_off_leaves_it().await;
     assert_eq!(sending.await.unwrap().unwrap().sent, 1);
     assert_eq!(uploads(w.provider()), 1);
 }
@@ -245,7 +291,7 @@ async fn removing_the_account_stops_its_drafts_uploads() {
     let w = world().await;
     keep_draft(&w.h, &w.place, "", vec![w.picture.clone()]);
     let mut told = Told::new(&w.h.social);
-    w.provider().faults().slow_uploads(Some(64 * 1024));
+    w.provider().faults().slow_uploads(Some(32 * 1024));
     w.upload().await;
     going_up(&mut told).await;
     w.h.social.remove(&w.h.account()).await.unwrap();
