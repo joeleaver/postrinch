@@ -8,6 +8,7 @@ use postrinch_model::{EmailAddress, ListOrder, SavedView, SystemLabel, Timestamp
 use rinch::batch;
 
 use crate::appearance::Settings;
+use crate::notice_object::{Object, Thing};
 use crate::state::{PAGE, State, View};
 use crate::view_edit::Editing;
 
@@ -57,7 +58,7 @@ impl State {
             return;
         }
         view.order = order;
-        let attempt = self.error.start("order a view", view.key.as_str());
+        let attempt = self.error.start("order a view", view_object(&view.key));
         let stored = self.store_view(view);
         attempt.ended(stored.map_err(|e| format!("The order was not saved: {e}")));
     }
@@ -247,12 +248,17 @@ impl State {
             self.open_view(FIRST);
         }
         if let Some(commands) = crate::actions::commands() {
-            let attempt = self.error.start("remove a view", key.as_str());
+            let attempt = self.error.start("remove a view", view_object(&key));
             if attempt.ended(commands.remove_view(&key)).is_some() {
                 self.revision.update(|n| *n += 1);
             }
         }
     }
+}
+
+/// A view, as an action's notices name it.
+fn view_object(key: &str) -> Object {
+    Object::new(key).of(Thing::View(key.to_owned()))
 }
 
 /// Whether the sidebar lists a view: not hidden (unless the hidden ones

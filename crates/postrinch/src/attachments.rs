@@ -15,6 +15,7 @@ use postrinch_model::{AttachmentInfo, Message, ProviderMessageId};
 
 use crate::actions::commands;
 use crate::notice_board::Attempt;
+use crate::notice_object::{Object, Thing};
 use crate::state::State;
 
 /// Pictures larger than this show as an icon, not a thumbnail.
@@ -81,7 +82,10 @@ impl State {
     /// The person starts `action` on one of `message`'s attachments.
     fn start_on(self, action: &'static str, message: &Message, index: usize) -> Attempt {
         let object = format!("{} {} {index}", message.account, message.id.0);
-        self.error.start(action, object)
+        self.error.start(
+            action,
+            Object::new(object).of(Thing::account(&message.account)),
+        )
     }
 
     /// Open a message's attachment in the system's app for it, from a copy

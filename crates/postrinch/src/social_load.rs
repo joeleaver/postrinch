@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 use postrinch_commands::Commands;
 
+use crate::notice_object::{Object, Thing};
 use crate::social_shown::marking_groups;
 use crate::social_ui::Choices;
 use crate::state::State;
@@ -24,7 +25,10 @@ pub struct Ask {
 /// even where some of it fails: a view whose places or count cannot be
 /// read shows without them, and each failure is said until that loads.
 pub fn answer(commands: &Commands, state: State, ask: Ask) {
-    let load = |what: &'static str, of: &str| state.error.start_unasked(what, of);
+    let load = |what: &'static str, of: &str| {
+        let object = Object::new(of).of(Thing::SocialView(of.to_owned()));
+        state.error.start_unasked(what, object)
+    };
     let Some(views) = load("load Social's views", "").ended(commands.social_views()) else {
         return;
     };
@@ -48,6 +52,11 @@ pub fn answer(commands: &Commands, state: State, ask: Ask) {
     }
     // The open view's places are sent first: the header waits on them.
     state.social.places.send((ask.open, open_places));
+    let places = load("list Social's places", "").ended(commands.social_place_refs());
+    if let Some(places) = places {
+        let here = places.iter().map(|p| Thing::place(&p.account, &p.id));
+        state.social.here.send(here.collect());
+    }
     state.social.views.send(views);
     state.social.tallies.send(tallies);
     state.social.groups.send(groups);

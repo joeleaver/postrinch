@@ -16,6 +16,7 @@ use rinch::{Effect, untracked};
 
 use crate::actions::{commands, sync};
 use crate::notice_board::Attempt;
+use crate::notice_object::{Object, Thing};
 use crate::state::State;
 use crate::sync::SyncHandle;
 
@@ -193,8 +194,10 @@ impl State {
     /// The person answers the invitation in message `id`, by its calendar
     /// or by mail.
     fn start_answer(self, account: &EmailAddress, id: &str) -> Attempt {
-        self.error
-            .start("answer an invitation", format!("{account} {id}"))
+        self.error.start(
+            "answer an invitation",
+            Object::new(format!("{account} {id}")).of(Thing::account(account)),
+        )
     }
 
     /// Answer by mail the invitation in message `id`, which its account's

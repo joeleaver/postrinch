@@ -7,6 +7,7 @@ use postrinch_commands::{Commands, Queued, Start, Thread};
 use postrinch_model::{Draft, EmailAddress, Message, ProviderMessageId, ProviderThreadId};
 
 use crate::actions::{commands, sync};
+use crate::notice_object::{Object, Thing};
 use crate::state::State;
 
 /// The draft the compose dialog has open.
@@ -24,9 +25,13 @@ pub struct Compose {
 const WRITE: &str = "write a message";
 
 /// What `start` writes: new mail, or an answer to one message.
-fn object_of(start: &Start, answered: Option<(&EmailAddress, &ProviderMessageId)>) -> String {
-    let answered = answered.map_or(String::new(), |(account, id)| format!("{account} {}", id.0));
-    format!("{start:?} {answered}")
+fn object_of(start: &Start, answered: Option<(&EmailAddress, &ProviderMessageId)>) -> Object {
+    match answered {
+        Some((account, id)) => {
+            Object::new(format!("{start:?} {account} {}", id.0)).of(Thing::account(account))
+        }
+        None => Object::new(format!("{start:?}")),
+    }
 }
 
 impl State {
@@ -75,9 +80,10 @@ impl State {
         let Some(commands) = commands() else {
             return;
         };
-        let reading = self
-            .error
-            .start("read what is answered", format!("{} {}", row.0, row.1.0));
+        let reading = self.error.start(
+            "read what is answered",
+            Object::new(format!("{} {}", row.0, row.1.0)).of(Thing::account(&row.0)),
+        );
         if let Some(Some(thread)) = reading.ended(commands.read_thread(&row.0, &row.1)) {
             self.answer_in(&commands, start, &thread, row.2.as_ref());
         }
@@ -135,7 +141,8 @@ impl State {
         };
         let attempt = self.error.start(
             "edit a draft",
-            format!("{} {}", message.account, message.id.0),
+            Object::new(format!("{} {}", message.account, message.id.0))
+                .of(Thing::account(&message.account)),
         );
         if let Some(draft) = attempt.ended(commands.edit_draft(&message.account, message)) {
             self.compose(draft, None, "Draft".to_owned());

@@ -34,6 +34,8 @@ fn an_agent_sees_only_the_accounts_it_was_given() {
         .map(|p| p.place.id)
         .collect();
     assert_eq!(places, [CARL_CHANNEL]);
+    let refs = agent.social_place_refs().unwrap();
+    assert!(refs.iter().map(|p| &p.id).eq([CARL_CHANNEL]));
     let page = agent.social_view_page(HOME, None, None, 10).unwrap();
     assert!(page.items.is_empty(), "Home reads memos and articles");
     let found = agent.search_social("hello", 10).unwrap();

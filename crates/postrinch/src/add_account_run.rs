@@ -341,7 +341,7 @@ impl AddUi {
     /// The end of `run`, which comes however its task ends, and is
     /// shown on the window's thread.
     fn run_end(self, state: State, run: Run) -> RunEnd {
-        let attempt = state.notice.start(run.action(), run.address.key());
+        let attempt = state.notice.start(run.action(), run.object());
         RunEnd::new(run, move |run, done| {
             rinch::run_on_main_thread(move || self.ended(state, &run, done, attempt));
         })

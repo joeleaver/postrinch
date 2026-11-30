@@ -15,6 +15,7 @@ use crate::add_account::Step;
 use crate::add_account_flow::Outcome;
 use crate::add_account_run::{AddUi, note_progress};
 use crate::notice_board::Notice;
+use crate::notice_object::Object;
 
 thread_local! {
     /// Stops the browser sign-in an add waits on, with the dialog
@@ -42,6 +43,16 @@ impl Run {
             "change an account's servers"
         } else {
             "add an account"
+        }
+    }
+
+    /// Its address, as its notices name it. An account being added is not
+    /// there yet, so it cannot be gone.
+    pub fn object(&self) -> Object {
+        if self.changing {
+            Object::account(&self.address)
+        } else {
+            Object::new(self.address.key())
         }
     }
 }

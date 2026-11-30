@@ -3,7 +3,7 @@
 //! messages (§10.2).
 
 use postrinch_store::{
-    ContentKind, GroupFound, Notices, PlaceKind, SocialChange, SocialGroup, SocialPlace,
+    ContentKind, GroupFound, Notices, PlaceKind, PlaceRef, SocialChange, SocialGroup, SocialPlace,
     social_account_key,
 };
 use serde::{Deserialize, Serialize};
@@ -53,6 +53,22 @@ impl Commands {
             for place in self.places_by_name(&account.actor)? {
                 out.push(self.place_info(place)?);
             }
+        }
+        Ok(out)
+    }
+
+    /// Every place of every account this caller sees: its account and id alone.
+    pub fn social_place_refs(&self) -> CommandResult<Vec<PlaceRef>> {
+        let mut out = Vec::new();
+        for account in self.store.social_accounts()? {
+            if !self.sees_social(&account.actor) {
+                continue;
+            }
+            let places = self.store.social_places(&account.actor)?;
+            out.extend(places.into_iter().map(|p| PlaceRef {
+                account: p.account,
+                id: p.id,
+            }));
         }
         Ok(out)
     }

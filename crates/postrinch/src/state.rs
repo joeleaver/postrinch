@@ -17,6 +17,7 @@ use crate::changes::Change;
 use crate::conversations::{OpenInFull, Opened, Order, ShowMail};
 use crate::loader::{self, Request};
 use crate::notice_board::NoticeBoard;
+use crate::notice_object::{Object, Thing};
 use crate::reading::{AfterMove, MarkRead};
 use crate::recent;
 use crate::sync::AccountSync;
@@ -182,7 +183,8 @@ pub struct State {
     pub outgoing: Signal<Vec<postrinch_commands::Queued>>,
     /// Why sync is not running, when it is not.
     pub sync_off: Signal<Option<String>>,
-    /// What went wrong, for the title bar to say until it goes right.
+    /// What the title bar says: what went wrong until it goes right, and
+    /// what a success had to say.
     pub error: NoticeBoard,
     /// Where keeping the installed app current stands.
     pub update: Signal<crate::update::UpdateStatus>,
@@ -288,9 +290,6 @@ impl State {
         }
     }
 
-    /// Keep what is shown loaded: the sidebar and the folder's threads
-    /// whenever sync changes the store or another folder is chosen, and
-    /// the open thread whenever it changes or sync does.
     /// Keep what is shown loaded, through the loader: the sidebar and the
     /// folder's threads whenever sync changes the store or another folder
     /// is chosen, the open thread and the search likewise, and Settings'
@@ -304,10 +303,11 @@ impl State {
             }
         };
         let ask = move |request: Request| {
-            if loader.send(request).is_err() {
-                tracing::error!("the loader has stopped");
+            if let Err(e) = loader.send(request) {
+                tracing::error!("{e}");
             }
         };
+        self.watch_gone();
         // The views at once, so the first list can load.
         let loading = self.error.start_unasked(loader::LOAD_VIEWS, "");
         if let Some(views) = loading.ended(commands.views()) {
@@ -336,7 +336,9 @@ impl State {
             if let Some(page) = recent::want(key) {
                 self.page.set(page);
             }
+            let of = Object::new(view.key.clone()).of(Thing::List(view.key.clone()));
             lists(Request::Lists {
+                loading: self.error.start_unasked("load a list", of),
                 view,
                 shown: self.shown.get(),
                 grouping,
@@ -373,7 +375,7 @@ impl State {
         Effect::new(move || {
             self.revision.get();
             search(Request::Search {
-                query: self.search.get(),
+                query: self.search.get().map(|query| self.searching(query)),
                 accounts: self.search_accounts.get(),
                 grouping: grouping.get(),
             });
@@ -389,9 +391,11 @@ impl State {
         Effect::new(move || {
             self.revision.get();
             if self.labelling.get()
-                && let Some((account, _, _)) = self.selected.get()
+                && let Some((account, thread, _)) = self.selected.get()
             {
-                labels(Request::Labels(account));
+                let of = Object::account(&account).of(Thing::thread(&account, &thread));
+                let loading = self.error.start_unasked("load the labels", of);
+                labels(Request::Labels(account, loading));
             }
         });
         Effect::new(move || {
@@ -400,7 +404,7 @@ impl State {
                 thread: self
                     .selected
                     .get()
-                    .map(|(account, thread, _)| (account, thread)),
+                    .map(|(account, thread, _)| self.opening(account, thread)),
                 pictures: Box::new(crate::pictures::Pictures {
                     messages: self.pictures_shown.get(),
                     senders: self.pictures_from.get(),
@@ -420,7 +424,8 @@ impl State {
                 .map(|m| m.id.clone())
                 .collect();
             if !waiting.is_empty() {
-                self.download_now(thread.summary.account.clone(), waiting);
+                let summary = &thread.summary;
+                self.download_now(summary.account.clone(), &summary.id, waiting);
             }
         });
         Effect::new(move || crate::actions::finished(&self.downloaded.get()));

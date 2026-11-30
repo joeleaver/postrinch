@@ -14,6 +14,7 @@ use postrinch_commands::{CommandResult, Commands};
 use postrinch_store::{AvatarChange, ProfileChange};
 use rinch::prelude::*;
 
+use crate::notice_object::Object;
 use crate::social_accounts::SocialAccountRow;
 use crate::social_crop::{self, Crop, FRAME, MAX_ZOOM};
 use crate::state::State;
@@ -263,7 +264,7 @@ impl ProfileUi {
         };
         let attempt = state
             .notice
-            .start("give up a refused profile", actor.to_ascii_lowercase());
+            .start("give up a refused profile", Object::social_account(&actor));
         let giving_up = self.refused.with(Option::is_some);
         match self.put(&commands, &actor, words, png) {
             Ok(given_up) => {

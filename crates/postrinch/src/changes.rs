@@ -20,6 +20,7 @@ use postrinch_model::{SystemLabel, ThreadSummary};
 use tokio::sync::Notify;
 
 use crate::notice_board::Attempt;
+use crate::notice_object::{Object, Thing};
 use crate::reading::AfterMove;
 use crate::state::State;
 use crate::ui::list::{RowId, id_of, row_ids};
@@ -131,7 +132,8 @@ impl State {
         let sender = CHANGES.with(|c| c.get().cloned());
         let attempt = self.error.start_each_unasked(
             "change mail",
-            rows.iter().map(|row| format!("{action:?} {row:?}")),
+            rows.iter()
+                .map(|row| Object::new(format!("{action:?} {row:?}")).of(Thing::account(&row.0))),
         );
         let Some(sender) = sender else {
             return attempt.failed(OFF);

@@ -325,6 +325,12 @@ fn only_the_last_reading_asked_for_is_shown() {
     folders.answered(closed.0, closed.1, bob, failed());
     assert!(notice.shown().is_none());
 
+    // Nor does an earlier one's success clear a later one's failure.
+    let (early, late) = (ask(&ada), ask(&ada));
+    folders.answered(late.0, late.1, ada.clone(), failed());
+    folders.answered(early.0, early.1, ada.clone(), Ok(Vec::new()));
+    assert!(notice.shown().is_some_and(|n| n.trouble));
+
     // One that succeeds then still clears what an earlier one said.
     let shown = ask(&ada);
     folders.answered(shown.0, shown.1, ada.clone(), failed());

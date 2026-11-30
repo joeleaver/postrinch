@@ -11,7 +11,7 @@ use postrinch_agents::{Agent, Agents, App, Changed, Reach, Remote, serve, wire};
 use postrinch_commands::Commands;
 use postrinch_model::EmailAddress;
 
-use crate::notice_board::Notice;
+use crate::notice_object::{Object, Thing};
 use crate::state::State;
 use crate::sync::SyncHandle;
 
@@ -196,7 +196,7 @@ impl State {
     pub fn change_reach(self, agent: &Agent, reach: Reach) {
         let attempt = self
             .notice
-            .start("change an agent's reach", agent.id.clone());
+            .start("change an agent's reach", agent_object(agent));
         let result =
             open().and_then(|mut a| a.set_reach(&agent.id, reach).map_err(|e| e.to_string()));
         if attempt.ended(result).is_none() {
@@ -208,7 +208,7 @@ impl State {
 
     /// Remove an agent, and its entries from every app's settings.
     pub fn remove_agent(self, agent: &Agent) {
-        let attempt = self.notice.start("remove an agent", agent.id.clone());
+        let attempt = self.notice.start("remove an agent", agent_object(agent));
         let mut agents = match open() {
             Ok(a) => a,
             Err(e) => return attempt.failed(e),
@@ -236,12 +236,18 @@ impl State {
         for e in &done.trouble {
             text.push_str(&format!(" It may still be in {e}."));
         }
-        attempt.told(Notice {
-            text,
-            trouble: !done.trouble.is_empty(),
-        });
+        if done.trouble.is_empty() {
+            attempt.said(text);
+        } else {
+            attempt.done_but(text);
+        }
         self.load_agents();
     }
+}
+
+/// An agent, as an action's notices name it.
+fn agent_object(agent: &Agent) -> Object {
+    Object::new(agent.id.clone()).of(Thing::Agent(agent.id.clone()))
 }
 
 /// The reach a Connect dialog's choices make.

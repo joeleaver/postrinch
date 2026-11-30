@@ -33,6 +33,8 @@ mod links;
 mod loader;
 mod menus;
 mod notice_board;
+mod notice_gone;
+mod notice_object;
 mod notices;
 mod notify;
 mod pictures;

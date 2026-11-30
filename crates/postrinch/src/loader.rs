@@ -15,6 +15,7 @@ use postrinch_commands::{Commands, Grouping};
 use postrinch_model::{EmailAddress, ProviderThreadId, SavedView};
 
 use crate::changes;
+use crate::notice_board::Attempt;
 use crate::state::State;
 
 /// The least time between two hand-backs of freed memory (`serve`).
@@ -27,7 +28,7 @@ const SEARCH_LIMIT: usize = 100;
 const SLOW: Duration = Duration::from_millis(250);
 
 /// Something the window wants loaded.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub enum Request {
     /// A page of the view's threads, then the sidebar and the views.
     Lists {
@@ -36,24 +37,27 @@ pub enum Request {
         shown: usize,
         /// Conversations, or one message at a time.
         grouping: Grouping,
+        /// Loading the list, from when it was asked for: leaving the view
+        /// before it loads tells nothing of it.
+        loading: Attempt,
     },
     /// Settings' accounts.
     Accounts,
     /// A search's results, or none.
     Search {
-        query: Option<String>,
+        query: Option<(String, Attempt)>,
         /// The accounts it looks in (every account for none).
         accounts: Vec<EmailAddress>,
         grouping: Grouping,
     },
     /// The open thread, or none.
     Thread {
-        thread: Option<(EmailAddress, ProviderThreadId)>,
+        thread: Option<(EmailAddress, ProviderThreadId, Attempt)>,
         /// Whose pictures from the web to load.
         pictures: Box<crate::pictures::Pictures>,
     },
     /// The labels an account's mail can be given, for the label menu.
-    Labels(EmailAddress),
+    Labels(EmailAddress, Attempt),
     /// People whose address or name holds this, to pick as senders or
     /// recipients.
     People(String),
@@ -97,7 +101,7 @@ impl Request {
             Request::Accounts => 1,
             Request::Search { .. } => 2,
             Request::Thread { .. } => 3,
-            Request::Labels(_) => 4,
+            Request::Labels(..) => 4,
             Request::People(_) => 5,
             Request::Calendar { .. } => 6,
             Request::Notices { .. } => 7,
@@ -116,13 +120,15 @@ pub struct Loader {
 }
 
 impl Loader {
-    pub fn send(&self, request: Request) -> Result<(), mpsc::SendError<Request>> {
-        match request {
-            Request::Thread { .. } | Request::Labels(_) | Request::People(_) => {
+    /// Ask for something; an error when the loader has stopped.
+    pub fn send(&self, request: Request) -> Result<(), &'static str> {
+        let sent = match request {
+            Request::Thread { .. } | Request::Labels(..) | Request::People(_) => {
                 self.quick.send(request)
             }
             _ => self.slow.send(request),
-        }
+        };
+        sent.map_err(|_| "the loader has stopped")
     }
 }
 
@@ -176,24 +182,23 @@ fn answer(commands: &Commands, state: State, request: Request) {
     // Each thing loaded is an attempt of its own: it failing is said until
     // that same thing loads. Search, the people found and the calendar's
     // events are each one thing in the window, whatever is asked of them.
-    let load = |what: &'static str, of: String| state.error.start_unasked(what, of);
-    let load_all = |what: &'static str| load(what, String::new());
+    let load_all = |what: &'static str| state.error.start_unasked(what, "");
     match request {
         Request::Lists {
             view,
             shown,
             grouping,
+            loading,
         } => {
             // Every action made by now shows in what is read next.
             let as_of = changes::made();
             // The list first, what the person waits on; the sidebar's
             // counts after.
-            let list = load("load a list", view.key.clone());
             let page = match grouping {
                 Grouping::Conversations => commands.list_view(&view, view.order, 0, shown),
                 Grouping::Messages => commands.list_view_messages(&view, view.order, 0, shown),
             };
-            if let Some(page) = list.ended(page) {
+            if let Some(page) = loading.ended(page) {
                 let key = crate::recent::ListKey { view, grouping };
                 // Not a list the person has since left.
                 if crate::recent::loaded(key, &page) {
@@ -252,11 +257,10 @@ fn answer(commands: &Commands, state: State, request: Request) {
             state.results.send(None);
         }
         Request::Search {
-            query: Some(query),
+            query: Some((query, search)),
             accounts,
             grouping,
         } => {
-            let search = load_all("search");
             match commands.search_grouped(&query, &accounts, SEARCH_LIMIT, grouping) {
                 Ok(results) => {
                     search.done();
@@ -284,10 +288,9 @@ fn answer(commands: &Commands, state: State, request: Request) {
         }
         Request::Thread { thread: None, .. } => state.thread.send(None),
         Request::Thread {
-            thread: Some((account, thread)),
+            thread: Some((account, thread, opened)),
             pictures,
         } => {
-            let opened = load("open a conversation", format!("{account} {}", thread.0));
             if let Some(thread) = opened.ended(commands.read_thread(&account, &thread)) {
                 // Rendered before the thread is shown, so its messages are
                 // drawn once, as they look.
@@ -367,9 +370,9 @@ fn answer(commands: &Commands, state: State, request: Request) {
             }
         }
         Request::Social(ask) => crate::social_load::answer(commands, state, ask),
-        Request::Labels(account) => {
+        Request::Labels(account, loading) => {
             let choices = commands.label_choices(&account);
-            if let Some(choices) = load("load the labels", account.key()).ended(choices) {
+            if let Some(choices) = loading.ended(choices) {
                 state.label_choices.send(choices);
             }
         }

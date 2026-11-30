@@ -13,6 +13,7 @@ use rinch::prelude::*;
 
 use crate::loader::Request;
 use crate::notice_board::Notice;
+use crate::notice_object::Object;
 use crate::social_add::SocialAddUi;
 use crate::social_add_flow::{domain_of, shown_actor};
 use crate::social_engine::SocialLive;
@@ -109,7 +110,7 @@ impl SocialAccountsUi {
         let asked = actor.clone();
         let attempt = state
             .notice
-            .start("remove a social account", actor.to_ascii_lowercase());
+            .start("remove a social account", Object::social_account(&actor));
         if crate::actions::sync().is_none() {
             return attempt.failed("Groups and messages are off: sync is not running.");
         }
@@ -124,7 +125,11 @@ impl SocialAccountsUi {
                     self.shown.set(None);
                 }
                 self.changed(state);
-                attempt.told(removed_notice(&actor, answer));
+                match removed_notice(&actor, answer) {
+                    Err(why) => attempt.failed(why),
+                    Ok(removed) if removed.trouble => attempt.done_but(removed.text),
+                    Ok(removed) => attempt.said(removed.text),
+                }
             },
         );
     }
@@ -165,18 +170,12 @@ pub fn rows(commands: &postrinch_commands::Commands) -> Result<Vec<SocialAccount
 fn removed_notice(
     actor: &str,
     answer: Result<postrinch_social::SocialResult<postrinch_social::Removed>, String>,
-) -> Notice {
+) -> Result<Notice, String> {
     let who = shown_actor(actor);
-    let removed = match answer.and_then(|r| r.map_err(|e| e.to_string())) {
-        Ok(removed) => removed,
-        Err(e) => {
-            return Notice {
-                text: format!("{who} could not be removed: {e}"),
-                trouble: true,
-            };
-        }
-    };
-    match removed.revocation {
+    let removed = answer
+        .and_then(|r| r.map_err(|e| e.to_string()))
+        .map_err(|e| format!("{who} could not be removed: {e}"))?;
+    Ok(match removed.revocation {
         Revocation::Revoked | Revocation::AlreadyGone => Notice {
             text: format!("{who} was signed out and removed from this computer."),
             trouble: false,
@@ -188,7 +187,7 @@ fn removed_notice(
             ),
             trouble: true,
         },
-    }
+    })
 }
 
 /// Run `work` with the engine on sync's runtime and hand its answer to
@@ -228,6 +227,7 @@ mod tests {
                 revocation: Revocation::Revoked,
             })),
         );
+        let revoked = revoked.unwrap();
         assert!(!revoked.trouble);
         assert!(revoked.text.starts_with("@joe@forumall.app was signed out"));
         let kept = removed_notice(
@@ -236,12 +236,13 @@ mod tests {
                 revocation: Revocation::Failed("offline".into()),
             })),
         );
+        let kept = kept.unwrap();
         assert!(kept.trouble);
         assert!(kept.text.contains("forumall.app could not be told"));
         let failed = removed_notice(
             "joe@forumall.app",
             Ok(Err(SocialError::NoAccount("joe@forumall.app".into()))),
         );
-        assert!(failed.trouble);
+        assert!(failed.is_err());
     }
 }

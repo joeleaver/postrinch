@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::actions::sync;
 use crate::loader::Request;
+use crate::notice_object::{Object, Thing};
 use crate::state::{State, View};
 
 /// How much of the calendar shows at once.
@@ -122,7 +123,19 @@ pub fn midnight(day: Date) -> Timestamp {
 }
 
 /// The event `h` is, as an action's notices name it.
-pub fn event_object(h: &Happening) -> String {
+pub fn event_object(h: &Happening) -> Object {
+    let name = event_name(h);
+    Object::new(name.clone())
+        .of(Thing::account(&h.account))
+        .of(Thing::Event(name))
+}
+
+/// The event `h` is, once it is deleted.
+pub fn event_gone(h: &Happening) -> Thing {
+    Thing::Event(event_name(h))
+}
+
+fn event_name(h: &Happening) -> String {
     format!("{} {} {}", h.account, h.event.calendar, h.event.id)
 }
 

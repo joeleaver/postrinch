@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use postrinch_commands::Commands;
 use postrinch_model::{
-    AccountState, EmailAddress, ImapSettings, LabelPrefs, Provider, ProviderMessageId, SignInMethod,
+    AccountState, EmailAddress, ImapSettings, LabelPrefs, Provider, ProviderMessageId,
+    ProviderThreadId, SignInMethod,
 };
 use postrinch_sync::google::{GoogleAuth, remove_google_account, sign_in_google};
 use postrinch_sync::imap::{Added, SignInAgain};
@@ -18,6 +19,7 @@ use postrinch_sync::{SyncError, SyncResult};
 use crate::add_account::Found;
 use crate::add_account_flow::check_text;
 use crate::notice_board::Notice;
+use crate::notice_object::{Object, Thing};
 use crate::state::State;
 use crate::sync::SyncHandle;
 
@@ -69,9 +71,10 @@ impl State {
         let Some(commands) = commands() else {
             return;
         };
-        let attempt = self
-            .error
-            .start("change a label's settings", format!("{account} {label}"));
+        let attempt = self.error.start(
+            "change a label's settings",
+            Object::new(format!("{account} {label}")).of(Thing::account(account)),
+        );
         let saved = commands.set_label_prefs(account, label, prefs);
         if attempt.ended(saved).is_some() {
             self.revision.update(|n| *n += 1);
@@ -158,7 +161,9 @@ impl State {
 
     /// Remove an account and its mail from this computer.
     pub fn remove_account(self, account: EmailAddress) {
-        let attempt = self.notice.start("remove an account", account.key());
+        let attempt = self
+            .notice
+            .start("remove an account", Object::account(&account));
         let Some(sync) = sync() else {
             return attempt.failed(sync_off());
         };
@@ -185,9 +190,14 @@ impl State {
         });
     }
 
-    /// Download these messages now, because the person opened them.
+    /// Download these messages of `thread` now, because the person opened them.
     /// Messages already on their way are left alone.
-    pub fn download_now(self, account: EmailAddress, ids: Vec<ProviderMessageId>) {
+    pub fn download_now(
+        self,
+        account: EmailAddress,
+        thread: &ProviderThreadId,
+        ids: Vec<ProviderMessageId>,
+    ) {
         let Some(sync) = sync() else {
             return;
         };
@@ -202,7 +212,11 @@ impl State {
         }
         let attempt = self.error.start_each_unasked(
             "download a message",
-            ids.iter().map(|id| format!("{account} {}", id.0)),
+            ids.iter().map(|id| {
+                Object::new(format!("{account} {}", id.0))
+                    .of(Thing::account(&account))
+                    .of(Thing::thread(&account, thread))
+            }),
         );
         let (revision, done) = (self.revision, self.downloaded);
         sync.runtime.clone().spawn(async move {
@@ -222,8 +236,8 @@ pub(crate) const SIGN_IN: &str = "sign in";
 
 /// The account signing in: `None` for a new Google account, whose address
 /// only the browser gives.
-pub(crate) fn sign_in_object(account: Option<&EmailAddress>) -> String {
-    account.map(EmailAddress::key).unwrap_or_default()
+pub(crate) fn sign_in_object(account: Option<&EmailAddress>) -> Object {
+    account.map_or_else(|| Object::new(""), Object::account)
 }
 
 fn sync_off() -> String {

@@ -176,7 +176,7 @@ fn an_overtaken_attempt_takes_down_what_it_said_under_way() {
 #[test]
 fn an_action_on_several_objects_stands_until_each_is_done() {
     let board = NoticeBoard::new();
-    let both = || ["a".to_owned(), "b".to_owned()];
+    let both = || ["a".into(), "b".into()];
     board
         .start_each_unasked("archive", both())
         .failed("not archived");
@@ -237,12 +237,122 @@ fn a_success_is_remembered_only_while_an_earlier_attempt_may_end() {
     let mut ledger = Ledger::default();
     let board = NoticeBoard::new();
     let older = board.start("join", "a");
-    let about = vec![("join", "a".to_owned())];
-    ledger.succeeded(older.number + 1, about.clone(), None);
+    let about = |name: &str| {
+        vec![About {
+            subject: ("join", name.to_owned()),
+            of: Vec::new(),
+        }]
+    };
+    ledger.succeeded(older.number + 1, about("a"), None);
     assert_eq!(ledger.succeeded.len(), 1);
-    ledger.failed(older.number, about.clone(), "late".into());
+    ledger.failed(older.number, about("a"), "late".into());
     assert_eq!(ledger.shown(), None);
     // Other tests' attempts are live too: the oldest there can be.
-    ledger.succeeded(0, vec![("join", "b".to_owned())], None);
+    ledger.succeeded(0, about("b"), None);
     assert!(!ledger.succeeded.contains_key(&("join", "b".to_owned())));
+}
+
+/// `name`, going with the account `of`.
+fn of(name: &str, of: &str) -> Object {
+    Object::new(name).of(Thing::Account(of.into()))
+}
+
+#[test]
+fn an_error_goes_with_the_thing_it_is_about() {
+    let board = NoticeBoard::new();
+    board.start("join", of("a", "ada")).failed("a refused");
+    board.start("join", of("b", "bob")).failed("b refused");
+    board.gone(Thing::Account("bob".into()));
+    assert_eq!(shown(board), "!a refused");
+    board.gone(Thing::Account("ada".into()));
+    assert_eq!(shown(board), "");
+    // There again, it is told of again.
+    board.start("join", of("a", "ada")).failed("again");
+    assert_eq!(shown(board), "!again");
+}
+
+#[test]
+fn an_error_on_several_things_stands_for_those_still_here() {
+    let board = NoticeBoard::new();
+    let file = || board.start_each_unasked("file", [of("a", "ada"), of("b", "bob")]);
+    file().failed("not filed");
+    board.gone(Thing::Account("ada".into()));
+    assert_eq!(shown(board), "!not filed");
+    board.start("file", of("b", "bob")).done();
+    assert_eq!(shown(board), "");
+}
+
+#[test]
+fn an_attempt_started_before_its_thing_was_gone_tells_no_failure() {
+    let board = NoticeBoard::new();
+    let left = board.start_unasked("open", of("a", "ada"));
+    let mut asking = board.start("sign in", of("a", "ada"));
+    asking.under_way("go to your browser");
+    board.gone(Thing::Account("ada".into()));
+    assert_eq!(shown(board), "", "nothing is asked for what is gone");
+    let back = board.start_unasked("open", of("a", "ada"));
+    left.failed("late");
+    asking.failed("late");
+    assert_eq!(shown(board), "");
+    back.failed("opening it again failed");
+    assert_eq!(shown(board), "!opening it again failed");
+}
+
+#[test]
+fn a_caveat_goes_when_the_person_starts_something() {
+    let board = NoticeBoard::new();
+    board.start("remove", "a").done_but("removed, but");
+    assert_eq!(shown(board), "!removed, but");
+    let loading = board.start_unasked("load", "");
+    assert_eq!(shown(board), "!removed, but", "not for a load");
+    loading.done();
+    board.start("sync", "").done();
+    assert_eq!(shown(board), "");
+}
+
+#[test]
+fn a_caveat_outlives_the_removal_it_is_about() {
+    for gone_first in [false, true] {
+        let board = NoticeBoard::new();
+        board.start("sign in", of("a", "ada")).failed("refused");
+        let removal = board.start("remove", of("a", "ada"));
+        if gone_first {
+            board.gone(Thing::Account("ada".into()));
+            removal.done_but("removed, but");
+        } else {
+            removal.done_but("removed, but");
+            board.gone(Thing::Account("ada".into()));
+        }
+        assert_eq!(shown(board), "!removed, but");
+        board.drop_said();
+        assert_eq!(shown(board), "", "the error went with the account");
+    }
+}
+
+#[test]
+fn a_caveat_shows_again_once_what_covered_it_goes() {
+    let board = NoticeBoard::new();
+    board.start("remove", "a").done_but("removed, but");
+    board.start_unasked("sync", "b").failed("offline");
+    assert_eq!(shown(board), "!offline");
+    // The person acts on what is shown: the caveat is still to come back.
+    board.drop_said();
+    board.start_unasked("sync", "b").done();
+    assert_eq!(shown(board), "!removed, but");
+    board.drop_said();
+    assert_eq!(shown(board), "");
+}
+
+#[test]
+fn words_over_a_caveat_give_it_back_to_the_next_start_and_once() {
+    let board = NoticeBoard::new();
+    let adding = board.start("add", "b");
+    board.start("remove", "a").done_but("removed, but");
+    adding.said("b was added");
+    assert_eq!(shown(board), "b was added");
+    let syncing = board.start("sync", "");
+    assert_eq!(shown(board), "!removed, but");
+    syncing.said("synced");
+    board.drop_said();
+    assert_eq!(shown(board), "", "it had come back already");
 }

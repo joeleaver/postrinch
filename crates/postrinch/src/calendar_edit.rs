@@ -316,7 +316,7 @@ impl State {
         let Some(handle) = sync() else {
             return attempt.failed(crate::invitations::OFF);
         };
-        let (revision, opened) = (self.revision, self.calendar.open);
+        let (revision, opened, error) = (self.revision, self.calendar.open, self.error);
         let here = crate::actions::commands().map(|c| (*c).clone());
         // A guest taking it off its own calendar tells nobody.
         let organizes = open.event.organizer.as_ref().is_none_or(|o| {
@@ -331,6 +331,7 @@ impl State {
             match done {
                 Ok(()) => {
                     attempt.done();
+                    error.gone(crate::calendar_ui::event_gone(&open));
                     if let Some(here) = &here {
                         crate::calendar_proposals::settle_for(here, &open.account, &open.event.id);
                     }

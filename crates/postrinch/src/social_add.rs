@@ -8,6 +8,7 @@
 use postrinch_social::{Found, Social};
 use rinch::prelude::*;
 
+use crate::notice_object::Object;
 use crate::social_accounts::on_engine;
 use crate::social_add_flow::{
     Failed, SocialStep, domain_of, handle_typed, look_up_failed, shown_actor, sign_in_failed,
@@ -240,9 +241,10 @@ impl SocialAddUi {
         self.skew_back.set(SocialStep::Again);
         let generation = self.generation.get();
         let asked = actor.clone();
-        let attempt = state
-            .notice
-            .start("sign a social account in again", actor.to_ascii_lowercase());
+        let attempt = state.notice.start(
+            "sign a social account in again",
+            Object::social_account(&actor),
+        );
         let started = on_engine(
             move |social: Social| async move {
                 let done = social.sign_in_again(&asked, &password).await;

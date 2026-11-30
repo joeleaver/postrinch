@@ -17,6 +17,7 @@ use tokio::runtime::Handle;
 
 use crate::actions::sync;
 use crate::notice_board::{Attempt, NoticeBoard};
+use crate::notice_object::Object;
 use crate::state::State;
 use crate::sync::{PassEnd, pass_ended};
 use crate::sync_start::SyncHandle;
@@ -118,7 +119,7 @@ impl AccountFolders {
     /// and shows them when they come back.
     fn read(self, reader: &Reader, notice: NoticeBoard, account: EmailAddress) {
         let asked = self.ask(account.clone());
-        let attempt = notice.start_unasked("read an account's folders", account.key());
+        let attempt = notice.start_unasked("read an account's folders", Object::account(&account));
         let (mail, post) = (reader.mail.clone(), reader.post.clone());
         reader.runtime.spawn(async move {
             let found = mail.imap().account_folders(&account).await;

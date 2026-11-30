@@ -15,6 +15,7 @@ use crate::add_account::Found;
 use crate::add_account_flow::{Outcome, outcome};
 use crate::imap_folders::AccountFolders;
 use crate::notice_board::Attempt;
+use crate::notice_object::{Object, Thing};
 use crate::state::State;
 
 /// A role the person can give one of an account's folders.
@@ -168,7 +169,7 @@ impl ImapUi {
     pub fn set_role(self, state: State, account: EmailAddress, role: Role, folder: Option<String>) {
         let attempt = state.notice.start(
             "choose a role's folder",
-            format!("{} {role:?}", account.key()),
+            Object::new(format!("{} {role:?}", account.key())).of(Thing::account(&account)),
         );
         let Some(sync) = sync() else {
             return attempt.failed(sync_off());
@@ -197,7 +198,9 @@ impl ImapUi {
     /// "The server files sent mail in Sent itself": `Some` is the
     /// person's say, `None` hands it back to what sync learns.
     pub fn set_files_sent(self, state: State, account: EmailAddress, files: Option<bool>) {
-        let attempt = state.notice.start("say who files sent mail", account.key());
+        let attempt = state
+            .notice
+            .start("say who files sent mail", Object::account(&account));
         let Some(sync) = sync() else {
             return attempt.failed(sync_off());
         };
