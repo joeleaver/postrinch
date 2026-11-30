@@ -209,8 +209,13 @@ pub struct State {
 }
 
 impl State {
+    /// The window's state, as the person's settings file has it.
     pub fn new() -> Self {
-        let settings = Settings::load();
+        Self::with(Settings::load())
+    }
+
+    /// The state with `settings`.
+    pub fn with(settings: Settings) -> Self {
         Self {
             sidebar: Signal::new(None),
             views: Signal::new(Vec::new()),

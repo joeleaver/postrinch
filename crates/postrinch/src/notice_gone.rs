@@ -167,6 +167,30 @@ mod tests {
         assert!(boards[0].shown().is_none(), "and it fails once left");
     }
 
+    /// The window's own watchers and attempts, the older search ending
+    /// once another shows, or none.
+    #[test]
+    fn an_older_search_failing_late_tells_nothing() {
+        let state = State::with(crate::appearance::Settings::default());
+        state.watch_gone();
+        let search = |query: &str| {
+            state.search.set(Some(query.into()));
+            state.searching(query.into()).1
+        };
+        let older = search("a");
+        let newer = search("b");
+        older.failed("a went wrong");
+        assert!(state.error.shown().is_none(), "another search shows");
+        newer.failed("b went wrong");
+        let told = state.error.shown().expect("the search on screen");
+        assert_eq!(told.text, "b went wrong");
+        let last = search("c");
+        assert!(state.error.shown().is_none(), "b is left");
+        state.search.set(None);
+        last.failed("c went wrong");
+        assert!(state.error.shown().is_none(), "no search shows");
+    }
+
     #[test]
     fn one_searchs_error_is_not_told_over_another() {
         let boards = [NoticeBoard::new(), NoticeBoard::new()];

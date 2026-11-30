@@ -376,4 +376,42 @@ mod tests {
         assert!(!ViewEdit::new(inbox.clone(), Editing::Search).is_of("inbox"));
         assert!(!ViewEdit::new(inbox, Editing::New).is_of("inbox"));
     }
+
+    /// A view the store does not have cannot be removed from it.
+    #[test]
+    fn a_view_that_could_not_be_removed_stays_with_its_panel() {
+        let dir = tempfile::tempdir().unwrap();
+        let commands = Commands::new(postrinch_store::Store::open(dir.path()).unwrap());
+        let view = commands.new_view("Mine", "from:ann").unwrap();
+        commands.save_view(&view).unwrap();
+        let loaded = commands.views().unwrap();
+        let mine = loaded
+            .iter()
+            .find(|e| e.view.key == view.key)
+            .unwrap()
+            .clone();
+        commands.remove_view(&mine.view.key).unwrap();
+        crate::actions::init(std::rc::Rc::new(commands), None);
+
+        let state = State::with(crate::appearance::Settings::default());
+        state.views.set(loaded);
+        state.open_view.set(mine.view.key.clone());
+        let mut edit = ViewEdit::new(mine.view.clone(), Editing::View);
+        edit.draft.name = "Mine, changed".into();
+        state.view_edit.set(Some(edit.clone()));
+        state.remove_edited();
+        let told = state.error.shown().expect("it was not removed");
+        assert!(told.trouble);
+        assert!(state.views.with(|v| v.contains(&mine)), "still listed");
+        assert_eq!(state.open_view.get(), mine.view.key, "and open");
+        assert_eq!(state.view_edit.get(), Some(edit), "as the panel had it");
+
+        let commands = crate::actions::commands().unwrap();
+        commands.save_view(&mine.view).unwrap();
+        state.remove_edited();
+        assert!(state.error.shown().is_none(), "it is removed now");
+        assert!(state.views.with(|v| !v.contains(&mine)));
+        assert_eq!(state.open_view.get(), crate::views::FIRST);
+        assert_eq!(state.view_edit.get(), None);
+    }
 }

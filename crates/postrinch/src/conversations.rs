@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use postrinch_commands::{Grouping, Thread};
 use postrinch_model::ViewRows;
-use postrinch_model::{Message, ProviderThreadId};
+use postrinch_model::{Message, ProviderMessageId, ProviderThreadId};
 use rinch::{Effect, batch, untracked};
 use serde::{Deserialize, Serialize};
 
@@ -126,21 +126,22 @@ impl State {
             let Some(thread) = self.thread.get() else {
                 return;
             };
-            // Not one that loaded once the person had left it.
-            if !untracked(|| self.is_selected(&thread)) {
-                return;
-            }
-            let waiting: Vec<_> = thread
-                .messages
-                .iter()
-                .filter(|m| !m.downloaded)
-                .map(|m| m.id.clone())
-                .collect();
+            let waiting = untracked(|| self.waiting_in(&thread));
             if !waiting.is_empty() {
                 let summary = &thread.summary;
                 self.download_now(summary.account.clone(), &summary.id, waiting);
             }
         });
+    }
+
+    /// The messages of `thread` to download because it is open: none of
+    /// one that loaded once the person had left it.
+    fn waiting_in(self, thread: &Thread) -> Vec<ProviderMessageId> {
+        if !self.is_selected(thread) {
+            return Vec::new();
+        }
+        let waiting = thread.messages.iter().filter(|m| !m.downloaded);
+        waiting.map(|m| m.id.clone()).collect()
     }
 
     /// Whether `thread` is the conversation open.
@@ -223,7 +224,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use postrinch_model::{EmailAddress, Flags, MessageHeaders, ProviderMessageId, Timestamp};
+    use postrinch_model::{EmailAddress, Flags, MessageHeaders, ThreadSummary, Timestamp};
 
     fn message(id: &str, at: i64, unread: bool) -> Message {
         Message {
@@ -243,6 +244,48 @@ mod tests {
             size: 0,
             downloaded: true,
         }
+    }
+
+    #[test]
+    fn only_the_open_conversations_messages_download() {
+        let state = State::with(crate::appearance::Settings::default());
+        let mut waits = message("waits", 1, false);
+        waits.downloaded = false;
+        let account = waits.account.clone();
+        let thread = Thread {
+            summary: ThreadSummary {
+                account: account.clone(),
+                id: ProviderThreadId("t".into()),
+                subject: String::new(),
+                participants: Vec::new(),
+                latest: Timestamp::from_millis(2),
+                snippet: String::new(),
+                message_count: 2,
+                unread_count: 0,
+                starred: false,
+                has_attachments: false,
+                labels: Vec::new(),
+                replied_last: None,
+            },
+            messages: vec![waits.clone(), message("here", 2, false)],
+        };
+        let open = |account: &EmailAddress, id: &str, message: Option<ProviderMessageId>| {
+            state.selected.set(Some((
+                account.clone(),
+                ProviderThreadId(id.into()),
+                message,
+            )));
+            state.waiting_in(&thread)
+        };
+        assert_eq!(open(&account, "t", None), [waits.id.clone()]);
+        // One message of it read on its own opens it as well.
+        let alone = Some(ProviderMessageId("here".into()));
+        assert_eq!(open(&account, "t", alone), [waits.id]);
+        assert!(open(&account, "another", None).is_empty(), "left");
+        let other = EmailAddress::parse("other@example.com").unwrap();
+        assert!(open(&other, "t", None).is_empty(), "another account's");
+        state.selected.set(None);
+        assert!(state.waiting_in(&thread).is_empty(), "nothing open");
     }
 
     fn ids(set: HashSet<String>) -> Vec<String> {
