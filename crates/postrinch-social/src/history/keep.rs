@@ -1,17 +1,16 @@
 //! Keeping an older page.
 
 use postrinch_ofscp::ofscp_core::Actor;
-use postrinch_store::{OlderMessage, Store, StoreError, StoreResult, social_account_key};
+use postrinch_store::{NewestPage, OlderMessage, Store, StoreResult, social_account_key};
 
 use super::OlderPage;
 use super::asks::Ask;
 use super::pages::Found;
 use super::sides::At;
-use super::watched::{Change, Watched};
 use crate::Social;
-use crate::live::apply::{self, Arrival};
+use crate::live::apply;
 use crate::live::{LiveEvent, Walk};
-use crate::sync::message::{self, Reader};
+use crate::sync::message;
 
 /// What keeping a page came to.
 pub(super) enum Kept {
@@ -38,6 +37,7 @@ pub(super) fn keep(
         held,
         next,
         first,
+        ends,
     } = found;
     let (account, place) = (me.to_string(), at.place.id.as_str());
     let reader = at.reader(me);
@@ -54,23 +54,25 @@ pub(super) fn keep(
         _ => vec![false; held.len()],
     };
     let newest = held.last().map(|h| h.message.created_at.as_millisecond());
+    let history = ask.history();
+    let keeping = history.keeping();
+    // What was noted of them is written with them.
     let page: Vec<OlderMessage> = held
-        .iter()
+        .into_iter()
         .zip(unread)
         // Newest first: interrupted, what is here of the page joins what
         // was here before.
         .rev()
         .map(|(held, unread)| {
-            let kept = message::keep(&reader, held, unread);
+            let id = message::kept_id(&reader, &held.holder, held.message.id.as_str());
+            let held = keeping.with_noted(ask.key(), &id, held);
+            let kept = message::keep(&reader, &held, unread);
             OlderMessage {
                 message: kept.message,
                 search_text: kept.search_text,
             }
         })
         .collect();
-
-    let history = ask.history();
-    let mut watched = history.watched();
     let kept = store.keep_older_social_messages(
         &account,
         place,
@@ -82,22 +84,19 @@ pub(super) fn keep(
             })
         },
         |p| {
-            let (older, complete) = side.cursors(&mut p.cursors);
-            if *older != side.older || *complete != side.complete {
+            if !side.is_as_asked(&mut p.cursors) {
                 return false;
             }
-            *complete = next.is_none();
-            *older = next;
-            if let Some(first) = first {
-                let resume = if side.sent {
-                    &mut p.cursors.sent
-                } else {
-                    &mut p.cursors.live
-                };
-                if resume.is_none() {
-                    *resume = first;
-                }
+            let mut now = p.cursors.side(side.sent);
+            if let Some(resume) = first {
+                now.begin(NewestPage {
+                    marks: ends.map_or_else(Vec::new, |(top, bottom)| vec![top, bottom]),
+                    resume,
+                    next,
+                });
                 p.last_activity = p.last_activity.max(newest);
+            } else {
+                now.older(ends.map(|(_, bottom)| bottom), next);
             }
             true
         },
@@ -105,13 +104,12 @@ pub(super) fn keep(
     let Some(kept) = kept else {
         return Ok(Kept::GoOn);
     };
+    drop(keeping);
     let mut told: Vec<LiveEvent> = kept
         .put
         .iter()
         .filter_map(|put| apply::sent(&put.message, &put.put))
         .collect();
-    told.extend(apply_noted(store, &reader, ask, &mut watched)?);
-    drop(watched);
 
     let new = || kept.put.iter().filter(|p| p.new).map(|p| &p.message);
     let page = OlderPage {
@@ -139,34 +137,4 @@ pub(super) fn keep(
     } else {
         Kept::Page(page)
     })
-}
-
-/// Apply what was noted of messages that are here now. The page is told
-/// with it in, so this gives only the posts it settled.
-fn apply_noted(
-    store: &Store,
-    reader: &Reader<'_>,
-    ask: &Ask,
-    watched: &mut Watched,
-) -> StoreResult<Vec<LiveEvent>> {
-    let here = |id: &str| store.social_message(&reader.account.to_string(), reader.place, id);
-    let noted = watched.take(ask.key(), |id| Ok::<_, StoreError>(here(id)?.is_some()))?;
-    let mut told = Vec::new();
-    for (id, change) in noted {
-        told.extend(match change {
-            Change::Edited(edited) => {
-                // The page may be the newer of the two.
-                let stands =
-                    here(&id)?.is_some_and(|m| !m.deleted && apply::edited(&m) <= edited.edited_at);
-                if !stands {
-                    continue;
-                }
-                apply::keep_message(store, reader, *edited, None, Arrival::IfKept, watched)?
-            }
-            Change::Deleted(at) => apply::keep_deleted(store, reader, id, at, None, watched)?,
-            Change::Reactions(all) => apply::keep_reactions(store, reader, id, all, watched)?,
-        });
-    }
-    told.retain(|event| matches!(event, LiveEvent::Sent { .. }));
-    Ok(told)
 }

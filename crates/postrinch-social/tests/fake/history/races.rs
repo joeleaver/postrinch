@@ -26,7 +26,7 @@ fn begin<T>(f: Pin<&mut impl Future<Output = T>>) {
     assert!(matches!(polled, Poll::Pending), "it did not wait");
 }
 
-async fn edit(s: &Scroll, bob: &Client, id: &LocalId) {
+pub async fn edit(s: &Scroll, bob: &Client, id: &LocalId) {
     let update = json!({ "content": { "text": "better", "mime": "text/plain" } });
     let update: MessageUpdate = serde_json::from_value(update).unwrap();
     bob.edit_message(&s.group, &s.channel, id, &update)
@@ -34,7 +34,7 @@ async fn edit(s: &Scroll, bob: &Client, id: &LocalId) {
         .expect("edited");
 }
 
-async fn like(s: &Scroll, bob: &Client, id: &LocalId) {
+pub async fn like(s: &Scroll, bob: &Client, id: &LocalId) {
     let looks: ReactionPut = serde_json::from_value(json!({})).unwrap();
     bob.put_reaction(&s.group, &s.channel, id, "+1", &looks)
         .await
@@ -117,6 +117,50 @@ async fn what_happens_while_a_page_is_on_its_way_is_not_lost() {
     for id in [edited, deleted] {
         assert_eq!(told.messages_told(id.as_str()), 0, "{:?}", told.seen);
     }
+}
+
+#[tokio::test]
+async fn reactions_noted_before_a_message_was_here_do_not_undo_later_ones() {
+    let s = Scroll::new(60).await;
+    let bob = s.bob_client().await;
+    let (social, mut told) = live(&s.h, 1).await;
+    // Not here, and its place read from the newest page.
+    let all = s.h.provider.messages(&s.group, &s.channel);
+    let id = &all.last().unwrap().id;
+    let (account, store) = (s.h.account(), s.h.social.store());
+    store
+        .change_social_place(&account, &s.place, |p| p.cursors.reach = None)
+        .unwrap();
+    let here = s.h.messages(&s.place);
+    let here = here.iter().find(|m| m.id == id.as_str()).expect("kept");
+    store
+        .remove_social_message(&account, &s.place, id.as_str())
+        .unwrap();
+
+    let hold = s.h.provider.faults().hold_answers_ending("/messages");
+    let ask = asking(&s, &social);
+    hold.caught(1).await;
+    like(&s, &bob, id).await;
+    // Events are kept in turn: the one before this was noted.
+    let new = s.h.provider.post_as(&s.bob, &s.group, &s.channel, "new");
+    told.until("the new message", |e| is_new(e, new.id.as_str()))
+        .await;
+    // Another read of the place keeps it.
+    store.put_social_message(here, "").unwrap();
+    let looks: ReactionPut = serde_json::from_value(json!({})).unwrap();
+    bob.put_reaction(&s.group, &s.channel, id, "heart", &looks)
+        .await
+        .expect("reacted");
+    told.until(
+        "both reactions",
+        |e| matches!(e, LiveEvent::Reactions { id: of, .. } if of == id.as_str()),
+    )
+    .await;
+    drop(hold);
+    ask.await.unwrap().unwrap();
+    let kept = s.h.messages(&s.place);
+    let kept = kept.iter().find(|m| m.id == id.as_str()).expect("kept");
+    assert_eq!(kept.reactions.len(), 2);
 }
 
 #[tokio::test]

@@ -4,7 +4,7 @@
 //! received, the other provider what they sent, each with its own cursors.
 
 use postrinch_ofscp::ofscp_core::{Actor, Authority, DmId};
-use postrinch_store::{PlaceCursors, PlaceKind, SocialPlace, Store, StoreResult};
+use postrinch_store::{Mark, PlaceCursors, PlaceKind, PlaceSide, SocialPlace, Store, StoreResult};
 
 use crate::conversations::sent_provider;
 use crate::live::held_at;
@@ -37,29 +37,35 @@ pub(super) struct Side {
     pub(super) older: Option<String>,
     /// Whether nothing older is there.
     pub(super) complete: bool,
-    /// What is kept of it (when each was made, and the id it is kept
-    /// under), newest first.
-    pub(super) held: Vec<(i64, String)>,
+    /// The oldest message of its run; `None` when there is none, or
+    /// nothing says which it is: it is then read from the newest.
+    pub(super) bottom: Option<Mark>,
+    /// Whether any message of it is here, in its run or not.
+    pub(super) has_messages: bool,
 }
 
 impl Side {
-    /// The cursors of `place` that are this side's: where the next page
-    /// starts, and whether there is none.
-    pub(super) fn cursors<'a>(
-        &self,
-        cursors: &'a mut PlaceCursors,
-    ) -> (&'a mut Option<String>, &'a mut bool) {
-        if self.sent {
-            (&mut cursors.older_sent, &mut cursors.sent_complete)
-        } else {
-            (&mut cursors.older, &mut cursors.complete)
-        }
+    /// Whether `cursors`, the place's as they now are, still say of this
+    /// side what they did when it was asked: that its run ends where the
+    /// page asked for starts.
+    pub(super) fn is_as_asked(&self, cursors: &mut PlaceCursors) -> bool {
+        let now = cursors.side(self.sent);
+        let bottom = now.reach.as_ref().and_then(|r| r.bottom.as_ref());
+        *now.older == self.older
+            && is_complete(&now) == self.complete
+            && bottom == self.bottom.as_ref()
     }
 
-    /// When the oldest message kept of it was made.
-    pub(super) fn oldest(&self) -> Option<i64> {
-        self.held.last().map(|(created, _)| *created)
+    /// The time below which its messages may be missing.
+    fn below(&self) -> i64 {
+        self.bottom.as_ref().map_or(i64::MAX, |bottom| bottom.at)
     }
+}
+
+/// Whether the beginning of a side is here, and all from there on. A
+/// development build's store, with no run, may say so above a gap.
+fn is_complete(side: &PlaceSide<'_>) -> bool {
+    *side.complete && side.reach.is_some()
 }
 
 impl At {
@@ -82,28 +88,21 @@ impl At {
             return Ok(None);
         };
         let ids = store.social_place_message_ids(&account, id)?;
-        let held = |holder: &Authority| {
-            ids.iter()
-                .filter(|(_, id)| held_at(&host, id) == *holder)
-                .cloned()
-                .collect()
-        };
-        let c = &place.cursors;
-        let mut sides = vec![Side {
-            holder: host.clone(),
-            sent: false,
-            older: c.older.clone(),
-            complete: c.complete,
-            held: held(&host),
-        }];
-        if let Some(holder) = sent_provider(&place, me) {
-            sides.push(Side {
-                held: held(&holder),
+        let side = |holder: Authority, sent: bool| {
+            let mut cursors = place.cursors.clone();
+            let kept = cursors.side(sent);
+            Side {
+                has_messages: ids.iter().any(|(_, id)| held_at(&host, id) == holder),
                 holder,
-                sent: true,
-                older: c.older_sent.clone(),
-                complete: c.sent_complete,
-            });
+                sent,
+                older: kept.older.take(),
+                complete: is_complete(&kept),
+                bottom: kept.reach.take().and_then(|reach| reach.bottom),
+            }
+        };
+        let mut sides = vec![side(host.clone(), false)];
+        if let Some(holder) = sent_provider(&place, me) {
+            sides.push(side(holder, true));
         }
         Ok(Some(Self {
             place,
@@ -124,19 +123,18 @@ impl At {
         self.sides
             .iter()
             .filter(|side| !side.complete)
-            .map(|side| side.oldest().unwrap_or(i64::MAX))
+            .map(Side::below)
             .max()
     }
 
-    /// The side to ask next, of those not at their beginning and not among
-    /// `empty`: one nothing is kept of, else the one whose messages go
-    /// back the least far, as below them the conversation has a gap. `None`
-    /// when all are at their beginning.
-    pub(super) fn next_side(&self, empty: &[Authority]) -> Option<Side> {
+    /// The side to ask next, of those not at their beginning: one with no
+    /// run, else the one whose run goes back the least far, as below it the
+    /// conversation has a gap. `None` when all are at their beginning.
+    pub(super) fn next_side(&self) -> Option<Side> {
         self.sides
             .iter()
-            .filter(|side| !side.complete && !empty.contains(&side.holder))
-            .max_by_key(|side| side.oldest().unwrap_or(i64::MAX))
+            .filter(|side| !side.complete)
+            .max_by_key(|side| side.below())
             .cloned()
     }
 

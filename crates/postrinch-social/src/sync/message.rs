@@ -9,7 +9,7 @@ use postrinch_ofscp::ofscp_core::wire::{
 };
 use postrinch_ofscp::ofscp_core::{Actor, Authority};
 use postrinch_render::social::{Attachment, Body, Options, render};
-use postrinch_store::{ReactionSum, SocialMessage, social_account_key};
+use postrinch_store::{Mark, ReactionSum, SocialMessage, social_account_key};
 
 use crate::uris::dm_message_url;
 
@@ -101,6 +101,20 @@ pub(crate) fn kept_id(reader: &Reader, holder: &Authority, id: &str) -> String {
     } else {
         dm_message_url(holder, reader.place, id)
     }
+}
+
+/// The messages among `items`, a page's of `holder`, in their order.
+pub(crate) fn marks(reader: &Reader, holder: &Authority, items: &[TimelineItem]) -> Vec<Mark> {
+    items
+        .iter()
+        .filter_map(|item| match item {
+            TimelineItem::Message(message) => Some(Mark {
+                at: message.created_at.as_millisecond(),
+                id: kept_id(reader, holder, message.id.as_str()),
+            }),
+            TimelineItem::Reaction(_) => None,
+        })
+        .collect()
 }
 
 /// The provider holding a private message of `conversation` written by

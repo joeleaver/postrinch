@@ -8,7 +8,7 @@ use postrinch_ofscp::ofscp_core::{DmId, LocalId};
 use postrinch_ofscp::ws::RequestError;
 use postrinch_store::PlaceKind;
 
-use super::backfill::backfill;
+use super::backfill::{Filled, backfill};
 use super::session::{Live, ends_session};
 use crate::SocialResult;
 use crate::conversations::sent_provider;
@@ -129,9 +129,16 @@ impl Live<'_> {
         let mut backfilled = Vec::new();
         for (id, scope) in to_backfill {
             match backfill(self.cx, &scope).await {
-                Ok(_) => {
+                Ok(Filled::Whole) => {
                     self.unfilled.remove(scope.place());
                     backfilled.push(scope.place().to_owned());
+                }
+                // Not subscribed, so no event moves it past what is missing
+                // (`Live::arrival`), until a refresh or a connection tries
+                // again.
+                Ok(Filled::Gone) => {
+                    self.unfilled.remove(scope.place());
+                    self.let_go(id).await?;
                 }
                 Err(error) if ends_session(&error) => return Err(error),
                 // Left unsubscribed and unfilled, so no event (a private
@@ -142,16 +149,22 @@ impl Live<'_> {
                 Err(error) => {
                     tracing::warn!(provider = %self.cx.authority, place = %scope.place(), %error, "not backfilled");
                     self.unfilled.insert(scope.place().to_owned());
-                    self.subscribed.remove(&id);
                     self.retry_later();
-                    match self.conn.unsubscribe(vec![id]).await {
-                        Ok(_) | Err(RequestError::Rejected(_)) => {}
-                        Err(error) => return Err(error.into()),
-                    }
+                    self.let_go(id).await?;
                 }
             }
         }
         Ok(backfilled)
+    }
+
+    /// Unsubscribe a place, so that it is subscribed again from where it
+    /// was.
+    async fn let_go(&mut self, id: LocalId) -> SocialResult<()> {
+        self.subscribed.remove(&id);
+        match self.conn.unsubscribe(vec![id]).await {
+            Ok(_) | Err(RequestError::Rejected(_)) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
     }
 
     /// Try the places that wait for a backfill again after the longest

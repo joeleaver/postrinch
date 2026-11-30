@@ -94,15 +94,26 @@ async fn a_gap_of_the_same_second_as_what_is_kept_is_not_kept_either() {
 #[tokio::test]
 async fn a_newest_page_above_a_gap_does_not_say_where_scrolling_starts() {
     let s = Scroll::synced(160).await;
-    s.change_cursors(|c| c.older = None);
+    let before = s.stored();
+    s.change_cursors(|c| {
+        c.older = None;
+        c.live = None;
+    });
     s.post(70);
     s.sync().await;
-    assert_eq!(s.stored().cursors.older, None);
+    let cursors = s.stored().cursors;
+    assert_eq!((&cursors.older, &cursors.live), (&None, &None));
+    assert_eq!(cursors.reach, before.cursors.reach);
     s.all_older().await;
     let mut expected = s.there(0, 50);
     expected.extend(s.there(70, 160));
     expected.sort();
     assert_eq!(s.kept(), expected, "all but the gap");
+    // With no cursor to resume from, the gap is read when it goes live.
+    let (_social, mut told) = s.go_live().await;
+    told.caught_up(1).await;
+    assert_eq!(s.kept(), s.there(0, 230));
+    assert!(!s.has_older().await);
 }
 
 #[tokio::test]

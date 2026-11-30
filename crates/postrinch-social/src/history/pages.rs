@@ -6,11 +6,12 @@ use std::sync::Arc;
 use postrinch_ofscp::Identity;
 use postrinch_ofscp::http::{Client, Direction, PageRequest};
 use postrinch_ofscp::ofscp_core::wire::{MessagesPage, TimelineItem};
+use postrinch_store::Mark;
 
 use super::Tried;
 use super::sides::{At, Side, Target};
 use crate::outbox::outcome::is_not_found;
-use crate::sync::message::{Held, held_by, kept_id};
+use crate::sync::message::{self, Held, held_by};
 use crate::{Social, SocialError, SocialResult};
 
 /// A page to keep.
@@ -20,15 +21,17 @@ pub(super) struct Found {
     pub(super) held: Vec<Held>,
     /// Where the page after it starts; `None` at the beginning.
     pub(super) next: Option<String>,
-    /// When nothing was kept of the side, and this is its newest page: the
+    /// When the side had no run, and this is its newest page: the
     /// cursor of its newest message, where live events resume from if
     /// nothing says so yet.
     pub(super) first: Option<Option<String>>,
+    /// Its newest message and its oldest, as the provider has them.
+    pub(super) ends: Option<(Mark, Mark)>,
 }
 
 /// What asking a side came to.
 pub(super) enum Reached {
-    Page(Found),
+    Page(Box<Found>),
     /// The provider knows nothing of the conversation.
     Nothing,
 }
@@ -37,8 +40,8 @@ impl Social {
     /// The page of `side` older than what is kept of it.
     ///
     /// Where no cursor says where that is, or the provider no longer takes
-    /// the one kept, it is found again from what is kept, walking back from
-    /// the newest page. A side nothing is kept of gets its newest page.
+    /// the one kept, it is found again from the bottom of the run, walking
+    /// back from the newest page. A side with no run gets its newest page.
     pub(super) async fn page_of(
         &self,
         identity: &Arc<Identity>,
@@ -53,7 +56,7 @@ impl Social {
             at,
             side,
         };
-        if let Some(cursor) = &side.older {
+        if let (Some(cursor), Some(_)) = (&side.older, &side.bottom) {
             let request = PageRequest::after(cursor.clone(), Direction::Backward);
             match asking.fetch(&request).await {
                 Err(error) if is_bad_request(&error) => {
@@ -63,32 +66,39 @@ impl Social {
                     let page = page?;
                     tried.cursors.push(cursor.clone());
                     let next = page.page.next_cursor;
-                    return Ok(Reached::Page(Found {
+                    let ends = ends(&asking.marks(&page.items));
+                    return Ok(Reached::Page(Box::new(Found {
+                        ends,
                         side: side.clone(),
                         held: held_by(&side.holder, page.items),
                         next: next.filter(|next| !tried.cursors.contains(next)),
                         first: None,
-                    }));
+                    })));
                 }
             }
         }
-        if !side.held.is_empty() {
-            return Ok(Reached::Page(asking.below_kept().await?));
+        if let Some(bottom) = &side.bottom {
+            return Ok(Reached::Page(Box::new(asking.below(bottom).await?)));
         }
         match asking.fetch(&PageRequest::newest()).await {
             // A conversation neither has written in is not there yet.
-            Err(error) if is_not_found(&error) && matches!(at.target, Target::Conversation(_)) => {
-                tried.empty.push(side.holder.clone());
+            Err(error)
+                if is_not_found(&error)
+                    && !side.has_messages
+                    && matches!(at.target, Target::Conversation(_)) =>
+            {
                 Ok(Reached::Nothing)
             }
             page => {
                 let page = page?;
-                Ok(Reached::Page(Found {
+                let ends = ends(&asking.marks(&page.items));
+                Ok(Reached::Page(Box::new(Found {
+                    ends,
                     side: side.clone(),
                     held: held_by(&side.holder, page.items),
                     next: page.page.next_cursor,
                     first: Some(page.page.prev_cursor),
-                }))
+                })))
             }
         }
     }
@@ -114,33 +124,39 @@ impl Asking<'_> {
             .await
     }
 
-    /// What is just below the oldest message kept, found by walking back
-    /// from the newest page as far as the first with a message older than
-    /// all that are kept.
-    ///
-    /// Messages on the way that are not kept, and are above one that is,
-    /// are in a gap, which a backfill is to fill: they are left to it.
-    async fn below_kept(&self) -> SocialResult<Found> {
-        let kept: HashSet<&str> = self.side.held.iter().map(|(_, id)| id.as_str()).collect();
-        let oldest = self.side.oldest().unwrap_or(i64::MAX);
+    /// `items`, newest first, as marks.
+    fn marks(&self, items: &[TimelineItem]) -> Vec<Mark> {
         let reader = self.at.reader(self.identity.actor());
+        message::marks(&reader, &self.side.holder, items)
+    }
+
+    /// What is just below `bottom`, the run's, found by walking back from
+    /// the newest page as far as the first that has it, or a message older
+    /// than it where the provider no longer does.
+    ///
+    /// Messages on the way are in the run, or in a gap above it, which a
+    /// backfill is to fill: they are left.
+    async fn below(&self, bottom: &Mark) -> SocialResult<Found> {
         // Newest first.
-        let mut below: Vec<Held> = Vec::new();
+        let mut below: Vec<(Mark, Held)> = Vec::new();
         let mut asked = HashSet::new();
         let mut request = PageRequest::newest().limit(100);
         loop {
             let MessagesPage { items, page } = self.fetch(&request).await?;
             let mut passed = false;
             // In the provider's own order, which says which of two messages
-            // made in the same instant is below the other.
-            for held in newest_first(&self.side.holder, items) {
-                let created = held.message.created_at.as_millisecond();
-                let id = kept_id(&reader, &self.side.holder, held.message.id.as_str());
-                if kept.contains(id.as_str()) {
+            // made in the same second is below the other.
+            let marks = self.marks(&items);
+            for (mark, held) in marks
+                .into_iter()
+                .zip(newest_first(&self.side.holder, items))
+            {
+                if mark.id == bottom.id {
                     below.clear();
-                } else if created <= oldest {
-                    passed |= created < oldest;
-                    below.push(held);
+                    passed = true;
+                } else if mark.at <= bottom.at {
+                    passed |= mark.at < bottom.at;
+                    below.push((mark, held));
                 }
             }
             // A cursor given before goes round in a circle.
@@ -150,10 +166,12 @@ impl Asking<'_> {
                     request = PageRequest::after(next, Direction::Backward).limit(100);
                 }
                 next => {
-                    below.reverse();
+                    let (marks, mut held): (Vec<_>, Vec<_>) = below.into_iter().unzip();
+                    held.reverse();
                     return Ok(Found {
+                        ends: ends(&marks),
                         side: self.side.clone(),
-                        held: below,
+                        held,
                         next,
                         first: None,
                     });
@@ -161,6 +179,11 @@ impl Asking<'_> {
             }
         }
     }
+}
+
+/// The first and the last of a page's marks.
+fn ends(marks: &[Mark]) -> Option<(Mark, Mark)> {
+    marks.first().cloned().zip(marks.last().cloned())
 }
 
 /// `items`, messages newest first, as [`held_by`] gives them but in the

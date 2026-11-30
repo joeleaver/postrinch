@@ -115,10 +115,14 @@ impl Drop for Ask {
             self.history.watched().stop(&self.key);
             drop(running);
         }
-        // Each ask holds the slot's Arc, taken under the map's lock, so two
-        // (the map's and this one's) means no one else wants it.
+        // Each ask takes and gives up its hold of the slot under the map's
+        // lock, so when the map's is the only one left no one wants it.
         let mut slots = self.history.asks.slots();
-        if Arc::strong_count(&self.slot) == 2 {
+        drop(std::mem::take(&mut self.slot));
+        if slots
+            .get(&self.key)
+            .is_some_and(|slot| Arc::strong_count(slot) == 1)
+        {
             slots.remove(&self.key);
         }
     }
@@ -216,5 +220,51 @@ mod tests {
         assert_eq!(remembered(&history), 1);
         drop(first);
         assert_eq!(remembered(&history), 0);
+    }
+
+    #[test]
+    fn asks_given_up_at_once_leave_nothing() {
+        let history = Arc::new(History::default());
+        for _ in 0..2_000 {
+            let asks: Vec<_> = (0..2)
+                .map(|_| {
+                    let slot = Arc::clone(history.asks.slots().entry(key()).or_default());
+                    Ask {
+                        history: Arc::clone(&history),
+                        key: key(),
+                        slot,
+                        running: None,
+                    }
+                })
+                .collect();
+            let at_once = std::sync::Barrier::new(asks.len());
+            std::thread::scope(|scope| {
+                for ask in asks {
+                    scope.spawn(|| {
+                        at_once.wait();
+                        drop(ask);
+                    });
+                }
+            });
+            assert_eq!(remembered(&history), 0);
+        }
+    }
+
+    #[test]
+    fn a_watch_begins_and_ends_while_a_page_is_written() {
+        let history = Arc::new(History::default());
+        let keeping = history.keeping();
+        let (done, is_done) = std::sync::mpsc::channel();
+        let other = Arc::clone(&history);
+        std::thread::spawn(move || {
+            let ask = mine(&other, key());
+            ask.watch();
+            drop(ask);
+            done.send(()).unwrap();
+        });
+        is_done
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("it waits for no write");
+        drop(keeping);
     }
 }

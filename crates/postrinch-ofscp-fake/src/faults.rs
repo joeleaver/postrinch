@@ -29,6 +29,9 @@ pub(crate) struct FaultState {
     /// Signed `GET`s whose path ends with this and that carry a `cursor`
     /// (pages after a list's first) are answered `500`.
     pub(crate) fail_next_pages: Option<String>,
+    /// Signed `GET`s whose path ends with the first are answered `404`:
+    /// only those that carry a `cursor`, where the second is true.
+    pub(crate) hide_reads: Option<(String, bool)>,
     /// Answers to hold back, once they are worked out.
     pub(crate) hold_answers: Option<Arc<HeldAnswers>>,
     /// `POST /api/media` drops its connection after this many body bytes.
@@ -205,6 +208,18 @@ impl Faults {
     /// fail.
     pub fn fail_next_pages_ending(&self, suffix: Option<&str>) {
         self.inner.faults.lock().unwrap().fail_next_pages = suffix.map(str::to_owned);
+    }
+
+    /// Answer `404` to signed `GET`s whose path ends with `suffix`, as when
+    /// the person may no longer read what is there; `None` to stop.
+    pub fn hide_reads_ending(&self, suffix: Option<&str>) {
+        self.inner.faults.lock().unwrap().hide_reads = suffix.map(|s| (s.to_owned(), false));
+    }
+
+    /// Answer `404` to signed `GET`s whose path ends with `suffix` for a
+    /// page after the first (they carry a `cursor`); `None` to stop.
+    pub fn hide_next_pages_ending(&self, suffix: Option<&str>) {
+        self.inner.faults.lock().unwrap().hide_reads = suffix.map(|s| (s.to_owned(), true));
     }
 
     /// Work out the answers to signed `GET`s whose path ends with
