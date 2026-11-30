@@ -26,6 +26,11 @@ pub(crate) struct FaultState {
     pub(crate) refuse_signatures: Option<String>,
     /// Signed `GET`s whose path ends with this are answered `500`.
     pub(crate) fail_reads: Option<String>,
+    /// Signed `GET`s whose path ends with this and that carry a `cursor`
+    /// (pages after a list's first) are answered `500`.
+    pub(crate) fail_next_pages: Option<String>,
+    /// Answers to hold back, once they are worked out.
+    pub(crate) hold_answers: Option<Arc<HeldAnswers>>,
     /// `POST /api/media` drops its connection after this many body bytes.
     pub(crate) cut_uploads_after: Option<usize>,
     /// `POST /api/media` bodies are read at this many bytes a second.
@@ -45,6 +50,51 @@ pub(crate) struct DropAnswers {
     pub(crate) suffix: String,
     /// How many more.
     pub(crate) left: u32,
+}
+
+/// The answers a [`Hold`] holds back.
+#[derive(Debug)]
+pub(crate) struct HeldAnswers {
+    suffix: String,
+    /// How many were caught.
+    caught: tokio::sync::watch::Sender<usize>,
+    released: tokio::sync::watch::Sender<bool>,
+}
+
+impl HeldAnswers {
+    /// Wait here until released, with the answer to a signed `method`
+    /// request to `path`, if it is one to hold.
+    pub(crate) async fn pass(&self, method: &str, path: &str) {
+        if method != "GET" || !path.ends_with(&self.suffix) {
+            return;
+        }
+        self.caught.send_modify(|n| *n += 1);
+        // It ends only by the release: the sender is this, and stays.
+        let _ = self.released.subscribe().wait_for(|done| *done).await;
+    }
+}
+
+/// Answers held back ([`Faults::hold_answers_ending`]), until dropped.
+pub struct Hold {
+    held: Arc<HeldAnswers>,
+    inner: Arc<Inner>,
+}
+
+impl Hold {
+    /// Wait until `n` answers in all have been caught.
+    pub async fn caught(&self, n: usize) {
+        let _ = self.held.caught.subscribe().wait_for(|c| *c >= n).await;
+    }
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        let mut faults = self.inner.faults.lock().unwrap();
+        faults
+            .hold_answers
+            .take_if(|now| Arc::ptr_eq(now, &self.held));
+        self.held.released.send_replace(true);
+    }
 }
 
 impl FaultState {
@@ -142,6 +192,31 @@ impl Faults {
     /// nothing about the key.
     pub fn fail_reads_ending(&self, suffix: Option<&str>) {
         self.inner.faults.lock().unwrap().fail_reads = suffix.map(str::to_owned);
+    }
+
+    /// As [`Faults::fail_reads_ending`], for only the reads that go on
+    /// from a `cursor`: a list's first page is read, and those after it
+    /// fail.
+    pub fn fail_next_pages_ending(&self, suffix: Option<&str>) {
+        self.inner.faults.lock().unwrap().fail_next_pages = suffix.map(str::to_owned);
+    }
+
+    /// Work out the answers to signed `GET`s whose path ends with
+    /// `suffix`, and hold them back until what is given back is dropped:
+    /// an answer says how things were when its request came, and arrives
+    /// after what happens meanwhile. Replaces an earlier hold, which goes
+    /// on holding what it caught.
+    pub fn hold_answers_ending(&self, suffix: &str) -> Hold {
+        let held = Arc::new(HeldAnswers {
+            suffix: suffix.to_owned(),
+            caught: tokio::sync::watch::Sender::new(0),
+            released: tokio::sync::watch::Sender::new(false),
+        });
+        self.inner.faults.lock().unwrap().hold_answers = Some(Arc::clone(&held));
+        Hold {
+            held,
+            inner: Arc::clone(&self.inner),
+        }
     }
 
     /// Leave the caller's `membership` out of every group read, as a

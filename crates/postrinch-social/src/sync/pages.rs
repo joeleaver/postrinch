@@ -10,7 +10,7 @@ use super::Run;
 use super::message::{Held, Reader, held_by, in_order, keep};
 use super::places::{Marker, Source, Target};
 use crate::SocialResult;
-use crate::live::apply;
+use crate::live::{apply, held_at};
 
 impl Run<'_> {
     /// Fetch and keep `target`'s newest page.
@@ -57,12 +57,17 @@ impl Run<'_> {
             .map(|h| h.message.id.to_string());
         let count = kept.len();
         let (account, place) = (self.actor(), target.place.clone());
+        let host = target.host.clone();
         let sent = self
             .social
             .blocking(move |store| {
+                // What each provider's side of the place held before.
+                let here = store.social_place_message_ids(&account, &place)?;
+                let (here, theirs): (Vec<_>, Vec<_>) =
+                    here.iter().partition(|(_, id)| held_at(&host, id) == host);
                 let mut sent = Vec::new();
                 for k in &kept {
-                    let put = store.put_social_message(&k.message, &k.search_text)?;
+                    let put = apply::put_paged(store, k)?;
                     sent.extend(apply::sent(&k.message, &put));
                 }
                 store.change_social_place(&account, &place, |p| {
@@ -84,8 +89,13 @@ impl Run<'_> {
                         p.cursors.sent = sent_cursor;
                     }
                     // The first page sets where scrolling back starts; later
-                    // syncs leave it to the scrolling.
-                    if p.cursors.older.is_none() && !p.cursors.complete {
+                    // syncs leave it to the scrolling. Where messages are
+                    // here already, between them and the newest page may be
+                    // a gap: that page does not say where scrolling starts.
+                    if p.cursors.older.is_none()
+                        && !p.cursors.complete
+                        && (complete || here.is_empty())
+                    {
                         p.cursors.complete = complete;
                         p.cursors.older = older;
                     }
@@ -95,6 +105,7 @@ impl Run<'_> {
                     if let Some(sent_older) = sent_older
                         && p.cursors.older_sent.is_none()
                         && !p.cursors.sent_complete
+                        && (sent_older.is_none() || theirs.is_empty())
                     {
                         p.cursors.sent_complete = sent_older.is_none();
                         p.cursors.older_sent = sent_older;

@@ -17,6 +17,7 @@ mod changes;
 mod draft_uploads;
 mod drafts;
 mod groups;
+mod history;
 mod media;
 mod media_cache;
 mod messages;
@@ -32,6 +33,7 @@ use serde::de::DeserializeOwned;
 
 pub use changes::*;
 pub use draft_uploads::DraftUploadKept;
+pub use history::{OlderKept, OlderMessage, OlderPut};
 pub use media_cache::Trimmed;
 pub use messages::MessagePut;
 pub use outbox::TakeBack;
