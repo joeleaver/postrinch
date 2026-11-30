@@ -54,10 +54,11 @@ Mail rules act on mail as it arrives, from then on. list_rules shows an account'
 save_rule makes or changes one, and set_rule_on, move_rule and delete_rule do what the \
 person can do in Settings › Rules; run_rule runs a saved rule now over the mail already \
 here, all of it if asked. A rule that labels, files or flags mail is saved at once. \
-Only the person changes rules so as to start or widen forwarding, or asking an agent: a rule that does either is \
-proposed, for them to save or not, and any other change that could (switching such a rule on, \
-or lifting, moving or narrowing a rule that keeps mail from it) is refused, for them to make \
-in Settings › Rules.
+But in an account with any rule that forwards mail, asks an agent or keeps mail from spam (on \
+or off, or a Gmail filter that forwards), only the person changes rules: a rule you save there, \
+or that does one of these, is proposed, for them to save or not, and switching, moving or \
+deleting a rule, and renaming or deleting a label the rules use, is refused, for them to do. \
+You may still switch off or delete the only such rule.
 
 Calendars are each Google account's, kept here by sync. list_calendars names them; \
 list_events gives the events between two moments, each time of a repeating one apart; \

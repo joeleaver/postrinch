@@ -208,9 +208,11 @@ impl Action {
         matches!(self, Action::AskAgent { .. })
     }
 
-    /// Whether only the person may start or widen it ([`crate::exposure`]).
+    /// Whether it forwards, asks an agent, or keeps mail from spam, which is
+    /// neither forwarded nor asked about: the person's to guard
+    /// ([`crate::guard`]).
     pub fn is_sensitive(&self) -> bool {
-        self.sends_mail() || self.asks_agent()
+        self.sends_mail() || self.asks_agent() || *self == Action::NeverSpam
     }
 }
 
@@ -305,7 +307,39 @@ impl Rule {
         })
     }
 
-    /// Whether it forwards mail or asks an agent.
+    /// Whether an action or condition of its names the label.
+    pub fn uses_label(&self, id: &str) -> bool {
+        self.actions
+            .iter()
+            .any(|a| matches!(a, Action::AddLabel(l) if l == id))
+            || self
+                .conditions
+                .iter()
+                .any(|c| matches!(&c.test, Test::HasLabel(l) if l == id))
+    }
+
+    /// Whether the rule editor can show it just as it is, so that what the
+    /// person saves there is what was proposed. The editor has no words for
+    /// the opposite of some tests, and shows sizes to a hundredth of a MB.
+    pub fn editor_shows(&self) -> bool {
+        self.conditions.iter().all(|c| match &c.test {
+            Test::FromAddress(_)
+            | Test::SubjectWords(_)
+            | Test::Words(_)
+            | Test::HasAttachment
+            | Test::Unread
+            | Test::HasLabel(_)
+            | Test::InCategory(_) => true,
+            Test::LargerThan(bytes) | Test::SmallerThan(bytes) => {
+                let mb = 1_048_576.0;
+                let shown = format!("{:.2}", *bytes as f64 / mb).parse::<f64>();
+                !c.negate && shown.is_ok_and(|n| (n * mb) as u64 == *bytes)
+            }
+            _ => !c.negate,
+        })
+    }
+
+    /// Whether any of its actions [is](Action::is_sensitive).
     pub fn is_sensitive(&self) -> bool {
         self.actions.iter().any(Action::is_sensitive)
     }

@@ -1,6 +1,6 @@
-//! No change an agent makes to rules starts or widens forwarding, or asking
-//! an agent: over a real loopback connection, each call an agent has. What
-//! widens is tested where it is decided, in `postrinch_rules::exposure`.
+//! Where any rule forwards, asks an agent or keeps mail from spam, only the
+//! person changes rules: over a real loopback connection, each call an agent
+//! has. The decision itself is tested in `postrinch_rules::guard`.
 
 use std::net::TcpListener;
 use std::sync::Arc;
@@ -158,92 +158,153 @@ fn stop_shape(stop: bool, address: &str) -> Value {
     })
 }
 
-#[test]
-fn switching_on_a_rule_that_forwards_or_asks_is_the_persons() {
-    for rule in [forward(1), asks(1)] {
-        let app = App::with(vec![rule]);
-        app.call(set_on(1, false)).unwrap();
-        assert!(!app.rules()[0].enabled, "switching off is immediate");
-        app.persons(set_on(1, true));
-        app.call(delete(1)).unwrap();
-        assert!(app.rules().is_empty(), "so is deleting");
-    }
-}
-
-#[test]
-fn a_stop_before_one_is_the_persons_to_lift() {
-    for rule in [forward(2), asks(2)] {
-        let app = App::with(vec![stop(1), rule]);
-        app.persons(set_on(1, false));
-        app.persons(moved(1, 1));
-        app.persons(moved(2, 0));
-        app.persons(delete(1));
-        app.persons(save(Some(1), stop_shape(false, "bank@example.com")));
-        app.persons(save(Some(1), stop_shape(true, "other@example.com")));
-        assert!(
-            app.commands.rule_proposals().unwrap().is_empty(),
-            "the editor would not show what it does"
-        );
-        let mut renamed = stop_shape(true, "bank@example.com");
-        renamed["name"] = json!("Renamed");
-        app.call(save(Some(1), renamed)).unwrap();
-        assert_eq!(app.rules()[0].name, "Renamed");
-    }
-}
-
-#[test]
-fn a_rule_that_keeps_mail_from_spam_is_the_persons_beside_one_that_forwards() {
-    let shape = json!({
-        "name": "Not spam",
-        "conditions": [{ "test": "from_words", "value": "a" }],
-        "actions": [{ "action": "never_spam" }],
-    });
-    let app = App::with(vec![forward(1)]);
-    app.persons(save(None, shape.clone()));
-    let app = App::with(vec![]);
-    app.call(save(None, shape)).unwrap();
-}
-
-#[test]
-fn a_changed_forwarding_rule_is_proposed_and_may_be_narrowed() {
-    let shape = |conditions: Value| {
-        json!({
-            "name": "Books", "conditions": conditions,
-            "actions": [{ "action": "forward", "value": "books@example.org" }],
-        })
+/// Every rule that guards its account, on and off.
+fn guarding(id: u32) -> Vec<Rule> {
+    let keeps = Rule {
+        actions: vec![Action::NeverSpam],
+        ..forward(id)
     };
-    let bank = json!({ "test": "from", "value": "bank@example.com" });
-    let app = App::with(vec![forward(1)]);
-    app.proposed(save(None, shape(json!([bank]))));
-    app.proposed(save(
-        Some(1),
-        shape(json!([{ "test": "words", "value": "a" }])),
-    ));
-    app.call(save(
-        Some(1),
-        shape(json!([bank, { "test": "subject_words", "value": "receipt" }])),
-    ))
-    .unwrap();
-    assert_eq!(app.rules()[0].conditions.len(), 2);
-    // One Gmail stopped taking is not tried again by renaming it.
+    let mut all = vec![forward(id), asks(id), keeps];
+    let off = all.clone().into_iter().map(|r| Rule {
+        enabled: false,
+        ..r
+    });
+    all.extend(off);
+    all
+}
+
+#[test]
+fn beside_a_rule_that_forwards_asks_or_keeps_from_spam_rules_are_the_persons() {
+    let label = |id| Rule {
+        stop: false,
+        ..stop(id)
+    };
+    for rule in guarding(2) {
+        let app = App::with(vec![stop(1), rule, label(3)]);
+        for id in [1, 2, 3] {
+            app.persons(set_on(id, true));
+            app.persons(moved(id, 1));
+        }
+        for id in [1, 3] {
+            app.persons(set_on(id, false));
+            app.persons(delete(id));
+        }
+        for id in [None, Some(1), Some(2), Some(3)] {
+            app.proposed(save(id, stop_shape(true, "bank@example.com")));
+        }
+        let waiting = app.commands.rule_proposals().unwrap();
+        let ids: Vec<u32> = waiting.iter().map(|p| p.proposed.rule.id).collect();
+        assert_eq!(ids, [0, 1, 2, 3]);
+        assert_eq!(
+            waiting[2].proposed.rule.enabled,
+            app.rules()[1].enabled,
+            "on or off as it is"
+        );
+    }
+}
+
+#[test]
+fn a_filter_in_gmail_that_forwards_makes_rules_the_persons() {
+    let app = App::with(vec![stop(1)]);
     app.store
-        .update_rules(&app.me, |s, _| s.refused.insert(1, "Not verified.".into()))
+        .update_rules(&app.me, |_, local| {
+            local.elsewhere.push(postrinch_rules::Elsewhere {
+                id: "f".into(),
+                line: String::new(),
+                rule: Some(forward(0)),
+            });
+        })
         .unwrap();
-    app.proposed(save(
-        Some(1),
-        shape(json!([bank, { "test": "subject_words", "value": "receipt" }])),
-    ));
-    // Nor does one that also lifts another's stop wait as if that were all.
-    let stopping = Rule {
-        stop: true,
+    app.persons(delete(1));
+    app.proposed(save(Some(1), stop_shape(false, "a@example.com")));
+}
+
+#[test]
+fn rules_that_forward_ask_or_keep_from_spam_are_the_persons_to_make() {
+    let app = App::with(vec![stop(1)]);
+    for action in [
+        json!({ "action": "forward", "value": "books@example.org" }),
+        json!({ "action": "never_spam" }),
+    ] {
+        let mut shape = stop_shape(false, "bank@example.com");
+        shape["actions"] = json!([action]);
+        app.proposed(save(None, shape.clone()));
+        app.proposed(save(Some(1), shape));
+    }
+    // Elsewhere agents change rules as ever.
+    app.call(save(Some(1), stop_shape(false, "bank@example.com")))
+        .unwrap();
+    app.call(save(None, stop_shape(true, "a@example.com")))
+        .unwrap();
+    app.call(moved(1, 1)).unwrap();
+    app.call(set_on(1, false)).unwrap();
+    app.call(set_on(1, true)).unwrap();
+    app.call(delete(1)).unwrap();
+}
+
+#[test]
+fn the_only_such_rule_may_be_switched_off_and_deleted() {
+    for rule in guarding(2) {
+        let app = App::with(vec![stop(1), rule.clone()]);
+        app.call(set_on(2, false)).unwrap();
+        assert!(!app.rules()[1].enabled);
+        app.persons(set_on(2, true));
+        app.persons(delete(1));
+        app.call(delete(2)).unwrap();
+        app.call(delete(1)).unwrap();
+        for other in guarding(3) {
+            let app = App::with(vec![rule.clone(), other]);
+            app.persons(set_on(2, false));
+            app.persons(delete(2));
+        }
+    }
+}
+
+#[test]
+fn what_the_editor_cannot_show_is_not_proposed() {
+    let app = App::with(vec![forward(1)]);
+    let mut shape = stop_shape(false, "bank@example.com");
+    for condition in [
+        json!({ "test": "from_domain", "value": "example.com", "not": true }),
+        json!({ "test": "gmail_search", "value": "x", "not": true }),
+        json!({ "test": "larger_than_mb", "value": "0.001" }),
+    ] {
+        shape["conditions"] = json!([condition]);
+        app.persons(save(None, shape.clone()));
+        app.persons(save(Some(1), shape.clone()));
+    }
+    assert!(app.commands.rule_proposals().unwrap().is_empty());
+}
+
+#[test]
+fn a_search_left_open_and_a_rule_readied_while_off_are_the_persons_to_change() {
+    // Dropping the open search could let the rest of the query be read.
+    let open = Rule {
+        matching: postrinch_rules::Match::Any,
+        conditions: vec![
+            Condition::is(Test::GmailSearch("10\" pipe".into())),
+            from("a@example.com"),
+        ],
         ..forward(1)
     };
-    let app = App::with(vec![stopping, forward(2)]);
-    app.persons(save(
-        Some(1),
-        shape(json!([{ "test": "words", "value": "a" }])),
-    ));
-    app.persons(set_on(1, false));
+    let app = App::with(vec![open]);
+    let mut shape = stop_shape(false, "a@example.com");
+    shape["actions"] = json!([{ "action": "forward", "value": "books@example.org" }]);
+    app.proposed(save(Some(1), shape));
+    // Run here, switched off, then loosened for when it is on again.
+    let keeps = Rule {
+        conditions: vec![from("a@example.com"), Condition::is(Test::Unread)],
+        actions: vec![Action::NeverSpam],
+        ..Rule::new(2, "Keep")
+    };
+    let mut loose = stop_shape(false, "b@example.com");
+    loose["actions"] = json!([{ "action": "never_spam" }]);
+    let app = App::with(vec![forward(1), keeps.clone()]);
+    app.persons(set_on(2, false));
+    app.proposed(save(Some(2), loose.clone()));
+    let app = App::with(vec![keeps]);
+    app.call(set_on(2, false)).unwrap();
+    app.proposed(save(Some(2), loose));
 }
 
 #[test]
@@ -358,21 +419,35 @@ fn postrinchs_own_labels_are_not_an_agents() {
 }
 
 #[test]
-fn a_label_a_forwarding_rule_searches_by_keeps_its_name() {
-    let searching = Rule {
-        conditions: vec![
-            from("bank@example.com"),
-            Condition::not(Test::GmailSearch("label:receipts".into())),
-        ],
-        ..forward(1)
+fn a_label_the_rules_use_keeps_its_name_beside_one_that_forwards() {
+    let files = Rule {
+        actions: vec![Action::AddLabel("Label_1".into())],
+        ..stop(1)
     };
-    let app = App::with(vec![searching]);
-    for call in [
-        json!({ "call": "rename_label", "label": "Receipts", "name": "Other" }),
-        json!({ "call": "delete_label", "label": "Receipts" }),
-    ] {
-        let refusal = app.call(call).unwrap_err();
-        assert!(refusal.contains("by its labels' names"), "{refusal}");
+    let searches = Rule {
+        conditions: vec![Condition::not(Test::GmailSearch("label:other".into()))],
+        ..stop(1)
+    };
+    let call = |app: &App, call: &str| {
+        // There is no server here: what is not refused gets as far as that.
+        app.call(json!({ "call": call, "label": "Receipts", "name": "Other" }))
+            .unwrap_err()
+    };
+    for rule in guarding(2) {
+        for using in [files.clone(), searches.clone()] {
+            let app = App::with(vec![using, rule.clone()]);
+            assert!(call(&app, "rename_label").contains("Only the person"));
+            app.store
+                .update_rules(&app.me, |s, _| s.rules.remove(2))
+                .unwrap();
+            assert!(call(&app, "rename_label").contains("sync is off"));
+        }
+        let app = App::with(vec![searches.clone(), rule.clone()]);
+        assert!(call(&app, "delete_label").contains("Only the person"));
+        let app = App::with(vec![stop(1), rule]);
+        for name in ["rename_label", "delete_label"] {
+            assert!(call(&app, name).contains("sync is off"), "not used");
+        }
     }
 }
 
@@ -409,6 +484,14 @@ fn an_agents_searches_close_what_they_open() {
     app.call(save(Some(id), shape("Renamed", "10\" pipe")))
         .unwrap();
     assert_eq!(app.rules()[0].name, "Renamed");
+    // Imported with spaces round it, it is the same search.
+    let spaced = Rule {
+        id,
+        ..pipes(" 10\" pipe ")
+    };
+    app.commands.save_rule(&app.me, spaced).unwrap();
+    app.call(save(Some(id), shape("Renamed", "10\" pipe")))
+        .unwrap();
     let changed = app.call(save(Some(id), shape("Renamed", "12\" pipe")));
     assert!(changed.unwrap_err().contains("no other half"));
     let mut renamed = app.rules()[0].clone();

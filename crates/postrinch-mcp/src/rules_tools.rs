@@ -1,6 +1,6 @@
-//! The rules tools: what Settings › Rules shows and does, for agents. A
-//! rule that forwards mail or asks an agent is proposed to the person
-//! rather than saved, and any other change that could widen one is refused.
+//! The rules tools: what Settings › Rules shows and does, for agents. In an
+//! account with a rule that forwards mail, asks an agent or keeps mail from
+//! spam, a saved rule is proposed to the person and other changes refused.
 
 use postrinch_agents::Call;
 use postrinch_agents::rule_shape::RuleShape;
@@ -104,12 +104,14 @@ impl Postrinch {
     /// runs those while it is open, so gmail_search can't be used in them.
     /// A rule that labels, files or flags mail is saved at once; the person
     /// can change it, switch it off or delete it in Settings › Rules. A rule
-    /// that forwards mail out of the account or asks an agent is the
-    /// person's to save: it waits for them in Postrinch with your reason,
-    /// and nothing happens until they save it. Refused, for the person to
-    /// do in Settings › Rules: a change to another rule that could hand
-    /// such a rule more mail (one that stops before it, keeps mail from
-    /// spam, or changes what it looks at).
+    /// that forwards mail out of the account, asks an agent or keeps mail
+    /// from spam is the person's to save, and so is every rule, new or
+    /// changed, in an account that has one, on or off, or a Gmail filter
+    /// that forwards: it waits for them in Postrinch with your reason, and
+    /// nothing happens until they save it. Refused there, as the person
+    /// could not be shown it: `not` with a condition other than from,
+    /// subject_words, words, has_attachment, unread, label or category, or
+    /// a size finer than 0.01 MB.
     #[tool(name = "save_rule")]
     async fn save_rule(
         &self,
@@ -139,9 +141,10 @@ impl Postrinch {
         .await
     }
 
-    /// Delete a rule. Mail it already changed stays as it is. Refused, for
-    /// the person to do in Settings › Rules, when the rule keeps mail from
-    /// one that forwards or asks an agent.
+    /// Delete a rule. Mail it already changed stays as it is. In an account
+    /// with a rule that forwards, asks an agent or keeps mail from spam (on
+    /// or off), or a Gmail filter that forwards, only the person does; but
+    /// you may delete the only such rule.
     #[tool(name = "delete_rule")]
     async fn delete_rule(&self, Parameters(args): Parameters<RuleArgs>) -> Result<String, String> {
         self.call(Call::DeleteRule {
@@ -152,8 +155,9 @@ impl Postrinch {
     }
 
     /// Switch a rule on or off. An off rule is kept but does nothing.
-    /// Only the person switches on a rule that forwards mail or asks an
-    /// agent, or off one that keeps mail from such a rule.
+    /// In an account with a rule that forwards, asks an agent or keeps mail
+    /// from spam (on or off), or a Gmail filter that forwards, only the
+    /// person does; but you may switch off the only such rule.
     #[tool(name = "set_rule_on")]
     async fn set_rule_on(
         &self,
@@ -169,8 +173,9 @@ impl Postrinch {
 
     /// Move a rule in the order rules run; a rule that says stop keeps the
     /// ones after it from seeing the mail it matched. Answers with the
-    /// rules in their new order. Only the person makes a move that could
-    /// hand more mail to a rule that forwards it or asks an agent.
+    /// rules in their new order. Only the person does in an account
+    /// with a rule that forwards, asks an agent or keeps mail from spam (on
+    /// or off), or a Gmail filter that forwards.
     #[tool(name = "move_rule")]
     async fn move_rule(
         &self,

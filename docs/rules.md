@@ -102,59 +102,50 @@ Postrinch otherwise never does without asking. Saving a rule with either
 asks once, in the editor, naming the address; after that it runs unattended
 on the server, as Gmail's own filters do.
 
-**Only the person starts or widens forwarding, or asking an agent.** Every
-change an agent asks for goes through one check, `postrinch_rules::exposure`,
-which compares the rules before it with the rules after it, in the same step
-that makes the change. It errs towards asking. A change widens a rule that
-forwards or asks when, after it:
+**Where any rule forwards, asks an agent or keeps mail from spam, only the
+person changes rules.** One check (`postrinch_rules::guard`) decides it for
+every change an agent asks for, in the same step that makes the change. It
+does not work out what a change would reach: rules act on one another through
+stops, labels, spam and which of them Gmail runs. It asks only whether the
+account has, before or after the change:
 
-- the rule is new, is switched on, has a new address, agent or prompt, or may
-  match mail it did not (only adding conditions to an "all of", or taking
-  them from an "any of", surely matches no more; a Gmail search it or an
-  earlier stop gains is never taken to);
-- an earlier rule that says "stop" is gone, off, moved after it, no longer
-  stops, or may match less;
-- Gmail would start to run it, and did not: only Gmail forwards. Saving a
-  rule Gmail refused, making a stop before it one Gmail can run, and making
-  room among Gmail's filters all do that;
-- a rule keeps more mail out of spam, which is neither forwarded nor asked
-  about;
-- a rule that asks an agent, or a stop before it, looks at a label or flag
-  (or either kind of rule searches Gmail by one), and which mail some rule
-  puts it on changes;
-- a rule that trashes mail or skips the inbox does so less, or has its Gmail
-  filters made anew, and some rule asks an agent;
-- a rule that asks an agent, or a stop before it, has a Gmail search, and the
-  Gmail filters of any of them change: until Gmail has the new ones they run
-  here, where such a search matches nothing and its opposite everything.
+- a rule that forwards, asks an agent or never sends to spam, on or off,
+  imported or refused by Gmail or not;
+- a filter made for such a rule that Gmail may still have;
+- a filter made in Gmail itself that forwards.
 
-A rule that is off is held to the same as one that is on, so nothing is
-readied for the moment the person switches it on; but as it puts no mail
-anywhere, deleting or narrowing it takes nothing from another. A saved rule
-that itself forwards or asks, and widens no other as the rules then are, is
-proposed: the editor shows all it would do. Any other widening change is
-refused, with a message that the person makes it in Settings › Rules, as the
-window has no way to show what it would come to. Switching off, deleting or
-narrowing a forwarding rule is done at once, unless another such rule could
-reach more by it.
+In such an account an agent can't, on its own, make or change any rule, switch
+one on or off, move one or delete one, whatever the rule does; nor rename or
+delete a label that any rule, or filter made in Gmail, names, nor any label at
+all if one of them may search Gmail by label. A rule it saves is proposed, if
+the editor can show it just as it is (it has no words for "not" of some
+conditions, nor for sizes finer than 0.01 MB). Everything else is refused, with
+a message that the person does it in Settings › Rules.
 
-An agent also can't make, rename or delete a label under `[Postrinch]`, which
-rules are read from and marked with, nor rename or delete any label while
-some rule forwards or asks and any rule searches Gmail by label. A Gmail
-search an agent writes closes every bracket and quote it opens ("…", “…”, (…)
-or {…}), so it can't reach out of its place in a filter's query. The person's
-may leave one open (`10" pipe`); then no change an agent makes to the query
-it stands in is taken to narrow anything.
+One thing is immediate: switching off or deleting the rule that is the only
+reason the account is such a one, as then nothing on forwards, asks or keeps
+from spam. An imported rule whose old filter may still be in Gmail is not.
+
+In every account, an agent can't make, rename or delete a label under
+`[Postrinch]`, which rules are read from and marked with. A Gmail search an
+agent writes closes every bracket and quote it opens ("…", “…”, (…) or {…}): a
+plain rule's search stands, as a stop, in the query of a forwarding rule the
+person makes later. The person's own saves are not held to any of this.
 
 Not covered:
 
-- Running a rule over mail already here, and an agent's own changes to mail,
+- An agent's own changes to mail, and running a rule over mail already here,
   forward nothing: Gmail forwards only as mail arrives. But the label, star,
   read state or place in the inbox they give mail can bring it to a rule the
   person made that asks an agent about such mail.
+- What this computer doesn't know of: forwarding of all mail, set in Gmail's
+  own settings; a filter made in Gmail since they were last listed, or when
+  they can't be; and the filter an imported rule came from, between the
+  person's deleting or changing that rule and the next listing.
 - The check knows this computer's copy of the rules. Any change here that is
   sent before another computer's was read replaces that one's (the settings
   message is written whole), so it can undo a rule's switching off there.
+- A proposal is checked when it is made, not again when the person saves it.
 
 ## 3. Splitting a rule
 
@@ -309,11 +300,11 @@ carried a nonsense word, all removed afterwards (messages to the trash).
   (`postrinch-agents`' `rule_shape.rs`: `{"test": "from_domain", "value":
   …}`, `{"action": "add_label", "value": "Receipts"}`), labels by name. A
   rule that labels, files or flags mail is saved at once. One that
-  forwards or asks an agent, new or possibly matching more mail, is only
-  proposed: it waits on this computer (`Local.proposed`), shows in the
-  sidebar beside proposed messages, and opens in the editor with the
-  agent's reason, for the person to save or discard. Any other change that
-  could widen one is refused (2, Safety). As in the editor,
+  forwards, asks an agent or keeps mail from spam, and every one in an
+  account that has such a rule (2, Safety), is only proposed: it waits on
+  this computer (`Local.proposed`), shows in the sidebar beside proposed
+  messages, and opens in the editor with the agent's reason, for the person
+  to save or discard. As in the editor,
   forwarding goes only to an address Gmail has verified. `run_rule` runs a
   saved rule now over the last three months, or over every message (for a
   cleanup), in the background past a minute. Conditions include

@@ -1,11 +1,11 @@
 //! Rules agents change and propose. An agent may change rules as the person
-//! can, unless the change could start or widen forwarding or asking an
-//! agent ([`postrinch_rules::exposure`]). A rule that forwards or asks may
-//! be proposed instead: it waits here, on this computer, until the person
-//! saves or discards it in the rule editor.
+//! can, except in an account that has or would have a rule that forwards,
+//! asks an agent or keeps mail from spam ([`postrinch_rules::guard`]). There
+//! a saved rule may be proposed instead: it waits here, on this computer,
+//! until the person saves or discards it in the rule editor.
 
 use postrinch_model::EmailAddress;
-use postrinch_rules::{Proposed, Rule, RuleEdit, exposure, gmail};
+use postrinch_rules::{Proposed, Rule, RuleEdit, gmail, guard};
 use serde::{Deserialize, Serialize};
 
 use crate::{CommandError, CommandResult, Commands};
@@ -22,20 +22,18 @@ pub struct RuleProposal {
 pub enum AgentEdit {
     /// Made, to this rule.
     Done(u32),
-    /// Not made: it saves this rule, which would forward mail or ask an
-    /// agent as it did not before, and leaves other rules' reach alone. The
-    /// rule editor shows all it would do, so it may be proposed.
+    /// Not made: the person's to make, by saving this rule, which the rule
+    /// editor can show them.
     Proposable(Rule),
-    /// Not made: these rules would forward mail or ask an agent about mail
-    /// they don't now.
-    Persons(Vec<Rule>),
+    /// Not made: the person's to make, in Settings › Rules.
+    Persons,
 }
 
 impl Commands {
-    /// Make a change to the account's rules for an agent, unless it could
-    /// start or widen forwarding or asking an agent. Deciding and changing
-    /// are one step, so no other change comes between. A saved rule stays
-    /// on or off as it is.
+    /// Make a change to the account's rules for an agent, unless it is the
+    /// person's to make ([`guard::agent_may`]). Deciding and changing are
+    /// one step, so no other change comes between. A saved rule stays on or
+    /// off as it is.
     pub fn edit_rules_for_agent(
         &self,
         account: &EmailAddress,
@@ -59,30 +57,24 @@ impl Commands {
                 saves = Some(rule.clone());
             }
             let mut after = settings.clone();
-            let changed = edit.apply(&mut after);
-            let widened = exposure::widened(settings, &after, local.elsewhere.len());
-            if widened.is_empty() {
+            let changed = edit.clone().apply(&mut after);
+            if guard::agent_may(settings, &after, &edit, local) {
                 *settings = after;
                 local.dirty = true;
                 return Ok(AgentEdit::Done(changed));
             }
-            if let Some(rule) = saves
-                && widened.iter().eq([&changed])
-            {
-                return Ok(AgentEdit::Proposable(rule));
-            }
-            let mut rules = after.rules.rules;
-            rules.retain(|r| widened.contains(&r.id));
-            Ok(AgentEdit::Persons(rules))
+            Ok(saves
+                .filter(Rule::editor_shows)
+                .map_or(AgentEdit::Persons, AgentEdit::Proposable))
         })?
     }
 
-    /// Whether the account has rules whose reach depends on labels' names
-    /// ([`exposure::searches_by_label`]).
-    pub fn rules_search_by_label(&self, account: &EmailAddress) -> CommandResult<bool> {
+    /// Whether renaming or deleting the label is the person's to do
+    /// ([`guard::guards_label`]).
+    pub fn rules_guard_label(&self, account: &EmailAddress, label: &str) -> CommandResult<bool> {
         self.check(account)?;
-        let (settings, _) = self.store.rules(account)?;
-        Ok(exposure::searches_by_label(&settings))
+        let (settings, local) = self.store.rules(account)?;
+        Ok(guard::guards_label(&settings, &local, label))
     }
 
     /// Keep `rule` for the person to check. Returns the proposal's id.
@@ -134,7 +126,8 @@ impl Commands {
 /// which could reach out of its place in a filter's query. The person may
 /// write one, and what they wrote may stay.
 fn closes_its_searches(rule: &Rule, current: Option<&Rule>) -> CommandResult<()> {
-    let written = |q: &str| !current.is_some_and(|c| c.gmail_searches().any(|old| old == q));
+    let written =
+        |q: &str| !current.is_some_and(|c| c.gmail_searches().any(|old| old.trim() == q.trim()));
     let mut new = rule.gmail_searches().filter(|q| written(q));
     match new.find_map(gmail::unpaired) {
         Some(c) => Err(CommandError::Invalid(format!(

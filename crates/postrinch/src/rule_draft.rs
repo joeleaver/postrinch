@@ -409,6 +409,47 @@ mod tests {
     }
 
     #[test]
+    fn what_the_editor_says_it_shows_reads_back() {
+        let (mb, text) = (1_048_576, || "a".to_owned());
+        let tests = [
+            Test::FromAddress(text()),
+            Test::FromDomain(text()),
+            Test::FromWords(text()),
+            Test::RecipientAddress(text()),
+            Test::ToAddress(text()),
+            Test::CcAddress(text()),
+            Test::SubjectWords(text()),
+            Test::SubjectPhrase(text()),
+            Test::Words(text()),
+            Test::Phrase(text()),
+            Test::HasAttachment,
+            Test::AttachmentType(text()),
+            Test::AttachmentName(text()),
+            Test::LargerThan(5 * mb),
+            Test::SmallerThan(mb / 2),
+            Test::LargerThan(1),
+            Test::SmallerThan(5 * mb + 1),
+            Test::Unread,
+            Test::Starred,
+            Test::HasLabel(text()),
+            Test::InCategory(Category::Social),
+            Test::InInbox,
+            Test::OlderThanDays(2),
+            Test::GmailSearch(text()),
+        ];
+        for test in tests {
+            for condition in [Condition::is(test.clone()), Condition::not(test)] {
+                let rule = Rule {
+                    conditions: vec![condition],
+                    ..Rule::new(1, "R")
+                };
+                let same = Draft::of(&rule).rule() == rule;
+                assert_eq!(rule.editor_shows(), same, "{:?}", rule.conditions);
+            }
+        }
+    }
+
+    #[test]
     fn blank_rows_are_left_out_and_trouble_is_named() {
         let mut d = Draft::new();
         assert_eq!(d.rule().conditions, []);

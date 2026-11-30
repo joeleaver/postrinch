@@ -80,7 +80,8 @@ impl Commands {
     fn edit_rules(&self, account: &EmailAddress, edit: RuleEdit) -> CommandResult<u32> {
         self.check(account)?;
         Ok(self.store.update_rules(account, |settings, local| {
-            local.dirty = true;
+            let known = settings.rules.get(edit.rule()).is_some();
+            local.dirty |= known || !matches!(edit, RuleEdit::SetOn(..));
             edit.apply(settings)
         })?)
     }

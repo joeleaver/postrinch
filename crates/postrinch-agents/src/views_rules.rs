@@ -1,9 +1,9 @@
 //! The rules calls' answers. An agent may make, change, switch, move and
-//! delete rules as the person can on the Rules page, with one difference:
-//! only the person starts or widens forwarding, or asking an agent. A rule
-//! that does either is proposed, and the person saves it or not in the rule
-//! editor; any other change that could is refused, for the person to make
-//! in Settings › Rules.
+//! delete rules as the person can on the Rules page, unless the account has
+//! or would have a rule that forwards mail, asks an agent or keeps mail from
+//! spam. There only the person changes rules: a rule an agent saves is
+//! proposed, and the person saves it or not in the rule editor; every other
+//! change is refused, for the person to make in Settings › Rules.
 
 use postrinch_commands::{AgentEdit, Commands, LabelChoice};
 use postrinch_model::{EmailAddress, Timestamp};
@@ -194,10 +194,10 @@ fn save(
                 .map_err(say)?;
             return Ok(json!({
                 "proposed": true,
-                "note": "A rule that forwards mail or asks an agent is the person's to save: it waits for them in Postrinch's sidebar. Nothing changes until they save it; they may change it or discard it.",
+                "note": "In an account with a rule that forwards mail, asks an agent or keeps mail from spam (this one or another, on or off), every rule is the person's to save: it waits for them in Postrinch's sidebar. Nothing changes until they save it; they may change it or discard it.",
             }));
         }
-        AgentEdit::Persons(rules) => return Err(persons(&rules)),
+        AgentEdit::Persons => return Err(PERSONS.into()),
     };
     let mut answer = json!({ "saved": id });
     if apply_to_existing {
@@ -215,25 +215,12 @@ fn edit(commands: &Commands, account: &EmailAddress, edit: RuleEdit) -> Result<(
     known(commands, account, edit.rule())?;
     match commands.edit_rules_for_agent(account, edit).map_err(say)? {
         AgentEdit::Done(_) => Ok(()),
-        AgentEdit::Proposable(rule) => Err(persons(&[rule])),
-        AgentEdit::Persons(rules) => Err(persons(&rules)),
+        AgentEdit::Proposable(_) | AgentEdit::Persons => Err(PERSONS.into()),
     }
 }
 
-/// Why a change is the person's to make, in a sentence for the agent.
-fn persons(rules: &[Rule]) -> String {
-    let named: Vec<String> = rules
-        .iter()
-        .map(|r| format!("{} ({:?})", r.id, r.name))
-        .collect();
-    let (which, they) = match named.as_slice() {
-        [one] => (format!("rule {one}"), "it doesn't"),
-        _ => (format!("rules {}", named.join(" and ")), "they don't"),
-    };
-    format!(
-        "Nothing was changed: this could make {which} forward mail, or ask an agent about mail, that {they} now. Only the person may do that, in Postrinch's Settings › Rules: tell them what you would change and why."
-    )
-}
+/// Why a change is the person's to make, for the agent.
+const PERSONS: &str = "Nothing was changed: this account has, or would have, a rule or Gmail filter that forwards mail, asks an agent or keeps mail from spam, so only the person changes its rules, in Postrinch's Settings › Rules. Tell them what you would change and why. (A rule you save is proposed to them instead, when the rule editor can show it.)";
 
 /// The account's rule `id`.
 fn known(commands: &Commands, account: &EmailAddress, id: u32) -> Result<Rule, String> {

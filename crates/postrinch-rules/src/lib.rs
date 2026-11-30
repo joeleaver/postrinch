@@ -10,8 +10,8 @@
 
 mod category;
 mod edit;
-pub mod exposure;
 pub mod gmail;
+pub mod guard;
 pub mod matching;
 mod record;
 mod rule;

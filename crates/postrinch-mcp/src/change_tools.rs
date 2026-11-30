@@ -135,9 +135,10 @@ impl Postrinch {
         .await
     }
 
-    /// Rename one of the person's labels; its mail keeps it. Only the
-    /// person does while some rule forwards mail or asks an agent and any
-    /// rule may find mail by a label's name (gmail_search).
+    /// Rename one of the person's labels; its mail keeps it. Where a rule
+    /// forwards mail, asks an agent or keeps mail from spam, only the person
+    /// renames a label that the account's rules use, or any label if one of
+    /// the rules may search by label (gmail_search).
     #[tool(name = "rename_label")]
     async fn rename_label(
         &self,
@@ -153,7 +154,7 @@ impl Postrinch {
 
     /// Delete one of the person's labels. Its mail stays, without the
     /// label; this cannot be undone. A label a rule uses is not deleted, nor
-    /// any label while rename_label is the person's alone.
+    /// one that only the person may rename.
     #[tool(name = "delete_label")]
     async fn delete_label(
         &self,

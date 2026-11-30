@@ -76,7 +76,7 @@ pub(crate) fn run(
         } => {
             let name = label_name(&name)?;
             let (id, _) = user_label(commands, &account, &label)?;
-            not_searched_by_rules(commands, &account)?;
+            not_guarded(commands, &account, &id)?;
             if let Some((other, _)) = find(commands, &account, &name)?
                 && other != id
             {
@@ -90,13 +90,13 @@ pub(crate) fn run(
         Call::DeleteLabel { account, label } => {
             let (id, name) = user_label(commands, &account, &label)?;
             let page = commands.rules_page(&account).map_err(say)?;
-            if let Some(rule) = page.rules.iter().find(|r| uses(r, &id)) {
+            if let Some(rule) = page.rules.iter().find(|r| r.uses_label(&id)) {
                 return Err(format!(
                     "Rule {} ({:?}) uses the label {name:?}: change or delete the rule first.",
                     rule.id, rule.name
                 ));
             }
-            not_searched_by_rules(commands, &account)?;
+            not_guarded(commands, &account, &id)?;
             remote.ok_or(NO_REMOTE)?.delete_label(&account, &id)?;
             Ok(json!({ "deleted": id, "name": name }))
         }
@@ -121,12 +121,11 @@ fn label_name(name: &str) -> Result<String, String> {
     Ok(name)
 }
 
-/// Refuse to change labels' names while some rule forwards or asks an agent
-/// and any rule finds mail by them, as Gmail's search does: the first could
-/// reach other mail than the person saved it for.
-fn not_searched_by_rules(commands: &Commands, account: &EmailAddress) -> Result<(), String> {
-    if commands.rules_search_by_label(account).map_err(say)? {
-        return Err("A rule finds mail by its labels' names (gmail_search), and renaming or deleting one could make a rule forward other mail, or ask an agent about it. The person does this, in Postrinch or Gmail.".into());
+/// Refuse to rename or delete a label the rules use, where only the person
+/// changes rules.
+fn not_guarded(commands: &Commands, account: &EmailAddress, label: &str) -> Result<(), String> {
+    if commands.rules_guard_label(account, label).map_err(say)? {
+        return Err("Nothing was changed: this account has a rule or Gmail filter that forwards mail, asks an agent or keeps mail from spam, and its rules use this label, or may (a gmail_search can name any). Only the person renames or deletes it, in Postrinch or Gmail.".into());
     }
     Ok(())
 }
@@ -157,17 +156,6 @@ fn user_label(
             "{account} has no label {label:?} of the person's. list_labels shows the ones it has."
         )
     })
-}
-
-fn uses(rule: &postrinch_rules::Rule, id: &str) -> bool {
-    use postrinch_rules::{Action, Test};
-    rule.actions
-        .iter()
-        .any(|a| matches!(a, Action::AddLabel(l) if l == id))
-        || rule
-            .conditions
-            .iter()
-            .any(|c| matches!(&c.test, Test::HasLabel(l) if l == id))
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 //! The changes the Rules page and agents make to an account's rules, each
 //! done in one place, so that what a change would do can be worked out
-//! before it is made ([`crate::exposure`]).
+//! before it is made ([`crate::guard`]).
 
 use crate::{Rule, Settings};
 
