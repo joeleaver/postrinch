@@ -11,11 +11,11 @@ use postrinch_ofscp::http::{Direction, PageRequest};
 use postrinch_ofscp::ofscp_core::wire::{Message, Paged, Reaction, Timestamp};
 use postrinch_ofscp::ofscp_core::{Actor, Authority};
 use postrinch_store::{
-    MessagePut, PlaceKind, SocialMessage, SocialPlace, Store, StoreResult, social_account_key,
+    Mark, MessagePut, PlaceKind, SocialMessage, SocialPlace, Store, StoreResult, social_account_key,
 };
 
 use super::{LiveEvent, MessageChange};
-use crate::history::{Change, Watched};
+use crate::history::{Change, Keeping};
 use crate::sync::message::{Held, Kept, Reader, dm_holder, keep};
 use crate::{Social, SocialResult};
 
@@ -39,7 +39,8 @@ pub(crate) enum Arrival {
     /// `message.created`, or a private message (`dm.message` is sent for
     /// new, edited and deleted messages alike, §7.4), or the provider's
     /// answer to a send or an edit: kept whether or not it is here
-    /// already.
+    /// already, unless it is an edited or deleted one below what is here
+    /// of the place: that waits for scrolling back to it.
     Any,
     /// `message.updated`: an edit of a message that is not kept (older
     /// than what is here) waits for scrolling back to it.
@@ -75,13 +76,13 @@ pub(crate) async fn message(
     let told = k
         .social
         .blocking(move |store| {
-            let mut watched = history.watched();
+            let keeping = history.keeping();
             let reader = Reader {
                 account: &actor,
                 place: &place,
                 host: &host,
             };
-            keep_message(store, &reader, message, cursor, arrival, &mut watched)
+            keep_message(store, &reader, message, cursor, arrival, &keeping)
         })
         .await?;
     for event in told {
@@ -91,7 +92,7 @@ pub(crate) async fn message(
 }
 
 /// [`message`], in the store. An edit of a message that is not here is
-/// noted in `watched`: an older page on its way may have the message as it
+/// noted by `keeping`: an older page on its way may have the message as it
 /// was before.
 pub(crate) fn keep_message(
     store: &Store,
@@ -99,7 +100,7 @@ pub(crate) fn keep_message(
     message: Message,
     cursor: Option<Resume>,
     arrival: Arrival,
-    watched: &mut Watched,
+    keeping: &Keeping<'_>,
 ) -> StoreResult<Vec<LiveEvent>> {
     let account = reader.account.to_string();
     let Some(kept_place) = store.social_place(&account, reader.place)? else {
@@ -110,9 +111,14 @@ pub(crate) fn keep_message(
     // provider holding it (docs/ofscp.md, "Private messages").
     let mut kept = keep(reader, &held, false);
     let existing = store.social_message(&account, reader.place, &kept.message.id)?;
-    if existing.is_none() && arrival == Arrival::IfKept {
+    let sent = held.holder != *reader.host;
+    let changed = held.message.edited_at.is_some() || held.message.deleted_at.is_some();
+    let created = kept.message.created;
+    let left =
+        arrival == Arrival::IfKept || (changed && kept_place.cursors.is_below(sent, created));
+    if existing.is_none() && left {
         let change = Change::Edited(Box::new(held.message));
-        watched.note(&account, reader.place, kept.message.id, change);
+        keeping.note(&account, reader.place, kept.message.id, change);
         advance(store, &kept_place, cursor, None)?;
         return Ok(Vec::new());
     }
@@ -126,7 +132,17 @@ pub(crate) fn keep_message(
         kept.message.unread = existing.unread;
     }
     let told = write(store, existing.as_ref(), &kept)?;
-    advance(store, &kept_place, cursor, Some(kept.message.created))?;
+    // A post of the person's own has no cursor: what came before it may
+    // be missing, so it is part of no run until its event comes.
+    if let Some(cursor) = cursor {
+        let mark = Mark {
+            at: created,
+            id: kept.message.id,
+        };
+        arrived(store, &kept_place, cursor, mark, sent, changed)?;
+    } else {
+        advance(store, &kept_place, None, Some(created))?;
+    }
     Ok(told)
 }
 
@@ -171,13 +187,13 @@ pub(crate) async fn deleted(
     let told = k
         .social
         .blocking(move |store| {
-            let mut watched = history.watched();
+            let keeping = history.keeping();
             let reader = Reader {
                 account: &actor,
                 place: &place,
                 host: &host,
             };
-            keep_deleted(store, &reader, id, deleted_at, cursor, &mut watched)
+            keep_deleted(store, &reader, id, deleted_at, cursor, &keeping)
         })
         .await?;
     for event in told {
@@ -186,21 +202,21 @@ pub(crate) async fn deleted(
     Ok(())
 }
 
-/// [`deleted`], in the store; one that is not here is noted in `watched`.
+/// [`deleted`], in the store; one that is not here is noted by `keeping`.
 pub(crate) fn keep_deleted(
     store: &Store,
     reader: &Reader<'_>,
     id: String,
     deleted_at: Timestamp,
     cursor: Option<Resume>,
-    watched: &mut Watched,
+    keeping: &Keeping<'_>,
 ) -> StoreResult<Vec<LiveEvent>> {
     let account = reader.account.to_string();
     let Some(kept_place) = store.social_place(&account, reader.place)? else {
         return Ok(Vec::new());
     };
     let Some(existing) = store.social_message(&account, reader.place, &id)? else {
-        watched.note(&account, reader.place, id, Change::Deleted(deleted_at));
+        keeping.note(&account, reader.place, id, Change::Deleted(deleted_at));
         advance(store, &kept_place, cursor, None)?;
         return Ok(Vec::new());
     };
@@ -232,13 +248,13 @@ pub(crate) async fn reactions(
     let told = k
         .social
         .blocking(move |store| {
-            let mut watched = history.watched();
+            let keeping = history.keeping();
             let reader = Reader {
                 account: &actor,
                 place: &place,
                 host: &host,
             };
-            keep_reactions(store, &reader, id, reactions, &mut watched)
+            keep_reactions(store, &reader, id, reactions, &keeping)
         })
         .await?;
     for event in told {
@@ -248,20 +264,20 @@ pub(crate) async fn reactions(
 }
 
 /// [`reactions`], in the store; those of a message that is not here are
-/// noted in `watched`.
+/// noted by `keeping`.
 pub(crate) fn keep_reactions(
     store: &Store,
     reader: &Reader<'_>,
     id: String,
     reactions: Vec<Reaction>,
-    watched: &mut Watched,
+    keeping: &Keeping<'_>,
 ) -> StoreResult<Vec<LiveEvent>> {
     let account = reader.account.to_string();
     let Some(kept_place) = store.social_place(&account, reader.place)? else {
         return Ok(Vec::new());
     };
     let Some(existing) = store.social_message(&account, reader.place, &id)? else {
-        watched.note(&account, reader.place, id, Change::Reactions(reactions));
+        keeping.note(&account, reader.place, id, Change::Reactions(reactions));
         return Ok(Vec::new());
     };
     let Some(message) = wire(&existing) else {
@@ -269,6 +285,7 @@ pub(crate) fn keep_reactions(
     };
     let held = held_in(&kept_place, reader, message, reactions);
     let kept = keep(reader, &held, existing.unread);
+    keeping.forget_reactions(&account, reader.place, &id);
     if kept.message.reactions == existing.reactions {
         return Ok(Vec::new());
     }
@@ -283,16 +300,16 @@ pub(crate) fn keep_reactions(
 }
 
 /// When a kept message was last edited, if it was.
-pub(crate) fn edited(kept: &SocialMessage) -> Option<Timestamp> {
+fn edited(kept: &SocialMessage) -> Option<Timestamp> {
     wire(kept).and_then(|m| m.edited_at)
 }
 
-/// Keep a message a page of the newest has. `_events` is held so that no
+/// Keep a message a page of the newest has. `_keeping` is held so that no
 /// event is kept between reading what is here and writing over it.
 pub(crate) fn put_paged(
     store: &Store,
     kept: &Kept,
-    _events: &mut Watched,
+    _keeping: &Keeping<'_>,
 ) -> StoreResult<MessagePut> {
     let m = &kept.message;
     let here = store.social_message(&m.account, &m.place, &m.id)?;
@@ -354,6 +371,31 @@ fn write(
     }];
     told.extend(sent(&kept.message, &put));
     Ok(told)
+}
+
+/// [`advance`] to the message `mark`, which the event at `cursor` brought:
+/// it follows on from all that is here of its side, if the cursor is of
+/// that side.
+fn arrived(
+    store: &Store,
+    place: &SocialPlace,
+    cursor: Resume,
+    mark: Mark,
+    sent: bool,
+    changed: bool,
+) -> StoreResult<()> {
+    let from_there = matches!(cursor, Resume::Sent(_)) == sent;
+    store.change_social_place(&place.account, &place.id, |p| {
+        match cursor {
+            Resume::Host(at) => p.cursors.live = Some(at),
+            Resume::Sent(at) => p.cursors.sent = Some(at),
+        }
+        if from_there {
+            p.cursors.side(sent).arrived(&mark, changed);
+        }
+        p.last_activity = p.last_activity.max(Some(mark.at));
+    })?;
+    Ok(())
 }
 
 /// Move the live cursor of `place` that `cursor` is from to it, and its
@@ -431,7 +473,7 @@ fn wire(kept: &SocialMessage) -> Option<Message> {
 }
 
 /// Clear what a tombstone does not keep (§7.1 *Deleting*).
-fn tombstone(message: &mut Message, at: Timestamp) {
+pub(crate) fn tombstone(message: &mut Message, at: Timestamp) {
     message.content = None;
     message.attachments.clear();
     message.title = None;

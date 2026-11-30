@@ -1,20 +1,25 @@
 //! Scrolling back: older pages fetched, and where a place's history ends.
 
 mod dms;
+mod gaps;
+mod held;
 mod pages;
 mod races;
 mod resume;
+mod strays;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use postrinch_ofscp::Endpoint;
 use postrinch_ofscp::http::{Client, Posted};
 use postrinch_ofscp::ofscp_core::wire::{Message, MessageCreate};
 use postrinch_ofscp::ofscp_core::{Actor, LocalId};
-use postrinch_social::{OlderPage, SocialError};
+use postrinch_social::{OlderPage, Social, SocialError};
 use postrinch_store::{PlaceCursors, SocialPlace};
 
 use crate::common::{Home, PASSWORD, channel_uri, home, requests_to};
+use crate::live::{Told, options};
 
 /// Ada's engine, and Bob's channel with messages in it.
 pub struct Scroll {
@@ -140,6 +145,30 @@ impl Scroll {
         requests_to(&self.h.provider, &self.pages()).len()
     }
 
+    /// Ada live, on an engine of its own: its events from now on.
+    pub async fn go_live(&self) -> (Social, Told) {
+        let social = self.h.social.clone().with_live_options(options());
+        let told = Told::new(&social);
+        social.go_live(&self.h.account()).await.expect("live");
+        (social, told)
+    }
+
+    /// Wait until `n` of the pages asked for were answered `status`.
+    pub async fn until_answered(&self, n: usize, status: u16) {
+        let answered = || {
+            let pages = requests_to(&self.h.provider, &self.pages());
+            pages.iter().filter(|r| r.status == status).count()
+        };
+        let enough = async {
+            while answered() < n {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(15), enough)
+            .await
+            .expect("the pages are answered so");
+    }
+
     pub fn change_cursors(&self, change: impl FnOnce(&mut PlaceCursors)) {
         self.h
             .social
@@ -179,6 +208,10 @@ impl Scroll {
         let mut after = self.stored();
         after.cursors.older = before.cursors.older.clone();
         after.cursors.complete = before.cursors.complete;
+        // Its top too is where it was: only its bottom goes down.
+        if let (Some(after), Some(before)) = (&mut after.cursors.reach, &before.cursors.reach) {
+            after.bottom = before.bottom.clone();
+        }
         assert_eq!(&after, before);
         let store = self.h.social.store();
         assert_eq!(

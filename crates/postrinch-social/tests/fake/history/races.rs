@@ -26,7 +26,7 @@ fn begin<T>(f: Pin<&mut impl Future<Output = T>>) {
     assert!(matches!(polled, Poll::Pending), "it did not wait");
 }
 
-async fn edit(s: &Scroll, bob: &Client, id: &LocalId) {
+pub async fn edit(s: &Scroll, bob: &Client, id: &LocalId) {
     let update = json!({ "content": { "text": "better", "mime": "text/plain" } });
     let update: MessageUpdate = serde_json::from_value(update).unwrap();
     bob.edit_message(&s.group, &s.channel, id, &update)
@@ -34,7 +34,7 @@ async fn edit(s: &Scroll, bob: &Client, id: &LocalId) {
         .expect("edited");
 }
 
-async fn like(s: &Scroll, bob: &Client, id: &LocalId) {
+pub async fn like(s: &Scroll, bob: &Client, id: &LocalId) {
     let looks: ReactionPut = serde_json::from_value(json!({})).unwrap();
     bob.put_reaction(&s.group, &s.channel, id, "+1", &looks)
         .await

@@ -301,10 +301,21 @@ when an account is deleted.
 - **After every reconnect:** subscribe each place with its stored cursor. A `truncated`
   answer means a REST backfill. The home session also reads private conversations,
   notifications, read markers and follows again.
+  - **A place's run:** what ids are here doesn't say where a gap is. A post of the person's own
+    is kept from its answer, whatever was missed before it; a newest page may be above a gap;
+    an edit may be of a message never read. So each provider's side of a place keeps the
+    newest and oldest message of its *run* (`PlaceCursors::reach`), what is here with none
+    missing between. An event that came with a cursor, from a place subscribed and whole,
+    raises its top; pages scrolled back to lower its bottom; a newest page or a backfill that
+    meets it joins it. Any other message is a stray: shown, and passed over. A side whose run
+    isn't known (nothing read yet, or a development build's store from before runs) begins
+    again from its newest page, so nothing is lost; what was here is fetched again on scrolling.
   - A place with no cursor is backfilled too. A backfill walks pages newest first until it
-    reaches a message already kept, so nothing missed is left out. It keeps them once it
-    got there, the oldest page first: kept as it went, one that failed part-way would leave
-    a gap the next try takes for what was already here.
+    reaches the run, so nothing missed is left out. It keeps them once it got there. One that
+    failed part-way, or went out of reach there, keeps nothing and is tried again; the place's
+    cursor doesn't move meanwhile. A place out of reach from the first page isn't tried
+    again by itself: the next refresh or connection does, and until then its cursor waits too.
+  - A newest page read above a gap sets no cursor, so that the gap is backfilled.
   - Pages are read again only for places with no cursor. The rest resume from it.
   - A 4003 from a provider other than home is checked with home, the only judge of the key.
     While home still accepts the key, the session retries.
@@ -317,9 +328,9 @@ when an account is deleted.
   more may exist. `LiveEvent::Older` tells the same to every window. `has_older` says from the
   store whether to ask at all, and `older_below` the time below which a place's messages may
   be missing, which a list of several places asks for first.
-  - **What older means:** below the cursor kept with the place. The page's messages and the next
-    cursor are written in one step, and nothing is written if the place is gone or its cursor
-    is no longer the one asked with. The cursor events resume from isn't touched, so a gap a
+  - **What older means:** below the run, at the cursor kept with it. The page's messages, the next
+    cursor and the run's new bottom are written in one step, and nothing is written if the
+    place is gone, or its cursor or the run's bottom is no longer what was asked with. The cursor events resume from isn't touched, so a gap a
     backfill has yet to fill is never taken for older messages.
   - **No news:** messages scrolled back to are read, move no last activity, and are told only
     by `LiveEvent::Older`. Old mentions are marked but not counted. (A place nothing is kept
@@ -328,14 +339,16 @@ when an account is deleted.
     waits for fails or is given up, it goes itself. A failed page leaves the store as it was,
     and `SocialError::worth_retrying` says whether to offer it again. Going offline doesn't
     stop an ask; signing out or leaving the place means its page isn't kept.
-  - **Events for messages not here** are dropped, as the page will have the change. While a
-    page is on its way they are noted, and applied once it's kept. A page (older, newest or
+  - **Events for messages not here** are dropped, as the page will have the change; so is a
+    `dm.message` that is an edit or a delete of one older than the run. While a
+    page is on its way they are noted, and written with it, in the same step. A page (older, newest or
     a backfill's) never undoes a newer edit, a delete or the reactions kept.
   - **The end is remembered.** A page without a next cursor, or whose next cursor was asked
-    with already, is the last.
+    with already, is the last. So is a conversation's side that answers `404`, where nothing
+    was sent yet.
   - **A lost cursor** (none kept, or one the provider answers `400` to) is found again by
-    walking back from the newest page to below the oldest message kept. What is in a gap
-    on the way isn't kept.
+    walking back from the newest page to the run's bottom (by `createdAt` alone, if the
+    provider no longer has that message). What is in a gap on the way isn't kept.
   - **Replies** are in their place's timeline after what they answer (§7.2), so a thread is
     whole once what it answers is here, and has no paging of its own.
   - **A private conversation across providers** has two histories (§7.4). Each ask goes to the one

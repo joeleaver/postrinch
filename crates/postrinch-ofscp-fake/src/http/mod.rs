@@ -198,7 +198,8 @@ async fn authenticate(
 
 /// The faults that answer a signed request before it is checked:
 /// `refuse_signatures` (a 401 while on, for the paths it names),
-/// `fail_reads` and `fail_next_pages` (a 500 for the reads they name), then
+/// `fail_reads` and `fail_next_pages` (a 500 for the reads they name),
+/// `hide_reads` (a 404 for them), then
 /// `fail_next` (one 503 per signed request while it lasts).
 fn take_fault(
     inner: &Inner,
@@ -236,6 +237,16 @@ fn take_fault(
     {
         return Some(Problem::internal(
             "fault: reading this page fails (fail_next_pages)",
+        ));
+    }
+    if method == axum::http::Method::GET
+        && faults
+            .hide_reads
+            .as_ref()
+            .is_some_and(|(suffix, next)| path.ends_with(suffix) && (goes_on || !next))
+    {
+        return Some(Problem::not_found(
+            "fault: this is not there (hide_reads, hide_next_pages)",
         ));
     }
     if faults.fail_next == 0 {

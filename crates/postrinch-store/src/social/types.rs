@@ -5,6 +5,7 @@
 
 use std::path::PathBuf;
 
+use super::Reach;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -166,17 +167,15 @@ pub struct PlaceCursors {
     /// provider.
     #[serde(default)]
     pub sent_complete: bool,
-}
-
-impl PlaceCursors {
-    /// Forget how far back the place's history was read. Where live events
-    /// resume from stays.
-    pub(crate) fn forget_history(&mut self) {
-        self.older = None;
-        self.complete = false;
-        self.older_sent = None;
-        self.sent_complete = false;
-    }
+    /// What is here without a gap of the messages the place's host holds.
+    /// `None` when nothing says: nothing was read yet, or a build from
+    /// before it was kept read it.
+    #[serde(default)]
+    pub reach: Option<Reach>,
+    /// The same of the messages the person sent in a conversation with
+    /// someone on another provider.
+    #[serde(default)]
+    pub reach_sent: Option<Reach>,
 }
 
 /// A channel or a private conversation, as one account knows it.

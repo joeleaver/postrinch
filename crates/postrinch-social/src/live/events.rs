@@ -177,10 +177,14 @@ impl Live<'_> {
         cursor: Option<Resume>,
     ) -> (Arrival, Option<Resume>) {
         if self.unfilled.contains(place) {
-            (Arrival::IfKept, None)
-        } else {
-            (arrival, cursor)
+            return (Arrival::IfKept, None);
         }
+        // Private messages come subscribed or not (§7.4). Where the place is
+        // not (subscribing was refused, or it was out of reach), something
+        // before this one may be missing: it is kept, and is no place to
+        // resume from.
+        let follows = self.subscribed.values().any(|s| s.place() == place);
+        (arrival, cursor.filter(|_| follows))
     }
 
     /// Make sure the conversation `dm` is kept, reading it from home if it

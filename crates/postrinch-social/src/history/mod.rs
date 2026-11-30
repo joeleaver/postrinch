@@ -3,7 +3,9 @@
 //! Decision 8 and "Scrolling back").
 //!
 //! A place keeps, for each provider holding messages of it ([`sides`]),
-//! the cursor of the page older than all it has, or that there is none.
+//! its run, the messages here with no gap between them
+//! ([`postrinch_store::Reach`]), and the cursor of the page below it, or
+//! that there is none.
 //! One ask ([`Social::fetch_older`]) fetches the page at the cursor
 //! ([`pages`]) and keeps its messages and the next cursor in one step
 //! ([`keep`]); asks for a place take turns, and one that waited for
@@ -15,7 +17,7 @@
 //!
 //! An event about a message that is not here (an edit, a delete, a
 //! reaction) is dropped when no page is on its way, as the page will have
-//! it; while one is, it is noted, and applied once the page is kept
+//! it; while one is, it is noted, and kept with the page, in its write
 //! ([`watched`]).
 //!
 //! Replies are messages of their place's timeline, after what they answer
@@ -31,15 +33,16 @@ mod watched;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use postrinch_ofscp::Identity;
-use postrinch_ofscp::ofscp_core::{Actor, Authority};
+use postrinch_ofscp::ofscp_core::Actor;
 use postrinch_store::social_account_key;
 
 use crate::{Social, SocialError, SocialResult, parse_actor};
 use asks::{Ask, Asks, Turn};
 use keep::Kept;
 use pages::Reached;
-use sides::At;
-pub(crate) use watched::{Change, Watched};
+use sides::{At, Side};
+use watched::Watched;
+pub(crate) use watched::{Change, Keeping};
 
 /// How many pages one ask fetches at most, while they bring nothing new:
 /// what it got to is kept, and the next ask goes on from it.
@@ -66,15 +69,26 @@ pub struct OlderPage {
 #[derive(Default)]
 pub(crate) struct History {
     asks: Asks,
+    /// Held while what an event or a page says is kept.
+    turn: Mutex<()>,
     watched: Mutex<Watched>,
 }
 
 impl History {
-    /// What is watched for places with a page on its way. Held over each
-    /// look at what is kept and the write that follows from it, so that an
-    /// event comes either before a page is kept, and is noted, or after,
-    /// and changes it.
-    pub(crate) fn watched(&self) -> MutexGuard<'_, Watched> {
+    /// Wait for the right to keep what an event or a page says, and have
+    /// it while what is given is held: over the look at what is here and
+    /// the write that follows from it. An event so comes either before a
+    /// page is kept, and is noted, or after, and changes it. Not to be
+    /// taken on an async thread: a page's writes take their time.
+    pub(crate) fn keeping(&self) -> Keeping<'_> {
+        Keeping {
+            _turn: self.turn.lock().unwrap_or_else(|p| p.into_inner()),
+            watched: &self.watched,
+        }
+    }
+
+    /// The places with a page on its way, held for a moment only.
+    fn watched(&self) -> MutexGuard<'_, Watched> {
         self.watched.lock().unwrap_or_else(|p| p.into_inner())
     }
 }
@@ -88,10 +102,10 @@ impl Social {
     }
 
     /// The time below which messages of `place` may be missing here: when
-    /// the oldest of those kept was made, or, in a conversation held by two
-    /// providers, the oldest of the side that goes back the least far. `None`
-    /// when the beginning of its history is here, and [`i64::MAX`] when
-    /// nothing is. A list of several places asks for the older messages of
+    /// the oldest of those here with no gap was made, or, in a conversation
+    /// held by two providers, the oldest of the side that goes back the
+    /// least far. `None` when the beginning of its history is here, and
+    /// [`i64::MAX`] when nothing is, or nothing says how far it goes. A list of several places asks for the older messages of
     /// this one before it shows any of another's below this time.
     pub async fn older_below(&self, actor: &str, place: &str) -> SocialResult<Option<i64>> {
         let actor = parse_actor(actor)?;
@@ -119,7 +133,7 @@ impl Social {
         let mut tried = Tried::default();
         for _ in 0..MAX_PAGES {
             let at = self.at(&actor, place).await?;
-            let Some(side) = at.next_side(&tried.empty) else {
+            let Some(side) = at.next_side() else {
                 return Ok(ask.finish_empty(false));
             };
             let identity = match &identity {
@@ -130,8 +144,11 @@ impl Social {
             // noted.
             ask.watch();
             let found = match self.page_of(&identity, &at, &side, &mut tried).await? {
-                Reached::Page(found) => found,
-                Reached::Nothing => continue,
+                Reached::Page(found) => *found,
+                Reached::Nothing => {
+                    self.nothing_there(&at, side).await?;
+                    continue;
+                }
             };
             let (social, me) = (self.clone(), actor.clone());
             // The turn goes with the write: given up on, this one still
@@ -149,6 +166,22 @@ impl Social {
         }
         // All of it was here already: the next ask goes on from there.
         Ok(ask.finish_empty(true))
+    }
+
+    /// Remember that the provider of `side` holds nothing of the
+    /// conversation, if it is as it was when that was asked. (It changes
+    /// with the first message there.)
+    async fn nothing_there(&self, at: &At, side: Side) -> SocialResult<()> {
+        let (account, place) = (at.place.account.clone(), at.place.id.clone());
+        self.blocking(move |store| {
+            store.change_social_place(&account, &place, |p| {
+                if side.is_as_asked(&mut p.cursors) {
+                    p.cursors.side(side.sent).nothing_there();
+                }
+            })
+        })
+        .await?;
+        Ok(())
     }
 
     /// How far back what is kept of `actor`'s `place` goes.
@@ -174,7 +207,4 @@ struct Tried {
     /// The cursors it asked with: one given again goes round in a circle,
     /// and is the end.
     cursors: Vec<String>,
-    /// The providers that know nothing of the conversation: nothing was
-    /// ever sent there.
-    empty: Vec<Authority>,
 }

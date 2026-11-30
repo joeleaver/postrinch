@@ -24,6 +24,7 @@ mod messages;
 mod notifications;
 mod outbox;
 mod places;
+mod reach;
 mod types;
 mod upload_check;
 mod views;
@@ -37,6 +38,7 @@ pub use history::{OlderKept, OlderMessage, OlderPut};
 pub use media_cache::Trimmed;
 pub use messages::MessagePut;
 pub use outbox::TakeBack;
+pub use reach::{Mark, NewestPage, PlaceSide, Reach};
 pub use types::*;
 pub use upload_check::NotUploadable;
 

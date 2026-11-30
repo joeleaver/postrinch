@@ -2,17 +2,16 @@
 //! (`truncated`), or everything since the newest page for a place that
 //! had no cursor.
 //!
-//! It reads pages newest first until it reaches a message already kept,
-//! so the place has no gap: everything from the newest message back to
-//! what was here is kept, and history older than that is left to
-//! scrolling. A place with nothing kept gets its newest page, as on the
+//! It reads pages newest first until it reaches the place's run, what was
+//! here with no gap before ([`postrinch_store::Reach`]), and then keeps
+//! them, the oldest page first: everything from the newest message back to
+//! the run is part of it, and history older than it is left to scrolling.
+//! Other messages that are here, such as a post sent from here since, are
+//! passed. A place with no run begins from its newest page, as on the
 //! first sync. The place resumes from the newest message afterwards.
 //!
-//! Nothing is kept until the walk has got there, and then the oldest page
-//! first. Kept as it went, what a walk that failed part-way had kept would
-//! be taken by the next try for what was here before, and the rest of the
-//! gap never read. Scrolling back ([`crate::history`]) starts below what
-//! was here, so a gap is never part of it.
+//! A walk that fails part-way keeps nothing, and the place waits for the
+//! next try: nothing may come after the gap with a cursor that is past it.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -26,13 +25,25 @@ use super::apply;
 use super::session::Context;
 use super::subscribe::Scope;
 use super::{LiveEvent, MessageChange};
-use crate::SocialResult;
 use crate::refused;
 use crate::sync::message::{Held, Kept, Reader, held_by, keep};
+use crate::sync::pages::newest_page;
 use crate::uris::parse_dm_message_url;
+use crate::{SocialError, SocialResult};
 
-/// Backfill `scope`; how many messages were new.
-pub(crate) async fn backfill(cx: &Context, scope: &Scope) -> SocialResult<usize> {
+/// What a backfill came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Filled {
+    /// Nothing is missing.
+    Whole,
+    /// The place is out of reach, and what it missed with it. Trying again
+    /// by itself would go on for ever: it waits for the next refresh, or
+    /// connection, and until then nothing moves where it resumes from.
+    Gone,
+}
+
+/// Backfill `scope`.
+pub(crate) async fn backfill(cx: &Context, scope: &Scope) -> SocialResult<Filled> {
     let (account, place) = (cx.actor(), scope.place().to_owned());
     let found = cx
         .social
@@ -48,58 +59,75 @@ pub(crate) async fn backfill(cx: &Context, scope: &Scope) -> SocialResult<usize>
             Ok(Some((kept, ids)))
         })
         .await?;
-    let Some((kept, mut had)) = found else {
-        return Ok(0);
+    let Some((mut kept, mut had)) = found else {
+        return Ok(Filled::Whole);
     };
     // Only this provider's messages tell where its pages reach: in a
-    // conversation the other provider's are another set (§7.4), and
-    // walking back to one of those would never end.
+    // conversation the other provider's are another set (§7.4).
     let host = reader_host(cx, scope);
     had.retain(|id| held_at(&host, id) == cx.authority);
+    let sent = matches!(scope, Scope::Sent { .. });
+    // Where nothing says what is here without a gap, it begins again.
+    let run = kept.cursors.reach_of(sent).cloned();
+    let run = run.filter(|run| run.top.is_some());
     let client = cx.client();
     let me = social_account_key(&cx.actor());
     let mut walk = Walk {
         marker: kept.read_marker.clone(),
         passed_marker: false,
     };
+    let reader = Reader {
+        account: cx.identity.actor(),
+        place: scope.place(),
+        host: &host,
+    };
     let mut request = PageRequest::newest();
-    let (mut live, mut first_older, mut reached_start) = (None, None, false);
-    let mut first = true;
-    let mut pages = Vec::new();
+    let mut newest = None;
+    let mut asked = HashSet::new();
+    let (mut pages, mut oldest, mut reached_start) = (Vec::new(), None, false);
     loop {
-        // Out of reach, wherever the walk got to: the gap stays open.
-        let Some(page) = fetch(cx, &client, scope, &request).await? else {
-            return Ok(0);
+        let fetched = fetch(cx, &client, scope, &request).await?;
+        let Fetched::Page(page) = fetched else {
+            if newest.is_some() {
+                return Err(SocialError::Task(
+                    "a place went out of reach while it was backfilled".to_owned(),
+                ));
+            }
+            let side = kept.cursors.side(sent);
+            let waits = run.is_some() || side.resume.is_some();
+            if waits {
+                return Ok(Filled::Gone);
+            }
+            // Subscribed before this was asked, it has all from its first
+            // message on.
+            let conversation = !matches!(scope, Scope::Channel { .. });
+            if matches!(fetched, Fetched::NotThere) && conversation && had.is_empty() {
+                begin_empty(cx, scope).await?;
+            }
+            return Ok(Filled::Whole);
         };
-        let next = page.page.next_cursor.clone();
-        if first {
-            live = page.page.prev_cursor.clone();
-            first_older = next.clone();
-        }
-        let held = held_by(&cx.authority, page.items);
+        let read = newest_page(&reader, &cx.authority, &page);
+        let met = run
+            .as_ref()
+            .is_none_or(|run| run.meets(&read.marks, |id| had.contains(id)));
+        oldest = read.marks.last().cloned().or(oldest);
+        let MessagesPage { items, .. } = *page;
+        let held = held_by(&cx.authority, items);
         let unread = walk.unread(&held, &me);
-        let reader = Reader {
-            account: cx.identity.actor(),
-            place: scope.place(),
-            host: &host,
-        };
         let kept_page: Vec<Kept> = held
             .iter()
             .zip(unread)
             .map(|(h, unread)| keep(&reader, h, unread))
             .collect();
-        // Compared by the key each is kept under, which names the
-        // provider holding it: a private conversation keeps the other
-        // side's messages under their URL there, and this provider's
-        // pages are never matched against them.
-        let known = kept_page.iter().any(|k| had.contains(&k.message.id));
         pages.push(kept_page);
-        first = false;
+        // A cursor given before goes round in a circle: that is the end.
+        let next = read.next.clone().filter(|next| asked.insert(next.clone()));
+        newest.get_or_insert(read);
         let Some(next) = next else {
             reached_start = true;
             break;
         };
-        if known || had.is_empty() {
+        if met {
             break;
         }
         request = PageRequest::after(next, Direction::Backward);
@@ -108,44 +136,77 @@ pub(crate) async fn backfill(cx: &Context, scope: &Scope) -> SocialResult<usize>
     for page in pages.into_iter().rev() {
         new += keep_page(cx, &had, page).await?;
     }
-    let (account, place, first_seen) = (cx.actor(), scope.place().to_owned(), had.is_empty());
+    let (account, place, begins) = (cx.actor(), scope.place().to_owned(), run.is_none());
+    let mut stands = true;
+    let stands = cx
+        .social
+        .blocking(move |store| {
+            let changed = store.change_social_place(&account, &place, |p| {
+                // Each provider's cursors are its own: in a conversation, the
+                // messages the person sent are another provider's pages.
+                let mut side = p.cursors.side(sent);
+                let Some(page) = newest else { return };
+                if !begins {
+                    let oldest = reached_start.then_some(oldest.as_ref());
+                    stands = side.filled(page, oldest);
+                } else if side.has_run() {
+                    // A sync or an ask has begun it meanwhile.
+                    side.newest(page, |id| had.contains(id));
+                    stands = side.resume.is_some();
+                } else {
+                    if page.resume.is_some() {
+                        side.resume.clone_from(&page.resume);
+                    }
+                    side.begin(page);
+                }
+            })?;
+            Ok(changed.is_none() || stands)
+        })
+        .await?;
+    if !stands {
+        return Err(SocialError::Task(
+            "a place was read again while it was backfilled".to_owned(),
+        ));
+    }
+    tracing::info!(provider = %cx.authority, place = %scope.place(), new, "backfilled");
+    Ok(Filled::Whole)
+}
+
+/// Remember that a conversation is one nothing was written in yet, at this
+/// provider.
+async fn begin_empty(cx: &Context, scope: &Scope) -> SocialResult<()> {
     let sent = matches!(scope, Scope::Sent { .. });
+    let (account, place) = (cx.actor(), scope.place().to_owned());
     cx.social
         .blocking(move |store| {
             store.change_social_place(&account, &place, |p| {
-                // Each provider's cursors are its own: in a conversation, the
-                // messages the person sent are another provider's pages.
-                let c = &mut p.cursors;
-                let (cursor, older, complete) = if sent {
-                    (&mut c.sent, &mut c.older_sent, &mut c.sent_complete)
-                } else {
-                    (&mut c.live, &mut c.older, &mut c.complete)
-                };
-                if live.is_some() {
-                    *cursor = live;
-                }
-                if first_seen && older.is_none() && !*complete {
-                    *complete = first_older.is_none();
-                    *older = first_older;
-                } else if reached_start {
-                    *complete = true;
-                    *older = None;
+                let mut side = p.cursors.side(sent);
+                if !side.has_run() {
+                    side.nothing_there();
                 }
             })
         })
         .await?;
-    tracing::info!(provider = %cx.authority, place = %scope.place(), new, "backfilled");
-    Ok(new)
+    Ok(())
 }
 
-/// One page of `scope`, `None` when it is out of reach (`403`, `404`):
-/// what is kept stays, and the next refresh decides whether it goes.
+/// What asking for a page came to. What is kept of a place out of reach
+/// stays, and the next refresh decides whether it goes.
+enum Fetched {
+    Page(Box<MessagesPage>),
+    /// `404`.
+    NotThere,
+    /// `403`.
+    Refused,
+}
+
+/// One page of `scope`.
 async fn fetch(
     cx: &Context,
     client: &Client,
     scope: &Scope,
     request: &PageRequest,
-) -> SocialResult<Option<MessagesPage>> {
+) -> SocialResult<Fetched> {
     let result = match scope {
         Scope::Channel { group, channel, .. } => client.messages(group, channel, request).await,
         Scope::Conversation { dm, .. } | Scope::Sent { dm, .. } => {
@@ -155,9 +216,15 @@ async fn fetch(
     match result {
         Err(error) if refused::is_out_of_reach(&error) => {
             tracing::info!(provider = %cx.authority, place = %scope.place(), %error, "cannot backfill");
-            Ok(None)
+            Ok(
+                if matches!(&error, postrinch_ofscp::Error::Problem(p) if p.status == 404) {
+                    Fetched::NotThere
+                } else {
+                    Fetched::Refused
+                },
+            )
         }
-        result => cx.checked(client, result).await.map(Some),
+        result => Ok(Fetched::Page(Box::new(cx.checked(client, result).await?))),
     }
 }
 
@@ -197,10 +264,10 @@ async fn keep_page(cx: &Context, had: &HashSet<String>, page: Vec<Kept>) -> Soci
     let sent = cx
         .social
         .blocking(move |store| {
-            let mut events = history.watched();
+            let keeping = history.keeping();
             let (mut newest, mut sent) = (None, Vec::new());
             for k in &page {
-                let put = apply::put_paged(store, k, &mut events)?;
+                let put = apply::put_paged(store, k, &keeping)?;
                 sent.extend(apply::sent(&k.message, &put));
                 newest = newest.max(Some(k.message.created));
             }
