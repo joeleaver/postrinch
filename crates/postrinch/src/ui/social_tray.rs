@@ -71,7 +71,7 @@ pub const CSS: &str = r#"
 .satt-lbl { position: absolute; left: 0; right: 0; bottom: 0; font-size: 11px; padding: 3px 6px; background: rgba(0,0,0,.5); color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .satt.doc .satt-lbl { background: none; color: var(--ink-2); }
 .satt.failed { border-color: var(--trouble); }
-.satt.failed .satt-lbl { background: var(--trouble); color: #fff; }
+.satt.failed .satt-lbl { background: var(--trouble); color: var(--surface); }
 .satt-prog { position: absolute; left: 6px; right: 6px; top: 38px; height: 4px; background: rgba(255,255,255,.25); border-radius: 2px; }
 .satt-done { height: 100%; background: #fff; border-radius: 2px; }
 .satt.pic .satt-prog { background: rgba(0,0,0,.35); }

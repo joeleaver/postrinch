@@ -218,7 +218,9 @@ impl Composer {
     /// Attach files picked or dropped: by path where they have one, else
     /// by their bytes, kept here until sent.
     pub fn attach(self, files: Vec<LocalFile>) {
+        // Once for them all: one refused still says so beside the rest.
         let (key, to) = (self.key.get(), self.to.get());
+        self.error.set(None);
         for file in files {
             let name = file.name().to_owned();
             let mime = mime_for(&name).to_owned();
@@ -276,6 +278,7 @@ impl Composer {
             return false;
         }
         let (key, to) = (self.key.get(), self.to.get());
+        self.error.set(None);
         rinch::clipboard::paste_image_async(move |image| {
             let png = image
                 .map_err(|e| e.to_string())
@@ -340,7 +343,6 @@ impl Composer {
         }
         let item = self.numbered(item);
         let (n, media) = (item.n, item.media.clone());
-        self.error.set(None);
         self.with_tray(key, |t| t.push(item));
         self.joined(key, to, &media);
         Some(n)
