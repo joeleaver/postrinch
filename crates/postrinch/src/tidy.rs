@@ -8,44 +8,67 @@
 //! and then nothing but copies is looked at.
 
 use std::collections::{BTreeMap, HashSet};
+use std::path::Path;
 use std::sync::mpsc;
 
 use postrinch_agents::Agents;
 use postrinch_commands::{Opened, followed};
 use postrinch_model::EmailAddress;
-use postrinch_store::{Store, StoreResult};
+use postrinch_store::{Removed, Store, StoreResult, person_mark};
 
 use crate::appearance::Settings;
 use crate::state::State;
 
 /// What is gone, as the settings and the agents may still name it.
 struct Gone {
-    /// Keys of accounts removed, as the store's record says.
-    removed: Vec<String>,
+    /// What the store's record says was removed, whether or not it was
+    /// added again since: that starts with nothing it had, above all no
+    /// agent that was let see it.
+    removed: Vec<Removed>,
     /// Every account whose key is not among these is gone too: versions
     /// that kept no record removed some.
     only: Option<HashSet<String>>,
     /// Whom mail that is still here is from or to.
     people: HashSet<String>,
+    /// Whether no account is here.
+    none_here: bool,
 }
 
 impl Gone {
-    /// `removed` whether or not it was added again since: it then starts
-    /// with nothing it had, above all no agent that was let see it.
-    fn of(store: &Store, removed: &[(String, u32)], leftovers: bool) -> StoreResult<Gone> {
-        let here = || -> StoreResult<HashSet<String>> {
-            Ok(store.accounts()?.iter().map(|a| a.address.key()).collect())
-        };
+    fn of(store: &Store, removed: Vec<Removed>, leftovers: bool) -> StoreResult<Gone> {
+        let accounts = store.accounts()?;
         Ok(Gone {
-            removed: removed.iter().map(|(key, _)| key.clone()).collect(),
-            only: leftovers.then(here).transpose()?,
+            removed,
+            none_here: accounts.is_empty(),
+            only: leftovers.then(|| accounts.iter().map(|a| a.address.key()).collect()),
             people: store.known_people()?,
         })
     }
 
-    fn account(&self, key: &str) -> bool {
-        self.removed.iter().any(|r| r == key)
-            || self.only.as_ref().is_some_and(|here| !here.contains(key))
+    /// Whether the settings' word of an account is one that is gone's. One
+    /// added again has its own once they were cleared.
+    fn in_settings(&self, key: &str) -> bool {
+        self.removed
+            .iter()
+            .any(|r| !r.settings_cleared && r.key == key)
+            || self.unrecorded(key)
+    }
+
+    fn for_agents(&self, key: &str) -> bool {
+        self.removed.iter().any(|r| r.key == key) || self.unrecorded(key)
+    }
+
+    fn unrecorded(&self, key: &str) -> bool {
+        self.only.as_ref().is_some_and(|here| !here.contains(key))
+    }
+
+    /// Whether the mail someone was known by is gone: that of a removed
+    /// account alone named them, or no account is here. Not someone whose
+    /// mail just is not here, as while an account that stays is read anew.
+    fn sender(&self, key: &str) -> bool {
+        let mark = person_mark(key);
+        let was_its = |r: &Removed| !r.settings_cleared && r.people.contains(&mark);
+        self.none_here || (!self.people.contains(key) && self.removed.iter().any(was_its))
     }
 
     /// Whether a view's key is that of a view of one account's own (as
@@ -54,19 +77,19 @@ impl Gone {
         followed(key).is_some()
             && key
                 .split_once(':')
-                .is_some_and(|(_, account)| self.account(account))
+                .is_some_and(|(_, account)| self.in_settings(account))
     }
 
     /// Whether a calendar's key (`calendar_ui::hide_key`) is one of an
     /// account's that is gone.
     fn calendar(&self, key: &str) -> bool {
         key.split_once('\u{1f}')
-            .is_some_and(|(account, _)| self.account(account))
+            .is_some_and(|(account, _)| self.in_settings(account))
     }
 
     /// Take what is gone out of the settings.
     fn clear(&self, settings: &mut Settings) {
-        settings.pictures_from.retain(|s| self.people.contains(s));
+        settings.pictures_from.retain(|s| !self.sender(s));
         settings.hidden_calendars.retain(|c| !self.calendar(c));
         let keep = |map: &mut BTreeMap<String, bool>, gone: &dyn Fn(&str) -> bool| {
             map.retain(|key, _| !gone(key));
@@ -144,25 +167,23 @@ fn tidy_settings(store: &Store, state: State, leftovers: bool, files: bool) -> S
     if removed.is_empty() && !leftovers {
         return Ok(());
     }
-    let gone = Gone::of(store, &removed, leftovers)?;
+    let gone = Gone::of(store, removed.clone(), leftovers)?;
     // On the window's thread, where the settings and agents are changed, so
     // neither change writes over the other.
     let (done, answer) = mpsc::channel();
     rinch::run_on_main_thread(move || {
         let _ = done.send(state.forget(&gone));
     });
-    match answer.recv() {
-        Ok(Ok(())) => {}
-        Ok(Err(e)) => {
-            tracing::warn!("clearing removed accounts from the settings: {e}");
+    // The window closed first: at the next start.
+    let Ok(forgot) = answer.recv() else {
+        return Ok(());
+    };
+    settle(store, &removed, &forgot)?;
+    for failed in [&forgot.settings, &forgot.agents] {
+        if let Err(e) = failed {
+            tracing::warn!("clearing what is kept of removed accounts: {e}");
             return Ok(());
         }
-        // The window closed first: at the next start.
-        Err(_) => return Ok(()),
-    }
-    // Copies are looked for at every start: no record of them is needed.
-    for (key, removal) in &removed {
-        store.removal_tidied(key, *removal)?;
     }
     if leftovers && files {
         store.leftovers_tidied()?;
@@ -170,112 +191,70 @@ fn tidy_settings(store: &Store, state: State, leftovers: bool, files: bool) -> S
     Ok(())
 }
 
+/// What came of clearing the settings, and the agents. Each by itself: an
+/// agents file that cannot be read for long must not have the settings
+/// cleared again each time, when they may be those of the account added
+/// again.
+struct Forgot {
+    settings: Result<(), String>,
+    agents: Result<(), String>,
+}
+
+/// Note in the store what is done. Copies are looked for at every start:
+/// no record of them is needed.
+fn settle(store: &Store, removed: &[Removed], forgot: &Forgot) -> StoreResult<()> {
+    for removed in removed {
+        match (&forgot.settings, &forgot.agents) {
+            (Ok(()), Ok(())) => store.removal_tidied(removed)?,
+            (Ok(()), Err(_)) => store.removal_settings_tidied(removed)?,
+            // Agents are looked at again with them: a leave given since to
+            // one added again goes too, which is the safe way to be wrong.
+            (Err(_), _) => {}
+        }
+    }
+    Ok(())
+}
+
+fn forget_in_agents(path: &Path, gone: &Gone) -> Result<bool, String> {
+    let mut agents = Agents::load(path).map_err(|e| e.to_string())?;
+    let gone = |a: &EmailAddress| gone.for_agents(&a.key());
+    agents.forget_accounts(gone).map_err(|e| e.to_string())
+}
+
 impl State {
-    fn forget(self, gone: &Gone) -> Result<(), String> {
+    fn forget(self, gone: &Gone) -> Forgot {
+        Forgot {
+            settings: self.forget_in_settings(gone),
+            agents: match Agents::default_path() {
+                Some(path) => forget_in_agents(&path, gone).map(|changed| {
+                    if changed {
+                        self.load_agents();
+                    }
+                }),
+                None => Ok(()),
+            },
+        }
+    }
+
+    fn forget_in_settings(self, gone: &Gone) -> Result<(), String> {
         let mut settings = Settings::load();
         let before = settings.clone();
         gone.clear(&mut settings);
-        if settings != before {
-            settings.save()?;
-            self.pictures_from
-                .set(settings.pictures_from.iter().cloned().collect());
-            self.calendar
-                .hidden
-                .set(settings.hidden_calendars.iter().cloned().collect());
-            self.view_tree.set(settings.view_tree.clone());
-            self.notices.prefs.set(settings.notices);
+        if settings == before {
+            return Ok(());
         }
-        if let Some(path) = Agents::default_path() {
-            let mut agents = Agents::load(&path).map_err(|e| e.to_string())?;
-            let gone = |a: &EmailAddress| gone.account(&a.key());
-            if agents.forget_accounts(gone).map_err(|e| e.to_string())? {
-                self.load_agents();
-            }
-        }
+        settings.save()?;
+        self.pictures_from
+            .set(settings.pictures_from.iter().cloned().collect());
+        self.calendar
+            .hidden
+            .set(settings.hidden_calendars.iter().cloned().collect());
+        self.view_tree.set(settings.view_tree.clone());
+        self.notices.prefs.set(settings.notices);
         Ok(())
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use postrinch_model::{Account, Provider};
-
-    use super::*;
-
-    const GONE: &str = "gone@example.org";
-    const HERE: &str = "here@example.org";
-
-    fn settings() -> Settings {
-        let calendar = |account: &str| format!("{account}\u{1f}holidays");
-        let mut s = Settings {
-            pictures_from: vec!["only@example.net".into(), "shared@example.net".into()],
-            hidden_calendars: vec![calendar(GONE), calendar(HERE)],
-            ..Settings::default()
-        };
-        for account in [GONE, HERE] {
-            s.view_tree.insert(format!("inbox:{account}"), true);
-            s.notices.views.insert(format!("updates:{account}"), true);
-            s.notices.calendars.insert(calendar(account), false);
-        }
-        s.view_tree.insert("inbox".into(), false);
-        s.notices.views.insert("v1700000000000".into(), true);
-        s
-    }
-
-    fn cleared(gone: &Gone) -> Settings {
-        let mut s = settings();
-        gone.clear(&mut s);
-        s
-    }
-
-    fn expected() -> Settings {
-        let mut s = settings();
-        s.pictures_from = vec!["shared@example.net".into()];
-        s.hidden_calendars.remove(0);
-        s.view_tree.remove(&format!("inbox:{GONE}"));
-        s.notices.views.remove(&format!("updates:{GONE}"));
-        s.notices.calendars.remove(&format!("{GONE}\u{1f}holidays"));
-        s
-    }
-
-    fn people() -> HashSet<String> {
-        HashSet::from(["shared@example.net".to_owned()])
-    }
-
-    #[test]
-    fn a_removed_account_goes_from_the_settings_and_others_stay() {
-        let gone = Gone {
-            removed: vec![GONE.into()],
-            only: None,
-            people: people(),
-        };
-        assert_eq!(cleared(&gone), expected());
-    }
-
-    #[test]
-    fn a_removed_account_goes_though_one_was_added_again() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(dir.path()).unwrap();
-        let address = EmailAddress::parse(GONE).unwrap();
-        let account = Account::new(address.clone(), Provider::Google);
-        store.put_account(&account).unwrap();
-        store.remove_account(&address).unwrap();
-        store.put_account(&account).unwrap();
-
-        let removed = store.removed_accounts().unwrap();
-        let gone = Gone::of(&store, &removed, false).unwrap();
-        // Agents' leave goes by this too.
-        assert!(gone.account(GONE));
-        assert!(!gone.account(HERE));
-    }
-
-    #[test]
-    fn what_unrecorded_removals_left_in_the_settings_goes() {
-        let gone = Gone {
-            removed: Vec::new(),
-            only: Some(HashSet::from([HERE.to_owned()])),
-            people: people(),
-        };
-        assert_eq!(cleared(&gone), expected());
-    }
-}
+#[path = "tidy_tests.rs"]
+mod tests;

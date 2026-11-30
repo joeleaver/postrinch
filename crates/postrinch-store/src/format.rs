@@ -95,6 +95,7 @@ pub(crate) fn open(root: &Path) -> StoreResult<Store> {
         #[cfg(any(test, feature = "faults"))]
         faults: Arc::default(),
     };
+    // Nothing is written yet: a newer store is left as it is.
     store.read_accounts_here()?;
     let key = Value::String(INFO_KEY.into());
     match store.db.find_by_unique(INFO, "key", &key)? {
@@ -126,6 +127,7 @@ pub(crate) fn open(root: &Path) -> StoreResult<Store> {
             store.has_no_leftovers()?;
         }
     }
+    store.drop_stale_removals()?;
     // Copies made before rhypedb#27 is fixed: labels and views are found
     // despite it, people are merged here.
     for (what, merged) in [

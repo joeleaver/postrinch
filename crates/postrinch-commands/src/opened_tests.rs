@@ -182,3 +182,48 @@ fn copies_still_there_when_the_account_is_added_again_go() {
     assert_eq!(w.opened.sweep().unwrap(), 0);
     assert!(!old.exists() && new.exists());
 }
+
+/// What a link among the copies leads to is not Postrinch's.
+#[cfg(unix)]
+#[test]
+fn only_the_link_goes_not_what_it_leads_to() {
+    let w = world();
+    let copy = w.opened.keep(&w.me, &id("m1"), "a.pdf", b"x").unwrap();
+    let mine = w.dir.path().join("mine");
+    fs::create_dir(&mine).unwrap();
+    fs::write(mine.join("notes"), b"mine").unwrap();
+    let link = copy.parent().unwrap().join("link");
+    std::os::unix::fs::symlink(&mine, &link).unwrap();
+    w.store.remove_account(&w.me).unwrap();
+    assert_eq!(w.opened.sweep().unwrap(), 0);
+    assert!(fs::symlink_metadata(link).is_err() && !copy.exists());
+    assert_eq!(fs::read(mine.join("notes")).unwrap(), b"mine");
+}
+
+#[cfg(unix)]
+#[test]
+fn folders_that_are_links_are_not_followed() {
+    let w = world();
+    let mine = w.dir.path().join("mine");
+    for at in ["cache", "store", "account"] {
+        let copy = w.opened.keep(&w.me, &id("m1"), "a.pdf", b"x").unwrap();
+        let of_message = copy.parent().unwrap();
+        let folder = match at {
+            "cache" => &w.opened.cache,
+            "store" => &w.opened.folder,
+            _ => of_message.parent().unwrap(),
+        };
+        fs::create_dir_all(mine.join("18f3ab")).unwrap();
+        remove(folder);
+        std::os::unix::fs::symlink(&mine, folder).unwrap();
+        assert!(w.opened.keep(&w.me, &id("m1"), "a.pdf", b"x").is_err());
+        if at != "account" {
+            assert!(w.opened.sweep().is_err());
+        }
+        if at == "cache" {
+            assert!(w.opened.sweep_old(w.dir.path()).is_err());
+        }
+        assert!(mine.join("18f3ab").exists(), "{at}");
+        fs::remove_file(folder).unwrap();
+    }
+}

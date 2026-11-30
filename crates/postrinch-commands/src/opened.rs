@@ -81,6 +81,7 @@ impl Opened {
             .folder
             .join(self.account_folder(account)?)
             .join(folder_for(message));
+        self.refuse_links(&dir)?;
         fs::create_dir_all(&dir)?;
         let path = dir.join(file_name(name));
         write_read_only(&path, bytes)?;
@@ -91,7 +92,27 @@ impl Opened {
     /// and added again, so what was in use at the removal still goes.
     fn account_folder(&self, account: &EmailAddress) -> io::Result<String> {
         let mark = self.store.added_mark(account).map_err(io::Error::other)?;
-        Ok(format!("a-{}-{mark:08x}", name_for(&account.key())))
+        Ok(format!("a-{}-{mark:016x}", name_for(&account.key())))
+    }
+
+    /// An error if a folder of `dir`, from `opened` on, is a link to one
+    /// elsewhere: what is there would not be ours to write or to delete.
+    fn refuse_links(&self, dir: &Path) -> io::Result<()> {
+        for folder in dir.ancestors() {
+            match fs::symlink_metadata(folder) {
+                Ok(m) if m.is_dir() => {}
+                Ok(_) => {
+                    let what = format!("{} is not a folder of Postrinch's", folder.display());
+                    return Err(io::Error::other(what));
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+            if folder == self.cache {
+                break;
+            }
+        }
+        Ok(())
     }
 
     /// Delete the copies of accounts that are not here. Returns how many
@@ -105,6 +126,7 @@ impl Opened {
             .iter()
             .map(|a| self.account_folder(&a.address))
             .collect::<io::Result<_>>()?;
+        self.refuse_links(&self.folder)?;
         let mut left = 0;
         for entry in entries(&self.folder)? {
             if !here.contains(&*entry.file_name().to_string_lossy()) {
@@ -120,6 +142,7 @@ impl Opened {
     /// [`Opened::sweep`].
     pub fn sweep_old(&self, temp: &Path) -> io::Result<usize> {
         let _copies = COPIES.lock().unwrap_or_else(|e| e.into_inner());
+        self.refuse_links(&self.cache)?;
         let mut left = 0;
         for entry in entries(&self.cache)? {
             // They were named by a message id's letters and digits, as no

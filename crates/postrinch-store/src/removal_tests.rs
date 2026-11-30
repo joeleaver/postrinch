@@ -19,6 +19,8 @@ use crate::removal_record::INFO;
 mod leftovers;
 #[path = "removal_race_tests.rs"]
 mod races;
+#[path = "removal_stale_tests.rs"]
+mod stale;
 
 /// Said in all that is the removed account's alone, so what is left of it
 /// can be looked for.
@@ -298,11 +300,11 @@ fn nothing_of_the_account_is_left() {
     assert_nothing_left(dir.path(), &store);
     assert!(store.outbox(&me).unwrap().is_empty(), "in memory too");
     assert!(store.accounts().unwrap().is_empty());
-    let [(key, removal)] = &store.removed_accounts().unwrap()[..] else {
+    let [removed] = &store.removed_accounts().unwrap()[..] else {
         panic!("one removal");
     };
-    assert_eq!(*key, me.key());
-    store.removal_tidied(key, *removal).unwrap();
+    assert_eq!(removed.key, me.key());
+    store.removal_tidied(removed).unwrap();
     assert!(store.removed_accounts().unwrap().is_empty());
     assert!(counts(&store).is_empty());
     // The record said whose removal it was.
@@ -436,9 +438,9 @@ fn an_account_whose_address_starts_anothers_is_removed_after_a_reopen() {
             assert!(!owners.is_empty(), "{type_name}");
             assert!(owners.iter().all(|(_, o)| o == stays), "{type_name}");
         }
-        for (key, removal) in store.removed_accounts().unwrap() {
-            assert_eq!(key, gone);
-            store.removal_tidied(&key, removal).unwrap();
+        for removed in store.removed_accounts().unwrap() {
+            assert_eq!(removed.key, gone);
+            store.removal_tidied(&removed).unwrap();
         }
         assert!(store.removed_accounts().unwrap().is_empty());
     }
@@ -457,8 +459,8 @@ fn what_one_removal_left_outside_is_not_taken_for_anothers() {
 
     store.remove_account(&me).unwrap();
     let second = store.removed_accounts().unwrap();
-    store.removal_tidied(&first[0].0, first[0].1).unwrap();
+    store.removal_tidied(&first[0]).unwrap();
     assert_eq!(store.removed_accounts().unwrap(), second);
-    store.removal_tidied(&second[0].0, second[0].1).unwrap();
+    store.removal_tidied(&second[0]).unwrap();
     assert!(store.removed_accounts().unwrap().is_empty());
 }

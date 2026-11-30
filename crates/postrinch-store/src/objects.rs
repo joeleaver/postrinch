@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rhypedb_engine::object::{FieldMap, Value};
 use rhypedb_engine::{EngineError, EngineResult};
@@ -15,6 +15,9 @@ use crate::{Store, StoreError, StoreResult};
 
 /// How many times a write is tried before a conflict is returned.
 const CONFLICT_ATTEMPTS: u32 = 20;
+
+/// How long a deletion of many objects holds other writers up at a time.
+const ERASE_FOR: Duration = Duration::from_millis(50);
 
 impl Store {
     /// The object of `type_name` whose unique `field` is `key`.
@@ -188,21 +191,50 @@ impl Store {
         id: u64,
         may: impl Fn(&Here) -> bool,
     ) -> StoreResult<bool> {
-        let erased = conflicts_again(|| {
-            let _gate = self.gate.write().unwrap_or_else(|e| e.into_inner());
-            if !may(&self.here()) {
-                return Ok(false);
-            }
-            match self.db.delete(type_name, id) {
-                Ok(()) => Ok(true),
-                Err(EngineError::ObjectNotFound { .. }) => Ok(false),
-                Err(e) => Err(e.into()),
-            }
-        })?;
-        if erased {
-            self.count_write();
+        let _gate = self.gate.write().unwrap_or_else(|e| e.into_inner());
+        if !may(&self.here()) {
+            return Ok(false);
         }
-        Ok(erased)
+        self.erase_held(type_name, id)
+    }
+
+    /// [`Store::erase_object`] for many, as many as a short hold of the
+    /// gate allows at a time: `may` is asked of each under that hold.
+    pub(crate) fn erase_objects(
+        &self,
+        type_name: &str,
+        objects: &[(u64, String)],
+        may: impl Fn(&Here, &str) -> bool,
+    ) -> StoreResult<()> {
+        let mut left = objects.iter();
+        while left.len() > 0 {
+            {
+                let _gate = self.gate.write().unwrap_or_else(|e| e.into_inner());
+                let began = Instant::now();
+                for (id, owner) in left.by_ref() {
+                    if may(&self.here(), owner) {
+                        self.erase_held(type_name, *id)?;
+                    }
+                    if began.elapsed() >= ERASE_FOR {
+                        break;
+                    }
+                }
+            }
+            self.let_others_write();
+        }
+        Ok(())
+    }
+
+    /// Delete an object if it is there, the gate held by the caller.
+    fn erase_held(&self, type_name: &str, id: u64) -> StoreResult<bool> {
+        match conflicts_again(|| Ok(self.db.delete(type_name, id)?)) {
+            Ok(()) => {
+                self.count_write();
+                Ok(true)
+            }
+            Err(StoreError::Engine(EngineError::ObjectNotFound { .. })) => Ok(false),
+            Err(e) => Err(e),
+        }
     }
 
     /// Run one engine write, for an object of the account with key `owner`

@@ -2,7 +2,8 @@
 //! of them and left much of an account behind.
 
 use crate::gate::{Here, OWNED};
-use crate::removal_record::SHED;
+use crate::messages::THREAD;
+use crate::removal_record::{SHED, TO_TIDY, a_mark};
 use crate::{Store, StoreResult};
 
 /// Where clearing up after removals by versions that kept no record has
@@ -51,31 +52,35 @@ impl Store {
     }
 
     /// Delete what an account that is not here yet, and is about to be
-    /// added, would find left of it: none of that is the new one's. The
-    /// caller has found no account with the key. What the window may still keep for
-    /// it, such as an agent's leave to see it, is left for it to clear.
+    /// added, would find left of it: none of that is the new one's. Before
+    /// the caller takes `account_lock`, as there may be much, and nothing
+    /// is written for the account until it is added.
     pub(crate) fn clear_leftovers_of(&self, key: &str) -> StoreResult<()> {
-        match self.info(LEFTOVERS)? {
-            Some(LEFTOVERS_TO_TIDY) => return self.put_to_tidy(key),
-            Some(_) => return Ok(()),
-            None => self.put_to_tidy(key)?,
+        if self.here().has(key) || self.info(LEFTOVERS)?.is_some() {
+            return Ok(());
         }
         self.erase_absent(|owner| owner == key)?;
         self.forget_in_views(|a| a.key() == key && !self.is_here(a))
     }
 
+    /// The account is about to be added, `account_lock` held: what earlier
+    /// versions may have left of it outside the store, such as an agent's
+    /// leave to see it, is for the window to clear.
+    pub(crate) fn leftovers_to_tidy(&self, key: &str) -> StoreResult<()> {
+        match self.info(LEFTOVERS)? {
+            Some(LEFTOVERS_TO_TIDY) | None => self.put_removal(key, TO_TIDY, a_mark()),
+            Some(_) => Ok(()),
+        }
+    }
+
     /// Delete what belongs to the accounts `wanted` takes that are not
     /// here. Asked again as each thing goes: an account added meanwhile
-    /// loses nothing.
-    fn erase_absent(&self, wanted: impl Fn(&str) -> bool) -> StoreResult<()> {
+    /// loses nothing. Threads first, each with its messages in one write.
+    pub(crate) fn erase_absent(&self, wanted: impl Fn(&str) -> bool) -> StoreResult<()> {
         let absent = |here: &Here, key: &str| !here.has(key) && !here.erasing(key);
-        for (type_name, field) in OWNED {
-            for (id, owner) in self.owned(type_name, field, &wanted)? {
-                if absent(&self.here(), &owner) {
-                    self.erase_object(type_name, id, |here| absent(here, &owner))?;
-                    self.let_others_write();
-                }
-            }
+        for (type_name, field) in [(THREAD, "key")].iter().chain(OWNED) {
+            let found = self.owned(type_name, field, &wanted)?;
+            self.erase_objects(type_name, &found, absent)?;
         }
         self.forget_outbox_if(|owner| wanted(owner) && absent(&self.here(), owner))
     }

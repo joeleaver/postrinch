@@ -16,7 +16,7 @@
 //! message holds. Views are the person's: they lose the account, and one
 //! that was of no other account goes.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::time::Duration;
 
 use postrinch_model::{EmailAddress, MessageHeaders, SavedView};
@@ -26,10 +26,27 @@ use crate::codec::{Fields, FieldsBuilder};
 use crate::gate::{self, OWNED};
 use crate::messages::{CONTENT, THREAD, TYPE as MESSAGE};
 use crate::people::TYPE as PERSON;
-use crate::removal_record::{COLLECT, ERASING, SHED, added_of, record_of};
+use crate::removal_record::{
+    AGENTS_TO_TIDY, COLLECT, ERASING, INFO, SHED, TO_TIDY, a_mark, person_mark,
+};
 use crate::{Store, StoreError, StoreResult};
 
 const ACCOUNT: &str = "Account";
+
+/// A removal whose traces outside the store are still to be cleared.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Removed {
+    /// The account's [`EmailAddress::key`].
+    pub key: String,
+    /// The [`crate::person_mark`] of everyone its mail alone was from or to.
+    pub people: BTreeSet<String>,
+    /// Whether the settings are cleared, and only agents are left
+    /// ([`Store::removal_settings_tidied`]).
+    pub settings_cleared: bool,
+    /// Which Account it was.
+    account: u64,
+}
+
 impl Store {
     /// Remove an account with everything the store keeps for it, as this
     /// module says. Returns how many files went from the blob store.
@@ -51,7 +68,7 @@ impl Store {
         if !self.here().has(&key) {
             return Err(StoreError::UnknownAccount(address.clone()));
         }
-        self.put_info(&record_of(&key), ERASING)?;
+        self.put_removal(&key, ERASING, self.mark(&key)?)?;
         {
             let _gate = self.gate.write().unwrap_or_else(|e| e.into_inner());
             self.here_mut().removal_begun(&key);
@@ -61,6 +78,23 @@ impl Store {
         // what nothing refers to is looked for.
         drop(self.referring.write().unwrap_or_else(|e| e.into_inner()));
         Ok(())
+    }
+
+    /// The mark of the account that has the key, given one if it has none
+    /// or another with its key has come back (removal_record.rs).
+    fn mark(&self, key: &str) -> StoreResult<u64> {
+        let accounts = self.marks_of(key)?;
+        if let [one] = accounts[..]
+            && let Some(mark) = one.mark
+        {
+            return Ok(mark);
+        }
+        let mark = a_mark();
+        for account in accounts {
+            let fields = FieldsBuilder::new().u64("mark", mark);
+            self.db_update(ACCOUNT, account.id, fields.build())?;
+        }
+        Ok(mark)
     }
 
     /// Delete what the store keeps for an account whose removal has begun.
@@ -80,9 +114,12 @@ impl Store {
     /// Takes a while when there are any: run it off the window's thread.
     pub fn finish_removals(&self) -> StoreResult<usize> {
         let mut finished = 0;
-        for key in self.erasing()? {
-            self.erase(&key)?;
-            finished += 1;
+        for record in self.removals()? {
+            // Only if it was believed when the store opened.
+            if record.stage == ERASING && self.here().erasing(&record.key) {
+                self.erase(&record.key)?;
+                finished += 1;
+            }
         }
         // What a removal meanwhile asks for is not taken for done here.
         let _erase = self.erase_lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -93,54 +130,83 @@ impl Store {
         Ok(finished)
     }
 
-    /// The accounts removed whose traces outside the store are still to be
-    /// cleared, by [`EmailAddress::key`], each with the number of that
-    /// removal. One may have been added again since.
-    pub fn removed_accounts(&self) -> StoreResult<Vec<(String, u32)>> {
-        let mut removed = self.removals()?;
-        removed.retain(|(_, version)| *version != ERASING);
-        Ok(removed)
-    }
-
-    /// The accounts whose data is still to be deleted.
-    fn erasing(&self) -> StoreResult<Vec<String>> {
-        let removals = self.removals()?.into_iter();
-        let erasing = removals.filter(|(_, version)| *version == ERASING);
-        Ok(erasing.map(|(key, _)| key).collect())
+    /// The removals whose traces outside the store are still to be
+    /// cleared. The account may have been added again since.
+    pub fn removed_accounts(&self) -> StoreResult<Vec<Removed>> {
+        let marks = self.marks()?;
+        let mut records = self.removals()?;
+        records.retain(|r| r.may_tidy(marks.get(&r.key).map_or(&[], Vec::as_slice)));
+        Ok(records
+            .into_iter()
+            .map(|record| Removed {
+                key: record.key,
+                people: record.people,
+                settings_cleared: record.stage == AGENTS_TO_TIDY,
+                account: record.account,
+            })
+            .collect())
     }
 
     /// A number for the account as it was added this time: removed and
     /// added again, it has another.
-    pub fn added_mark(&self, address: &EmailAddress) -> StoreResult<u32> {
+    pub fn added_mark(&self, address: &EmailAddress) -> StoreResult<u64> {
         // One added by a version that kept none has 0.
-        Ok(self.info(&added_of(&address.key()))?.unwrap_or(0))
+        match self.find(ACCOUNT, "key", &address.key())? {
+            Some(account) => Ok(account.opt_u64("mark")?.unwrap_or(0)),
+            None => Ok(0),
+        }
+    }
+
+    /// The settings are cleared of what they said of a removed account:
+    /// what they say of one added again is its own.
+    pub fn removal_settings_tidied(&self, removed: &Removed) -> StoreResult<()> {
+        let _erase = self.erase_lock.lock().unwrap_or_else(|e| e.into_inner());
+        for record in self.removals_of(&removed.key)? {
+            if record.stage == TO_TIDY && record.account == removed.account {
+                let stage = FieldsBuilder::new().u32("version", AGENTS_TO_TIDY);
+                self.db_update(INFO, record.id, stage.build())?;
+            }
+        }
+        Ok(())
     }
 
     /// What was kept outside the store for a removed account is cleared:
-    /// the store forgets that removal, as [`Store::removed_accounts`] gave
-    /// it. A later one of the same account is still to be cleared up after.
-    pub fn removal_tidied(&self, key: &str, removal: u32) -> StoreResult<()> {
+    /// the store forgets that removal. A later one of the same account is
+    /// still to be cleared up after.
+    pub fn removal_tidied(&self, removed: &Removed) -> StoreResult<()> {
         let _erase = self.erase_lock.lock().unwrap_or_else(|e| e.into_inner());
-        match self.info(&record_of(key))? {
-            Some(kept) if kept == removal && kept != ERASING => {
+        {
+            let _account = self.account_lock.lock().unwrap_or_else(|e| e.into_inner());
+            for account in self.marks_of(&removed.key)? {
+                if account.untidied == Some(removed.account) {
+                    let tidied = FieldsBuilder::new().null("untidied");
+                    self.db_update(ACCOUNT, account.id, tidied.build())?;
+                }
+            }
+        }
+        for record in self.removals_of(&removed.key)? {
+            if record.stage != ERASING && record.account == removed.account {
                 // The record names the account, so it goes from the files.
                 self.put_info(SHED, 1)?;
-                self.remove_info(&record_of(key))?;
-                self.shed()
+                self.erase_object(INFO, record.id, |_| true)?;
             }
-            _ => Ok(()),
         }
+        self.shed()
     }
 
     /// Read which accounts are here, as the store opens.
     pub(crate) fn read_accounts_here(&self) -> StoreResult<()> {
-        let erasing = self.erasing()?;
+        let marks = self.marks()?;
+        let erasing = self.removals()?;
         let mut here = self.here_mut();
-        for object in self.db.scan_type_projected(ACCOUNT, &["key"])? {
-            here.added(&Fields::new(ACCOUNT, object).str("key")?);
+        for key in marks.keys() {
+            here.added(key);
         }
-        for key in erasing {
-            here.removal_begun(&key);
+        for record in erasing {
+            let accounts = marks.get(&record.key).map_or(&[][..], Vec::as_slice);
+            if record.may_erase(accounts) {
+                here.removal_begun(&record.key);
+            }
         }
         Ok(())
     }
@@ -164,10 +230,15 @@ impl Store {
         if !self.here().erasing(key) {
             return Ok(0);
         }
+        let records = self.removals_of(key)?;
+        let Some(account) = records.first().map(|r| r.account) else {
+            return Ok(0);
+        };
         // Files with nothing in common: what is deleted below is in older
         // ones than its deletion, so writing them anew drops both.
         self.db.storage().flush().map_err(EngineError::from)?;
-        self.forget_names(key)?;
+        let only_its = self.forget_names(key)?;
+        self.put_removed_people(key, only_its)?;
         self.forget_outbox(key)?;
         self.forget_in_views(|a| a.key() == key)?;
         // Threads one at a time, each with its messages, then the rest: in
@@ -177,14 +248,13 @@ impl Store {
             self.erase_owned(type_name, field, key)?;
         }
         self.erase_owned(ACCOUNT, "key", key)?;
-        self.remove_info(&added_of(key))?;
         self.remove_unused_people()?;
         let files = self.collect_after_removal()?;
         self.forget_counts(key);
         self.put_info(SHED, 1)?;
         {
             let _account = self.account_lock.lock().unwrap_or_else(|e| e.into_inner());
-            self.put_to_tidy(key)?;
+            self.put_removal(key, TO_TIDY, account)?;
             self.here_mut().removal_over(key);
         }
         // The account is gone either way; what could not be done now is at
@@ -198,8 +268,9 @@ impl Store {
     /// Where another account's mail names someone too, their name becomes
     /// one that mail gives them, if it gives any: what stays is only what
     /// the mail that stays says. While the account's mail is still here,
-    /// so it is known which people it named.
-    fn forget_names(&self, key: &str) -> StoreResult<()> {
+    /// so it is known which people it named. Returns the [`person_mark`] of
+    /// everyone no other mail is from or to.
+    fn forget_names(&self, key: &str) -> StoreResult<Vec<String>> {
         let mut going = HashSet::new();
         for object in self.db.scan_type_projected(MESSAGE, &["key"])? {
             let fields = Fields::new(MESSAGE, object);
@@ -207,19 +278,24 @@ impl Store {
                 going.insert(fields.id());
             }
         }
+        let mut only_its = Vec::new();
         for object in self.db.scan_type_projected(PERSON, &["address", "name"])? {
             let person = Fields::new(PERSON, object);
-            let Some(name) = person.opt_str("name")? else {
-                continue;
-            };
             let mut mail = self.links(PERSON, person.id(), "sent")?;
             mail.extend(self.links(PERSON, person.id(), "received")?);
             let (theirs, others): (Vec<u64>, Vec<u64>) =
                 mail.into_iter().partition(|id| going.contains(id));
-            if theirs.is_empty() || others.is_empty() {
+            if theirs.is_empty() {
                 continue;
             }
             let address = person.str("address")?;
+            if others.is_empty() {
+                only_its.push(person_mark(&address));
+                continue;
+            }
+            let Some(name) = person.opt_str("name")? else {
+                continue;
+            };
             let given = self.name_given(&address, &name, others)?;
             if given.as_ref() != Some(&name) {
                 let update = match given {
@@ -229,7 +305,7 @@ impl Store {
                 self.db_update(PERSON, person.id(), update.build())?;
             }
         }
-        Ok(())
+        Ok(only_its)
     }
 
     /// What the messages `mail` call `address`: `known` if any does, else
