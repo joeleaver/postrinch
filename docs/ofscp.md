@@ -311,7 +311,7 @@ when an account is deleted.
   - Sends in order, per place. A change that fails for now (the provider can't be reached,
     a `5xx`, a `429`, a `401` from a provider other than home) is tried again with backoff,
     no sooner than a `Retry-After`. The changes after it in its place wait; other places
-    go on.
+    go on. Profile changes keep their order the same way, among themselves.
   - A change refused for good (another `4xx`) is kept with the reason, for the person to
     give up. It isn't tried again and holds nothing back.
   - Survives dropped sockets and restarts: the queue is in the store. A change is marked

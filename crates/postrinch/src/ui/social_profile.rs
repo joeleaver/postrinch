@@ -3,6 +3,7 @@
 //! zoomed with the slider and dragged to place in the square frame, the
 //! ring showing where it is cut round. The state is `social_profile`.
 
+use rinch::clipboard::{ClipboardError, ClipboardResult, ImageData};
 use rinch::prelude::*;
 
 use crate::social_add_flow::shown_actor;
@@ -84,6 +85,7 @@ pub fn social_profile_dialog(state: State) -> NodeHandle {
                             span { class: "add-label", "Name" }
                             TextInput {
                                 size: "sm",
+                                disabled: {|| ui.saving.get()},
                                 value_fn: move || ui.name.get(),
                                 oninput: move |v: String| ui.name.set(v),
                             }
@@ -92,6 +94,7 @@ pub fn social_profile_dialog(state: State) -> NodeHandle {
                             span { class: "add-label", "About" }
                             TextInput {
                                 size: "sm",
+                                disabled: {|| ui.saving.get()},
                                 value_fn: move || ui.about.get(),
                                 oninput: move |v: String| ui.about.set(v),
                             }
@@ -123,7 +126,7 @@ pub fn social_profile_dialog(state: State) -> NodeHandle {
                     Button {
                         variant: "filled",
                         size: "sm",
-                        disabled: {|| ui.reading.get()},
+                        disabled: {|| ui.busy()},
                         onclick: move || ui.save(state),
                         "Save"
                     }
@@ -166,7 +169,9 @@ fn choose(ui: ProfileUi) {
 /// Read a file chosen or dropped as the new picture.
 fn read_file(ui: ProfileUi, file: rinch::file::LocalFile) {
     let name = file.name().to_owned();
-    let generation = ui.giving();
+    let Some(generation) = ui.giving() else {
+        return;
+    };
     file.read(move |read| match read {
         Ok(bytes) => ui.take(generation, move || social_crop::decode(&bytes)),
         Err(e) => ui.not_taken(generation, format!("{name} could not be read: {e}")),
@@ -175,38 +180,45 @@ fn read_file(ui: ProfileUi, file: rinch::file::LocalFile) {
 
 /// Take the clipboard's picture as the new one, unless it has text, which
 /// is pasted in the field the person is in. The clipboard is read off the
-/// window's thread.
+/// window's thread; Save waits for it.
 fn paste(ui: ProfileUi) {
     let now = ui.generation.get();
+    ui.pasting.update(|n| *n += 1);
     rinch::clipboard::paste_text_async(move |text| {
         if text.is_ok_and(|text| !text.is_empty()) {
+            ui.pasting.update_send(|n| *n -= 1);
             return;
         }
-        rinch::run_on_main_thread(move || {
-            if ui.generation.get() == now && ui.actor.get().is_some() {
-                paste_picture(ui);
-            }
+        rinch::clipboard::paste_image_async(move |pasted| {
+            rinch::run_on_main_thread(move || {
+                ui.pasting.update(|n| *n -= 1);
+                if ui.generation.get() == now && ui.actor.get().is_some() {
+                    pasted_picture(ui, pasted);
+                }
+            });
         });
     });
 }
 
-fn paste_picture(ui: ProfileUi) {
-    let generation = ui.giving();
-    rinch::clipboard::paste_image_async(move |pasted| {
-        rinch::run_on_main_thread(move || match pasted {
-            Ok(image) => ui.take(generation, move || {
-                social_crop::from_pixels(
-                    image.width as u32,
-                    image.height as u32,
-                    image.bytes.into_owned(),
-                )
-            }),
-            Err(e) => {
-                let error = format!("The pasted picture could not be read: {e}");
-                ui.not_taken(generation, error);
+fn pasted_picture(ui: ProfileUi, pasted: ClipboardResult<ImageData<'static>>) {
+    match pasted {
+        Ok(image) => {
+            if let Some(generation) = ui.giving() {
+                ui.take(generation, move || {
+                    social_crop::from_pixels(
+                        image.width as u32,
+                        image.height as u32,
+                        image.bytes.into_owned(),
+                    )
+                });
             }
-        });
-    });
+        }
+        // Neither text nor a picture: there is nothing to paste.
+        Err(ClipboardError::ContentTypeMismatch) => {}
+        Err(e) => ui
+            .error
+            .set(Some(format!("The pasted picture could not be read: {e}"))),
+    }
 }
 
 pub const CSS: &str = r#"

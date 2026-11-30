@@ -110,19 +110,30 @@ impl Commands {
             &SocialChange::Profile(change),
             now(),
         )?;
-        // Saved over what the provider refused before.
-        self.give_up_refused_profile(&account.actor)?;
         self.social_account_info(&account)
     }
 
-    /// Give up the profile changes `actor`'s provider refused: the profile
-    /// stays as the provider has it.
-    pub fn give_up_refused_profile(&self, actor: &str) -> CommandResult<()> {
+    /// The profile changes `actor`'s provider refused, by client id, for
+    /// [`Self::give_up_refused_profile`].
+    pub fn refused_profile_changes(&self, actor: &str) -> CommandResult<Vec<String>> {
         let account = self.check_social(actor)?;
-        for entry in self.store.social_outbox(&account.actor)? {
-            if entry.refused && matches!(entry.change, SocialChange::Profile(_)) {
+        Ok(self
+            .store
+            .social_outbox(&account.actor)?
+            .into_iter()
+            .filter(|e| e.refused && matches!(e.change, SocialChange::Profile(_)))
+            .map(|e| e.client_id)
+            .collect())
+    }
+
+    /// Give up those of `actor`'s refused profile changes the person has
+    /// seen (`seen`, client ids): the profile stays as the provider has it.
+    pub fn give_up_refused_profile(&self, actor: &str, seen: &[String]) -> CommandResult<()> {
+        let account = self.check_social(actor)?;
+        for client_id in self.refused_profile_changes(&account.actor)? {
+            if seen.contains(&client_id) {
                 self.store
-                    .remove_social_change(&account.actor, &entry.client_id)?;
+                    .remove_social_change(&account.actor, &client_id)?;
             }
         }
         Ok(())

@@ -7,7 +7,8 @@
 //!
 //! - **In order, per place.** A change that fails for now (the provider
 //!   cannot be reached, or fails) is tried again later, and the changes
-//!   after it in its place wait for it; other places go on.
+//!   after it in its place wait for it; other places go on. Profile changes
+//!   keep their order the same way, among themselves.
 //! - **Files first.** A post or edit's files are uploaded before it
 //!   ([`upload`]), each kept with the queued change as it goes up, so a
 //!   retry uploads only what is not up yet (or what went up too long

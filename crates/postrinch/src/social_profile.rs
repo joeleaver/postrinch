@@ -55,6 +55,13 @@ pub struct ProfileUi {
     pub zoom: Signal<f64>,
     /// Reading a picture.
     pub reading: Signal<bool>,
+    /// How many pastes are waiting on the clipboard.
+    pub pasting: Signal<u32>,
+    /// Save is cropping the picture: nothing more is taken.
+    pub saving: Signal<bool>,
+    /// The refused changes the person saw when the dialog opened (client
+    /// ids), which saving gives up.
+    pub refused: Signal<Vec<String>>,
     /// A file is dragged over the frame.
     pub over: Signal<bool>,
     pub error: Signal<Option<String>>,
@@ -75,6 +82,9 @@ impl ProfileUi {
             crop: Signal::new(None),
             zoom: Signal::new(0.0),
             reading: Signal::new(false),
+            pasting: Signal::new(0),
+            saving: Signal::new(false),
+            refused: Signal::new(Vec::new()),
             over: Signal::new(false),
             error: Signal::new(None),
             generation: Signal::new(0),
@@ -91,6 +101,16 @@ impl ProfileUi {
         self.clear_picture();
         self.error.set(None);
         self.generation.update(|g| *g += 1);
+        let refused = crate::actions::commands()
+            .map(|c| c.refused_profile_changes(&row.info.actor))
+            .transpose();
+        match refused {
+            Ok(refused) => self.refused.set(refused.unwrap_or_default()),
+            Err(e) => {
+                self.refused.set(Vec::new());
+                self.error.set(Some(e.to_string()));
+            }
+        }
         self.actor.set(Some(row.info.actor.clone()));
     }
 
@@ -105,18 +125,27 @@ impl ProfileUi {
         self.crop.set(None);
         self.zoom.set(0.0);
         self.reading.set(false);
+        self.saving.set(false);
         self.over.set(false);
     }
 
     /// A picture is being given (a file chosen or dropped, a paste): it
     /// replaces any given before it, and Save waits for it. What comes of
     /// it goes to [`Self::take`] or [`Self::not_taken`] with the
-    /// generation this returns.
-    pub fn giving(self) -> u64 {
+    /// generation this returns: none while Save is at work.
+    pub fn giving(self) -> Option<u64> {
+        if self.saving.get() {
+            return None;
+        }
         self.generation.update(|g| *g += 1);
         self.reading.set(true);
         self.error.set(None);
-        self.generation.get()
+        Some(self.generation.get())
+    }
+
+    /// Whether Save waits: a picture is being read, or it is at work.
+    pub fn busy(self) -> bool {
+        self.reading.get() || self.pasting.get() > 0 || self.saving.get()
     }
 
     /// Make the picture being given with `image`, off the window's
@@ -197,21 +226,23 @@ impl ProfileUi {
     /// Save: the change is queued and the provider told, and the dialog
     /// closes. A new picture is cropped first, off the window's thread.
     pub fn save(self, state: State) {
-        if self.actor.get().is_none() || self.reading.get() {
+        if self.actor.get().is_none() || self.busy() {
             return;
         }
         let words = self.words();
         let (Some(picture), Some(crop)) = (self.picture.get(), self.crop.get()) else {
             return self.queue(state, words, None);
         };
-        let generation = self.giving();
+        self.error.set(None);
+        self.saving.set(true);
+        let generation = self.generation.get();
         std::thread::spawn(move || {
             let png = social_crop::cropped_png(&picture.image, &crop);
             rinch::run_on_main_thread(move || {
                 if self.generation.get() != generation {
                     return;
                 }
-                self.reading.set(false);
+                self.saving.set(false);
                 match png {
                     Ok(png) => self.queue(state, words, Some(png)),
                     Err(e) => self.error.set(Some(e)),
@@ -221,8 +252,8 @@ impl ProfileUi {
     }
 
     /// Queue `change`, with the picture `png` when there is a new one, and
-    /// close. With nothing changed, what the provider refused before is
-    /// given up: the person has seen it, and keeps the profile as it is.
+    /// close. What the provider had refused when the dialog opened is given
+    /// up: the person has seen it.
     fn queue(self, state: State, mut change: ProfileChange, png: Option<Vec<u8>>) {
         let (Some(actor), Some(commands)) = (self.actor.get(), crate::actions::commands()) else {
             return self.error.set(Some("Postrinch is still starting.".into()));
@@ -233,11 +264,10 @@ impl ProfileUi {
             .transpose()
             .and_then(|media| {
                 change.avatar = media.map(|media| AvatarChange::Set { media });
-                if nothing {
-                    commands.give_up_refused_profile(&actor)
-                } else {
-                    commands.change_social_profile(&actor, &change).map(|_| ())
+                if !nothing {
+                    commands.change_social_profile(&actor, &change)?;
                 }
+                commands.give_up_refused_profile(&actor, &self.refused.get())
             });
         match done {
             Ok(()) => {
@@ -296,8 +326,8 @@ mod tests {
     fn a_picture_read_late_replaces_no_newer_one() {
         let ui = ProfileUi::new();
         ui.actor.set(Some("ada@a.example".into()));
-        let first = ui.giving();
-        let second = ui.giving();
+        let first = ui.giving().unwrap();
+        let second = ui.giving().unwrap();
         // The first, read last of the two or before the second, is dropped.
         ui.read(first, Ok(picture(4)));
         assert!(ui.picture.get().is_none() && ui.reading.get());
@@ -306,7 +336,10 @@ mod tests {
         ui.not_taken(first, "unreadable".into());
         assert_eq!(ui.picture.get(), Some(newer));
         assert!(!ui.reading.get() && ui.error.get().is_none());
-        let third = ui.giving();
+        ui.saving.set(true);
+        assert!(ui.busy() && ui.giving().is_none());
+        ui.saving.set(false);
+        let third = ui.giving().unwrap();
         ui.close();
         ui.read(third, Ok(picture(4)));
         assert_eq!(ui.picture.get(), None);

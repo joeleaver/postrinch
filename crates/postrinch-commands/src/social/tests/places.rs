@@ -337,7 +337,7 @@ fn a_marker_at_a_message_not_kept_here_stays_and_the_provider_decides() {
 }
 
 #[test]
-fn a_refused_profile_change_is_said_but_not_shown_and_the_next_save_gives_it_up() {
+fn a_refused_profile_change_is_said_but_not_shown_until_it_is_given_up() {
     let world = world();
     let (commands, store) = (&world.commands, &world.store);
     let named = |name: &str| ProfileChange {
@@ -361,12 +361,16 @@ fn a_refused_profile_change_is_said_but_not_shown_and_the_next_save_gives_it_up(
         .change_social_profile(ADA, &named("Ada L."))
         .unwrap();
     assert_eq!(saved.display_name.as_deref(), Some("Ada L."));
+    let seen = commands.refused_profile_changes(ADA).unwrap();
+    assert_eq!(seen.len(), 1);
+
+    // One refused since the person looked is not given up with it.
+    refuse("Admin");
+    commands.give_up_refused_profile(ADA, &seen).unwrap();
+    let left = commands.refused_profile_changes(ADA).unwrap();
+    assert!(left.len() == 1 && left != seen);
+    commands.give_up_refused_profile(ADA, &left).unwrap();
     let queued = store.social_outbox(ADA).unwrap();
     assert_eq!(queued.len(), 1);
     assert!(!queued[0].refused);
-
-    // Given up with nothing saved over it: what is queued stays.
-    refuse("Admin");
-    commands.give_up_refused_profile(ADA).unwrap();
-    assert_eq!(store.social_outbox(ADA).unwrap(), queued);
 }
