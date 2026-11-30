@@ -47,6 +47,12 @@ pub fn social_thread(state: State, composer: Composer) -> NodeHandle {
         if let Some(at) = at.get() {
             let key = format!("{}|{}|{}", at.account, at.place, at.id);
             untracked(|| composer.write_for(&key));
+            if let Some(t) = target.get()
+                && t.reply_to.as_deref() == Some(at.id.as_str())
+                && t.place.id == at.place
+            {
+                untracked(|| composer.resume(&t.write_to()));
+            }
         }
     });
     let end = rsx! { div { class: "sstream-end" } };

@@ -29,6 +29,15 @@ impl Commands {
         })
     }
 
+    /// The bytes `media` was kept with, to show them; `None` when it is not
+    /// kept bytes, or they are no longer kept.
+    pub fn social_kept_bytes(&self, media: &DraftMedia) -> CommandResult<Option<Vec<u8>>> {
+        match media {
+            DraftMedia::Kept { blob, .. } => Ok(self.store.social_kept_bytes(blob)?),
+            _ => Ok(None),
+        }
+    }
+
     /// An error, to say as the file joins a composer, unless `actor`'s
     /// account can send `media`: it is there, and no larger than the home
     /// provider takes.

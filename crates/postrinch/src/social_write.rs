@@ -9,6 +9,8 @@ use postrinch_store::{ContentKind, PlaceRef, SocialContent};
 use rinch::batch;
 
 use crate::social_compose::{Composer, Editing};
+use crate::social_compose_upload::WriteTo;
+use crate::social_engine;
 use crate::social_stream::{MessageAt, PAGE};
 use crate::state::State;
 
@@ -57,7 +59,7 @@ impl State {
         let m = &item.message;
         let mine = m.reactions.iter().any(|r| r.key == key && r.mine);
         match commands.react_social(&m.account, &m.place, &m.id, key, !mine) {
-            Ok(_) => self.bump_social_stream(),
+            Ok(_) => self.queued_social(&m.account),
             Err(e) => self.error.set(Some(e.to_string())),
         }
     }
@@ -73,7 +75,7 @@ impl State {
             Ok(()) => {
                 let at = MessageAt::of(item);
                 self.social.stream.kept_unread.update(|kept| kept.push(at));
-                self.bump_social_stream();
+                self.queued_social(&m.account);
             }
             Err(e) => self.error.set(Some(e.to_string())),
         }
@@ -105,7 +107,7 @@ impl State {
                 if open.is_some_and(|t| t.id == m.id) {
                     self.social.stream.thread.set(None);
                 }
-                self.bump_social_stream();
+                self.queued_social(&m.account);
             }
             Err(e) => self.error.set(Some(e.to_string())),
         }
@@ -125,34 +127,34 @@ impl State {
         let Some(commands) = crate::actions::commands() else {
             return;
         };
-        let id = match composer.draft_id.get() {
-            Some(id) => id,
-            None => match commands.start_social_draft(
-                &place.account,
-                Some(&place.id),
-                reply_to,
-                ContentKind::Chat,
-            ) {
+        let to = WriteTo {
+            place: place.clone(),
+            reply_to: reply_to.map(str::to_owned),
+        };
+        let id = match composer.draft.get() {
+            Some(draft) => draft.id,
+            None => match composer.start_draft(&commands, &to) {
                 Ok(draft) => {
-                    composer.draft_id.set(Some(draft.id.clone()));
+                    composer.draft.set(Some(draft.clone()));
                     draft.id
                 }
                 Err(e) => {
-                    composer.error.set(Some(e.to_string()));
+                    composer.error.set(Some(e));
                     return;
                 }
             },
         };
-        let draft = composer.draft(&id, place, reply_to, ContentKind::Chat);
+        let draft = composer.draft_to_send(&id, place, reply_to, ContentKind::Chat);
         match commands.send_social(&draft) {
             Ok(_) => {
                 batch(|| {
+                    composer.forget(|u| u.draft == id);
                     composer.clear();
                     if reply_to.is_none() {
                         self.social.stream.posting_to.set(Some(place.clone()));
                     }
                 });
-                self.bump_social_stream();
+                self.queued_social(&place.account);
             }
             Err(e) => composer.error.set(Some(e.to_string())),
         }
@@ -188,10 +190,17 @@ impl State {
         match commands.edit_social_message(&at.account, &at.place, &at.id, &content) {
             Ok(_) => {
                 composer.clear();
-                self.bump_social_stream();
+                self.queued_social(&at.account);
             }
             Err(e) => composer.error.set(Some(e.to_string())),
         }
+    }
+
+    /// A change of `actor`'s was queued: the engine sends it now, and the
+    /// window shows it.
+    fn queued_social(self, actor: &str) {
+        social_engine::nudge_outbox(actor);
+        self.bump_social_stream();
     }
 
     /// What the stream and the counts show changed here: load them again.

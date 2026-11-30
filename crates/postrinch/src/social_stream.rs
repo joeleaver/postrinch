@@ -6,6 +6,7 @@
 //! social_write.rs's.
 
 use postrinch_commands::{SocialItem, SocialPlaceInfo};
+use postrinch_social::DraftFileUpload;
 use postrinch_store::{PlaceRef, ReadAs};
 use rinch::prelude::*;
 use rinch::{Effect, untracked};
@@ -37,6 +38,8 @@ pub struct StreamUi {
     /// Messages the person marked unread: showing them doesn't mark their
     /// places read again until another view or tab is opened.
     pub kept_unread: Signal<Vec<MessageAt>>,
+    /// The composers' files on their way up.
+    pub uploads: Signal<Vec<DraftFileUpload>>,
     /// The stream's composer and the thread's: they outlive a look at
     /// Mail, with what was being written.
     pub composer: Composer,
@@ -103,6 +106,7 @@ pub struct LoadedThread {
 
 impl StreamUi {
     pub fn new() -> Self {
+        let uploads = Signal::new(Vec::new());
         Self {
             loaded: Signal::new(None),
             limit: Signal::new(PAGE),
@@ -110,8 +114,9 @@ impl StreamUi {
             posting_to: Signal::new(None),
             menu: Signal::new(None),
             kept_unread: Signal::new(Vec::new()),
-            composer: Composer::new(),
-            thread_composer: Composer::new(),
+            uploads,
+            composer: Composer::new(uploads),
+            thread_composer: Composer::new(uploads),
             deleting: Signal::new(None),
         }
     }

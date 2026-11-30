@@ -8,17 +8,19 @@ use std::collections::HashMap;
 
 use postrinch_commands::{Commands, SocialItem, size_text};
 use postrinch_model::mime_for;
+use postrinch_social::DraftFileUpload;
 use postrinch_store::{ContentKind, DraftMedia, PlaceRef, SocialDraft, social_account_key};
 use rinch::file::{FilePicker, LocalFile};
 use rinch::prelude::*;
 use serde_json::Value;
 
 use crate::social_compose_held::Held;
+use crate::social_compose_upload::{DraftAt, WriteTo};
 use crate::social_stream::MessageAt;
 use crate::social_stream_shown::written_text;
 
 /// Pictures larger than this show in the tray by name, not drawn.
-const THUMB_MAX: u64 = 8 * 1024 * 1024;
+pub(crate) const THUMB_MAX: u64 = 8 * 1024 * 1024;
 
 /// What a tray tile shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,14 +75,14 @@ pub struct Editing {
 /// (the stream's, the thread's) has its own.
 #[derive(Clone, Copy)]
 pub struct Composer {
-    /// The account it writes from, for checking files as they join.
-    pub account: Signal<String>,
+    /// Where it posts.
+    pub to: Signal<Option<WriteTo>>,
     pub text: Signal<String>,
     pub tray: Signal<Vec<TrayItem>>,
-    /// The draft's id once Send is first pressed: the post's client id, so
-    /// Send pressed again after a failure queues it once. None again after
-    /// each send.
-    pub draft_id: Signal<Option<String>>,
+    /// The draft it is kept as, once a file joins or Send is first pressed:
+    /// its id is the post's client id, so Send pressed again after a
+    /// failure queues it once. None again after each send.
+    pub draft: Signal<Option<DraftAt>>,
     pub editing: Signal<Option<Editing>>,
     pub error: Signal<Option<String>>,
     /// Files are being dragged over its pane.
@@ -91,23 +93,33 @@ pub struct Composer {
     pub(crate) elsewhere: Signal<HashMap<String, Held>>,
     /// What was being written before ✎.
     pub(crate) before: Signal<Option<Box<Held>>>,
+    /// The drafts' files going up, up and failed, of every composer.
+    pub(crate) uploads: Signal<Vec<DraftFileUpload>>,
+    /// Counts changes of the text, to save the draft after the last.
+    pub(crate) keys: Signal<u64>,
+    /// The places whose draft has been looked for, by what was written for.
+    pub(crate) resumed: Signal<Vec<(String, WriteTo)>>,
     /// The next tray item's `n`.
     next: Signal<u64>,
 }
 
 impl Composer {
-    pub fn new() -> Self {
+    /// A composer that hears of its uploads through `uploads`.
+    pub fn new(uploads: Signal<Vec<DraftFileUpload>>) -> Self {
         Self {
-            account: Signal::new(String::new()),
+            to: Signal::new(None),
             text: Signal::new(String::new()),
             tray: Signal::new(Vec::new()),
-            draft_id: Signal::new(None),
+            draft: Signal::new(None),
             editing: Signal::new(None),
             error: Signal::new(None),
             dragging: Signal::new(false),
             key: Signal::new(String::new()),
             elsewhere: Signal::new(HashMap::new()),
             before: Signal::new(None),
+            uploads,
+            keys: Signal::new(0),
+            resumed: Signal::new(Vec::new()),
             next: Signal::new(0),
         }
     }
@@ -151,12 +163,11 @@ impl Composer {
             _ => Box::new(self.held()),
         };
         batch(|| {
-            self.account.set(at.account.clone());
             self.error.set(None);
             self.put(Held {
                 text,
                 tray,
-                draft_id: None,
+                draft: None,
                 editing: Some(Editing { at }),
                 before: Some(before),
             });
@@ -170,7 +181,7 @@ impl Composer {
     }
 
     /// The draft Send queues, under the id `id`.
-    pub fn draft(
+    pub fn draft_to_send(
         self,
         id: &str,
         place: &PlaceRef,
@@ -189,7 +200,11 @@ impl Composer {
 
     /// ✕ on a tile.
     pub fn remove(self, n: u64) {
+        let Some(item) = self.tray.with(|t| t.iter().find(|i| i.n == n).cloned()) else {
+            return;
+        };
         self.tray.update(|t| t.retain(|i| i.n != n));
+        self.taken_out(&self.key.get(), &item.media);
     }
 
     /// ＋: pick files to attach.
@@ -203,7 +218,7 @@ impl Composer {
     /// Attach files picked or dropped: by path where they have one, else
     /// by their bytes, kept here until sent.
     pub fn attach(self, files: Vec<LocalFile>) {
-        let key = self.key.get();
+        let (key, to) = (self.key.get(), self.to.get());
         for file in files {
             let name = file.name().to_owned();
             let mime = mime_for(&name).to_owned();
@@ -225,7 +240,7 @@ impl Composer {
                     };
                     // It joins at once, so Send takes it; a picture is
                     // drawn once its bytes are read.
-                    let Some(n) = self.join(&key, item) else {
+                    let Some(n) = self.join(&key, to.clone(), item) else {
                         continue;
                     };
                     if kind == TrayKind::Picture && size <= THUMB_MAX {
@@ -241,9 +256,9 @@ impl Composer {
                     }
                 }
                 None => {
-                    let key = key.clone();
+                    let (key, to) = (key.clone(), to.clone());
                     file.read(move |bytes| match bytes {
-                        Ok(bytes) => self.keep(&key, &name, &mime, &bytes),
+                        Ok(bytes) => self.keep(&key, to, &name, &mime, &bytes),
                         Err(e) => self
                             .error
                             .set(Some(format!("{name} could not be read: {e}"))),
@@ -260,7 +275,7 @@ impl Composer {
         if !rinch::clipboard::has_image() {
             return false;
         }
-        let key = self.key.get();
+        let (key, to) = (self.key.get(), self.to.get());
         rinch::clipboard::paste_image_async(move |image| {
             let png = image
                 .map_err(|e| e.to_string())
@@ -268,7 +283,7 @@ impl Composer {
             // The clipboard answers on a thread of its own; the picture is
             // kept back on the window's.
             rinch::run_on_main_thread(move || match png {
-                Ok(png) => self.keep(&key, "Pasted picture.png", "image/png", &png),
+                Ok(png) => self.keep(&key, to, "Pasted picture.png", "image/png", &png),
                 Err(e) => self
                     .error
                     .set(Some(format!("The picture could not be pasted: {e}"))),
@@ -279,7 +294,7 @@ impl Composer {
 
     /// Keep bytes with no file behind them (pasted, or dropped from
     /// somewhere with no path) until they are sent.
-    fn keep(self, key: &str, name: &str, mime: &str, bytes: &[u8]) {
+    fn keep(self, key: &str, to: Option<WriteTo>, name: &str, mime: &str, bytes: &[u8]) {
         let Some(commands) = crate::actions::commands() else {
             return;
         };
@@ -290,6 +305,7 @@ impl Composer {
                     .then(|| data_url(mime, bytes));
                 self.join(
                     key,
+                    to,
                     TrayItem {
                         n: 0,
                         media,
@@ -308,30 +324,32 @@ impl Composer {
 
     /// Put `item` in the tray of what is written for `key`, if its
     /// account's provider takes it: its number there.
-    fn join(self, key: &str, item: TrayItem) -> Option<u64> {
+    fn join(self, key: &str, to: Option<WriteTo>, item: TrayItem) -> Option<u64> {
+        let account = match self.editing.get() {
+            Some(editing) => editing.at.account,
+            None => to
+                .as_ref()
+                .map(|to| to.place.account.clone())
+                .unwrap_or_default(),
+        };
         if let Some(commands) = crate::actions::commands()
-            && let Err(e) = fits(&commands, &self.account.get(), &item.media)
+            && let Err(e) = fits(&commands, &account, &item.media)
         {
             self.error.set(Some(e));
             return None;
         }
         let item = self.numbered(item);
-        let n = item.n;
+        let (n, media) = (item.n, item.media.clone());
         self.error.set(None);
         self.with_tray(key, |t| t.push(item));
+        self.joined(key, to, &media);
         Some(n)
     }
 
-    fn numbered(self, item: TrayItem) -> TrayItem {
+    pub(crate) fn numbered(self, item: TrayItem) -> TrayItem {
         let n = self.next.get();
         self.next.set(n + 1);
         TrayItem { n, ..item }
-    }
-}
-
-impl Default for Composer {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -393,7 +411,7 @@ pub fn uploaded_item(attachment: Value) -> TrayItem {
     }
 }
 
-fn data_url(mime: &str, bytes: &[u8]) -> String {
+pub(crate) fn data_url(mime: &str, bytes: &[u8]) -> String {
     use base64::Engine as _;
     let data = base64::engine::general_purpose::STANDARD.encode(bytes);
     format!("data:{mime};base64,{data}")

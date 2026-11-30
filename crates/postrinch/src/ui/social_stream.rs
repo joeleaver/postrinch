@@ -12,6 +12,7 @@ use rinch::prelude::*;
 use rinch::{Effect, untracked};
 
 use crate::social_compose::Composer;
+use crate::social_edit::same_place;
 use crate::social_stream::{Loaded, MessageAt};
 use crate::social_stream_load::place_label;
 use crate::social_stream_post::{post_choices, posts_to};
@@ -60,6 +61,12 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
     Effect::new(move || {
         if let Some(l) = loaded.get() {
             untracked(|| composer.write_for(&written_for(&l)));
+            // The place posted to may still be the last tab's.
+            if let Some(t) = target.get()
+                && l.tab.as_ref().is_none_or(|tab| same_place(tab, &t.place))
+            {
+                untracked(|| composer.resume(&t.write_to()));
+            }
         }
     });
     let end = rsx! { div { class: "sstream-end" } };

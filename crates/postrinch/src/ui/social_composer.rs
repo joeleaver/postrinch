@@ -10,6 +10,7 @@ use rinch::prelude::*;
 use rinch::{Effect, untracked};
 
 use crate::social_compose::Composer;
+use crate::social_compose_upload::WriteTo;
 use crate::social_marks::{Mark, apply};
 use crate::social_stream_load::place_label;
 use crate::social_ui::{is_place, place_ref};
@@ -26,6 +27,15 @@ pub struct Target {
     pub placeholder: String,
 }
 
+impl Target {
+    pub fn write_to(&self) -> WriteTo {
+        WriteTo {
+            place: self.place.clone(),
+            reply_to: self.reply_to.clone(),
+        }
+    }
+}
+
 #[component]
 pub fn social_composer(
     state: State,
@@ -35,11 +45,11 @@ pub fn social_composer(
     // posts to one place only.
     choices: Memo<Vec<SocialPlaceInfo>>,
 ) -> NodeHandle {
-    // Files joining the tray are checked against this account's provider.
+    // Files joining the tray go to this place, checked against its
+    // account's provider.
     Effect::new(move || {
-        if let Some(t) = target.get() {
-            composer.account.set(t.place.account.clone());
-        }
+        let to = target.get().map(|t| t.write_to());
+        composer.to.set(to);
     });
     let send = move || {
         if let Some(t) = target.get() {
@@ -55,7 +65,7 @@ pub fn social_composer(
                 max_rows: Some(10),
                 placeholder: {move || target.get().map(|t| t.placeholder).unwrap_or_default()},
                 value_fn: move || composer.text.get(),
-                oninput: move |v: String| composer.text.set(v),
+                oninput: move |v: String| composer.typed(v),
             }
         }
     };
@@ -82,7 +92,7 @@ pub fn social_composer(
             .selection_range()
             .map_or((len, len), |(s, e, _)| (s, e));
         let (out, from, to) = apply(&text, start, end, mark);
-        composer.text.set(out);
+        composer.typed(out);
         area.focus();
         area.set_selection_range(from, to, SelectionDirection::Forward);
     });
@@ -114,6 +124,13 @@ pub fn social_composer(
             div { class: "scomp-foot",
                 span { {move || keys_line(composer.editing.get().is_some())} }
                 span { class: "scomp-gap" }
+                for (at, of) in composer.uploading() {
+                    span { key: format!("{at} of {of}"), class: "scomp-up",
+                        {format!("Uploading {at} of {of}\u{2026} ")}
+                        b { "Send" }
+                        " waits for it"
+                    }
+                }
                 for error in composer.error.get() {
                     span { key: error.clone(), class: "scomp-error", {error.clone()} }
                 }
@@ -200,6 +217,7 @@ fn to_line(
                                 onclick: {
                                     let r = place_ref(&place);
                                     move || {
+                                        composer.move_to(&r);
                                         state.social.stream.posting_to.set(Some(r.clone()));
                                         open.set(false);
                                     }
