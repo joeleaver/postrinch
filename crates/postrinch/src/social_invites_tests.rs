@@ -40,6 +40,13 @@ fn the_form_says_what_the_invite_gives() {
 }
 
 #[test]
+fn the_form_starts_on_choices_the_menus_have() {
+    let form = InviteForm::default();
+    assert!(USES.iter().any(|(value, _)| *value == form.uses));
+    assert!(EXPIRES.iter().any(|(value, _)| *value == form.days));
+}
+
+#[test]
 fn every_choice_offered_is_one_the_form_reads() {
     for (uses, _) in USES.iter().skip(1) {
         let form = InviteForm {

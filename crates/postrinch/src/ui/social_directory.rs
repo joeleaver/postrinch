@@ -304,4 +304,5 @@ pub const CSS: &str = r#"
 }
 .sdir-said { flex: 1; min-width: 0; }
 .sdir-filter { width: 170px; flex-shrink: 0; }
+.sdir-filter .rinch-text-input__input { padding: 0 8px; font-size: 12px; }
 "#;

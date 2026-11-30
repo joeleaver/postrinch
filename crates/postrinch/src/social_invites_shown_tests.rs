@@ -97,7 +97,7 @@ fn the_roles_offered_are_the_groups_own() {
         .into_iter()
         .map(|(v, _)| v)
         .collect();
-    assert_eq!(values, ["", "mod", "admin"]);
+    assert_eq!(values, [PLAIN, "mod", "admin"]);
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn the_channels_offered_are_the_groups_after_none() {
     assert_eq!(
         channel_choices(&group(json!({}))),
         [
-            (String::new(), "No channel".to_owned()),
+            (PLAIN.to_owned(), "No channel".to_owned()),
             (format!("{RUST}/channels/general"), "# general".to_owned()),
         ]
     );

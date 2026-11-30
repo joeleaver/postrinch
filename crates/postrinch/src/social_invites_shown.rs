@@ -10,6 +10,7 @@ use postrinch_store::social_account_key;
 use serde_json::Value;
 
 use crate::social_directory::role_name;
+use crate::social_invites::PLAIN;
 use crate::social_shown::place_glyph;
 
 /// The role a member has when an invite names none (§5.6).
@@ -21,7 +22,7 @@ const NOT_GIVEN: [&str; 2] = ["owner", "guest"];
 /// The channels an invite may land in, as the form offers them: what it
 /// keeps (the place id), and what it says.
 pub fn channel_choices(group: &SocialDirectoryGroup) -> Vec<(String, String)> {
-    let none = (String::new(), "No channel".to_owned());
+    let none = (PLAIN.to_owned(), "No channel".to_owned());
     std::iter::once(none)
         .chain(
             group
@@ -33,12 +34,12 @@ pub fn channel_choices(group: &SocialDirectoryGroup) -> Vec<(String, String)> {
 }
 
 /// The roles an invite may give, as the form offers them: what it keeps
-/// (empty for a member), and what it says: those every group has and the
+/// ([`PLAIN`] for a member), and what it says: those every group has and the
 /// group's own, its `roles` (§5.2). An invite giving any other is refused
 /// (§5.6), even one the group's permissions name.
 pub fn role_choices(group: &SocialDirectoryGroup) -> Vec<(String, String)> {
     let object = group.group.as_ref().map(|g| &g.group.group);
-    let mut out = vec![(String::new(), "Member".to_owned())];
+    let mut out = vec![(PLAIN.to_owned(), "Member".to_owned())];
     let mut add = |name: &str, label: String| {
         let given = name != MEMBER && !NOT_GIVEN.contains(&name) && !name.is_empty();
         if given && !out.iter().any(|(n, _)| n == name) {

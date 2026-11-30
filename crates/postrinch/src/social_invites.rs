@@ -14,13 +14,23 @@ use crate::social_directory::{GroupAt, may_answer, may_manage};
 use crate::social_join::{OFF, flat};
 use crate::state::State;
 
+/// What the form keeps for a choice that asks for nothing: no channel, a
+/// member's role, no limit. Not empty, which the menus show as nothing
+/// chosen.
+pub const PLAIN: &str = "plain";
+
 /// The choices of an invite's uses: what the form keeps, and what it says.
-pub const USES: [(&str, &str); 4] = [("", "No limit"), ("1", "1"), ("10", "10"), ("100", "100")];
+pub const USES: [(&str, &str); 4] = [
+    (PLAIN, "No limit"),
+    ("1", "1"),
+    ("10", "10"),
+    ("100", "100"),
+];
 
 /// The choices of when an invite expires: in how many days, and what it
 /// says.
 pub const EXPIRES: [(&str, &str); 4] = [
-    ("", "Never"),
+    (PLAIN, "Never"),
     ("1", "In a day"),
     ("7", "In a week"),
     ("30", "In 30 days"),
@@ -29,22 +39,33 @@ pub const EXPIRES: [(&str, &str); 4] = [
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// The form that makes an invite.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InviteForm {
-    /// The channel it lands in, as a place id; empty for none.
+    /// The channel it lands in, as a place id, or [`PLAIN`].
     pub channel: String,
-    /// The role it gives; empty for a member's.
+    /// The role it gives, or [`PLAIN`] for a member's.
     pub role: String,
-    /// How many times it may be used; empty for no limit.
+    /// How many times it may be used, or [`PLAIN`].
     pub uses: String,
-    /// In how many days it expires; empty for never.
+    /// In how many days it expires, or [`PLAIN`].
     pub days: String,
+}
+
+impl Default for InviteForm {
+    fn default() -> Self {
+        Self {
+            channel: PLAIN.to_owned(),
+            role: PLAIN.to_owned(),
+            uses: PLAIN.to_owned(),
+            days: PLAIN.to_owned(),
+        }
+    }
 }
 
 impl InviteForm {
     /// The invite the form asks for, made at `now` (in milliseconds).
     pub fn make(&self, now: i64) -> MakeInvite {
-        let given = |s: &String| (!s.is_empty()).then(|| s.clone());
+        let given = |s: &String| (s != PLAIN).then(|| s.clone());
         MakeInvite {
             channel: given(&self.channel),
             role: given(&self.role),

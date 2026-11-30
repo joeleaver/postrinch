@@ -101,7 +101,7 @@ fn directory_tools(__scope: &mut RenderScope, state: State) -> NodeHandle {
             div { class: "sdir-filter",
                 TextInput {
                     spellcheck: false,
-                    size: "sm",
+                    size: "xs",
                     placeholder: "Filter groups and channels",
                     value_fn: move || filter.get(),
                     oninput: move |v: String| filter.set(v),
