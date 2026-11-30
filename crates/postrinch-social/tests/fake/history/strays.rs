@@ -13,12 +13,12 @@ use crate::live::dms::{away, to};
 use crate::live::{Told, is_new, live, options, user};
 use crate::outbox::{chat, queue};
 
-fn stored(h: &Home, place: &str) -> SocialPlace {
+pub fn stored(h: &Home, place: &str) -> SocialPlace {
     let store = h.social.store();
     store.social_place(&h.account(), place).unwrap().unwrap()
 }
 
-async fn all_older(h: &Home, place: &str) {
+pub async fn all_older(h: &Home, place: &str) {
     while h
         .social
         .fetch_older(&h.account(), place)
@@ -28,7 +28,7 @@ async fn all_older(h: &Home, place: &str) {
     {}
 }
 
-async fn go_live(h: &Home, sessions: usize) -> (Social, Told) {
+pub async fn go_live(h: &Home, sessions: usize) -> (Social, Told) {
     let social = h.social.clone().with_live_options(options());
     let mut told = Told::new(&social);
     social.go_live(&h.account()).await.unwrap();
@@ -358,4 +358,52 @@ async fn a_message_of_a_conversation_not_subscribed_moves_no_cursor() {
     let (_social, _told) = go_live(&h, 1).await;
     all_older(&h, place).await;
     assert_eq!(h.messages(place).len(), 321);
+}
+
+#[tokio::test]
+async fn one_that_came_before_the_place_was_subscribed_hides_no_gap() {
+    let h = home().await;
+    let (erin, client) = user(&h, "erin").await;
+    let dm = dm_id(&erin, &h.ada);
+    let say = |i: usize| {
+        let message = to(&h.ada, &format!("e{i}"), "hers", None);
+        let (client, dm) = (&client, &dm);
+        async move { client.send_dm(dm, &message).await.unwrap().into_message() }
+    };
+    say(0).await;
+    let (social, mut told) = live(&h, 1).await;
+    let place = dm.to_string();
+    say(1).await;
+    told.settle(std::time::Duration::from_millis(200)).await;
+    social.go_offline(&h.account()).await.unwrap();
+    for i in 2..12 {
+        say(i).await;
+    }
+
+    // Connected, and not subscribed yet, the account is sent one more. The
+    // connection is lost before what was missed is sent.
+    h.provider.faults().withhold_replays(true);
+    let held = h
+        .provider
+        .faults()
+        .hold_answers_ending("/api/me/notifications");
+    let (social, mut told) = {
+        let social = h.social.clone().with_live_options(options());
+        let told = Told::new(&social);
+        social.go_live(&h.account()).await.unwrap();
+        (social, told)
+    };
+    held.caught(1).await;
+    let early = say(12).await.id.to_string();
+    drop(held);
+    told.caught_up(1).await;
+    told.until("the early one", |e| is_new(e, &early)).await;
+    let before = stored(&h, &place).cursors;
+    social.go_offline(&h.account()).await.unwrap();
+
+    h.provider.faults().withhold_replays(false);
+    let (_social, mut told) = go_live(&h, 1).await;
+    told.settle(std::time::Duration::from_millis(300)).await;
+    assert_eq!(h.messages(&place).len(), 13);
+    assert_ne!(stored(&h, &place).cursors.live, before.live, "replayed");
 }

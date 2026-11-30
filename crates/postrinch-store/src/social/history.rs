@@ -1,6 +1,8 @@
 //! A place's history as scrolling back fetches it (docs/ofscp.md,
 //! "Storage"): what of it is here, and pages older than that kept.
 
+use std::collections::HashSet;
+
 use super::messages::MESSAGE;
 use super::{KEY, MessagePut, SocialMessage, SocialPlace, scoped};
 use crate::keys::SEP;
@@ -53,6 +55,27 @@ impl Store {
         }
         found.sort_by(|a, b| b.cmp(a));
         Ok(found)
+    }
+
+    /// [`Store::change_social_place`], `change` being given the ids of the
+    /// place's messages that are here: pages kept before are still here
+    /// when it says how far they reach, unless the place was forgotten with
+    /// them meanwhile, and kept again.
+    pub fn change_social_place_by_messages(
+        &self,
+        account: &str,
+        id: &str,
+        change: impl FnOnce(&mut SocialPlace, &HashSet<String>),
+    ) -> StoreResult<Option<SocialPlace>> {
+        self.social_locked(|| {
+            let Some(mut place) = self.social_place(account, id)? else {
+                return Ok(None);
+            };
+            let here = self.social_place_message_ids(account, id)?;
+            change(&mut place, &here.into_iter().map(|(_, id)| id).collect());
+            self.write_social_place(&place)?;
+            Ok(Some(place))
+        })
     }
 
     /// Keep a page of older messages of a place, with no other change to a

@@ -119,11 +119,11 @@ where
 }
 
 /// Whether an event only answers a command and is not news in itself.
+/// `subscribed` is: what comes after it is after it in what was subscribed.
 pub(super) fn is_ack(event: &Event) -> bool {
     matches!(
         event,
         Event::Authenticated(_)
-            | Event::Subscribed(_)
             | Event::Unsubscribed(_)
             | Event::PresenceSubscribed(_)
             | Event::PresenceUnsubscribed(_)

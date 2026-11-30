@@ -10,6 +10,8 @@
 //! meets it joins it. A message outside of it is a stray: shown as any is,
 //! and passed over when a gap's end is looked for.
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 
 use super::PlaceCursors;
@@ -53,6 +55,20 @@ impl Reach {
         })
     }
 
+    /// Whether a page (newest first), or pages read one after the other,
+    /// and the run have a message in common, so that nothing is missing
+    /// between the two: one of the run's ends, or a message kept that is
+    /// inside of it.
+    fn joins(&self, page: &[Mark], kept: impl Fn(&str) -> bool) -> bool {
+        let (Some(top), Some(bottom)) = (&self.top, &self.bottom) else {
+            return false;
+        };
+        page.iter().any(|m| {
+            let inside = bottom.at < m.at && m.at < top.at;
+            m.id == top.id || m.id == bottom.id || (inside && kept(&m.id))
+        })
+    }
+
     /// The run goes up to `mark`, where it is not that far up already.
     fn raise(&mut self, mark: &Mark) {
         if self.top.as_ref().is_none_or(|top| mark.at > top.at) {
@@ -75,7 +91,8 @@ impl Reach {
     }
 }
 
-/// A side's newest page, as it was read.
+/// A side's newest page, as it was read; or several read one after the
+/// other, from the newest down.
 #[derive(Debug, Clone)]
 pub struct NewestPage {
     /// Its messages, newest first, as the provider has them.
@@ -84,6 +101,13 @@ pub struct NewestPage {
     pub resume: Option<String>,
     /// Where the page after it starts; `None` when there is none.
     pub next: Option<String>,
+}
+
+impl NewestPage {
+    /// Whether all of it is among the messages `here`.
+    pub fn is_here(&self, here: &HashSet<String>) -> bool {
+        self.marks.iter().all(|m| here.contains(&m.id))
+    }
 }
 
 /// What a place's cursors say of one provider's side of it.
@@ -122,6 +146,11 @@ impl PlaceCursors {
     /// The run of a side.
     pub fn reach_of(&self, sent: bool) -> Option<&Reach> {
         if sent { &self.reach_sent } else { &self.reach }.as_ref()
+    }
+
+    /// Where a side's events resume from.
+    pub fn resume_of(&self, sent: bool) -> Option<&str> {
+        if sent { &self.sent } else { &self.live }.as_deref()
     }
 
     /// Whether a message made at `created` is below a side's run, where
@@ -171,75 +200,97 @@ impl PlaceSide<'_> {
     }
 
     /// The side's newest page is kept; `kept` says which messages were
-    /// here before. Where it meets the run it joins it; above a gap it
-    /// changes nothing, so that events do not resume above the gap, and
-    /// scrolling back does not start there.
-    pub fn newest(&mut self, page: NewestPage, kept: impl Fn(&str) -> bool) {
+    /// here before. Whether it is now part of the run: it began it, or
+    /// joined it. Apart from the run (above a gap, or, read before the run
+    /// was begun, below one) it changes nothing, so that events do not
+    /// resume above the gap, and scrolling back does not start there.
+    pub fn newest(&mut self, page: NewestPage, kept: impl Fn(&str) -> bool) -> bool {
         if !self.has_run() {
-            return self.begin(page);
+            self.begin(page);
+            return true;
         }
-        let Some(run) = self.reach.as_mut() else {
-            return;
-        };
-        if page.next.is_some() && !run.meets(&page.marks, kept) {
-            return;
-        }
-        run.raise_to(&page.marks);
-        if page.next.is_none() {
-            self.all_is_here(page.marks.last());
-        }
-        if self.resume.is_none() {
-            *self.resume = page.resume;
-        }
-    }
-
-    /// Every page from `page`, the newest, down to the run is kept; or, if
-    /// `oldest` is given, down to that one, the side's first. Whether it
-    /// was still so, and is now part of the run.
-    pub fn filled(&mut self, page: NewestPage, oldest: Option<Option<&Mark>>) -> bool {
-        if !self.has_run() {
+        let joins = |run: &Reach| run.joins(&page.marks, kept);
+        if !self.reach.as_ref().is_some_and(joins) {
             return false;
         }
-        if let Some(run) = self.reach.as_mut() {
-            run.raise_to(&page.marks);
-        }
-        if let Some(oldest) = oldest {
-            self.all_is_here(oldest);
-        }
-        if page.resume.is_some() {
+        self.joined(&page);
+        if self.resume.is_none() {
             *self.resume = page.resume;
         }
         true
     }
 
-    /// The page below the run is kept, down to `oldest`.
-    pub fn older(&mut self, oldest: Option<Mark>, next: Option<String>) {
-        if oldest.is_some() {
-            self.reach.get_or_insert_default().bottom = oldest;
+    /// Every page from the newest down to the run `from`, as `walk`, is
+    /// kept. Whether it is now part of the run: not when that is another
+    /// by now, with a gap between, as for a place left and joined again.
+    pub fn filled(&mut self, walk: NewestPage, from: &Reach, kept: impl Fn(&str) -> bool) -> bool {
+        // Where the provider no longer has any of the run, a walk to the
+        // side's first message shares none with it.
+        let reached = |run: &Reach| {
+            (run.top.is_some() && run.top == from.top) || run.joins(&walk.marks, kept)
+        };
+        if !self.reach.as_ref().is_some_and(reached) {
+            return false;
+        }
+        self.joined(&walk);
+        if walk.resume.is_some() {
+            *self.resume = walk.resume;
+        }
+        true
+    }
+
+    /// The page below the run is kept, from and down to `ends`. Below an
+    /// empty run, it is the run.
+    pub fn older(&mut self, ends: Option<(Mark, Mark)>, next: Option<String>) {
+        if let Some((top, bottom)) = ends {
+            let begins = self.reach.as_ref() == Some(&Reach::default());
+            let run = self.reach.get_or_insert_default();
+            if begins {
+                run.top = Some(top);
+            }
+            run.bottom = Some(bottom);
         }
         *self.complete = next.is_none();
         *self.older = next;
     }
 
     /// A message that follows on from where events resume has come.
-    /// `changed` is whether it may be an older one, edited or deleted.
-    pub fn arrived(&mut self, mark: &Mark, changed: bool) {
+    /// `changed` is whether it may be an older one, edited or deleted, and
+    /// `doubtful` whether an empty run is only what a `404` said
+    /// ([`Self::nothing_there`]): messages may be below the first to come.
+    pub fn arrived(&mut self, mark: &Mark, changed: bool, doubtful: bool) {
         let Some(run) = self.reach.as_mut() else {
             return;
         };
         match &run.top {
             Some(top) if mark.at == top.at && !changed => run.top = Some(mark.clone()),
             Some(_) => run.raise(mark),
-            None if run.bottom.is_none() => *run = Reach::of(std::slice::from_ref(mark)),
+            // An older one, where there may be any, is below the first.
+            None if run.bottom.is_none() && (!changed || (*self.complete && !doubtful)) => {
+                *run = Reach::of(std::slice::from_ref(mark));
+                *self.complete &= !doubtful;
+            }
             None => {}
         }
     }
 
-    /// The provider holds nothing of it yet.
+    /// The provider knows nothing of it: nothing was written yet, or it is
+    /// out of reach for now, which a `404` does not tell apart.
     pub fn nothing_there(&mut self) {
         *self.reach = Some(Reach::default());
         *self.complete = true;
         *self.older = None;
+    }
+
+    /// `page`, between which and the run nothing is missing, is part of
+    /// it.
+    fn joined(&mut self, page: &NewestPage) {
+        if let Some(run) = self.reach.as_mut() {
+            run.raise_to(&page.marks);
+        }
+        if page.next.is_none() {
+            self.all_is_here(page.marks.last());
+        }
     }
 
     fn all_is_here(&mut self, oldest: Option<&Mark>) {
@@ -307,9 +358,18 @@ mod tests {
         c.side(true)
             .newest(page(&[(30, "c"), (20, "b")], Some("n2")), |_| true);
         assert_eq!(c, before);
+        // Read before the run began, below a gap.
+        assert!(!c.side(true).newest(page(&[(5, "y")], None), |_| true));
+        assert!(!c.side(true).newest(page(&[], None), |_| true));
+        assert_eq!(c, before);
+        // Its top is gone.
+        let above = page(&[(50, "e"), (25, "c0")], Some("n2"));
+        assert!(!c.side(true).newest(above.clone(), |_| false));
+        assert!(c.side(true).newest(above, |id| id == "c0"));
+        assert_eq!(c.reach_of(true).unwrap().top, Some(mark(50, "e")));
         // The whole of it.
         c.side(true)
-            .newest(page(&[(40, "d"), (5, "first")], None), |_| false);
+            .newest(page(&[(50, "e"), (5, "first")], None), |_| false);
         assert!(c.sent_complete && c.older_sent.is_none());
         assert_eq!(c.reach_of(true).unwrap().bottom, Some(mark(5, "first")));
     }
@@ -317,31 +377,38 @@ mod tests {
     #[test]
     fn events_raise_the_top_and_start_an_empty_run() {
         let mut c = begun();
-        c.side(true).arrived(&mark(20, "c"), false);
+        c.side(true).arrived(&mark(20, "c"), false, true);
         assert_eq!(c.reach_of(true).unwrap().top, Some(mark(20, "c")));
-        c.side(true).arrived(&mark(20, "b"), true);
-        c.side(true).arrived(&mark(10, "a"), false);
+        c.side(true).arrived(&mark(20, "b"), true, true);
+        c.side(true).arrived(&mark(10, "a"), false, true);
         assert_eq!(c.reach_of(true).unwrap().top, Some(mark(20, "c")));
-        c.side(true).arrived(&mark(30, "d"), true);
+        c.side(true).arrived(&mark(30, "d"), true, true);
         assert_eq!(c.reach_of(true).unwrap().top, Some(mark(30, "d")));
 
         let mut c = PlaceCursors::default();
-        c.side(false).arrived(&mark(1, "a"), false);
+        c.side(false).arrived(&mark(1, "a"), false, false);
         assert_eq!(c.reach, None, "nothing says what is before it");
         c.side(false).nothing_there();
-        c.side(false).arrived(&mark(1, "a"), false);
+        let mut doubtful = c.clone();
+        c.side(false).arrived(&mark(1, "a"), true, false);
         assert!(c.side(false).has_run() && c.complete);
+        doubtful.side(false).arrived(&mark(1, "a"), true, true);
+        assert!(!doubtful.side(false).has_run(), "others may be above it");
+        doubtful.side(false).arrived(&mark(2, "b"), false, true);
+        assert!(doubtful.side(false).has_run() && !doubtful.complete);
         // A run with a bottom alone: what is above it is not known.
         let mut c = PlaceCursors::default();
-        c.side(false).older(Some(mark(1, "a")), None);
-        c.side(false).arrived(&mark(2, "b"), false);
+        let ends = (mark(1, "a"), mark(1, "a"));
+        c.side(false).older(Some(ends), None);
+        c.side(false).arrived(&mark(2, "b"), false, false);
         assert!(!c.side(false).has_run());
     }
 
     #[test]
     fn an_older_page_takes_the_bottom_down() {
         let mut c = begun();
-        c.side(true).older(Some(mark(5, "z")), Some("more".into()));
+        let ends = (mark(9, "y"), mark(5, "z"));
+        c.side(true).older(Some(ends), Some("more".into()));
         let run = c.reach_of(true).unwrap();
         assert_eq!(run.top, Some(mark(20, "b")));
         assert_eq!(run.bottom, Some(mark(5, "z")));
@@ -352,16 +419,67 @@ mod tests {
     #[test]
     fn a_backfill_to_the_first_message_leaves_nothing_below() {
         let mut c = begun();
-        let newest = page(&[(50, "x"), (40, "w")], Some("n2"));
-        let first = mark(5, "first");
-        assert!(c.side(true).filled(newest.clone(), None));
+        let from = c.reach_of(true).unwrap().clone();
+        let walk = page(&[(50, "x"), (40, "w"), (20, "b")], Some("n3"));
+        assert!(c.side(true).filled(walk, &from, |_| false));
         assert!(!c.sent_complete);
         assert_eq!(c.older_sent.as_deref(), Some("next"));
-        assert!(c.side(true).filled(newest, Some(Some(&first))));
+        // Nor is any of the run there any more.
+        let from = c.reach_of(true).unwrap().clone();
+        let first = mark(55, "first");
+        let walk = page(&[(60, "y"), (55, "first")], None);
+        assert!(c.side(true).filled(walk, &from, |_| false));
         assert!(c.sent_complete && c.older_sent.is_none());
         let run = c.reach_of(true).unwrap();
-        assert_eq!(run.top, Some(mark(50, "x")));
+        assert_eq!(run.top, Some(mark(60, "y")));
         assert_eq!(run.bottom, Some(first));
+    }
+
+    #[test]
+    fn a_backfill_is_of_the_run_it_walked_to_or_of_one_it_joins() {
+        let from = begun().reach_of(true).unwrap().clone();
+        let walk = page(&[(50, "x"), (40, "w"), (20, "b")], None);
+        // Joined again meanwhile, and read from another page.
+        let again = |marks: &[(i64, &str)]| {
+            let mut c = PlaceCursors::default();
+            c.side(true).begin(page(marks, Some("again")));
+            c
+        };
+        let mut c = again(&[(90, "z"), (80, "y")]);
+        let before = c.clone();
+        assert!(!c.side(true).filled(walk.clone(), &from, |_| true));
+        assert_eq!(c, before, "there is a gap between the two");
+        let mut c = again(&[(90, "z"), (40, "w")]);
+        assert!(c.side(true).filled(walk.clone(), &from, |_| false));
+        assert!(c.sent_complete);
+        let run = c.reach_of(true).unwrap();
+        assert_eq!(run.top, Some(mark(90, "z")), "not taken down");
+        assert_eq!(run.bottom, Some(mark(20, "b")));
+        // Joined again, and nothing read; or known to be empty.
+        let mut c = PlaceCursors::default();
+        assert!(!c.side(true).filled(walk.clone(), &from, |_| true));
+        c.side(true).nothing_there();
+        assert!(!c.side(true).filled(walk, &from, |_| true));
+    }
+
+    #[test]
+    fn an_empty_run_begins_with_the_page_below_it_or_with_what_comes() {
+        let mut c = PlaceCursors::default();
+        c.side(true).begin(page(&[], Some("c1")));
+        c.side(true).older(None, Some("c2".into()));
+        assert_eq!(c.older_sent.as_deref(), Some("c2"));
+        // An old one, edited: what is between is not here.
+        c.side(true).arrived(&mark(1, "old"), true, false);
+        assert!(!c.side(true).has_run());
+        let mut other = c.clone();
+        other.side(true).arrived(&mark(30, "c"), false, false);
+        assert_eq!(other.reach_of(true).unwrap().bottom, Some(mark(30, "c")));
+        let ends = (mark(20, "b"), mark(10, "a"));
+        c.side(true).older(Some(ends), Some("c3".into()));
+        let run = c.reach_of(true).unwrap();
+        assert_eq!(run.top, Some(mark(20, "b")));
+        assert_eq!(run.bottom, Some(mark(10, "a")));
+        assert!(!c.sent_complete);
     }
 
     #[test]
@@ -369,10 +487,10 @@ mod tests {
         let mut c = begun();
         assert!(c.is_below(true, 9));
         assert!(!c.is_below(true, 10) && !c.is_below(false, 9));
-        c.side(true).older(Some(mark(5, "z")), None);
+        let ends = (mark(5, "z"), mark(5, "z"));
+        c.side(true).older(Some(ends), None);
         assert!(!c.is_below(true, 4));
         c.forget_history();
         assert!(!c.side(true).has_run());
-        assert!(!c.side(true).filled(page(&[(50, "x")], None), None));
     }
 }

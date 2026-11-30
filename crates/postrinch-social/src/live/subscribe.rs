@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use postrinch_ofscp::ofscp_core::ws::Subscribe;
+use postrinch_ofscp::ofscp_core::ws::{Subscribe, Subscribed};
 use postrinch_ofscp::ofscp_core::{DmId, LocalId};
 use postrinch_ofscp::ws::RequestError;
 use postrinch_store::PlaceKind;
@@ -113,6 +113,7 @@ impl Live<'_> {
             let truncated: BTreeSet<LocalId> =
                 ack.truncated.unwrap_or_default().into_iter().collect();
             for id in ack.channels {
+                *self.unreached.entry(id.clone()).or_default() += 1;
                 let Some(found) = hosted.get(&id) else {
                     continue;
                 };
@@ -155,6 +156,27 @@ impl Live<'_> {
             }
         }
         Ok(backfilled)
+    }
+
+    /// The events came to the provider's answer to a subscription: what
+    /// comes now is after it.
+    pub(crate) fn reached(&mut self, ack: &Subscribed) {
+        for id in &ack.channels {
+            match self.unreached.get_mut(id) {
+                Some(left) if *left > 1 => *left -= 1,
+                _ => {
+                    self.unreached.remove(id);
+                }
+            }
+        }
+    }
+
+    /// Whether an event of `place` follows on from all that came before
+    /// it: the place is subscribed, and the event came after that.
+    pub(super) fn follows(&self, place: &str) -> bool {
+        self.subscribed
+            .iter()
+            .any(|(id, scope)| scope.place() == place && !self.unreached.contains_key(id))
     }
 
     /// Unsubscribe a place, so that it is subscribed again from where it

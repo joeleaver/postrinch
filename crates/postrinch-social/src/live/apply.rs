@@ -384,6 +384,8 @@ fn arrived(
     sent: bool,
     changed: bool,
 ) -> StoreResult<()> {
+    // Only a conversation is taken to be empty from a `404`.
+    let doubtful = place.kind == PlaceKind::Conversation;
     let from_there = matches!(cursor, Resume::Sent(_)) == sent;
     store.change_social_place(&place.account, &place.id, |p| {
         match cursor {
@@ -391,7 +393,7 @@ fn arrived(
             Resume::Sent(at) => p.cursors.sent = Some(at),
         }
         if from_there {
-            p.cursors.side(sent).arrived(&mark, changed);
+            p.cursors.side(sent).arrived(&mark, changed, doubtful);
         }
         p.last_activity = p.last_activity.max(Some(mark.at));
     })?;

@@ -1,6 +1,8 @@
 //! Scrolling back: older pages fetched, and where a place's history ends.
 
+mod begun;
 mod dms;
+mod empty;
 mod gaps;
 mod held;
 mod pages;
