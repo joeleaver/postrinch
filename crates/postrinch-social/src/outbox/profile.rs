@@ -51,6 +51,12 @@ impl Social {
             Ok(profile) => profile,
             Err(error) => return outcome_of(error).map(Some),
         };
+        if asked.avatar.is_some() {
+            // The picture cached for 24 hours is no longer the profile's.
+            // Before the profile is kept, so whoever sees the new one
+            // cannot be served the old picture for it.
+            self.forget_avatar(&entry.account, sender.actor()).await?;
+        }
         match serde_json::to_value(&profile) {
             Ok(value) => {
                 let actor = entry.account.clone();
@@ -64,10 +70,6 @@ impl Social {
             Err(error) => {
                 tracing::warn!(account = %entry.account, %error, "the changed profile does not encode");
             }
-        }
-        if asked.avatar.is_some() {
-            // The picture cached for 24 hours is no longer the profile's.
-            self.forget_avatar(&entry.account, sender.actor()).await?;
         }
         Ok(Some(Outcome::Done))
     }

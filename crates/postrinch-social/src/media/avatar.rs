@@ -84,6 +84,8 @@ impl Social {
     /// own, say).
     pub(crate) async fn forget_avatar(&self, account: &str, user: &Actor) -> SocialResult<()> {
         let wanted = avatar_ref(user, String::new());
+        // After a fetch under way, which could keep the old one again.
+        let _fetching = self.media.fetching.hold(fetch_key(account, &wanted)).await;
         let (name, issuer, id) = (account.to_owned(), wanted.issuer, wanted.id);
         self.blocking(move |store| store.remove_social_media(&name, &issuer, &id))
             .await

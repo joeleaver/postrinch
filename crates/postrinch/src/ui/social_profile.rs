@@ -160,14 +160,21 @@ fn choose(ui: ProfileUi) {
 /// Read a file chosen or dropped as the new picture.
 fn read_file(ui: ProfileUi, file: rinch::file::LocalFile) {
     let name = file.name().to_owned();
-    file.read(move |read| match read {
-        Ok(bytes) => ui.take(bytes),
-        Err(e) => ui.error.set(Some(format!("{name} could not be read: {e}"))),
+    let generation = ui.generation.get();
+    file.read(move |read| {
+        if ui.generation.get() != generation {
+            return;
+        }
+        match read {
+            Ok(bytes) => ui.take(bytes),
+            Err(e) => ui.error.set(Some(format!("{name} could not be read: {e}"))),
+        }
     });
 }
 
 /// The clipboard's picture, read off the window's thread.
 fn paste(ui: ProfileUi) {
+    let generation = ui.generation.get();
     rinch::clipboard::paste_image_async(move |pasted| {
         let pasted = pasted.map(|image| {
             (
@@ -177,6 +184,7 @@ fn paste(ui: ProfileUi) {
             )
         });
         rinch::run_on_main_thread(move || match pasted {
+            _ if ui.generation.get() != generation => {}
             Ok((width, height, rgba)) => ui.take_pixels(width, height, rgba),
             Err(e) => ui
                 .error

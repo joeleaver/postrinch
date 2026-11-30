@@ -58,8 +58,9 @@ pub struct ProfileUi {
     /// A file is dragged over the frame.
     pub over: Signal<bool>,
     pub error: Signal<Option<String>>,
-    /// Bumped whenever the dialog opens or closes, so a picture read for
-    /// one is not shown in another.
+    /// Bumped whenever the dialog opens or closes or is given a picture,
+    /// so one read for an earlier dialog, or given before a later one, is
+    /// not shown.
     pub generation: Signal<u64>,
 }
 
@@ -110,6 +111,7 @@ impl ProfileUi {
     /// Read a picture from a file's or a paste's bytes, off the window's
     /// thread: a large one takes a moment.
     pub fn take(self, bytes: Vec<u8>) {
+        self.generation.update(|g| *g += 1);
         let generation = self.generation.get();
         self.reading.set(true);
         self.error.set(None);
