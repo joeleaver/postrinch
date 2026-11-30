@@ -194,6 +194,10 @@ fn tools(
             {reply_button}
             {edit_button}
             button { class: "smsg-tool", title: "More", onclick: move || toggle(more_key.clone(), false), "\u{22ef}" }
+            // A click anywhere else closes it.
+            if open_menu.get().is_some() {
+                div { class: "smsg-away", onclick: move || state.social.stream.menu.set(None) }
+            }
             if open_menu.get() == Some(true) {
                 div { class: "smsg-menu picks",
                     for emoji in QUICK_REACTIONS {
@@ -255,6 +259,8 @@ pub const CSS: &str = r#"
 .smsg-tools { position: absolute; right: 8px; top: -10px; display: none; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 2px; box-shadow: 0 2px 6px rgba(0,0,0,.08); z-index: 2; }
 .smsg-tool { width: 26px; height: 24px; display: flex; align-items: center; justify-content: center; border: none; border-radius: 4px; background: none; font-size: 13px; color: var(--ink-2); cursor: pointer; }
 .smsg-tool:hover { background: var(--hover); }
+.smsg-tools.open { z-index: 4; }
+.smsg-away { position: fixed; left: 0; top: 0; right: 0; bottom: 0; }
 .smsg-menu { position: absolute; right: 0; top: 28px; display: flex; flex-direction: column; min-width: 150px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 6px 18px rgba(0,0,0,.12); z-index: 3; }
 .smsg-menu.picks { flex-direction: row; min-width: 0; }
 .smsg-pick { width: 30px; height: 30px; border: none; border-radius: 6px; background: none; font-size: 16px; cursor: pointer; }

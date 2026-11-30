@@ -4,6 +4,7 @@
 //! wrote it, and what the person may do to it. Pure, so it is tested
 //! without a window (social_stream_shown_tests.rs).
 
+use crate::social_stream::MessageAt;
 use jiff::Zoned;
 use jiff::tz::TimeZone;
 use postrinch_commands::SocialItem;
@@ -252,6 +253,7 @@ pub fn pending_line(item: &SocialItem) -> Option<String> {
 /// showing them marks read, by account, place and message.
 pub fn to_mark<'a>(
     shown: impl IntoIterator<Item = &'a SocialItem>,
+    kept_unread: &[MessageAt],
 ) -> Vec<(String, String, String)> {
     let mut newest: Vec<(String, String, &SocialMessage)> = Vec::new();
     for item in shown {
@@ -260,6 +262,14 @@ pub fn to_mark<'a>(
             continue;
         }
         let account = social_account_key(&m.account);
+        // A place's marker takes everything before it with it, so one
+        // message kept unread keeps its place as it is.
+        if kept_unread
+            .iter()
+            .any(|k| k.place == m.place && social_account_key(&k.account) == account)
+        {
+            continue;
+        }
         match newest
             .iter_mut()
             .find(|(a, p, _)| *a == account && *p == m.place)

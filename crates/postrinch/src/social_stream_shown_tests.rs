@@ -177,11 +177,18 @@ fn showing_marks_read_the_newest_unread_of_each_place() {
         sending,
     ];
     assert_eq!(
-        to_mark(&items),
+        to_mark(&items, &[]),
         [
             ("sam@forumall.example".into(), "general".into(), "b".into()),
             ("sam@forumall.example".into(), "ofscp".into(), "c".into()),
         ]
+    );
+    // A message marked unread keeps its place from being marked read
+    // again by showing it.
+    let kept = [crate::social_stream::MessageAt::of(&items[0])];
+    assert_eq!(
+        to_mark(&items, &kept),
+        [("sam@forumall.example".into(), "ofscp".into(), "c".into())]
     );
 }
 

@@ -3,10 +3,13 @@
 //! replies", the replies, and a composer that answers in the thread. Files
 //! dropped on it join that composer's tray.
 
+use std::cell::RefCell;
+
 use rinch::prelude::*;
+use rinch::{Effect, untracked};
 
 use crate::social_compose::Composer;
-use crate::social_stream::LoadedThread;
+use crate::social_stream::{LoadedThread, MessageAt};
 use crate::social_stream_load::place_label;
 use crate::social_stream_post::takes_chat;
 use crate::social_stream_shown::{Shown, replies_line, when_of};
@@ -14,6 +17,7 @@ use crate::social_ui::place_ref;
 use crate::state::State;
 use crate::ui::social_composer::{Target, social_composer};
 use crate::ui::social_message::{Context, social_message};
+use crate::ui::social_scroll::{Ends, Moved, Scrolled, moved};
 use crate::ui::social_stream::shown_stream;
 
 /// The open thread, when the stream has loaded it.
@@ -38,15 +42,41 @@ pub fn social_thread(state: State, composer: Composer) -> NodeHandle {
     let open = Memo::new(move || target.get().is_some());
     // A thread's composer posts to the thread's place only.
     let choices = Memo::new(Vec::new);
-    // Another thread opened: what was written for the last one goes.
     let at = Memo::new(move || thread.get().map(|t| t.at));
-    rinch::Effect::new(move || {
-        at.get();
-        rinch::untracked(|| {
-            if composer.editing.get().is_none() {
-                composer.clear();
+    Effect::new(move || {
+        if let Some(at) = at.get() {
+            let key = format!("{}|{}|{}", at.account, at.place, at.id);
+            untracked(|| composer.write_for(&key));
+        }
+    });
+    let end = rsx! { div { class: "sstream-end" } };
+    let scrolled = Scrolled::new(end.clone());
+    let on_scroll = scrolled.clone();
+    let scroller = rsx! {
+        div { class: "sthread-scroll",
+            onscroll: move |_: ScrollEvent| on_scroll.moved(),
+            for t in thread.get() {
+                div { key: thread_key(t), {messages(__scope, state, t.clone(), composer)} }
             }
-        });
+            {end}
+        }
+    };
+    scrolled.list_is(&scroller);
+    let last: RefCell<Option<Ends>> = RefCell::new(None);
+    Effect::new(move || {
+        let Some(t) = thread.get() else { return };
+        let newest = t.replies.last().unwrap_or(&t.root);
+        let now = Ends {
+            of: t.at.id.clone(),
+            oldest: MessageAt::of(&t.root.item),
+            newest: MessageAt::of(&newest.item),
+        };
+        let last = last.replace(Some(now.clone()));
+        match moved(last.as_ref(), &now) {
+            Moved::Opened => scrolled.to_end(),
+            Moved::Arrived => scrolled.arrived(newest),
+            Moved::Older | Moved::Same => {}
+        }
     });
     rsx! {
         div { class: "sthread",
@@ -64,11 +94,7 @@ pub fn social_thread(state: State, composer: Composer) -> NodeHandle {
                 }
                 button { class: "sthread-close", title: "Close the thread", onclick: move || state.close_social_thread(), "\u{2715}" }
             }
-            div { class: "sthread-scroll",
-                for t in thread.get() {
-                    div { key: thread_key(t), {messages(__scope, state, t.clone(), composer)} }
-                }
-            }
+            {scroller}
             div { class: "sdrop",
                 style: {move || if composer.dragging.get() { "" } else { "display: none" }},
                 div { class: "sdrop-card",

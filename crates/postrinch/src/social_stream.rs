@@ -11,6 +11,7 @@ use rinch::prelude::*;
 use rinch::{Effect, untracked};
 
 use crate::loader::Request;
+use crate::social_compose::Composer;
 use crate::social_stream_shown::{Shown, to_mark};
 use crate::state::{State, View};
 
@@ -33,12 +34,19 @@ pub struct StreamUi {
     pub posting_to: Signal<Option<PlaceRef>>,
     /// The message whose ☺ (`true`) or ⋯ (`false`) menu is open.
     pub menu: Signal<Option<(String, bool)>>,
+    /// Messages the person marked unread: showing them doesn't mark their
+    /// places read again until another view or tab is opened.
+    pub kept_unread: Signal<Vec<MessageAt>>,
+    /// The stream's composer and the thread's: they outlive a look at
+    /// Mail, with what was being written.
+    pub composer: Composer,
+    pub thread_composer: Composer,
     /// A message the person asked to delete, until they confirm.
     pub deleting: Signal<Option<SocialItem>>,
 }
 
 /// A message, by its account, place and id.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct MessageAt {
     pub account: String,
     pub place: String,
@@ -101,6 +109,9 @@ impl StreamUi {
             thread: Signal::new(None),
             posting_to: Signal::new(None),
             menu: Signal::new(None),
+            kept_unread: Signal::new(Vec::new()),
+            composer: Composer::new(),
+            thread_composer: Composer::new(),
             deleting: Signal::new(None),
         }
     }
@@ -111,6 +122,7 @@ impl StreamUi {
         self.limit.set(PAGE);
         self.thread.set(None);
         self.menu.set(None);
+        self.kept_unread.set(Vec::new());
     }
 }
 
@@ -176,7 +188,11 @@ impl State {
                     .flat_map(|t| std::iter::once(&t.root).chain(t.replies.iter())),
             )
             .map(|s| &s.item);
-        let marks = to_mark(items);
+        let marks = self
+            .social
+            .stream
+            .kept_unread
+            .with(|kept| to_mark(items, kept));
         if marks.is_empty() {
             return;
         }

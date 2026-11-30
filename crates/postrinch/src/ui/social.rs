@@ -7,7 +7,6 @@
 
 use rinch::prelude::*;
 
-use crate::social_compose::Composer;
 use crate::state::State;
 use crate::ui::{
     social_delete, social_head, social_panel, social_sidebar, social_stream, social_thread,
@@ -19,9 +18,10 @@ pub fn social(state: State) -> NodeHandle {
     let editing = Memo::new(move || state.social.edit.with(Option::is_some));
     let streams = Memo::new(move || social_stream::shown_stream(state).get().is_some());
     let threads = Memo::new(move || social_thread::shown_thread(state).get().is_some());
-    // The stream's composer and the thread's, each kept while Social is
-    // shown so a message half written survives a look elsewhere.
-    let (stream_composer, thread_composer) = (Composer::new(), Composer::new());
+    let (stream_composer, thread_composer) = (
+        state.social.stream.composer,
+        state.social.stream.thread_composer,
+    );
     rsx! {
         div { class: "panes",
             {social_sidebar::social_sidebar(__scope, state)}

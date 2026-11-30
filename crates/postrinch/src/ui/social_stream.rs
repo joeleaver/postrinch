@@ -4,6 +4,7 @@
 //! composer's tray. It opens at the newest; scrolled to its top, it shows
 //! a page more.
 
+use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
 
 use postrinch_commands::SocialPlaceInfo;
@@ -11,7 +12,7 @@ use rinch::prelude::*;
 use rinch::{Effect, untracked};
 
 use crate::social_compose::Composer;
-use crate::social_stream::Loaded;
+use crate::social_stream::{Loaded, MessageAt};
 use crate::social_stream_load::place_label;
 use crate::social_stream_post::{post_choices, posts_to};
 use crate::social_stream_shown::{Row, Shown, rows};
@@ -19,6 +20,7 @@ use crate::social_ui::place_ref;
 use crate::state::State;
 use crate::ui::social_composer::{Target, social_composer};
 use crate::ui::social_message::{Context, social_message};
+use crate::ui::social_scroll::{Ends, Moved, Scrolled, moved};
 
 /// How near its top, in pixels, the stream is scrolled before it shows a
 /// page more.
@@ -55,10 +57,18 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
             .map(|l| rows(&l.messages, &crate::dates::now()))
             .unwrap_or_default()
     });
+    Effect::new(move || {
+        if let Some(l) = loaded.get() {
+            untracked(|| composer.write_for(&written_for(&l)));
+        }
+    });
     let end = rsx! { div { class: "sstream-end" } };
+    let scrolled = Scrolled::new(end.clone());
+    let on_scroll = scrolled.clone();
     let scroller = rsx! {
         div { class: "sstream-scroll",
             onscroll: move |e: ScrollEvent| {
+                on_scroll.moved();
                 if e.scroll_top < NEAR_TOP {
                     state.show_older_social();
                 }
@@ -66,10 +76,11 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
             for row in rows.get() {
                 div { key: row.key(), {row_node(__scope, state, row.clone(), composer, places)} }
             }
-            {end.clone()}
+            {end}
         }
     };
-    keep_place(loaded, scroller.clone(), end);
+    scrolled.list_is(&scroller);
+    keep_place(loaded, scrolled);
     rsx! {
         div { class: "sstream",
             onfiledragenter: move || composer.dragging.set(to.get().is_some()),
@@ -113,7 +124,7 @@ fn row_node(
                 may_react: untracked(|| may_react(&places.get(), &shown)),
                 in_thread: false,
             };
-            let id = anchor(&shown);
+            let id = anchor(&MessageAt::of(&shown.item));
             rsx! {
                 div { id: id,
                     {social_message(__scope, state, (*shown).clone(), cont, None, composer, context)}
@@ -123,31 +134,39 @@ fn row_node(
     }
 }
 
-/// Keep the stream where the person is reading: at the newest when it
-/// opens or a message arrives, and on the message that was oldest when a
-/// page more is shown above it.
-fn keep_place(loaded: Memo<Option<Loaded>>, scroller: NodeHandle, end: NodeHandle) {
-    let mut last: Option<(String, String)> = None;
+/// Keep the stream scrolled to what it should show (social_scroll.rs).
+fn keep_place(loaded: Memo<Option<Loaded>>, scrolled: Scrolled) {
+    let last: RefCell<Option<Ends>> = RefCell::new(None);
     Effect::new(move || {
-        let ends = loaded
-            .get()
-            .and_then(|l| Some((anchor(l.messages.first()?), anchor(l.messages.last()?))));
-        match (&last, &ends) {
-            // A page more above the same newest message: back to where the
-            // oldest was.
-            (Some((oldest, newest)), Some((now_oldest, now_newest)))
-                if newest == now_newest && oldest != now_oldest =>
-            {
-                if let Some(was) = scroller.query_selector(&format!("#{oldest}")) {
-                    was.scroll_into_view();
+        let Some(l) = loaded.get() else { return };
+        let (Some(first), Some(newest)) = (l.messages.first(), l.messages.last()) else {
+            return;
+        };
+        let now = Ends {
+            of: written_for(&l),
+            oldest: MessageAt::of(&first.item),
+            newest: MessageAt::of(&newest.item),
+        };
+        let last = last.replace(Some(now.clone()));
+        match moved(last.as_ref(), &now) {
+            Moved::Opened => scrolled.to_end(),
+            Moved::Arrived => scrolled.arrived(newest),
+            Moved::Older => {
+                if let Some(last) = last {
+                    scrolled.keep_at_top(&anchor(&last.oldest));
                 }
             }
-            (Some((_, newest)), Some((_, now_newest))) if newest == now_newest => {}
-            (_, Some(_)) => end.scroll_into_view(),
-            (_, None) => {}
+            Moved::Same => {}
         }
-        last = ends;
     });
+}
+
+/// What the stream is of, which its composer writes for: a view's tab.
+fn written_for(l: &Loaded) -> String {
+    match &l.tab {
+        Some(tab) => format!("{}|{}|{}", l.view, tab.account, tab.id),
+        None => l.view.clone(),
+    }
 }
 
 /// Whether `shown`'s place takes reactions.
@@ -160,10 +179,9 @@ pub fn may_react(places: &[SocialPlaceInfo], shown: &Shown) -> bool {
 }
 
 /// An element id for a message, the same however it changes.
-fn anchor(shown: &Shown) -> String {
-    let m = shown.message();
+fn anchor(at: &MessageAt) -> String {
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (&m.account, &m.place, &m.id).hash(&mut h);
+    at.hash(&mut h);
     format!("smsg-{:x}", h.finish())
 }
 

@@ -58,6 +58,7 @@ mod social_head;
 mod social_message;
 mod social_panel;
 mod social_panel_places;
+mod social_scroll;
 mod social_sidebar;
 mod social_stream;
 mod social_thread;

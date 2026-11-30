@@ -70,7 +70,11 @@ impl State {
         };
         let m = &item.message;
         match commands.mark_social_unread(&m.account, &m.place, &m.id) {
-            Ok(()) => self.bump_social_stream(),
+            Ok(()) => {
+                let at = MessageAt::of(item);
+                self.social.stream.kept_unread.update(|kept| kept.push(at));
+                self.bump_social_stream();
+            }
             Err(e) => self.error.set(Some(e.to_string())),
         }
     }

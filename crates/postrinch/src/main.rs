@@ -46,6 +46,7 @@ mod rules;
 mod rules_ui;
 mod social_actions;
 mod social_compose;
+mod social_compose_held;
 mod social_edit;
 mod social_load;
 mod social_marks;

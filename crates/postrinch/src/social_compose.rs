@@ -4,6 +4,8 @@
 //! picked with ＋, dropped on the pane, or pasted (a picture, encoded to
 //! PNG); each is checked against the home provider's limit as it joins.
 
+use std::collections::HashMap;
+
 use postrinch_commands::{Commands, SocialItem, size_text};
 use postrinch_model::mime_for;
 use postrinch_store::{ContentKind, DraftMedia, PlaceRef, SocialDraft, social_account_key};
@@ -11,6 +13,7 @@ use rinch::file::{FilePicker, LocalFile};
 use rinch::prelude::*;
 use serde_json::Value;
 
+use crate::social_compose_held::Held;
 use crate::social_stream::MessageAt;
 use crate::social_stream_shown::written_text;
 
@@ -82,6 +85,12 @@ pub struct Composer {
     pub error: Signal<Option<String>>,
     /// Files are being dragged over its pane.
     pub dragging: Signal<bool>,
+    /// What it writes for: a view's tab, or a thread
+    /// (social_compose_held.rs), and what is kept for the others.
+    pub(crate) key: Signal<String>,
+    pub(crate) elsewhere: Signal<HashMap<String, Held>>,
+    /// What was being written before ✎.
+    pub(crate) before: Signal<Option<Box<Held>>>,
     /// The next tray item's `n`.
     next: Signal<u64>,
 }
@@ -96,6 +105,9 @@ impl Composer {
             editing: Signal::new(None),
             error: Signal::new(None),
             dragging: Signal::new(false),
+            key: Signal::new(String::new()),
+            elsewhere: Signal::new(HashMap::new()),
+            before: Signal::new(None),
             next: Signal::new(0),
         }
     }
@@ -105,13 +117,14 @@ impl Composer {
         sendable(&self.text.get(), self.tray.with(Vec::len))
     }
 
-    /// Empty it for the next message.
+    /// Done with this message: what was being written before editing comes
+    /// back, else it is empty for the next.
     pub fn clear(self) {
-        self.text.set(String::new());
-        self.tray.set(Vec::new());
-        self.editing.set(None);
-        self.error.set(None);
-        self.draft_id.set(None);
+        let before = self.before.get().map(|b| *b).unwrap_or_default();
+        batch(|| {
+            self.error.set(None);
+            self.put(before);
+        });
     }
 
     /// Write `item` again: its text, and its files in the tray.
@@ -127,13 +140,27 @@ impl Composer {
             .into_iter()
             .map(|attachment| self.numbered(uploaded_item(attachment)))
             .collect();
-        self.account.set(m.account.clone());
-        self.text.set(written_text(m));
-        self.tray.set(tray);
-        self.error.set(None);
-        self.editing.set(Some(Editing {
-            at: MessageAt::of(item),
-        }));
+        self.begin_edit(MessageAt::of(item), written_text(m), tray);
+    }
+
+    /// Edit the message at `at`, keeping what was being written.
+    pub fn begin_edit(self, at: MessageAt, text: String, tray: Vec<TrayItem>) {
+        let before = match self.before.get() {
+            // ✎ on another message while editing one.
+            Some(before) if self.editing.get().is_some() => before,
+            _ => Box::new(self.held()),
+        };
+        batch(|| {
+            self.account.set(at.account.clone());
+            self.error.set(None);
+            self.put(Held {
+                text,
+                tray,
+                draft_id: None,
+                editing: Some(Editing { at }),
+                before: Some(before),
+            });
+        });
     }
 
     /// The tray's media, in order.
@@ -176,6 +203,7 @@ impl Composer {
     /// Attach files picked or dropped: by path where they have one, else
     /// by their bytes, kept here until sent.
     pub fn attach(self, files: Vec<LocalFile>) {
+        let key = self.key.get();
         for file in files {
             let name = file.name().to_owned();
             let mime = mime_for(&name).to_owned();
@@ -195,22 +223,32 @@ impl Composer {
                         kind,
                         thumb: None,
                     };
+                    // It joins at once, so Send takes it; a picture is
+                    // drawn once its bytes are read.
+                    let Some(n) = self.join(&key, item) else {
+                        continue;
+                    };
                     if kind == TrayKind::Picture && size <= THUMB_MAX {
-                        // Drawn once its bytes are read.
+                        let key = key.clone();
                         file.read(move |bytes| {
-                            let thumb = bytes.ok().map(|b| data_url(&mime, &b));
-                            self.join(TrayItem { thumb, ..item });
+                            let Ok(bytes) = bytes else { return };
+                            self.with_tray(&key, |tray| {
+                                if let Some(item) = tray.iter_mut().find(|i| i.n == n) {
+                                    item.thumb = Some(data_url(&mime, &bytes));
+                                }
+                            });
                         });
-                    } else {
-                        self.join(item);
                     }
                 }
-                None => file.read(move |bytes| match bytes {
-                    Ok(bytes) => self.keep(&name, &mime, &bytes),
-                    Err(e) => self
-                        .error
-                        .set(Some(format!("{name} could not be read: {e}"))),
-                }),
+                None => {
+                    let key = key.clone();
+                    file.read(move |bytes| match bytes {
+                        Ok(bytes) => self.keep(&key, &name, &mime, &bytes),
+                        Err(e) => self
+                            .error
+                            .set(Some(format!("{name} could not be read: {e}"))),
+                    })
+                }
             }
         }
     }
@@ -222,6 +260,7 @@ impl Composer {
         if !rinch::clipboard::has_image() {
             return false;
         }
+        let key = self.key.get();
         rinch::clipboard::paste_image_async(move |image| {
             let png = image
                 .map_err(|e| e.to_string())
@@ -229,7 +268,7 @@ impl Composer {
             // The clipboard answers on a thread of its own; the picture is
             // kept back on the window's.
             rinch::run_on_main_thread(move || match png {
-                Ok(png) => self.keep("Pasted picture.png", "image/png", &png),
+                Ok(png) => self.keep(&key, "Pasted picture.png", "image/png", &png),
                 Err(e) => self
                     .error
                     .set(Some(format!("The picture could not be pasted: {e}"))),
@@ -240,7 +279,7 @@ impl Composer {
 
     /// Keep bytes with no file behind them (pasted, or dropped from
     /// somewhere with no path) until they are sent.
-    fn keep(self, name: &str, mime: &str, bytes: &[u8]) {
+    fn keep(self, key: &str, name: &str, mime: &str, bytes: &[u8]) {
         let Some(commands) = crate::actions::commands() else {
             return;
         };
@@ -249,14 +288,17 @@ impl Composer {
                 let kind = TrayKind::of_mime(mime);
                 let thumb = (kind == TrayKind::Picture && bytes.len() as u64 <= THUMB_MAX)
                     .then(|| data_url(mime, bytes));
-                self.join(TrayItem {
-                    n: 0,
-                    media,
-                    name: name.to_owned(),
-                    size: Some(bytes.len() as u64),
-                    kind,
-                    thumb,
-                });
+                self.join(
+                    key,
+                    TrayItem {
+                        n: 0,
+                        media,
+                        name: name.to_owned(),
+                        size: Some(bytes.len() as u64),
+                        kind,
+                        thumb,
+                    },
+                );
             }
             Err(e) => self
                 .error
@@ -264,17 +306,20 @@ impl Composer {
         }
     }
 
-    /// Put `item` in the tray, if its account's provider takes it.
-    fn join(self, item: TrayItem) {
+    /// Put `item` in the tray of what is written for `key`, if its
+    /// account's provider takes it: its number there.
+    fn join(self, key: &str, item: TrayItem) -> Option<u64> {
         if let Some(commands) = crate::actions::commands()
             && let Err(e) = fits(&commands, &self.account.get(), &item.media)
         {
             self.error.set(Some(e));
-            return;
+            return None;
         }
         let item = self.numbered(item);
+        let n = item.n;
         self.error.set(None);
-        self.tray.update(|t| t.push(item));
+        self.with_tray(key, |t| t.push(item));
+        Some(n)
     }
 
     fn numbered(self, item: TrayItem) -> TrayItem {
