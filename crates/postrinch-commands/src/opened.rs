@@ -1,0 +1,243 @@
+//! The copies of mail given to other programs: an attachment opened in the
+//! app the system has for it, a message opened in the browser. They are
+//! kept in the cache, in a folder for the store and in it one for each
+//! account, so they can go with the account.
+//!
+//! A copy may be open in the other program when its account is removed.
+//! On Linux and macOS it is deleted all the same, and the program keeps
+//! what it has open. Windows will not delete a file a program holds open:
+//! that one stays, and goes at the next start, or the next removal, after
+//! the program lets go of it.
+
+use std::collections::HashSet;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use postrinch_model::{EmailAddress, ProviderMessageId};
+use postrinch_store::Store;
+use sha2::{Digest, Sha256};
+
+use crate::{Commands, file_name};
+
+/// Held while a copy is made, and while those of accounts that are gone
+/// are deleted: none is made for an account between its removal and that.
+static COPIES: Mutex<()> = Mutex::new(());
+
+/// Where a store's copies are.
+pub struct Opened {
+    store: Store,
+    /// `opened` in Postrinch's cache, shared by every store.
+    cache: PathBuf,
+    /// The store's own folder in it.
+    folder: PathBuf,
+}
+
+impl Commands {
+    /// Where the copies given to other programs are kept.
+    pub fn opened(&self) -> io::Result<Opened> {
+        Opened::of(&self.store)
+    }
+}
+
+impl Opened {
+    /// The store's copies, in this person's cache.
+    pub fn of(store: &Store) -> io::Result<Self> {
+        let cache = dirs::cache_dir()
+            .ok_or_else(|| io::Error::other("this system has no cache folder"))?
+            .join("postrinch")
+            .join("opened");
+        Self::within(store, cache)
+    }
+
+    /// The store's copies, in `cache`.
+    pub fn within(store: &Store, cache: PathBuf) -> io::Result<Self> {
+        let root = fs::canonicalize(store.root())?;
+        let folder = cache.join(format!("s-{}", name_for(&root.to_string_lossy())));
+        Ok(Self {
+            store: store.clone(),
+            cache,
+            folder,
+        })
+    }
+
+    /// Make a copy for another program to open, which it cannot change:
+    /// what it changed would be lost with the cache. Refused once the
+    /// account is removed.
+    pub fn keep(
+        &self,
+        account: &EmailAddress,
+        message: &ProviderMessageId,
+        name: &str,
+        bytes: &[u8],
+    ) -> io::Result<PathBuf> {
+        let _copies = COPIES.lock().unwrap_or_else(|e| e.into_inner());
+        if self
+            .store
+            .account(account)
+            .map_err(io::Error::other)?
+            .is_none()
+        {
+            return Err(io::Error::other(format!("{account} is not here any more")));
+        }
+        let dir = self
+            .folder
+            .join(account_folder(&account.key()))
+            .join(folder_for(message));
+        fs::create_dir_all(&dir)?;
+        let path = dir.join(file_name(name));
+        write_read_only(&path, bytes)?;
+        Ok(path)
+    }
+
+    /// Delete the copies of accounts that are not here. Returns how many
+    /// files stayed, as a program on Windows had them open.
+    pub fn sweep(&self) -> io::Result<usize> {
+        let _copies = COPIES.lock().unwrap_or_else(|e| e.into_inner());
+        let here: HashSet<String> = self
+            .store
+            .accounts()
+            .map_err(io::Error::other)?
+            .iter()
+            .map(|a| account_folder(&a.address.key()))
+            .collect();
+        let mut left = 0;
+        for entry in entries(&self.folder)? {
+            if !here.contains(&*entry.file_name().to_string_lossy()) {
+                left += remove(&entry.path());
+            }
+        }
+        Ok(left)
+    }
+
+    /// Delete the copies versions of Postrinch before this module made,
+    /// which do not say whose they are: the folders beside the stores', and
+    /// the pages in `temp`. Returns how many files stayed, as for
+    /// [`Opened::sweep`].
+    pub fn sweep_old(&self, temp: &Path) -> io::Result<usize> {
+        let _copies = COPIES.lock().unwrap_or_else(|e| e.into_inner());
+        let mut left = 0;
+        for entry in entries(&self.cache)? {
+            // They were named by a message id's letters and digits, as no
+            // store's folder is.
+            if is_old_name(&entry.file_name().to_string_lossy()) {
+                left += remove(&entry.path());
+            }
+        }
+        for entry in entries(temp)? {
+            let name = entry.file_name();
+            let old = name
+                .to_str()
+                .and_then(|n| n.strip_prefix("postrinch-"))
+                .and_then(|n| n.strip_suffix(".html"))
+                .is_some_and(is_old_name);
+            if !old || !entry.file_type()?.is_file() {
+                continue;
+            }
+            match fs::remove_file(entry.path()) {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                // Another person's, in a temporary folder all share.
+                #[cfg(unix)]
+                Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {}
+                Err(_) => left += 1,
+            }
+        }
+        Ok(left)
+    }
+}
+
+/// What is in a folder; nothing if it is not there.
+fn entries(dir: &Path) -> io::Result<Vec<fs::DirEntry>> {
+    match fs::read_dir(dir) {
+        Ok(entries) => entries.collect(),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e),
+    }
+}
+
+/// Delete a file, or a folder with what is in it. Returns how many files
+/// could not be deleted.
+fn remove(path: &Path) -> usize {
+    match try_remove(path) {
+        Ok(left) => left,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => 0,
+        Err(e) => {
+            tracing::warn!("{} stays for now: {e}", path.display());
+            1
+        }
+    }
+}
+
+fn try_remove(path: &Path) -> io::Result<usize> {
+    // Never through a link.
+    if !fs::symlink_metadata(path)?.is_dir() {
+        writable(path)?;
+        return fs::remove_file(path).map(|()| 0);
+    }
+    let mut left = 0;
+    for entry in entries(path)? {
+        left += remove(&entry.path());
+    }
+    if left == 0 {
+        fs::remove_dir(path)?;
+    }
+    Ok(left)
+}
+
+/// Let a copy be replaced, or on Windows deleted.
+fn writable(path: &Path) -> io::Result<()> {
+    let metadata = fs::symlink_metadata(path)?;
+    if metadata.is_file() && metadata.permissions().readonly() {
+        let mut permissions = metadata.permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        fs::set_permissions(path, permissions)?;
+    }
+    Ok(())
+}
+
+fn write_read_only(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if path.exists() {
+        writable(path)?;
+    }
+    fs::write(path, bytes)?;
+    let mut permissions = fs::metadata(path)?.permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(path, permissions)
+}
+
+/// The folder of an account's copies.
+fn account_folder(key: &str) -> String {
+    format!("a-{}", name_for(key))
+}
+
+/// A name that stands for `text`, without saying it.
+fn name_for(text: &str) -> String {
+    let hash = Sha256::digest(text.as_bytes());
+    hash.iter().take(16).map(|b| format!("{b:02x}")).collect()
+}
+
+/// A folder name for a message's id: its letters and digits.
+fn folder_for(message: &ProviderMessageId) -> String {
+    let name: String = message
+        .0
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .take(64)
+        .collect();
+    if name.is_empty() {
+        "message".into()
+    } else {
+        name
+    }
+}
+
+fn is_old_name(name: &str) -> bool {
+    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
+#[cfg(test)]
+#[path = "opened_tests.rs"]
+mod tests;

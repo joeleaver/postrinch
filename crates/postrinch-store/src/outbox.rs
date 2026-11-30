@@ -215,6 +215,18 @@ impl Store {
         Ok(())
     }
 
+    /// Forget a removed account's entries: no change is being recorded
+    /// meanwhile, so none is kept in memory afterwards.
+    pub(crate) fn forget_outbox(&self, account_key: &str) -> StoreResult<()> {
+        let _order = self.outbox_lock.lock().unwrap_or_else(|e| e.into_inner());
+        self.erase_owned(TYPE, "key", account_key)?;
+        self.with_outbox(|o| {
+            for entry in o.of_account(account_key) {
+                o.remove(entry.id);
+            }
+        })
+    }
+
     fn outbox_all(&self) -> StoreResult<Vec<OutboxEntry>> {
         self.db
             .scan_type(TYPE)?

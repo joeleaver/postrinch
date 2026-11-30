@@ -110,7 +110,9 @@ type MessageContent {
     attachments: Json
 }
 
-// The store's format version, one object with key "store". See format.rs.
+// What the store knows of itself, by key: its format version is the object
+// with key "store" (format.rs), and the rest are steps done or under way
+// (upkeep.rs), among them an account's removal (removal.rs).
 type StoreInfo {
     key: String @unique
     version: u32

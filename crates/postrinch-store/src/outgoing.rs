@@ -83,10 +83,15 @@ pub struct Outgoing {
 impl Store {
     /// Keep the bytes of a file attached to a draft, returning their
     /// SHA-256 for its [`postrinch_model::DraftAttachment`]. Stored once
-    /// however many drafts attach them; kept while queued mail refers to
-    /// them (see [`Store::collect_garbage`]).
+    /// however many drafts attach them; kept until the draft is queued, and
+    /// then while queued mail refers to them (see
+    /// [`Store::collect_garbage`]).
     pub fn put_attachment(&self, bytes: &[u8]) -> StoreResult<String> {
-        Ok(self.blobs.put(bytes)?)
+        // Held while no collection can begin between the two.
+        let _referring = self.referring.read().unwrap_or_else(|e| e.into_inner());
+        let hash = self.blobs.put(bytes)?;
+        self.held.hold(hash.clone());
+        Ok(hash)
     }
 
     /// The bytes of a draft's attachment, if they are still here.
@@ -108,7 +113,11 @@ impl Store {
             .datetime("created", crate::outbox::now().as_millis())
             .u32("attempts", 0)
             .bool("refused", false);
-        self.upsert(TYPE, "key", &key, fields.clone().build(), fields.build())
+        let id = self.upsert(TYPE, "key", &key, fields.clone().build(), fields.build())?;
+        for attachment in &draft.attachments {
+            self.held.release(&attachment.blob);
+        }
+        Ok(id)
     }
 
     /// Every account's outgoing mail, oldest first.

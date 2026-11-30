@@ -73,6 +73,20 @@ Planned crates (a Cargo workspace, names provisional):
 - **OAuth is written on reqwest, not the `oauth2` crate**, which would pull in a second reqwest. A grant that leaves out the Gmail or Calendar scope is refused, as is a token the keychain cannot keep. **Revoking a Google refresh token withdraws the whole grant** for that account and client, every token under it included, so Postrinch revokes only when it holds no other token for the account (a refused first sign-in) and on sign-out; a new sign-in simply replaces the stored token. Google retires an account's oldest token past 100 per client.
 - **The keychain, per platform** (the `keyring` crate): Keychain Services on macOS; Credential Manager on Windows, with local persistence so the token does not roam with a domain profile; the Secret Service on Linux (GNOME Keyring or KDE Wallet). When a Linux Secret Service has no default keyring (GNOME Keyring outside a GNOME session has only an in-memory one), Postrinch asks it to create one, which prompts the person for its password.
 
+### Removing an account
+
+What is on this computer for an account goes when it is removed, in the window or by `postrinch-cli`. Nothing is deleted at the provider, and sign-ins are withdrawn there as well as that can be done (Gmail's filters, the rules message and labels stay).
+
+- **The account's own, deleted:** its labels (with their colors), threads, messages (and their place in the search index), raw files and attachments, changes not yet sent (OutboxEntry), drafts, unsent and proposed mail (Outgoing), rules, calendars, events, agents' proposals, IMAP folders, places and copy attempts, and its secret in the keychain. The types are `OWNED` in `gate.rs`, and a test fails for a type of the schema that says neither whose it is nor that it is nobody's. Unsent mail is lost by design.
+- **Shared, kept only while another account uses it:** people (their names become ones the mail that stays gives), raw files and attachments with the same content, views of several accounts (they lose the account; one of it alone goes), and "always show pictures" from a sender no mail here is from or to.
+- **Outside the store:** copies opened in other programs (`postrinch-commands/src/opened.rs`: attachments and Open in browser's pages, in the cache, a folder for each account), the settings that name it (hidden calendars, notifications, which of its views are open in the sidebar), and its place in the agents' reach (an agent that saw only it sees none).
+- **Not the account's, kept:** social accounts and what is theirs, views of every account and the person's own views' names, agents, other settings, the log, and files the person saved elsewhere.
+- **Nothing is written back.** Every write for an account is made only while it is here (`gate.rs`), checked together with the write, so a pass, a send, an agent or a rule still running finds its writes refused. A pass holds the account as it was when it began, so it writes nothing for one added again either. Attachments of a message being written stay until it is queued or Postrinch next starts.
+- **A removal that stops half way is finished**: it is recorded in the store (StoreInfo `removal`) before anything goes, the account is gone to everyone from then, and the next start, removing it again or adding it again carries it on. The record stays until the window has cleared what is outside the store, at its next start if the command line removed the account.
+- **The database's files are rewritten** at the end (flushed and compacted), as rhypedb's files otherwise hold what was deleted until some later compaction.
+- **A copy in use** is deleted at once on Linux and macOS. Windows deletes no file a program holds open: it stays, and goes at the next start or removal after it is closed.
+- **What older versions left** is cleared once, at the window's first start (StoreInfo `leftovers`): what belongs to accounts that are not here, and all copies of the older kind, which do not say whose they are.
+
 ### IMAP and SMTP accounts
 
 Any provider that is not Gmail, through the same model, commands and window as Gmail accounts. The detail, and why: [docs/imap.md](docs/imap.md).
@@ -180,7 +194,7 @@ Decided and built 2026-11-04.
 
 - **Checking rendering against a browser**: `render-compare all --data-dir <store copy> --out <dir> [--query …]` draws real mail three ways, side by side (as sent in Chrome; cleaned in Chrome; cleaned in rinch, as the reader draws it), worst first, at one width or several (`--widths 420,720,1080`, with an index page), on rinch's `html_compare`; rinch's `html-compare` does the same for hand-written HTML files, which is how a difference is narrowed down to a case for a rinch issue or fix. See [docs/research/html-rendering.md](docs/research/html-rendering.md).
 - **Remote content is off by default** (tracking pixels). "Show pictures" loads them and remembers the sender in `settings.json` (`pictures_from`), so that sender's pictures load from then on (a message with no sender: just that one, this session). Only then does the sanitizer let an `http(s)` picture through, and the window fetches it itself (an image loader registered for `http` and `https` with rinch): no cookies, no referrer, 20 s and 15 MB at most.
-- **View › Open in browser** opens the open message (or the open conversation's newest) as Postrinch drew it (sanitized, pictures as chosen), from a file in the temporary folder: the fallback for mail that still renders badly.
+- **View › Open in browser** opens the open message (or the open conversation's newest) as Postrinch drew it (sanitized, pictures as chosen), from a page in Postrinch's cache (kept as an opened attachment's copy is): the fallback for mail that still renders badly.
 
 ### Installing and updating
 

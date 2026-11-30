@@ -82,6 +82,9 @@ impl Store {
     /// [`Store::put_account`], the account lock held by the caller.
     fn write_account(&self, account: &Account) -> StoreResult<()> {
         let key = account.address.key();
+        if self.here().erasing(&key) {
+            return Err(StoreError::BeingRemoved(account.address.clone()));
+        }
         let fields = || {
             FieldsBuilder::new()
                 .str("key", key.clone())
@@ -92,23 +95,29 @@ impl Store {
                 .opt_json("imap", account.imap.as_ref())
         };
         self.upsert(TYPE, "key", &key, fields().build(), fields().build())?;
+        self.here_mut().added(&key);
         Ok(())
     }
 
+    /// The account, unless it is not here or being removed.
     pub fn account(&self, address: &EmailAddress) -> StoreResult<Option<Account>> {
+        if !self.is_here(address) {
+            return Ok(None);
+        }
         self.find(TYPE, "key", &address.key())?
             .as_ref()
             .map(decode)
             .transpose()
     }
 
-    /// Every account, in the order they were added.
+    /// Every account, in the order they were added, but those being removed.
     pub fn accounts(&self) -> StoreResult<Vec<Account>> {
         let mut objects = self.db.scan_type(TYPE)?;
         objects.sort_by_key(|o| o.id);
         objects
             .into_iter()
             .map(|o| decode(&Fields::new(TYPE, o)))
+            .filter(|a| !a.as_ref().is_ok_and(|a| !self.is_here(&a.address)))
             .collect()
     }
 
@@ -170,17 +179,6 @@ impl Store {
         Ok(out)
     }
 
-    /// Remove an account with its labels, threads, messages and IMAP
-    /// folder state (the relations cascade). Raw messages stay in the blob
-    /// store; [`Store::collect_garbage`] removes them.
-    pub fn remove_account(&self, address: &EmailAddress) -> StoreResult<()> {
-        let id = self.account_id(address)?;
-        self.remove_calendars(address)?;
-        self.remove_proposed_answers(address)?;
-        self.db_delete(TYPE, id)?;
-        Ok(())
-    }
-
     /// Forget an account's mail but keep the account, its labels and its
     /// sign-in: every thread and message goes and the sync cursor (an IMAP
     /// account's position in each folder, and the copies it knew) is
@@ -204,6 +202,7 @@ impl Store {
     }
 
     pub(crate) fn account_id(&self, address: &EmailAddress) -> StoreResult<u64> {
+        self.may_write(&self.here(), Some(&address.key()))?;
         self.find(TYPE, "key", &address.key())?
             .map(|f| f.id())
             .ok_or_else(|| StoreError::UnknownAccount(address.clone()))

@@ -85,9 +85,16 @@ pub(crate) fn open(root: &Path) -> StoreResult<Store> {
         writes: Arc::default(),
         stats: Arc::default(),
         undownloaded: Arc::default(),
-        #[cfg(feature = "faults")]
+        gate: Arc::default(),
+        bound: None,
+        referring: Arc::default(),
+        erase_lock: Arc::default(),
+        collect_lock: Arc::default(),
+        held: Default::default(),
+        #[cfg(any(test, feature = "faults"))]
         faults: Arc::default(),
     };
+    store.read_accounts_here()?;
     let key = Value::String(INFO_KEY.into());
     match store.db.find_by_unique(INFO, "key", &key)? {
         Some(info) => {
@@ -113,7 +120,10 @@ pub(crate) fn open(root: &Path) -> StoreResult<Store> {
         None if store.db.count_type("Account")? > 0 => {
             return Err(old("it predates format versions".into()));
         }
-        None => record_format(&store, CURRENT)?,
+        None => {
+            record_format(&store, CURRENT)?;
+            store.has_no_leftovers()?;
+        }
     }
     // Copies made before rhypedb#27 is fixed: labels and views are found
     // despite it, people are merged here.

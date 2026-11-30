@@ -10,6 +10,7 @@ use rhypedb_engine::object::{FieldMap, Value};
 use rhypedb_engine::{EngineError, EngineResult};
 
 use crate::codec::Fields;
+use crate::gate::{self, Here};
 use crate::{Store, StoreError, StoreResult};
 
 /// How many times a write is tried before a conflict is returned.
@@ -139,17 +140,22 @@ impl Store {
     }
 
     pub(crate) fn db_create(&self, type_name: &str, fields: FieldMap) -> StoreResult<u64> {
-        self.retrying(|| self.db.create(type_name, fields.clone()).map(|o| o.id))
+        let owner = gate::owner_in(type_name, &fields).map(str::to_owned);
+        self.retrying(owner.as_deref(), || {
+            self.db.create(type_name, fields.clone()).map(|o| o.id)
+        })
     }
 
     pub(crate) fn db_update(&self, type_name: &str, id: u64, fields: FieldMap) -> StoreResult<()> {
-        #[cfg(feature = "faults")]
+        #[cfg(any(test, feature = "faults"))]
         self.faults.check(type_name)?;
-        self.retrying(|| self.db.update(type_name, id, fields.clone()).map(drop))
+        self.retrying(None, || {
+            self.db.update(type_name, id, fields.clone()).map(drop)
+        })
     }
 
     pub(crate) fn db_delete(&self, type_name: &str, id: u64) -> StoreResult<()> {
-        self.retrying(|| self.db.delete(type_name, id))
+        self.retrying(None, || self.db.delete(type_name, id))
     }
 
     pub(crate) fn db_link(
@@ -159,7 +165,7 @@ impl Store {
         relation: &str,
         target: u64,
     ) -> StoreResult<()> {
-        self.retrying(|| self.db.link(type_name, id, relation, target, None))
+        self.retrying(None, || self.db.link(type_name, id, relation, target, None))
     }
 
     pub(crate) fn db_unlink(
@@ -169,33 +175,74 @@ impl Store {
         relation: &str,
         target: u64,
     ) -> StoreResult<()> {
-        self.retrying(|| self.db.unlink(type_name, id, relation, target))
+        self.retrying(None, || self.db.unlink(type_name, id, relation, target))
     }
 
-    /// Run one engine write. Each is a single transaction, and one that
-    /// loses a write-write conflict to a concurrent writer (two messages
-    /// linking the same person at once) did not commit, so it is run again,
-    /// after a short, growing pause.
-    fn retrying<T>(&self, mut write: impl FnMut() -> EngineResult<T>) -> StoreResult<T> {
-        let mut pause = Duration::from_millis(1);
-        for _ in 1..CONFLICT_ATTEMPTS {
-            match write() {
-                Err(EngineError::WriteConflict) => {
-                    std::thread::sleep(pause);
-                    pause = (pause * 2).min(Duration::from_millis(50));
-                }
-                other => return self.wrote(other),
+    /// Delete an object during a removal, if it is there and `may` says so
+    /// of the accounts as they are. No other write is under way meanwhile,
+    /// so nothing is being linked to the object as it goes. Returns whether
+    /// it went.
+    pub(crate) fn erase_object(
+        &self,
+        type_name: &str,
+        id: u64,
+        may: impl Fn(&Here) -> bool,
+    ) -> StoreResult<bool> {
+        let erased = conflicts_again(|| {
+            let here = self.here_mut();
+            if !may(&here) {
+                return Ok(false);
             }
+            match self.db.delete(type_name, id) {
+                Ok(()) => Ok(true),
+                Err(EngineError::ObjectNotFound { .. }) => Ok(false),
+                Err(e) => Err(e.into()),
+            }
+        })?;
+        if erased {
+            self.count_write();
         }
-        self.wrote(write())
+        Ok(erased)
+    }
+
+    /// Run one engine write, for an object of the account with key `owner`
+    /// if it makes one: refused if that account is not here (gate.rs).
+    fn retrying<T>(
+        &self,
+        owner: Option<&str>,
+        mut write: impl FnMut() -> EngineResult<T>,
+    ) -> StoreResult<T> {
+        let value = conflicts_again(|| {
+            let here = self.here();
+            self.may_write(&here, owner)?;
+            Ok(write()?)
+        })?;
+        self.count_write();
+        Ok(value)
     }
 
     /// Count a write that went through, so what was read before it is
     /// known to be out of date ([`Store::writes`]).
-    fn wrote<T>(&self, result: EngineResult<T>) -> StoreResult<T> {
-        let value = result?;
+    fn count_write(&self) {
         self.writes
             .fetch_add(1, std::sync::atomic::Ordering::Release);
-        Ok(value)
     }
+}
+
+/// Each engine write is a single transaction, and one that loses a
+/// write-write conflict to a concurrent writer (two messages linking the
+/// same person at once) did not commit, so it is run again, after a short,
+/// growing pause.
+fn conflicts_again<T>(mut write: impl FnMut() -> StoreResult<T>) -> StoreResult<T> {
+    let mut pause = Duration::from_millis(1);
+    for _ in 1..CONFLICT_ATTEMPTS {
+        match write() {
+            Err(StoreError::Engine(EngineError::WriteConflict)) => {
+                std::thread::sleep(pause);
+                pause = (pause * 2).min(Duration::from_millis(50));
+            }
+            other => return other,
+        }
+    }
+    write()
 }

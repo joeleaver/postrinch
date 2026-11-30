@@ -16,10 +16,12 @@ mod calendars;
 mod codec;
 mod duplicates;
 mod error;
-#[cfg(feature = "faults")]
+#[cfg(any(test, feature = "faults"))]
 mod faults;
 mod find;
 mod format;
+mod garbage;
+mod gate;
 mod imap_attempts;
 mod imap_state;
 mod keys;
@@ -32,6 +34,7 @@ mod outbox_cache;
 mod outgoing;
 mod outgoing_put_off;
 mod people;
+mod removal;
 mod rules;
 mod search_terms;
 mod sent_filing;
@@ -43,8 +46,7 @@ mod views;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, RwLock};
 
 use rhypedb_engine::database::Database;
 
@@ -109,8 +111,23 @@ pub struct Store {
     /// How many messages each account has not downloaded, and when that
     /// was counted (see backfill.rs).
     undownloaded: Arc<Mutex<Option<KeptCounts>>>,
+    /// Which accounts are here (gate.rs): read during every write.
+    gate: Arc<RwLock<gate::Here>>,
+    /// The account this store writes for, if it is bound to one
+    /// ([`Store::bound_to`]): its key and its number in `gate`.
+    bound: Option<(String, u64)>,
+    /// Read while something is stored that refers to a file, a person or
+    /// an account by what was read before; written to wait until none is
+    /// being. Taken before `gate`, after `account_lock`.
+    referring: Arc<RwLock<()>>,
+    /// Held while a removed account's data is deleted (removal.rs).
+    erase_lock: Arc<Mutex<()>>,
+    /// Held while unused files are deleted (garbage.rs).
+    collect_lock: Arc<Mutex<()>>,
+    /// The files attached to mail being written (garbage.rs).
+    held: garbage::Held,
     /// Write failures a test programmed (faults.rs).
-    #[cfg(feature = "faults")]
+    #[cfg(any(test, feature = "faults"))]
     faults: Arc<faults::Faults>,
 }
 
@@ -152,36 +169,6 @@ impl Store {
     /// read when it had one value is out of date once it has another.
     pub fn writes(&self) -> u64 {
         self.writes.load(Ordering::Acquire)
-    }
-
-    /// Delete raw messages no stored message refers to any more (after a
-    /// message or an account is removed), attachments no queued mail
-    /// refers to, pictures no social draft or queued social change refers
-    /// to, and cached social media no attachment refers to.
-    /// Blobs written in the last `grace` are kept, for writers still
-    /// between storing a blob and what refers to it. Returns how many were
-    /// deleted.
-    pub fn collect_garbage(&self, grace: Duration) -> StoreResult<usize> {
-        let mut referenced: std::collections::HashSet<String> = self
-            .db
-            .scan_type_projected(messages::TYPE, &["raw_sha256"])?
-            .into_iter()
-            .map(|o| codec::Fields::new(messages::TYPE, o))
-            .map(|f| f.opt_str("raw_sha256"))
-            .filter_map(|r| r.transpose())
-            .collect::<StoreResult<_>>()?;
-        for outgoing in self.outgoing()? {
-            referenced.extend(outgoing.draft.attachments.into_iter().map(|a| a.blob));
-        }
-        referenced.extend(self.social_draft_blobs()?);
-        referenced.extend(self.social_outbox_blobs()?);
-        let kept = self.blobs.retain(|hash| referenced.contains(hash), grace)?;
-        let cached: std::collections::HashSet<String> =
-            self.social_media_blobs()?.into_iter().collect();
-        let uncached = self
-            .media_cache
-            .retain(|hash| cached.contains(hash), grace)?;
-        Ok(kept + uncached)
     }
 }
 

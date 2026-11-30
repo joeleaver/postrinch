@@ -55,7 +55,19 @@ fn calendars_and_events_are_kept_per_account() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path()).unwrap();
     let me = EmailAddress::parse("me@example.com").unwrap();
+    store
+        .put_account(&postrinch_model::Account::new(
+            me.clone(),
+            postrinch_model::Provider::Google,
+        ))
+        .unwrap();
     let other = EmailAddress::parse("other@example.com").unwrap();
+    store
+        .put_account(&postrinch_model::Account::new(
+            other.clone(),
+            postrinch_model::Provider::Google,
+        ))
+        .unwrap();
     store.put_calendar(&me, &info("me@example.com")).unwrap();
     store.put_calendar(&me, &info("holidays")).unwrap();
     store
@@ -113,6 +125,12 @@ fn a_sync_from_the_start_removes_what_it_did_not_list() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path()).unwrap();
     let me = EmailAddress::parse("me@example.com").unwrap();
+    store
+        .put_account(&postrinch_model::Account::new(
+            me.clone(),
+            postrinch_model::Provider::Google,
+        ))
+        .unwrap();
     store.put_calendar(&me, &info("me@example.com")).unwrap();
     store.put_calendar(&me, &info("holidays")).unwrap();
     for id in ["a", "b", "a_20261124"] {

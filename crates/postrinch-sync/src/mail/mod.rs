@@ -29,10 +29,11 @@ pub struct MailSync {
     imap: ImapSync,
 }
 
-/// The engine an account's calls go to.
-enum Engine<'a> {
-    Gmail(&'a GmailSync),
-    Imap(&'a ImapSync),
+/// The engine an account's calls go to, for the account as it is now: what
+/// is still under way when it is removed writes nothing more.
+enum Engine {
+    Gmail(GmailSync),
+    Imap(ImapSync),
 }
 
 impl MailSync {
@@ -68,7 +69,7 @@ impl MailSync {
 
     /// The account's Google Calendar, through the Gmail engine. An IMAP
     /// account has none ([`SyncError::NoCalendars`]).
-    pub async fn calendar(&self, account: &EmailAddress) -> SyncResult<&GmailSync> {
+    pub async fn calendar(&self, account: &EmailAddress) -> SyncResult<GmailSync> {
         match self.engine(account).await? {
             Engine::Gmail(gmail) => Ok(gmail),
             Engine::Imap(_) => Err(SyncError::NoCalendars {
@@ -211,18 +212,16 @@ impl MailSync {
     }
 
     /// The engine for the account's provider.
-    async fn engine(&self, account: &EmailAddress) -> SyncResult<Engine<'_>> {
+    async fn engine(&self, account: &EmailAddress) -> SyncResult<Engine> {
         match self.provider(account).await? {
-            Provider::Google => {
-                self.gmail
-                    .as_ref()
-                    .map(Engine::Gmail)
-                    .ok_or_else(|| SyncError::OAuthNotSetUp {
-                        provider: "Google".into(),
-                        detail: None,
-                    })
-            }
-            Provider::Imap => Ok(Engine::Imap(&self.imap)),
+            Provider::Google => match &self.gmail {
+                Some(gmail) => Ok(Engine::Gmail(gmail.bound_to(account)?)),
+                None => Err(SyncError::OAuthNotSetUp {
+                    provider: "Google".into(),
+                    detail: None,
+                }),
+            },
+            Provider::Imap => Ok(Engine::Imap(self.imap.bound_to(account)?)),
         }
     }
 
