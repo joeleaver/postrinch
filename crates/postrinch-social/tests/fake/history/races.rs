@@ -120,6 +120,44 @@ async fn what_happens_while_a_page_is_on_its_way_is_not_lost() {
 }
 
 #[tokio::test]
+async fn reactions_noted_before_a_message_was_here_do_not_undo_later_ones() {
+    let s = Scroll::new(60).await;
+    let bob = s.bob_client().await;
+    let (social, mut told) = live(&s.h, 1).await;
+    // Not here, and its place read from the newest page.
+    let all = s.h.provider.messages(&s.group, &s.channel);
+    let id = &all.last().unwrap().id;
+    let (account, store) = (s.h.account(), s.h.social.store());
+    store
+        .change_social_place(&account, &s.place, |p| p.cursors.reach = None)
+        .unwrap();
+    store
+        .remove_social_message(&account, &s.place, id.as_str())
+        .unwrap();
+
+    let hold = s.h.provider.faults().hold_answers_ending("/messages");
+    let ask = asking(&s, &social);
+    hold.caught(1).await;
+    like(&s, &bob, id).await;
+    edit(&s, &bob, id).await;
+    told.until("the edit", |e| is_new(e, id.as_str())).await;
+    let looks: ReactionPut = serde_json::from_value(json!({})).unwrap();
+    bob.put_reaction(&s.group, &s.channel, id, "heart", &looks)
+        .await
+        .expect("reacted");
+    told.until(
+        "both reactions",
+        |e| matches!(e, LiveEvent::Reactions { id: of, .. } if of == id.as_str()),
+    )
+    .await;
+    drop(hold);
+    ask.await.unwrap().unwrap();
+    let kept = s.h.messages(&s.place);
+    let kept = kept.iter().find(|m| m.id == id.as_str()).expect("kept");
+    assert_eq!(kept.reactions.len(), 2);
+}
+
+#[tokio::test]
 async fn a_page_made_before_an_edit_that_is_kept_does_not_undo_it() {
     let s = Scroll::new(60).await;
     let bob = s.bob_client().await;

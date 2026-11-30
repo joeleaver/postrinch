@@ -339,6 +339,32 @@ mod tests {
     }
 
     #[test]
+    fn an_older_page_takes_the_bottom_down() {
+        let mut c = begun();
+        c.side(true).older(Some(mark(5, "z")), Some("more".into()));
+        let run = c.reach_of(true).unwrap();
+        assert_eq!(run.top, Some(mark(20, "b")));
+        assert_eq!(run.bottom, Some(mark(5, "z")));
+        assert_eq!(c.older_sent.as_deref(), Some("more"));
+        assert!(!c.sent_complete);
+    }
+
+    #[test]
+    fn a_backfill_to_the_first_message_leaves_nothing_below() {
+        let mut c = begun();
+        let newest = page(&[(50, "x"), (40, "w")], Some("n2"));
+        let first = mark(5, "first");
+        assert!(c.side(true).filled(newest.clone(), None));
+        assert!(!c.sent_complete);
+        assert_eq!(c.older_sent.as_deref(), Some("next"));
+        assert!(c.side(true).filled(newest, Some(Some(&first))));
+        assert!(c.sent_complete && c.older_sent.is_none());
+        let run = c.reach_of(true).unwrap();
+        assert_eq!(run.top, Some(mark(50, "x")));
+        assert_eq!(run.bottom, Some(first));
+    }
+
+    #[test]
     fn only_below_an_incomplete_run_is_scrolling_back_to_come() {
         let mut c = begun();
         assert!(c.is_below(true, 9));
