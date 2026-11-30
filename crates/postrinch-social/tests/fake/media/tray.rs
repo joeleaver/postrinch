@@ -222,7 +222,16 @@ async fn a_file_taken_off_the_tray_mid_upload_is_stopped_and_not_sent() {
             .unwrap()
             .is_empty()
     );
+    // Longer than the whole upload takes: it was stopped, not just hidden.
+    tokio::time::sleep(Duration::from_secs(5)).await;
     assert_eq!(taken(&h.provider), 0);
+    assert!(
+        h.social
+            .store()
+            .social_draft_uploads("d1")
+            .unwrap()
+            .is_empty()
+    );
 
     // Sent without it.
     h.provider.faults().slow_uploads(None);
@@ -287,6 +296,69 @@ async fn a_draft_discarded_mid_upload_leaves_nothing() {
     queue(&h, "c2", &place, &chat("later", None));
     assert_eq!(h.social.send_outbox(&h.account()).await.unwrap().sent, 1);
     assert_eq!(taken(&h.provider), 0);
+}
+
+#[tokio::test]
+async fn a_failed_tray_upload_says_why_and_can_be_started_again_at_once() {
+    let h = home().await;
+    let (_bob, group, channel) = h.bob_with_group();
+    let place = channel_uri(&h.provider, &group, &channel);
+    h.add().await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = file(dir.path(), "p.png", &bytes(6, 64 * 1024));
+    let picture = attached(&path, "image/png");
+    let gone = attached(&dir.path().join("gone.png"), "image/png");
+    let account = h.account();
+    keep_draft(&h, &place, "", vec![picture.clone(), gone.clone()]);
+
+    let mut told = Told::new(&h.social);
+    h.provider.faults().cut_uploads_after(Some(1024));
+    let start = |media| h.social.upload_draft_media(&account, "d1", media);
+    start(&picture).await.unwrap();
+    let state = draft_upload(&mut told).await;
+    assert!(
+        matches!(state, DraftUploadState::Failed { refused: false, .. }),
+        "{state:?}"
+    );
+    let standing = h.social.draft_uploads(&account, "d1").unwrap();
+    assert_eq!(standing[0].state, state);
+
+    h.provider.faults().cut_uploads_after(None);
+    start(&picture).await.unwrap();
+    let state = draft_upload(&mut told).await;
+    assert!(
+        matches!(state, DraftUploadState::Uploaded { .. }),
+        "{state:?}"
+    );
+    start(&gone).await.unwrap();
+    let state = draft_upload(&mut told).await;
+    assert!(
+        matches!(state, DraftUploadState::Failed { refused: true, .. }),
+        "{state:?}"
+    );
+    let standing = h.social.draft_uploads(&account, "d1").unwrap();
+    assert_eq!((&standing[0].media, &standing[1].media), (&picture, &gone));
+}
+
+#[tokio::test]
+async fn nothing_goes_up_for_a_place_that_cannot_be_sent_to() {
+    let h = home().await;
+    h.add().await;
+    let dir = tempfile::tempdir().unwrap();
+    let picture = attached(&file(dir.path(), "p.png", b"png"), "image/png");
+    let place = "https://groups.example/api/groups/g1/channels/unknown";
+    keep_draft(&h, place, "", vec![picture.clone()]);
+    let mut told = Told::new(&h.social);
+    h.social
+        .upload_draft_media(&h.account(), "d1", &picture)
+        .await
+        .unwrap();
+    let state = draft_upload(&mut told).await;
+    assert!(
+        matches!(state, DraftUploadState::Failed { refused: false, .. }),
+        "{state:?}"
+    );
+    assert_eq!(uploads(&h.provider), 0);
 }
 
 #[tokio::test]

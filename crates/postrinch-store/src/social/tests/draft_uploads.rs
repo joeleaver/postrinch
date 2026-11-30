@@ -152,6 +152,13 @@ fn an_upload_finishing_after_its_draft_was_sent_goes_to_the_change() {
     assert_eq!(kept, DraftUploadKept::Change);
     let entry = store.social_change(ADA, "d1").unwrap().unwrap();
     assert_eq!(entry.uploaded_since(&picture(), 0).unwrap().at, 12);
+    // The window's last save of the draft, late: still the change's.
+    store.put_social_draft(&d1).unwrap();
+    let late = store
+        .social_draft_uploaded(&uploaded(&picture(), Some(GENERAL), "a1", 12))
+        .unwrap();
+    assert_eq!(late, DraftUploadKept::Change);
+    assert!(store.social_draft_uploads("d1").unwrap().is_empty());
     // For another place, or a failure, it is not.
     let away = store
         .social_draft_uploaded(&uploaded(&picture(), Some("elsewhere"), "a2", 13))

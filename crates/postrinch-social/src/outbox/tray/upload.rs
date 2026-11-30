@@ -10,7 +10,6 @@ use postrinch_store::{
 use serde_json::Value;
 
 use super::{DraftFileUpload, state_of};
-use crate::live::LiveEvent;
 use crate::media::now_ms;
 use crate::media::progress::{UploadProgress, file_key};
 use crate::outbox::outcome::Failure;
@@ -30,13 +29,14 @@ struct Going {
 
 impl Social {
     /// Upload `media` for `actor`'s draft `draft`, unless it needs it no
-    /// longer, and keep what came of it, a failure too.
+    /// longer, and keep what came of it, a failure too. How it stands, to
+    /// be told, when that was kept with the draft.
     pub(super) async fn upload_tray_file(
         &self,
         actor: &Actor,
         draft: &str,
         media: &DraftMedia,
-    ) -> SocialResult<()> {
+    ) -> SocialResult<Option<DraftFileUpload>> {
         let account = social_account_key(&actor.to_string());
         let file = self
             .media
@@ -49,7 +49,7 @@ impl Social {
             .blocking(move |store| going(store, &key, &id, &wanted, since))
             .await?;
         let Some(going) = going else {
-            return Ok(());
+            return Ok(None);
         };
         let progress = UploadProgress {
             account: account.clone(),
@@ -96,15 +96,12 @@ impl Social {
                 store.social_draft_uploaded(&upload)
             })
             .await?;
-        if kept == DraftUploadKept::Draft {
-            self.live.tell(LiveEvent::DraftUpload(DraftFileUpload {
-                account: told.account,
-                draft: told.draft,
-                media: told.media,
-                state: state_of(told.result, told.at),
-            }));
-        }
-        Ok(())
+        Ok((kept == DraftUploadKept::Draft).then(|| DraftFileUpload {
+            account: told.account,
+            draft: told.draft,
+            media: told.media,
+            state: state_of(told.result, told.at),
+        }))
     }
 
     /// Upload the file `progress` names as the account `actor`, to the
@@ -128,11 +125,18 @@ impl Social {
                 let place = self
                     .blocking(move |store| store.social_place(&key, &place))
                     .await?;
-                // A place not kept (or not to be sent to) is refused at
-                // Send; meanwhile the file goes up for home.
-                place
-                    .and_then(|p| Target::of(&p, actor))
-                    .and_then(|t| t.upload_target(&home))
+                // Not uploaded without its target: what is up for a place
+                // is sent there as it is.
+                match place.and_then(|p| Target::of(&p, actor)) {
+                    Some(target) => target.upload_target(&home),
+                    None => {
+                        let error = "its place is not one that can be sent to".to_owned();
+                        return Ok(Err(Failure::Again {
+                            error,
+                            retry_after: None,
+                        }));
+                    }
+                }
             }
             None => None,
         };
@@ -142,9 +146,9 @@ impl Social {
     }
 }
 
-/// Where `account`'s draft `draft`'s file `media` goes up for: the draft's
-/// place while the draft carries it, else, once the draft is sent, its
-/// change's. `None` when nothing needs it: the draft and its change no
+/// Where `account`'s draft `draft`'s file `media` goes up for: once the
+/// draft is sent, its change's place (a late save may have kept the draft
+/// again); until then the draft's, while it carries the file. `None` when nothing needs it: the draft and its change no
 /// longer carry it, or it is up for that place since `since`.
 fn going(
     store: &Store,
@@ -158,7 +162,11 @@ fn going(
             .position(|m| *m == media)
             .map(|file| (file, all.len()))
     };
-    if let Some(kept) = store.social_draft(draft)? {
+    // The draft first: Send writes the change before the draft goes, so a
+    // draft that is gone was sent or discarded by the time of the second.
+    let kept = store.social_draft(draft)?;
+    let queued = store.social_change(account, draft)?;
+    if let (Some(kept), None) = (kept, &queued) {
         let Some((file, files)) = at(kept.media().collect()) else {
             return Ok(None);
         };
@@ -177,7 +185,7 @@ fn going(
             files,
         }));
     }
-    let Some(entry) = store.social_change(account, draft)? else {
+    let Some(entry) = queued else {
         return Ok(None);
     };
     let Some((file, files)) = at(entry.change.media()) else {

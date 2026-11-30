@@ -35,6 +35,7 @@ mod upload;
 use postrinch_store::{DraftMedia, DraftUploadResult, social_account_key};
 use tokio::task::AbortHandle;
 
+use crate::live::LiveEvent;
 use crate::media::progress::file_key;
 use crate::{Social, SocialError, SocialResult, parse_actor};
 
@@ -147,9 +148,17 @@ impl Social {
         let task = {
             let (social, draft, media) = (self.clone(), draft.to_owned(), media.clone());
             tokio::spawn(async move {
-                let _ended = ended;
-                if let Err(error) = social.upload_tray_file(&actor, &draft, &media).await {
-                    tracing::warn!(%actor, %draft, %error, "a draft's file was not uploaded");
+                let ended = ended;
+                let came_to = social.upload_tray_file(&actor, &draft, &media).await;
+                // Ended before it is told: whoever is told finds the file
+                // up or failed, and may start it again.
+                drop(ended);
+                match came_to {
+                    Ok(Some(upload)) => social.live.tell(LiveEvent::DraftUpload(upload)),
+                    Ok(None) => {}
+                    Err(error) => {
+                        tracing::warn!(%actor, %draft, %error, "a draft's file was not uploaded");
+                    }
                 }
             })
         };
@@ -227,6 +236,19 @@ impl Social {
     /// for another place than the draft goes to now).
     pub fn draft_uploads(&self, actor: &str, draft: &str) -> SocialResult<Vec<DraftFileUpload>> {
         let account = social_account_key(&parse_actor(actor)?.to_string());
+        // Read before the store, as an upload is kept there before it
+        // stops running: one that finishes meanwhile is told after.
+        let running: Vec<(DraftMedia, (u64, u64))> = self
+            .media
+            .tray
+            .tasks()
+            .iter()
+            .filter(|(_, t)| t.account == account && t.draft == draft)
+            .map(|(file, t)| {
+                let sent = self.media.uploads.sent(file).unwrap_or((0, 0));
+                (t.media.clone(), sent)
+            })
+            .collect();
         let kept = self.store.social_draft(draft)?;
         let mut found: Vec<DraftFileUpload> = self
             .store
@@ -241,16 +263,12 @@ impl Social {
                 state: state_of(u.result, u.at),
             })
             .collect();
-        for (file, task) in self.media.tray.tasks().iter() {
-            if task.account != account || task.draft != draft {
-                continue;
-            }
-            let (sent, total) = self.media.uploads.sent(file).unwrap_or((0, 0));
-            found.retain(|f| f.media != task.media);
+        for (media, (sent, total)) in running {
+            found.retain(|f| f.media != media);
             found.push(DraftFileUpload {
                 account: account.clone(),
                 draft: draft.to_owned(),
-                media: task.media.clone(),
+                media,
                 state: DraftUploadState::Uploading { sent, total },
             });
         }

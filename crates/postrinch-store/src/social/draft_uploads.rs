@@ -42,18 +42,22 @@ fn upload_key(draft: &str, media: &DraftMedia) -> String {
 
 impl Store {
     /// Keep what came of uploading `upload.media` for its draft: with the
-    /// draft while it carries the file, replacing what was kept for it;
-    /// else, for a file that is up, with the change the draft was sent as
+    /// draft while it carries the file, replacing what was kept for it.
+    /// Once the draft is sent, a file that is up is kept with the change
     /// (its client id is the draft's id) when that goes to the place the
-    /// file was uploaded for and carries it ([`SocialOutboxEntry::uploads`]).
+    /// file was uploaded for and carries it ([`SocialOutboxEntry::uploads`]);
+    /// the change comes first, as a late save may have kept the draft again.
     pub fn social_draft_uploaded(
         &self,
         upload: &SocialDraftUpload,
     ) -> StoreResult<DraftUploadKept> {
         self.social_locked(|| {
             let account = social_account_key(&upload.account);
-            let draft: Option<SocialDraft> = self.social_draft(&upload.draft)?;
-            if let Some(draft) = draft {
+            let queued = self.social_change(&account, &upload.draft)?;
+            let Some(mut entry) = queued else {
+                let Some(draft) = self.social_draft(&upload.draft)? else {
+                    return Ok(DraftUploadKept::Nowhere);
+                };
                 if social_account_key(&draft.account) != account
                     || !draft.media().any(|m| *m == upload.media)
                 {
@@ -61,11 +65,8 @@ impl Store {
                 }
                 self.write_social_draft_upload(upload)?;
                 return Ok(DraftUploadKept::Draft);
-            }
-            let DraftUploadResult::Uploaded { attachment } = &upload.result else {
-                return Ok(DraftUploadKept::Nowhere);
             };
-            let Some(mut entry) = self.queued_social_change(&account, &upload.draft)? else {
+            let DraftUploadResult::Uploaded { attachment } = &upload.result else {
                 return Ok(DraftUploadKept::Nowhere);
             };
             if entry.place != upload.place || !entry.change.media().contains(&&upload.media) {
@@ -136,8 +137,9 @@ impl Store {
 
     /// Hand the uploads of the draft `entry` was sent from (its client id)
     /// to it: each file up for the place it goes to, and carried by its
-    /// change, unless the entry has a later upload of it. Then forget the
-    /// draft's uploads. Called with the social lock held.
+    /// change, unless the entry has a later upload of it. Writes nothing:
+    /// the caller writes the entry, then removes the draft and its
+    /// uploads. Called with the social lock held.
     pub(super) fn hand_over_social_draft_uploads(
         &self,
         entry: &mut SocialOutboxEntry,
@@ -161,7 +163,6 @@ impl Store {
                 at: upload.at,
             });
         }
-        self.social_remove_where(UPLOAD, "draft", &entry.client_id)?;
         Ok(())
     }
 }

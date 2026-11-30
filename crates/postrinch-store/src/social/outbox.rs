@@ -25,7 +25,13 @@ impl Store {
         change: &SocialChange,
         created: i64,
     ) -> StoreResult<SocialOutboxEntry> {
-        self.social_locked(|| self.queue_locked(account, client_id, place, change, created))
+        self.social_locked(|| {
+            let (entry, new) = self.entry_for(account, client_id, place, change, created)?;
+            if new {
+                self.rewrite_social_change(&entry)?;
+            }
+            Ok(entry)
+        })
     }
 
     /// Queue `change`, made from the draft `draft` (the change's client id),
@@ -43,7 +49,11 @@ impl Store {
         created: i64,
     ) -> StoreResult<SocialOutboxEntry> {
         self.social_locked(|| {
-            let mut entry = self.queue_locked(account, draft, place, change, created)?;
+            let (mut entry, _) = self.entry_for(account, draft, place, change, created)?;
+            // Written once, with its uploads: readers do not take the
+            // lock, so the outbox could otherwise send it without them.
+            // The draft and its uploads go last, so an interruption
+            // loses neither.
             self.hand_over_social_draft_uploads(&mut entry)?;
             self.rewrite_social_change(&entry)?;
             self.remove_social_draft_locked(draft)?;
@@ -51,18 +61,18 @@ impl Store {
         })
     }
 
-    /// [`Store::queue_social_change`]; called with the social lock held.
-    fn queue_locked(
+    /// The entry queued as `client_id`, or a new one, not written yet, and
+    /// whether it is new. Called with the social lock held.
+    fn entry_for(
         &self,
         account: &str,
         client_id: &str,
         place: Option<&str>,
         change: &SocialChange,
         created: i64,
-    ) -> StoreResult<SocialOutboxEntry> {
-        let key = scoped(account, client_id);
-        if let Some(queued) = self.social_record(OUTBOX, KEY, &key)? {
-            return Ok(queued);
+    ) -> StoreResult<(SocialOutboxEntry, bool)> {
+        if let Some(queued) = self.social_change(account, client_id)? {
+            return Ok((queued, false));
         }
         let entry = SocialOutboxEntry {
             account: social_account_key(account),
@@ -77,8 +87,7 @@ impl Store {
             refused: false,
             uploads: Vec::new(),
         };
-        self.write_social_change(&key, &entry)?;
-        Ok(entry)
+        Ok((entry, true))
     }
 
     /// The next sequence number, never one taken before: the last one is
@@ -105,21 +114,13 @@ impl Store {
         Ok(())
     }
 
-    /// Write `entry` again, as it is now.
+    /// Write `entry` as it is now.
     pub(super) fn rewrite_social_change(&self, entry: &SocialOutboxEntry) -> StoreResult<()> {
         self.write_social_change(&scoped(&entry.account, &entry.client_id), entry)
     }
 
     /// The change `account` queued as `client_id`, if it is still queued.
     pub fn social_change(
-        &self,
-        account: &str,
-        client_id: &str,
-    ) -> StoreResult<Option<SocialOutboxEntry>> {
-        self.queued_social_change(account, client_id)
-    }
-
-    pub(super) fn queued_social_change(
         &self,
         account: &str,
         client_id: &str,
