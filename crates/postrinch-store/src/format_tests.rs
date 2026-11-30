@@ -106,6 +106,28 @@ fn a_store_of_the_last_release_is_upgraded_and_keeps_its_mail() {
 }
 
 #[test]
+fn a_store_of_this_format_from_before_draft_uploads_gains_them() {
+    // The type joined format 4 before any release wrote that format, so
+    // development builds' stores of format 4 lack it.
+    let dir = tempfile::tempdir().unwrap();
+    let schema = crate::SCHEMA.replace("\r\n", "\n");
+    let (before, rest) = schema.split_once("type SocialDraftUpload {").unwrap();
+    let (_, after) = rest.split_once("\n}\n").unwrap();
+    let schema = rhypedb_schema::parser::parse_schema(&format!("{before}{after}")).unwrap();
+    let db = Database::open(schema, dir.path().join("db")).unwrap();
+    let info = FieldsBuilder::new()
+        .str("key", INFO_KEY)
+        .u32("version", CURRENT)
+        .build();
+    db.create(INFO, info).unwrap();
+    drop(db);
+
+    let store = Store::open(dir.path()).expect("it opens");
+    assert_eq!(recorded_format(&store), CURRENT);
+    assert!(store.social_draft_uploads("d1").unwrap().is_empty());
+}
+
+#[test]
 fn the_released_schema_is_part_of_this_one() {
     // An upgrade never has to drop what the last release kept: every type
     // and field of its schema is still here, of the same type.

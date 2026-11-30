@@ -7,7 +7,7 @@ use std::time::Duration;
 use postrinch_ofscp::ofscp_core::Actor;
 use postrinch_ofscp::ofscp_core::wire::{DiscoveryDocument, ErrorCode};
 use postrinch_ofscp::{Endpoint, Identity};
-use postrinch_store::{SocialAccount, SocialAccountState};
+use postrinch_store::{SocialAccount, SocialAccountState, social_account_key};
 
 use crate::sync::Synced;
 use crate::{Social, SocialError, SocialResult, parse_actor, refused};
@@ -235,8 +235,13 @@ impl Social {
         self.go_offline(&actor.to_string()).await?;
         let _held = self.hold(&actor).await;
         let account = self.account(&actor).await?;
+        // Before its key goes; and after its drafts have, what started
+        // meanwhile.
+        let key = social_account_key(&actor.to_string());
+        self.stop_tray_uploads(&key).await;
         let revocation = self.revoke_own(&account, &actor).await;
         self.forget(&actor).await?;
+        self.stop_tray_uploads(&key).await;
         Ok(Removed { revocation })
     }
 

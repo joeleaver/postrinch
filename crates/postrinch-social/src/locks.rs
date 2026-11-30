@@ -35,7 +35,7 @@ pub(crate) struct PassingLocks {
     by_key: ByKey,
 }
 
-/// A held [`PassingLocks`] lock, released when dropped.
+/// A [`PassingLocks`] lock, held or waited for, released when dropped.
 pub(crate) struct PassingGuard {
     key: String,
     by_key: ByKey,
@@ -46,12 +46,14 @@ impl PassingLocks {
     /// Wait for, then hold, the lock of `key`, until the guard is dropped.
     pub(crate) async fn hold(&self, key: String) -> PassingGuard {
         let lock = Arc::clone(locked(&self.by_key).entry(key.clone()).or_default());
-        let guard = lock.lock_owned().await;
-        PassingGuard {
+        // Made before the wait: a waiter given up on forgets the key too.
+        let mut held = PassingGuard {
             key,
             by_key: Arc::clone(&self.by_key),
-            guard: Some(guard),
-        }
+            guard: None,
+        };
+        held.guard = Some(lock.lock_owned().await);
+        held
     }
 
     /// How many keys are remembered now.
@@ -99,5 +101,21 @@ mod tests {
         assert_eq!(locks.len(), 0);
         let _held = locks.hold("b".into()).await;
         assert_eq!(locks.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_passing_lock_is_forgotten_when_its_last_waiter_gives_up() {
+        let locks = PassingLocks::default();
+        let held = locks.hold("a".into()).await;
+        let waiting = tokio::spawn({
+            let locks = locks.clone();
+            async move { drop(locks.hold("a".into()).await) }
+        });
+        tokio::task::yield_now().await;
+        // Given the lock, but stopped before it runs again to take it.
+        drop(held);
+        waiting.abort();
+        assert!(waiting.await.unwrap_err().is_cancelled());
+        assert_eq!(locks.len(), 0);
     }
 }

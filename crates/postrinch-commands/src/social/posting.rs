@@ -16,7 +16,9 @@ use crate::{CommandError, CommandResult, Commands};
 
 impl Commands {
     /// Send `draft` to its place: it shows there at once as being sent,
-    /// and the draft kept with its id, if any, is gone.
+    /// and the draft kept with its id, if any, is gone. Its files uploaded
+    /// already for this place go with the post (`postrinch-social`'s tray
+    /// uploads), so the engine does not upload them again.
     pub fn send_social(&self, draft: &SocialDraft) -> CommandResult<SocialItem> {
         if let Some(kept) = self.store.social_draft(&draft.id)? {
             self.check_social(&kept.account)?;
@@ -47,10 +49,17 @@ impl Commands {
         };
         // The draft's id is the post's client id: sending it twice (a
         // double click, a retried call) queues it once, and its provider
-        // knows a retry of it (§5.3 `clientMessageId`).
+        // knows a retry of it (§5.3 `clientMessageId`). The draft goes in
+        // the same step, handing the post its files uploaded already for
+        // this place; one still going up lands on the post when it is.
         let change = SocialChange::Post(post);
-        let entry = self.queue_change_as(&draft.account, &draft.id, Some(&place.id), &change)?;
-        self.store.remove_social_draft(&draft.id)?;
+        let entry = self.store.queue_social_draft(
+            &draft.account,
+            &draft.id,
+            Some(&place.id),
+            &change,
+            now(),
+        )?;
         self.message_item(&place, &entry.client_id)
     }
 

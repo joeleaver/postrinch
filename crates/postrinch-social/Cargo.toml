@@ -26,5 +26,6 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 postrinch-ofscp-fake = { path = "../postrinch-ofscp-fake" }
+postrinch-store = { workspace = true, features = ["faults"] }
 tempfile = { workspace = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

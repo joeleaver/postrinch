@@ -4,6 +4,7 @@
 //! what an agent limited to one account sees.
 
 mod account_facts;
+mod draft_uploads;
 mod media;
 mod notices;
 mod pages;

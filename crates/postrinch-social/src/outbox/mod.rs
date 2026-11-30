@@ -12,7 +12,9 @@
 //! - **Files first.** A post or edit's files are uploaded before it
 //!   ([`upload`]), each kept with the queued change as it goes up, so a
 //!   retry uploads only what is not up yet (or what went up too long
-//!   ago for its provider to keep). A change whose files are not
+//!   ago for its provider to keep). A draft's files go up as they join
+//!   its tray ([`tray`]); a post sent from it carries what is up, and
+//!   waits for what is still going up rather than uploading it again. A change whose files are not
 //!   all up is not sent, and holds back its place; a failed upload is not
 //!   an attempt, and the change can still be taken back.
 //! - **Refused for good** (a `403`, a `400`, a `404` for an edit of what
@@ -45,6 +47,7 @@ mod profile;
 pub(crate) mod run;
 mod send;
 mod target;
+pub(crate) mod tray;
 mod upload;
 
 use std::collections::HashSet;
@@ -62,6 +65,8 @@ use outcome::Outcome;
 use send::{Going, Sender, settled};
 use target::Target;
 use upload::Uploaded;
+
+pub use tray::{DraftFileUpload, DraftUploadState};
 
 /// What a pass over an account's outbox did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

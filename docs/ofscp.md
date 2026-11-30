@@ -200,7 +200,9 @@ provider**, not by provider or group.
     doesn't yet ([rinch#3092](https://github.com/joeleaver/rinch/issues/3092)).
   - Uploads start at once, to the account's home provider with `target` set to the provider
     the message goes to (§5.8), and show their progress; Send waits for them. The provider's
-    `maxUploadBytes` is checked before uploading. A video's poster frame, when Postrinch can
+    `maxUploadBytes` is checked before uploading. Attaching a file takes it as it is then:
+    one edited on disk afterwards, at the same path, is sent as it was when attached. To
+    send the edited file, take it off the tray and add it again. A video's poster frame, when Postrinch can
     take one, goes up with it as the `thumbnail` part.
   - Enter sends; Shift+Enter starts a new line.
 - **The article and memo editor** opens in the main pane:
@@ -274,6 +276,7 @@ when an account is deleted.
 | `SocialMessageContent` | as message | `search_text @fulltext` | the message whole, reactions summed |
 | `SocialMedia` | acct + provider + attachment id | URL, blob hash, fetched | mime, size, width, height, duration, poster |
 | `SocialDraft` | draft id | account, place, updated | kind, title, Markdown body, tags, cover, attachments (local files and uploaded ones) |
+| `SocialDraftUpload` | draft id + file | account, draft | the file, the place it was uploaded for, when, and the Attachment or why it failed |
 | `SocialNotification` | acct + id | account, created, read | the notification |
 | `SocialOutbox` | acct + client id | account, place, seq | the change (post, reply, edit, delete, react, read marker, follow, DM pointer, group pointer, profile), whether tried, attempts, last error, whether refused |
 
@@ -342,6 +345,21 @@ when an account is deleted.
     while it runs (`Social::uploads`). A provider keeps an upload nothing posted for at
     least 24 hours (§5.8), so an upload older than `MediaOptions::upload_fresh` (20 h) is
     made again before the change goes.
+  - A draft's files go up as they join the composer's tray, before Send
+    (`Social::upload_draft_media`), by the same path, with the same progress events (the
+    client id being the draft's id). What came of each is kept with the draft
+    (`SocialDraftUpload`), so it survives a restart, and told as `LiveEvent::DraftUpload`;
+    `Social::draft_uploads` says how each file stands. Send (`Store::queue_social_draft`)
+    hands the files up for the draft's place to the queued post in the same step as the
+    draft goes; a file still going up lands on the post when it is up. Each file of a
+    change goes up under its own lock, so the outbox waits for a draft's upload still
+    running rather than uploading the file again. Taking a file off the tray
+    (`Social::cancel_draft_upload`) or discarding the draft (`Social::cancel_draft_uploads`)
+    stops its upload and forgets what came of it, unless the draft was sent with the file:
+    the upload is then the queued post's, and goes on. An upload is for one account and one
+    place: a draft saved for another has the file uploaded again when asked, the one running
+    stopped. Saving a draft without a file, or as another account, or removing the draft,
+    forgets its uploads in the store as well; removing the account stops them.
 - **Media cache:** attachments, thumbnails and avatars are fetched unsigned by their URL,
   checked against a `sha-256` hash when they carry one, and kept in `social-media/`, a blob
   directory of their own beside the main `blobs/` (picked and pasted files to upload stay
