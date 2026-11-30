@@ -4,6 +4,7 @@
 //! what an agent limited to one account sees.
 
 mod account_facts;
+mod directory;
 mod notices;
 mod pages;
 mod places;
@@ -148,6 +149,7 @@ fn group(account: &str, uri: &str, name: &str) -> SocialGroup {
         role: Some("member".into()),
         found: GroupFound::Member,
         notices: None,
+        asked_page: None,
     }
 }
 

@@ -20,7 +20,7 @@ use serde::Deserialize;
 use super::RequestBody;
 use super::respond::{Caller, Reply, body, created, no_content, ok, optional_body, page_query};
 use crate::inner::Inner;
-use crate::ops::paging;
+use crate::ops::paging::{self, Key};
 use crate::problem::{Outcome, Problem};
 use crate::state::State as Store;
 use crate::state::timeline::Timeline;
@@ -301,7 +301,7 @@ async fn notifications(
         .filter(|n| kind.as_ref().is_none_or(|k| n.kind == *k))
         .cloned()
         .collect();
-    let page = paging::page(&list, &query, "ntf")?;
+    let page = paging::page(list, &query, "ntf", |n| Key::made(&n.id))?;
     ok(&NotificationsResponse {
         items: page.items,
         counts: counts(&state, &inner, &actor)?,

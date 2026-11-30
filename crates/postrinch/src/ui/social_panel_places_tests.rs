@@ -20,6 +20,7 @@ fn group() -> SocialGroupInfo {
             role: Some("member".into()),
             found: GroupFound::Member,
             notices: Some(Notices::MentionsAndReplies),
+            asked_page: None,
         },
         name: "Rust Audio".into(),
         pending: None,
