@@ -24,6 +24,7 @@ mod notifications;
 mod outbox;
 mod places;
 mod types;
+mod upload_check;
 mod views;
 
 use rhypedb_engine::CompareOp;
@@ -35,6 +36,7 @@ pub use media_cache::Trimmed;
 pub use messages::MessagePut;
 pub use outbox::TakeBack;
 pub use types::*;
+pub use upload_check::NotUploadable;
 
 use crate::codec::{Fields, FieldsBuilder};
 use crate::keys::SEP;

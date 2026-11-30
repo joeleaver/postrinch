@@ -104,13 +104,18 @@ fn sending_a_draft_hands_its_uploads_for_that_place_to_the_change() {
         mime: None,
     };
     d1.attachments.extend([second.clone(), third.clone()]);
+    // `second` is uploaded while the draft goes elsewhere: its target is
+    // wrong for where the draft is sent.
+    d1.place = Some("elsewhere".into());
+    store.put_social_draft(&d1).unwrap();
+    let kept = store
+        .social_draft_uploaded(&uploaded(&second, Some("elsewhere"), "a2", 5))
+        .unwrap();
+    assert_eq!(kept, DraftUploadKept::Draft);
+    d1.place = Some(GENERAL.into());
     store.put_social_draft(&d1).unwrap();
     store
         .social_draft_uploaded(&uploaded(&picture(), Some(GENERAL), "a1", 5))
-        .unwrap();
-    // Uploaded for another place: its target is wrong for this one.
-    store
-        .social_draft_uploaded(&uploaded(&second, Some("elsewhere"), "a2", 5))
         .unwrap();
     let failed = SocialDraftUpload {
         result: DraftUploadResult::Failed {
@@ -189,8 +194,16 @@ fn removing_a_file_its_draft_or_its_account_forgets_the_uploads() {
         .unwrap();
     let upload = uploaded(&picture(), Some(GENERAL), "a1", 5);
     store.social_draft_uploaded(&upload).unwrap();
-    assert!(store.remove_social_draft_upload("d1", &picture()).unwrap());
-    assert!(!store.remove_social_draft_upload("d1", &picture()).unwrap());
+    assert!(
+        store
+            .remove_social_draft_upload(ADA, "d1", &picture())
+            .unwrap()
+    );
+    assert!(
+        !store
+            .remove_social_draft_upload(ADA, "d1", &picture())
+            .unwrap()
+    );
 
     store.social_draft_uploaded(&upload).unwrap();
     assert!(store.remove_social_draft("d1").unwrap());
@@ -200,7 +213,7 @@ fn removing_a_file_its_draft_or_its_account_forgets_the_uploads() {
         .put_social_draft(&draft(ADA, "d1", Some(GENERAL)))
         .unwrap();
     store.social_draft_uploaded(&upload).unwrap();
-    assert_eq!(store.remove_social_draft_uploads("d1").unwrap(), 1);
+    assert_eq!(store.remove_social_draft_uploads(ADA, "d1").unwrap(), 1);
     store.social_draft_uploaded(&upload).unwrap();
     store.remove_social_account(ADA).unwrap();
     assert!(store.social_draft_uploads("d1").unwrap().is_empty());
@@ -229,4 +242,48 @@ fn a_drafts_pasted_picture_stays_kept_through_its_upload_and_send() {
     assert!(store.social_kept_bytes(&blob).unwrap().is_some());
     store.remove_social_change(ADA, "d1").unwrap();
     assert_eq!(store.collect_garbage(Duration::ZERO).unwrap(), 1);
+}
+
+#[test]
+fn an_upload_made_as_another_account_is_neither_sent_nor_kept_nor_removed() {
+    let (_dir, store) = store();
+    let adas = draft(ADA, "d1", Some(GENERAL));
+    let upload = uploaded(&picture(), Some(GENERAL), "a1", 5);
+    store.put_social_draft(&adas).unwrap();
+    store.social_draft_uploaded(&upload).unwrap();
+    assert!(
+        !store
+            .remove_social_draft_upload(BOB, "d1", &picture())
+            .unwrap()
+    );
+    assert_eq!(store.remove_social_draft_uploads(BOB, "d1").unwrap(), 0);
+    assert_eq!(store.social_draft_uploads("d1").unwrap().len(), 1);
+
+    // Sent as Bob, it does not carry Ada's upload.
+    let entry = store
+        .queue_social_draft(BOB, "d1", Some(GENERAL), &post_of(&adas), 9)
+        .unwrap();
+    assert!(entry.uploads.is_empty());
+    store.remove_social_change(BOB, "d1").unwrap();
+
+    // Kept as Bob's, it forgets Ada's.
+    store.put_social_draft(&adas).unwrap();
+    store.social_draft_uploaded(&upload).unwrap();
+    store
+        .put_social_draft(&draft(BOB, "d1", Some(GENERAL)))
+        .unwrap();
+    assert!(store.social_draft_uploads("d1").unwrap().is_empty());
+}
+
+#[test]
+fn an_upload_for_a_place_its_draft_left_is_kept_nowhere() {
+    let (_dir, store) = store();
+    store
+        .put_social_draft(&draft(ADA, "d1", Some(GENERAL)))
+        .unwrap();
+    let kept = store
+        .social_draft_uploaded(&uploaded(&picture(), Some("elsewhere"), "a1", 5))
+        .unwrap();
+    assert_eq!(kept, DraftUploadKept::Nowhere);
+    assert!(store.social_draft_uploads("d1").unwrap().is_empty());
 }

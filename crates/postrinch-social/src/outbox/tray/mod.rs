@@ -3,14 +3,18 @@
 //! and Send waits for them).
 //!
 //! [`Social::upload_draft_media`] starts one file's upload in the
-//! background ([`upload`]), by the outbox's own path: to the
-//! home provider, naming the provider that will hold the message as its
-//! `target`, telling its progress as [`crate::LiveEvent::Uploading`] (the client
-//! id being the draft's id), with the same rules for a file that cannot be
-//! read. What came of it is kept in the store with the draft
+//! background ([`upload`], run and stopped by [`running`]), by the
+//! outbox's own path: to the home provider, naming the provider that will
+//! hold the message as its `target`, telling its progress as
+//! [`crate::LiveEvent::Uploading`] (the client id being the draft's id),
+//! with the same rules for a file that cannot be read. A file the
+//! provider's limit refuses, as the commands check it before Send, is not
+//! uploaded at all. What came of it is kept in the store with the draft
 //! ([`postrinch_store::SocialDraftUpload`]), so it survives a restart, and
-//! told as [`crate::LiveEvent::DraftUpload`]; [`Social::draft_uploads`] says how
-//! each of a draft's files stands.
+//! told as [`crate::LiveEvent::DraftUpload`]; [`Social::draft_uploads`]
+//! says how each of a draft's files stands. An upload is for one account
+//! and one place: when the draft leaves either, asking for the file again
+//! stops it and starts another.
 //!
 //! Sending the draft hands what is up to the queued change
 //! ([`postrinch_store::Store::queue_social_draft`]). A file still going up
@@ -22,20 +26,23 @@
 //!
 //! Taking a file off the tray ([`Social::cancel_draft_upload`]) or
 //! discarding the draft ([`Social::cancel_draft_uploads`]) stops its
-//! upload and forgets what came of it. Keeping a draft without a file, or
-//! removing the draft, forgets its uploads in the store too, so nothing is
-//! left there if a stop never comes.
+//! upload and forgets what came of it, unless the draft was sent with it:
+//! the upload is then its queued change's. Keeping a draft without a file,
+//! or removing the draft, forgets its uploads in the store too, so nothing
+//! is left there if a stop never comes. Removing the account stops its
+//! drafts' uploads.
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
-
+mod running;
 mod upload;
 
-use postrinch_store::{DraftMedia, DraftUploadResult, social_account_key};
-use tokio::task::AbortHandle;
+use std::sync::Arc;
 
-use crate::live::LiveEvent;
+use postrinch_store::{DraftMedia, DraftUploadResult, social_account_key};
+use tokio::runtime::Handle;
+
+pub(crate) use running::Running;
+use running::{Stopped, TrayFile, sent_with};
+
 use crate::media::progress::file_key;
 use crate::{Social, SocialError, SocialResult, parse_actor};
 
@@ -65,50 +72,13 @@ pub enum DraftUploadState {
     Failed { error: String, refused: bool },
 }
 
-/// The drafts' uploads running now, by [`file_key`].
-#[derive(Default)]
-pub(crate) struct Running {
-    tasks: Mutex<HashMap<String, Task>>,
-    next: AtomicU64,
-}
-
-/// One running upload of a draft's file.
-struct Task {
-    /// Tells this task from a later one of the same file.
-    id: u64,
-    account: String,
-    draft: String,
-    media: DraftMedia,
-    abort: AbortHandle,
-}
-
-impl Running {
-    fn tasks(&self) -> MutexGuard<'_, HashMap<String, Task>> {
-        self.tasks.lock().unwrap_or_else(|p| p.into_inner())
-    }
-}
-
-/// Forgets a task once it ends, however it ends (done, failed, stopped).
-struct Ended {
-    running: Arc<Running>,
-    file: String,
-    id: u64,
-}
-
-impl Drop for Ended {
-    fn drop(&mut self) {
-        let mut tasks = self.running.tasks();
-        if tasks.get(&self.file).is_some_and(|t| t.id == self.id) {
-            tasks.remove(&self.file);
-        }
-    }
-}
-
 impl Social {
     /// Start uploading `media`, a file `actor`'s draft `draft` carries (it
     /// is saved with the file in it), in the background. Nothing more
     /// starts while one is running for it, and nothing at all for a file
-    /// up already for the draft's place, while it is fresh.
+    /// up already for the draft's place, while it is fresh. An upload of
+    /// the file running for another place, or as another account, is
+    /// stopped: the draft left those.
     pub async fn upload_draft_media(
         &self,
         actor: &str,
@@ -117,8 +87,12 @@ impl Social {
     ) -> SocialResult<()> {
         let actor = parse_actor(actor)?;
         let account = social_account_key(&actor.to_string());
-        let id = draft.to_owned();
-        let kept = self.blocking(move |store| store.social_draft(&id)).await?;
+        let tray = &self.media.tray;
+        let _changing = tray.change().await;
+        let (key, id) = (account.clone(), draft.to_owned());
+        let (kept, queued) = self
+            .blocking(move |store| Ok((store.social_draft(&id)?, store.social_change(&key, &id)?)))
+            .await?;
         let Some(kept) = kept.filter(|d| social_account_key(&d.account) == account) else {
             return Err(SocialError::NoDraft {
                 actor: actor.to_string(),
@@ -134,51 +108,36 @@ impl Social {
         if matches!(media, DraftMedia::Uploaded { .. }) {
             return Ok(());
         }
-        let file = file_key(&account, draft, media);
-        let mut tasks = self.media.tray.tasks();
-        if tasks.contains_key(&file) {
+        // A late save may have kept the draft again after it was sent: the
+        // change that carries the file is then what it is for.
+        let queued = queued.filter(|entry| entry.change.media().contains(&media));
+        let file = TrayFile {
+            account,
+            draft: draft.to_owned(),
+            media: media.clone(),
+            place: queued.map_or(kept.place, |entry| entry.place),
+        };
+        let (running, ours) = (Arc::clone(tray), file.clone());
+        self.blocking(move |store| {
+            running.stop_unsent_where(store, |f| {
+                f.draft == ours.draft && f.media == ours.media && f.account != ours.account
+            })
+        })
+        .await?;
+        if tray.place_of(&file.key()).as_ref() == Some(&file.place) {
             return Ok(());
         }
-        let id = self.media.tray.next.fetch_add(1, Ordering::Relaxed);
-        let ended = Ended {
-            running: Arc::clone(&self.media.tray),
-            file: file.clone(),
-            id,
-        };
-        let task = {
-            let (social, draft, media) = (self.clone(), draft.to_owned(), media.clone());
-            tokio::spawn(async move {
-                let ended = ended;
-                let came_to = social.upload_tray_file(&actor, &draft, &media).await;
-                // Ended before it is told: whoever is told finds the file
-                // up or failed, and may start it again.
-                drop(ended);
-                match came_to {
-                    Ok(Some(upload)) => social.live.tell(LiveEvent::DraftUpload(upload)),
-                    Ok(None) => {}
-                    Err(error) => {
-                        tracing::warn!(%actor, %draft, %error, "a draft's file was not uploaded");
-                    }
-                }
-            })
-        };
-        // Held while spawning: the task forgets itself only after this.
-        tasks.insert(
-            file,
-            Task {
-                id,
-                account,
-                draft: draft.to_owned(),
-                media: media.clone(),
-                abort: task.abort_handle(),
-            },
-        );
+        let social = self.clone();
+        tray.start(&Handle::current(), file.clone(), move |id| async move {
+            social.run_tray_upload(&actor, file, id).await;
+        });
         Ok(())
     }
 
     /// Stop uploading `media` for `actor`'s draft `draft` (it left the
     /// tray), and forget what came of it. Returns whether an upload was
-    /// running or kept.
+    /// running or kept. Once the draft is sent with the file, its upload
+    /// is the queued change's: it is left alone.
     pub async fn cancel_draft_upload(
         &self,
         actor: &str,
@@ -186,48 +145,54 @@ impl Social {
         media: &DraftMedia,
     ) -> SocialResult<bool> {
         let account = social_account_key(&parse_actor(actor)?.to_string());
-        let file = file_key(&account, draft, media);
-        let task = self.media.tray.tasks().remove(&file);
-        let running = task.is_some();
-        if let Some(task) = task {
-            task.abort.abort();
-            // A result being written as it stopped is written before the
-            // lock goes: then it is forgotten.
-            drop(self.media.files.hold(file).await);
-        }
-        let (id, media) = (draft.to_owned(), media.clone());
-        let removed = self
-            .blocking(move |store| store.remove_social_draft_upload(&id, &media))
+        let tray = Arc::clone(&self.media.tray);
+        let changing = tray.change().await;
+        let (draft, media) = (draft.to_owned(), media.clone());
+        let (stopped, removed) = self
+            .blocking(move |store| {
+                // Held to the end even if this call is given up on.
+                let _changing = changing;
+                if sent_with(store, &account, &draft, &media)? {
+                    return Ok((None, false));
+                }
+                let stopped = tray.stop(&file_key(&account, &draft, &media));
+                let removed = store.remove_social_draft_upload(&account, &draft, &media)?;
+                Ok((stopped, removed))
+            })
             .await?;
+        let running = stopped.is_some();
+        all_ended(stopped).await;
         Ok(running || removed)
     }
 
     /// Stop every upload of `actor`'s draft `draft` (it is discarded), and
-    /// forget what came of them.
+    /// forget what came of them. Those of files it was sent with are left
+    /// alone, as [`Social::cancel_draft_upload`] leaves them.
     pub async fn cancel_draft_uploads(&self, actor: &str, draft: &str) -> SocialResult<()> {
         let account = social_account_key(&parse_actor(actor)?.to_string());
-        let stopped: Vec<(String, Task)> = {
-            let mut tasks = self.media.tray.tasks();
-            let files: Vec<String> = tasks
-                .iter()
-                .filter(|(_, t)| t.account == account && t.draft == draft)
-                .map(|(file, _)| file.clone())
-                .collect();
-            files
-                .into_iter()
-                .filter_map(|file| tasks.remove(&file).map(|t| (file, t)))
-                .collect()
-        };
-        for (_, task) in &stopped {
-            task.abort.abort();
-        }
-        for (file, _) in stopped {
-            drop(self.media.files.hold(file).await);
-        }
-        let id = draft.to_owned();
-        self.blocking(move |store| store.remove_social_draft_uploads(&id))
+        let tray = Arc::clone(&self.media.tray);
+        let changing = tray.change().await;
+        let draft = draft.to_owned();
+        let stopped = self
+            .blocking(move |store| {
+                let _changing = changing;
+                let stopped =
+                    tray.stop_unsent_where(store, |f| f.account == account && f.draft == draft)?;
+                store.remove_social_draft_uploads(&account, &draft)?;
+                Ok(stopped)
+            })
             .await?;
+        all_ended(stopped).await;
         Ok(())
+    }
+
+    /// Stop every upload of the drafts of the account whose store key is
+    /// `account`, which is going.
+    pub(crate) async fn stop_tray_uploads(&self, account: &str) {
+        let changing = self.media.tray.change().await;
+        let stopped = self.media.tray.stop_where(|f| f.account == account);
+        drop(changing);
+        all_ended(stopped).await;
     }
 
     /// How each of `actor`'s draft `draft`'s files stands that has been
@@ -238,24 +203,22 @@ impl Social {
         let account = social_account_key(&parse_actor(actor)?.to_string());
         // Read before the store, as an upload is kept there before it
         // stops running: one that finishes meanwhile is told after.
-        let running: Vec<(DraftMedia, (u64, u64))> = self
-            .media
-            .tray
-            .tasks()
+        let running = self.media.tray.of_draft(&account, draft);
+        let sent: Vec<(u64, u64)> = running
             .iter()
-            .filter(|(_, t)| t.account == account && t.draft == draft)
-            .map(|(file, t)| {
-                let sent = self.media.uploads.sent(file).unwrap_or((0, 0));
-                (t.media.clone(), sent)
-            })
+            .map(|(key, _)| self.media.uploads.sent(key).unwrap_or((0, 0)))
             .collect();
         let kept = self.store.social_draft(draft)?;
+        let current = |place: &Option<String>| {
+            kept.as_ref()
+                .is_none_or(|d| social_account_key(&d.account) == account && d.place == *place)
+        };
         let mut found: Vec<DraftFileUpload> = self
             .store
             .social_draft_uploads(draft)?
             .into_iter()
             .filter(|u| social_account_key(&u.account) == account)
-            .filter(|u| kept.as_ref().is_none_or(|d| d.place == u.place))
+            .filter(|u| current(&u.place))
             .map(|u| DraftFileUpload {
                 account: account.clone(),
                 draft: u.draft,
@@ -263,12 +226,15 @@ impl Social {
                 state: state_of(u.result, u.at),
             })
             .collect();
-        for (media, (sent, total)) in running {
-            found.retain(|f| f.media != media);
+        for ((_, file), (sent, total)) in running.into_iter().zip(sent) {
+            if !current(&file.place) {
+                continue;
+            }
+            found.retain(|f| f.media != file.media);
             found.push(DraftFileUpload {
-                account: account.clone(),
-                draft: draft.to_owned(),
-                media,
+                account: file.account,
+                draft: file.draft,
+                media: file.media,
                 state: DraftUploadState::Uploading { sent, total },
             });
         }
@@ -277,6 +243,13 @@ impl Social {
             found.sort_by_key(|f| order.iter().position(|m| **m == f.media));
         }
         Ok(found)
+    }
+}
+
+/// Wait until nothing of `stopped` runs any more.
+async fn all_ended(stopped: impl IntoIterator<Item = Stopped>) {
+    for upload in stopped {
+        upload.ended().await;
     }
 }
 

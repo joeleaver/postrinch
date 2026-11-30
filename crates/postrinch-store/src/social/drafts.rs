@@ -9,9 +9,9 @@ use crate::{Store, StoreResult};
 const DRAFT: &str = "SocialDraft";
 
 impl Store {
-    /// Keep a draft, replacing the one with its id.
-    /// The uploads of files it no longer carries are forgotten
-    /// (draft_uploads.rs).
+    /// Keep a draft, replacing the one with its id. The uploads of files
+    /// it no longer carries, or made as another account than its own, are
+    /// forgotten (draft_uploads.rs).
     pub fn put_social_draft(&self, draft: &SocialDraft) -> StoreResult<()> {
         let place = draft.place.as_ref().map(|p| scoped(&draft.account, p));
         let fields = FieldsBuilder::new()

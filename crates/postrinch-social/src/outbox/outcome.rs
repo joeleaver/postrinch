@@ -117,7 +117,7 @@ pub(crate) fn is_refusal(error: &Error) -> bool {
 
 /// Whether a file failed to read because it is not there, or not one this
 /// account may read: no retry will read it.
-fn is_gone(error: &std::io::Error) -> bool {
+pub(crate) fn is_gone(error: &std::io::Error) -> bool {
     use std::io::ErrorKind::{IsADirectory, NotFound, PermissionDenied};
     matches!(error.kind(), NotFound | PermissionDenied | IsADirectory)
 }

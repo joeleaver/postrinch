@@ -1,7 +1,9 @@
 //! A draft's files uploaded before Send: the post carries what is up, and
 //! a discarded draft leaves nothing behind.
 
-use postrinch_store::{ContentKind, DraftMedia, DraftUploadResult, SocialDraftUpload};
+use postrinch_store::{
+    ContentKind, DraftMedia, DraftUploadKept, DraftUploadResult, SocialDraftUpload,
+};
 
 use super::*;
 
@@ -64,11 +66,14 @@ fn an_upload_for_the_place_the_draft_left_is_not_carried() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("picture.png");
     std::fs::write(&path, b"png").unwrap();
-    let (draft, file) = with_file(&world, GENERAL, &path);
-    world
+    let (mut draft, file) = with_file(&world, NEWS, &path);
+    let kept = world
         .store
         .social_draft_uploaded(&up(&draft, &file, NEWS, "a1"))
         .unwrap();
+    assert_eq!(kept, DraftUploadKept::Draft);
+    draft.place = Some(GENERAL.into());
+    let draft = world.commands.save_social_draft(&draft).unwrap();
     world.commands.send_social(&draft).unwrap();
     let outbox = world.commands.social_outbox(ADA).unwrap();
     assert!(outbox[0].uploads.is_empty());

@@ -14,7 +14,7 @@ use crate::live::Told;
 use crate::outbox::{chat, kept_sent, outbox, queue};
 
 /// Ada's draft `d1` to `place`, saying `body` and carrying `files`, kept.
-fn keep_draft(h: &Home, place: &str, body: &str, files: Vec<DraftMedia>) -> SocialDraft {
+pub(super) fn keep_draft(h: &Home, place: &str, body: &str, files: Vec<DraftMedia>) -> SocialDraft {
     let draft = SocialDraft {
         id: "d1".into(),
         account: h.account(),
@@ -34,7 +34,7 @@ fn keep_draft(h: &Home, place: &str, body: &str, files: Vec<DraftMedia>) -> Soci
 
 /// Send `draft` as the commands do: queued under its id, carrying its
 /// uploads, and gone.
-fn send_draft(h: &Home, draft: &SocialDraft) {
+pub(super) fn send_draft(h: &Home, draft: &SocialDraft) {
     let change = with_files(&draft.body, draft.attachments.clone());
     h.social
         .store()
@@ -43,7 +43,7 @@ fn send_draft(h: &Home, draft: &SocialDraft) {
 }
 
 /// How many uploads `provider` took (answered with success).
-fn taken(provider: &FakeProvider) -> usize {
+pub(super) fn taken(provider: &FakeProvider) -> usize {
     provider
         .requests()
         .iter()
@@ -52,7 +52,7 @@ fn taken(provider: &FakeProvider) -> usize {
 }
 
 /// Wait until `told` says the draft's upload of a file went or failed.
-async fn draft_upload(told: &mut Told) -> DraftUploadState {
+pub(super) async fn draft_upload(told: &mut Told) -> DraftUploadState {
     let LiveEvent::DraftUpload(upload) = told
         .until("a draft's upload", |e| {
             matches!(e, LiveEvent::DraftUpload(_))
@@ -66,7 +66,7 @@ async fn draft_upload(told: &mut Told) -> DraftUploadState {
 }
 
 /// Wait until `told` says the draft's file is going up.
-async fn going_up(told: &mut Told) {
+pub(super) async fn going_up(told: &mut Told) {
     told.until(
         "the draft's file going up",
         |e| matches!(e, LiveEvent::Uploading(p) if p.client_id == "d1"),

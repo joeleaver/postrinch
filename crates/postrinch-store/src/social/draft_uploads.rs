@@ -28,8 +28,8 @@ pub enum DraftUploadKept {
     Draft,
     /// With the change the draft was sent as, which carries the file.
     Change,
-    /// Nowhere: the draft no longer carries the file, or was discarded
-    /// (or, for a failure, was sent).
+    /// Nowhere: the draft no longer carries the file, goes to another
+    /// place now, or was discarded (or, for a failure, was sent).
     Nowhere,
 }
 
@@ -42,7 +42,8 @@ fn upload_key(draft: &str, media: &DraftMedia) -> String {
 
 impl Store {
     /// Keep what came of uploading `upload.media` for its draft: with the
-    /// draft while it carries the file, replacing what was kept for it.
+    /// draft while it is that account's, goes to the place the file was
+    /// uploaded for and carries it, replacing what was kept for the file.
     /// Once the draft is sent, a file that is up is kept with the change
     /// (its client id is the draft's id) when that goes to the place the
     /// file was uploaded for and carries it ([`SocialOutboxEntry::uploads`]);
@@ -59,6 +60,7 @@ impl Store {
                     return Ok(DraftUploadKept::Nowhere);
                 };
                 if social_account_key(&draft.account) != account
+                    || draft.place != upload.place
                     || !draft.media().any(|m| *m == upload.media)
                 {
                     return Ok(DraftUploadKept::Nowhere);
@@ -106,16 +108,40 @@ impl Store {
         Ok(uploads)
     }
 
-    /// Forget what came of uploading `draft`'s file `media` (it left the
-    /// tray). Returns whether anything was kept.
-    pub fn remove_social_draft_upload(&self, draft: &str, media: &DraftMedia) -> StoreResult<bool> {
-        let key = upload_key(draft, media);
-        self.social_locked(|| self.social_remove(UPLOAD, KEY, &key))
+    /// Forget what came of uploading `draft`'s file `media` as `account`
+    /// (it left the tray). Returns whether anything was kept.
+    pub fn remove_social_draft_upload(
+        &self,
+        account: &str,
+        draft: &str,
+        media: &DraftMedia,
+    ) -> StoreResult<bool> {
+        Ok(self.remove_uploads_where(account, draft, |u| u.media == *media)? > 0)
     }
 
-    /// Forget every upload of `draft`'s files. Returns how many went.
-    pub fn remove_social_draft_uploads(&self, draft: &str) -> StoreResult<usize> {
-        self.social_locked(|| self.social_remove_where(UPLOAD, "draft", draft))
+    /// Forget every upload of `draft`'s files as `account`. Returns how
+    /// many went.
+    pub fn remove_social_draft_uploads(&self, account: &str, draft: &str) -> StoreResult<usize> {
+        self.remove_uploads_where(account, draft, |_| true)
+    }
+
+    fn remove_uploads_where(
+        &self,
+        account: &str,
+        draft: &str,
+        goes: impl Fn(&SocialDraftUpload) -> bool,
+    ) -> StoreResult<usize> {
+        let account = social_account_key(account);
+        self.social_locked(|| {
+            let mut gone = 0;
+            for upload in self.social_draft_uploads(draft)? {
+                if social_account_key(&upload.account) == account && goes(&upload) {
+                    self.social_remove(UPLOAD, KEY, &upload_key(draft, &upload.media))?;
+                    gone += 1;
+                }
+            }
+            Ok(gone)
+        })
     }
 
     /// Forget every upload of `account`'s drafts' files. Called with the
@@ -124,11 +150,14 @@ impl Store {
         self.social_remove_where(UPLOAD, "account", &social_account_key(account))
     }
 
-    /// Forget the uploads of files `draft` no longer carries. Called with
-    /// the social lock held.
+    /// Forget the uploads of files `draft` no longer carries, and those
+    /// made as another account than it goes from now. Called with the
+    /// social lock held.
     pub(super) fn prune_social_draft_uploads(&self, draft: &SocialDraft) -> StoreResult<()> {
+        let account = social_account_key(&draft.account);
         for upload in self.social_draft_uploads(&draft.id)? {
-            if !draft.media().any(|m| *m == upload.media) {
+            let its_own = social_account_key(&upload.account) == account;
+            if !its_own || !draft.media().any(|m| *m == upload.media) {
                 self.social_remove(UPLOAD, KEY, &upload_key(&draft.id, &upload.media))?;
             }
         }
@@ -136,8 +165,8 @@ impl Store {
     }
 
     /// Hand the uploads of the draft `entry` was sent from (its client id)
-    /// to it: each file up for the place it goes to, and carried by its
-    /// change, unless the entry has a later upload of it. Writes nothing:
+    /// to it: each file up as its account for the place it goes to, and
+    /// carried by its change, unless the entry has a later upload of it. Writes nothing:
     /// the caller writes the entry, then removes the draft and its
     /// uploads. Called with the social lock held.
     pub(super) fn hand_over_social_draft_uploads(
@@ -148,12 +177,13 @@ impl Store {
             let DraftUploadResult::Uploaded { attachment } = upload.result else {
                 continue;
             };
+            let its_own = social_account_key(&upload.account) == social_account_key(&entry.account);
             let carried = entry.change.media().contains(&&upload.media);
             let later = entry
                 .uploads
                 .iter()
                 .any(|u| u.media == upload.media && u.at >= upload.at);
-            if upload.place != entry.place || !carried || later {
+            if !its_own || upload.place != entry.place || !carried || later {
                 continue;
             }
             entry.uploads.retain(|u| u.media != upload.media);
