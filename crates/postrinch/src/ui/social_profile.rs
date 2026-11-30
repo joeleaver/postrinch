@@ -131,9 +131,11 @@ pub fn social_profile_dialog(state: State) -> NodeHandle {
 
 /// Drag the new picture in the frame from where the mouse went down.
 fn start_drag(ui: ProfileUi) {
-    let (Some(crop), Some(start)) = (ui.crop.get(), Drag::start_context()) else {
+    let Some(crop) = ui.crop.get() else {
         return;
     };
+    // `Drag::start_context` is empty until the drag starts.
+    let start = get_click_context();
     let from = (crop.x, crop.y);
     let (sx, sy) = (start.mouse_x, start.mouse_y);
     Drag::absolute()

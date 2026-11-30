@@ -263,3 +263,31 @@ pub fn data_url(mime: &str, bytes: &[u8]) -> String {
         base64::engine::general_purpose::STANDARD.encode(bytes)
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn picture(side: u32) -> Picture {
+        Picture {
+            id: PICTURES.fetch_add(1, Ordering::Relaxed),
+            image: Arc::new(RgbaImage::new(side, side)),
+            shown: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_picture_read_late_replaces_no_newer_one() {
+        let ui = ProfileUi::new();
+        ui.actor.set(Some("ada@a.example".into()));
+        let (first, second) = (1, 2);
+        ui.generation.set(second);
+        let newer = picture(8);
+        ui.read(second, Ok(newer.clone()));
+        ui.read(first, Ok(picture(4)));
+        assert_eq!(ui.picture.get(), Some(newer));
+        ui.close();
+        ui.read(second, Ok(picture(4)));
+        assert_eq!(ui.picture.get(), None);
+    }
+}
