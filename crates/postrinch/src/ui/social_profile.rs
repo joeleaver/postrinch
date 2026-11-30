@@ -108,14 +108,20 @@ pub fn social_profile_dialog(state: State) -> NodeHandle {
                             max: 100.0,
                             step: 1.0,
                             size: "sm",
-                            disabled: {|| ui.picture.get().is_none()},
+                            disabled: {|| ui.picture.get().is_none() || ui.saving.get()},
                             value_signal: ui.zoom,
                             onchange: move |v: f64| ui.zoom_to(v),
                         }
                     }
                     span { class: "settings-hint profile-zoom-hint", "Zoom · drag to place" }
                     span { class: "add-spacer" }
-                    Button { variant: "default", size: "sm", onclick: move || choose(ui), "Choose picture…" }
+                    Button {
+                        variant: "default",
+                        size: "sm",
+                        disabled: {|| ui.saving.get()},
+                        onclick: move || choose(ui),
+                        "Choose picture…"
+                    }
                 }
                 p { class: "settings-hint", "Drop a picture here or paste one. It is cropped to a square and uploaded." }
                 for error in ui.error.get() {

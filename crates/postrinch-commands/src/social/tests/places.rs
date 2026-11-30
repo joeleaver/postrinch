@@ -361,15 +361,15 @@ fn a_refused_profile_change_is_said_but_not_shown_until_it_is_given_up() {
         .change_social_profile(ADA, &named("Ada L."))
         .unwrap();
     assert_eq!(saved.display_name.as_deref(), Some("Ada L."));
-    let seen = commands.refused_profile_changes(ADA).unwrap();
-    assert_eq!(seen.len(), 1);
 
-    // One refused since the person looked is not given up with it.
-    refuse("Admin");
-    commands.give_up_refused_profile(ADA, &seen).unwrap();
-    let left = commands.refused_profile_changes(ADA).unwrap();
-    assert!(left.len() == 1 && left != seen);
-    commands.give_up_refused_profile(ADA, &left).unwrap();
+    // Given up, what is queued after it stays.
+    let refused = after.pending.expect("the refused change");
+    assert!(refused.refused);
+    assert!(
+        commands
+            .give_up_social_change(ADA, &refused.client_id)
+            .unwrap()
+    );
     let queued = store.social_outbox(ADA).unwrap();
     assert_eq!(queued.len(), 1);
     assert!(!queued[0].refused);

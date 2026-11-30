@@ -10,9 +10,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use ::image::RgbaImage;
 use ::image::imageops::FilterType;
 use base64::Engine as _;
+use postrinch_commands::{CommandResult, Commands};
 use postrinch_store::{AvatarChange, ProfileChange};
 use rinch::prelude::*;
 
+use crate::actions::Notice;
 use crate::social_accounts::SocialAccountRow;
 use crate::social_crop::{self, Crop, FRAME, MAX_ZOOM};
 use crate::state::State;
@@ -59,9 +61,9 @@ pub struct ProfileUi {
     pub pasting: Signal<u32>,
     /// Save is cropping the picture: nothing more is taken.
     pub saving: Signal<bool>,
-    /// The refused changes the person saw when the dialog opened (client
-    /// ids), which saving gives up.
-    pub refused: Signal<Vec<String>>,
+    /// The refused change (its client id) the account's page showed when
+    /// the dialog opened, which saving gives up.
+    pub refused: Signal<Option<String>>,
     /// A file is dragged over the frame.
     pub over: Signal<bool>,
     pub error: Signal<Option<String>>,
@@ -84,7 +86,7 @@ impl ProfileUi {
             reading: Signal::new(false),
             pasting: Signal::new(0),
             saving: Signal::new(false),
-            refused: Signal::new(Vec::new()),
+            refused: Signal::new(None),
             over: Signal::new(false),
             error: Signal::new(None),
             generation: Signal::new(0),
@@ -101,16 +103,11 @@ impl ProfileUi {
         self.clear_picture();
         self.error.set(None);
         self.generation.update(|g| *g += 1);
-        let refused = crate::actions::commands()
-            .map(|c| c.refused_profile_changes(&row.info.actor))
-            .transpose();
-        match refused {
-            Ok(refused) => self.refused.set(refused.unwrap_or_default()),
-            Err(e) => {
-                self.refused.set(Vec::new());
-                self.error.set(Some(e.to_string()));
-            }
-        }
+        // The row is what the account's page shows: a change refused since
+        // it was read, or behind a later one, has not been seen.
+        let pending = row.info.pending.as_ref();
+        self.refused
+            .set(pending.filter(|p| p.refused).map(|p| p.client_id.clone()));
         self.actor.set(Some(row.info.actor.clone()));
     }
 
@@ -185,6 +182,8 @@ impl ProfileUi {
                     picture.image.height(),
                 )));
                 self.zoom.set(0.0);
+                // Such as a paste's, tried while this one was read.
+                self.error.set(None);
                 self.picture.set(Some(picture));
             }
             Err(e) => self.error.set(Some(e)),
@@ -193,6 +192,9 @@ impl ProfileUi {
 
     /// The slider moved, to `percent` of the way from no zoom to the most.
     pub fn zoom_to(self, percent: f64) {
+        if self.saving.get() {
+            return;
+        }
         self.zoom.set(percent);
         let zoom = 1.0 + (MAX_ZOOM - 1.0) * (percent.clamp(0.0, 100.0) as f32 / 100.0);
         self.crop.update(|c| {
@@ -205,6 +207,10 @@ impl ProfileUi {
     /// Drag the picture in the frame by the mouse having moved from where
     /// it went down: `from` is the picture's place then.
     pub fn drag(self, from: (f32, f32), moved: (f32, f32)) {
+        // A drag begun before Save was pressed goes on while it crops.
+        if self.saving.get() {
+            return;
+        }
         self.crop.update(|c| {
             if let Some(crop) = c {
                 *crop = crop.moved_to(from.0 + moved.0, from.1 + moved.1);
@@ -251,32 +257,50 @@ impl ProfileUi {
         });
     }
 
-    /// Queue `change`, with the picture `png` when there is a new one, and
-    /// close. What the provider had refused when the dialog opened is given
-    /// up: the person has seen it.
-    fn queue(self, state: State, mut change: ProfileChange, png: Option<Vec<u8>>) {
+    /// Queue what Save sends, and close.
+    fn queue(self, state: State, words: ProfileChange, png: Option<Vec<u8>>) {
         let (Some(actor), Some(commands)) = (self.actor.get(), crate::actions::commands()) else {
             return self.error.set(Some("Postrinch is still starting.".into()));
         };
-        let nothing = change == ProfileChange::default() && png.is_none();
-        let done = png
-            .map(|png| commands.keep_social_picture(&png, "avatar.png"))
-            .transpose()
-            .and_then(|media| {
-                change.avatar = media.map(|media| AvatarChange::Set { media });
-                if !nothing {
-                    commands.change_social_profile(&actor, &change)?;
-                }
-                commands.give_up_refused_profile(&actor, &self.refused.get())
-            });
-        match done {
-            Ok(()) => {
+        match self.put(&commands, &actor, words, png) {
+            Ok(given_up) => {
                 crate::social_engine::nudge_outbox(&actor);
                 state.social.accounts.changed(state);
                 self.close();
+                // Saved all the same: the dialog must not offer it again.
+                if let Err(e) = given_up {
+                    state.notice.set(Some(Notice {
+                        text: format!("The refused profile change could not be given up: {e}"),
+                        trouble: true,
+                    }));
+                }
             }
             Err(e) => self.error.set(Some(e.to_string())),
         }
+    }
+
+    /// Put `words` and the picture `png` in the outbox, when there is
+    /// anything new in them, and give up the refused change the account's
+    /// page showed when the dialog opened: the inner result.
+    fn put(
+        self,
+        commands: &Commands,
+        actor: &str,
+        words: ProfileChange,
+        png: Option<Vec<u8>>,
+    ) -> CommandResult<CommandResult<()>> {
+        let mut change = words;
+        if let Some(png) = png {
+            let media = commands.keep_social_picture(&png, "avatar.png")?;
+            change.avatar = Some(AvatarChange::Set { media });
+        }
+        if change != ProfileChange::default() {
+            commands.change_social_profile(actor, &change)?;
+        }
+        Ok(match self.refused.get() {
+            Some(refused) => commands.give_up_social_change(actor, &refused).map(|_| ()),
+            None => Ok(()),
+        })
     }
 }
 
@@ -311,37 +335,5 @@ pub fn data_url(mime: &str, bytes: &[u8]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn picture(side: u32) -> Picture {
-        Picture {
-            id: PICTURES.fetch_add(1, Ordering::Relaxed),
-            image: Arc::new(RgbaImage::new(side, side)),
-            shown: String::new(),
-        }
-    }
-
-    #[test]
-    fn a_picture_read_late_replaces_no_newer_one() {
-        let ui = ProfileUi::new();
-        ui.actor.set(Some("ada@a.example".into()));
-        let first = ui.giving().unwrap();
-        let second = ui.giving().unwrap();
-        // The first, read last of the two or before the second, is dropped.
-        ui.read(first, Ok(picture(4)));
-        assert!(ui.picture.get().is_none() && ui.reading.get());
-        let newer = picture(8);
-        ui.read(second, Ok(newer.clone()));
-        ui.not_taken(first, "unreadable".into());
-        assert_eq!(ui.picture.get(), Some(newer));
-        assert!(!ui.reading.get() && ui.error.get().is_none());
-        ui.saving.set(true);
-        assert!(ui.busy() && ui.giving().is_none());
-        ui.saving.set(false);
-        let third = ui.giving().unwrap();
-        ui.close();
-        ui.read(third, Ok(picture(4)));
-        assert_eq!(ui.picture.get(), None);
-    }
-}
+#[path = "social_profile_tests.rs"]
+mod tests;
