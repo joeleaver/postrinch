@@ -191,7 +191,7 @@ impl State {
         });
         let (asked, done) = (at.clone(), at.clone());
         let started = on_engine(
-            move |social| async move { social.join_group(&asked.account, &asked.uri).await },
+            move |social| async move { social.join_group(&asked.account, &asked.uri, None).await },
             move |answer| {
                 ui.busy.update(|b| {
                     b.remove(&done);

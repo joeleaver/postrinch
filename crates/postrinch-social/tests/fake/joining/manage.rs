@@ -1,7 +1,7 @@
 //! A group's managers: invites made, listed and revoked, and requests to
 //! join answered, through the engine.
 
-use postrinch_ofscp::ofscp_core::wire::{JoinPolicy, Tier};
+use postrinch_ofscp::ofscp_core::wire::{JoinCreate, JoinPolicy, Tier};
 use postrinch_social::{InviteLink, MakeInvite, SocialError};
 
 use super::signed_in;
@@ -110,14 +110,28 @@ async fn managers_answer_requests_to_join() {
     let uri = group_uri(&h.provider, &group);
     let carol = signed_in(&h, &h.provider, "carol").await;
     let erin = signed_in(&h, &h.provider, "erin").await;
-    carol.join(&group).await.unwrap();
-    erin.join(&group).await.unwrap();
+    carol
+        .join(
+            &group,
+            &JoinCreate {
+                message: Some("Hello".into()),
+            },
+        )
+        .await
+        .unwrap();
+    erin.join(&group, &JoinCreate::default()).await.unwrap();
 
     let pending = h.social.join_requests(&h.account(), &uri).await.unwrap();
     let users: Vec<&str> = pending.iter().map(|r| r.user.as_str()).collect();
     let (carol_actor, erin_actor) = (h.provider.actor("carol"), h.provider.actor("erin"));
     assert_eq!(users.len(), 2);
     assert!(users.contains(&carol_actor.to_string().as_str()));
+    let messages: Vec<Option<&str>> = ["carol", "erin"]
+        .map(|who| h.provider.actor(who).to_string())
+        .map(|who| pending.iter().find(|r| r.user == who).unwrap())
+        .map(|r| r.message.as_deref())
+        .into();
+    assert_eq!(messages, [Some("Hello"), None]);
     let id_of = |who: &str| pending.iter().find(|r| r.user == who).unwrap().id.clone();
 
     h.social
@@ -141,7 +155,7 @@ async fn managers_answer_requests_to_join() {
 
     // A group gone invite only takes no more approvals.
     let frank = signed_in(&h, &h.provider, "frank").await;
-    frank.join(&group).await.unwrap();
+    frank.join(&group, &JoinCreate::default()).await.unwrap();
     h.provider
         .configure_group(&group, |g| g.join_policy = JoinPolicy::Invite);
     let id = h.social.join_requests(&h.account(), &uri).await.unwrap()[0]

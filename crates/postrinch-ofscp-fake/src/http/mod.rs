@@ -5,6 +5,7 @@ mod dms;
 mod feeds;
 mod groups;
 mod invites;
+mod join_body;
 mod me;
 mod media;
 mod messages;

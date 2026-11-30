@@ -419,8 +419,9 @@ when an account is deleted.
   joining is kept as `Followed`, so All channels can name it and offer Join. Neither has a
   session of its own. Making, listing and revoking invites and answering requests ask the
   group's provider and keep nothing. The invite and request lists are paged per §7.2, newest
-  first (re-ofscp#43, settled 2026-11-27). A join's optional `message` goes once ofscp-core has
-  its `JoinCreate` type.
+  first (re-ofscp#43, settled 2026-11-27). `Social::join_group` takes an optional message for the
+  managers (`JoinCreate`). Its longest length is the provider's to set (§5.7), so none is kept
+  here: one too long is the provider's 400, with its reason, and asks nothing.
 - **Joining in the window:** All channels lists every group the accounts know, with Join, Ask
   to join, or what there is to say; a channel opens there, in place of the list, and All
   channels in the sidebar goes back to it. "Join with a link…" shows the link's provider, and

@@ -183,6 +183,26 @@ async fn redeeming_admits_once_per_use_and_refuses_what_is_spent_or_gone() {
 }
 
 #[tokio::test]
+async fn expired_invites_are_left_out_of_the_listing() {
+    let p = FakeProvider::start().await.unwrap();
+    let (alice, _, group, _) = team(&p);
+    let at = |secs| p.now() + jiff::SignedDuration::from_secs(secs);
+    for expires in [-60, 3600] {
+        let body = json!({"expiresAt": at(expires).to_string()});
+        invite(&p, &alice, &group, body).await;
+    }
+    let path = format!("/api/groups/{}/invites", group.as_str());
+    let kept: Vec<String> = p
+        .invites(&group)
+        .into_iter()
+        .filter(|i| i.expires_at.is_some_and(|e| e > p.now()))
+        .map(|i| i.id.as_str().to_owned())
+        .collect();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(walk(&p, &alice, &path, 5).await, [kept]);
+}
+
+#[tokio::test]
 async fn a_member_redeeming_keeps_their_role_and_spends_no_use() {
     let p = FakeProvider::start().await.unwrap();
     let (alice, bob, group, channel) = team(&p);
@@ -303,7 +323,14 @@ async fn a_join_takes_no_body_or_a_string_message_but_not_null() {
     });
     let join = format!("/api/groups/{}/join", group.as_str());
     let carol = user(&p, "carol");
-    let refused = [json!({"message": null}), json!({"message": 3}), json!([])];
+    let refused = [
+        json!({"message": null}),
+        json!({"message": 3}),
+        json!({"message": "é".repeat(501)}),
+        json!([]),
+        json!(["Hello"]),
+        json!(null),
+    ];
     for body in &refused {
         let r = carol.send(&p, Method::POST, &join, Some(body)).await;
         assert_eq!(r.status, StatusCode::BAD_REQUEST, "{body}: {}", r.json);
@@ -334,6 +361,61 @@ async fn a_join_takes_no_body_or_a_string_message_but_not_null() {
             ("frank".to_owned(), Some("Hello there".to_owned())),
         ]
     );
+}
+
+#[tokio::test]
+async fn only_a_join_that_asks_reads_what_its_json_body_says() {
+    let p = FakeProvider::start().await.unwrap();
+    let (alice, _, group, _) = team(&p);
+    let join = format!("/api/groups/{}/join", group.as_str());
+    let carol = user(&p, "carol");
+    let off_schema = json!({"message": null});
+    let send = async |who: &User| who.send(&p, Method::POST, &join, Some(&off_schema)).await;
+    let policy = |to: JoinPolicy| p.configure_group(&group, |g| g.join_policy = to);
+
+    // White space and what is not JSON are refused on every join, before
+    // the policy or a membership is looked at.
+    policy(JoinPolicy::Invite);
+    for raw in [&b" "[..], b"hello", b"{\"message\":\"\xff\"}"] {
+        for who in [&alice, &carol] {
+            let r = who
+                .send_raw(
+                    &p,
+                    Method::POST,
+                    &join,
+                    raw.to_vec(),
+                    Some("application/json"),
+                    crate::common::Tweak::default(),
+                )
+                .await;
+            assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.json);
+        }
+    }
+
+    // A member, and an invite-only or open group, ignore it.
+    assert_eq!(send(&alice).await.status, StatusCode::OK);
+    policy(JoinPolicy::Invite);
+    assert_eq!(send(&carol).await.status, StatusCode::FORBIDDEN);
+
+    // Asking checks it, also while a request is waiting.
+    p.configure_group(&group, |g| g.tier = ofscp_core::wire::Tier::Public);
+    policy(JoinPolicy::Request);
+    let asked = carol.send(&p, Method::POST, &join, None).await;
+    assert_eq!(asked.status, StatusCode::ACCEPTED);
+    assert_eq!(send(&carol).await.status, StatusCode::BAD_REQUEST);
+    policy(JoinPolicy::Open);
+    assert_eq!(send(&carol).await.status, StatusCode::CREATED);
+
+    // A missing group is missing, whatever is sent.
+    let gone = carol
+        .send(
+            &p,
+            Method::POST,
+            "/api/groups/grp_none/join",
+            Some(&off_schema),
+        )
+        .await;
+    assert_eq!(gone.status, StatusCode::NOT_FOUND);
 }
 
 /// The ids of a listing walked backward `limit` at a time, page by page.
