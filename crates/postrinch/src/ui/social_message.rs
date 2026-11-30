@@ -239,11 +239,11 @@ pub const CSS: &str = r#"
 .smsg.sending .smsg-main { opacity: .6; }
 .smsg-av { width: 34px; height: 34px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: center; }
 .smsg-main { min-width: 0; }
-.smsg-who { display: flex; flex-wrap: wrap; align-items: baseline; font-size: 13px; }
+.smsg-who { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; font-size: 13px; }
 .smsg-who b { font-weight: 600; }
-.smsg-h { color: var(--faint); margin-left: 4px; }
-.smsg-place { flex: none; white-space: nowrap; font-size: 11.5px; color: var(--ink-2); background: var(--hover); border-radius: 9px; padding: 0 7px; margin-left: 6px; }
-.smsg-time { white-space: nowrap; color: var(--faint); margin-left: 8px; font-size: 12px; }
+.smsg-h { color: var(--faint); }
+.smsg-place { flex: none; white-space: nowrap; font-size: 11.5px; color: var(--ink-2); background: var(--hover); border-radius: 9px; padding: 0 7px; }
+.smsg-time { white-space: nowrap; color: var(--faint); font-size: 12px; }
 .smsg-body { font-size: 14px; line-height: 1.45; }
 .smsg-body .ofscp-mention { background: var(--mark); border-radius: 3px; padding: 0 2px; }
 .smsg-body code { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12.5px; background: var(--hover); padding: 1px 4px; border-radius: 4px; }

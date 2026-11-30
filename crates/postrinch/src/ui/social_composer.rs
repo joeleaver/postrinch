@@ -96,7 +96,7 @@ pub fn social_composer(
     rsx! {
         div { class: "scomp",
             onkeydown: move |k: &KeyEventData| keys(composer, k, send),
-            {to_line(__scope, state, target, choices)}
+            {to_line(__scope, state, composer, target, choices)}
             if composer.editing.get().is_some() {
                 div { class: "scomp-editing",
                     span { "Editing your message" }
@@ -161,6 +161,7 @@ fn keys(composer: Composer, k: &KeyEventData, send: impl Fn()) -> bool {
 #[component]
 fn to_line(
     state: State,
+    composer: Composer,
     target: Memo<Option<Target>>,
     choices: Memo<Vec<SocialPlaceInfo>>,
 ) -> NodeHandle {
@@ -175,7 +176,7 @@ fn to_line(
     });
     rsx! {
         div { class: "scomp-to",
-            style: {move || if choices.get().is_empty() { "display: none" } else { "" }},
+            style: {move || if choices.get().is_empty() || composer.editing.get().is_some() { "display: none" } else { "" }},
             DropdownMenu {
                 opened_fn: move || open.get(),
                 on_close: move || open.set(false),
