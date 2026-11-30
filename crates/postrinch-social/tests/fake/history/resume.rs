@@ -82,6 +82,16 @@ async fn a_lost_cursor_is_found_again_below_a_gap() {
 }
 
 #[tokio::test]
+async fn a_gap_of_the_same_second_as_what_is_kept_is_not_kept_either() {
+    let s = Scroll::synced_in_one_second(160).await;
+    s.change_cursors(|c| c.older = None);
+    s.post(130);
+    s.all_older().await;
+    assert_eq!(s.kept(), s.there(130, 160));
+    assert!(!s.has_older().await);
+}
+
+#[tokio::test]
 async fn a_newest_page_above_a_gap_does_not_say_where_scrolling_starts() {
     let s = Scroll::synced(160).await;
     s.change_cursors(|c| c.older = None);

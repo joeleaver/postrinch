@@ -73,8 +73,8 @@ async fn a_history_of_one_page_asks_nothing() {
 
 #[tokio::test]
 async fn messages_of_one_second_are_not_lost_where_a_page_cuts_through_them() {
-    let s = Scroll::synced(160).await;
-    // The fake makes many in a second, and cuts pages by its own order.
+    // The fake cuts pages by its own order.
+    let s = Scroll::synced_in_one_second(160).await;
     s.all_older().await;
     assert_eq!(s.kept(), s.there(0, 160));
 }

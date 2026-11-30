@@ -140,6 +140,12 @@ impl Faults {
         self.inner.clock.set_offset(SignedDuration::from_secs(secs));
     }
 
+    /// Stop this provider's clock, or (`false`) run it again: all it writes
+    /// while it is stopped is of the same second. The `Date` header runs on.
+    pub fn stop_clock(&self, stop: bool) {
+        self.inner.clock.stop(stop);
+    }
+
     /// Revoke a device key as `DELETE /api/auth/device-keys/{keyId}` does
     /// (§4.7.1): it leaves the keys endpoint and every socket it signed in
     /// closes with 4003. Returns whether there was such an active key.

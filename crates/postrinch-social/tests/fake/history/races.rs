@@ -216,6 +216,25 @@ async fn a_page_for_a_place_left_meanwhile_is_not_kept() {
 }
 
 #[tokio::test]
+async fn a_page_for_a_place_joined_again_meanwhile_is_not_kept() {
+    let s = Scroll::synced(160).await;
+    let hold = s.h.provider.faults().hold_answers_ending("/messages");
+    let ask = asking(&s, &s.h.social);
+    hold.caught(1).await;
+    let mut again = s.stored();
+    again.cursors = Default::default();
+    let store = s.h.social.store();
+    store.remove_social_place(&s.h.account(), &s.place).unwrap();
+    store.put_social_place(&again).unwrap();
+    drop(hold);
+    // It goes on with the place as it now is, with nothing kept.
+    assert_eq!(ask.await.unwrap().unwrap().kept, 50);
+    assert_eq!(s.kept(), s.there(0, 50));
+    s.all_older().await;
+    assert_eq!(s.kept(), s.there(0, 160));
+}
+
+#[tokio::test]
 async fn a_page_held_back_past_a_change_of_where_it_starts_is_looked_at_again() {
     let s = Scroll::synced(160).await;
     let hold = s.h.provider.faults().hold_answers_ending("/messages");

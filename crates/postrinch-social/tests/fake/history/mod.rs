@@ -51,7 +51,17 @@ impl Scroll {
         s
     }
 
-    /// Bob posts `n` messages, many of them in the same second.
+    /// The same, all that is ever posted being of the same second.
+    pub async fn synced_in_one_second(n: usize) -> Self {
+        let s = Self::new(0).await;
+        s.h.provider.faults().stop_clock(true);
+        s.post(n);
+        s.h.add().await;
+        s.sync().await;
+        s
+    }
+
+    /// Bob posts `n` messages.
     pub fn post(&self, n: usize) {
         for i in 0..n {
             let text = format!("message {i}");

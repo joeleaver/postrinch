@@ -8,6 +8,8 @@ use crate::live::dms::{away, to};
 async fn each_side_is_gone_back_through_to_its_own_beginning() {
     let h = home().await;
     let away = away(&h).await;
+    // What the person sent is all older, so hers goes back the least far.
+    away.provider.faults().set_clock_offset(-100);
     for i in 0..60 {
         away.phone_away
             .send_dm(&away.dm, &to(&away.erin, &format!("a{i}"), "mine", None))
@@ -18,6 +20,7 @@ async fn each_side_is_gone_back_through_to_its_own_beginning() {
             .await
             .unwrap();
     }
+    away.provider.faults().set_clock_offset(0);
     h.add().await;
     h.social.sync(&h.account()).await.unwrap();
     let place = away.dm.to_string();
@@ -35,7 +38,7 @@ async fn each_side_is_gone_back_through_to_its_own_beginning() {
     let page = h.social.fetch_older(&h.account(), &place).await.unwrap();
     assert_eq!((page.kept, page.more), (10, true));
     let one = stored().cursors;
-    assert!(one.complete != one.sent_complete, "{one:?}");
+    assert!(one.complete && !one.sent_complete, "{one:?}");
     let page = h.social.fetch_older(&h.account(), &place).await.unwrap();
     assert_eq!((page.kept, page.more), (10, false));
 
