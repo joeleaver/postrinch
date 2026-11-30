@@ -105,7 +105,8 @@ impl Social {
     /// the oldest of those here with no gap was made, or, in a conversation
     /// held by two providers, the oldest of the side that goes back the
     /// least far. `None` when the beginning of its history is here, and
-    /// [`i64::MAX`] when nothing is, or nothing says how far it goes. A list of several places asks for the older messages of
+    /// [`i64::MAX`] when nothing is, or nothing says how far it goes. A list
+    /// of several places asks for the older messages of
     /// this one before it shows any of another's below this time.
     pub async fn older_below(&self, actor: &str, place: &str) -> SocialResult<Option<i64>> {
         let actor = parse_actor(actor)?;

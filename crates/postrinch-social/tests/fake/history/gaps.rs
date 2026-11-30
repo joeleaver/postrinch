@@ -125,6 +125,8 @@ async fn messages_that_came_live_are_what_a_backfill_reads_back_to() {
 async fn a_walk_for_a_place_joined_again_meanwhile_is_not_kept() {
     let s = Scroll::synced(160).await;
     s.older().await.unwrap();
+    // So that the page the walk ends on has messages below the bottom.
+    s.post(10);
     s.change_cursors(|c| c.older = None);
     let hold = s.h.provider.faults().hold_answers_ending("/messages");
     let (social, account, place) = (s.h.social.clone(), s.h.account(), s.place.clone());
@@ -139,7 +141,7 @@ async fn a_walk_for_a_place_joined_again_meanwhile_is_not_kept() {
     assert_eq!(ask.await.unwrap().unwrap().kept, 50);
     assert_eq!(s.kept(), s.there(0, 50), "read from the newest");
     s.all_older().await;
-    assert_eq!(s.kept(), s.there(0, 160));
+    assert_eq!(s.kept(), s.there(0, 170));
 }
 
 #[tokio::test]
@@ -153,7 +155,12 @@ async fn cursors_of_a_development_build_are_begun_again_from_the_newest() {
     s.change_cursors(|c| c.reach = None);
     let below = s.h.social.older_below(&s.h.account(), &s.place).await;
     assert_eq!(below.unwrap(), Some(i64::MAX), "nothing says where");
-    let (_social, _told) = backfilled(&s).await;
+    s.h.provider.faults().set_replay_limit(Some(0));
+    let (_social, mut told) = s.go_live().await;
+    told.caught_up(1).await;
+    let mut cursors = s.stored().cursors;
+    assert!(cursors.side(false).has_run(), "begun by the backfill");
+    s.all_older().await;
     assert_eq!(s.kept(), s.there(0, 281));
     assert!(!s.has_older().await);
 }
