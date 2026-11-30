@@ -21,13 +21,17 @@ impl State {
         batch(|| {
             self.social.edit.set(None);
             self.social.tab.set(None);
+            self.social.stream.reset();
             self.social.open.set(id.to_owned());
         });
     }
 
     /// Choose a tab: a place of the open view, or `None` for All.
     pub fn choose_social_tab(self, tab: Option<PlaceRef>) {
-        self.social.tab.set(tab);
+        batch(|| {
+            self.social.stream.reset();
+            self.social.tab.set(tab);
+        });
     }
 
     /// ✎ on a view's row: open the panel on it, or close it when it is
@@ -52,6 +56,7 @@ impl State {
         batch(|| {
             if self.social.open.get() != id {
                 self.social.tab.set(None);
+                self.social.stream.reset();
                 self.social.open.set(id.to_owned());
             }
             self.social.edit.set(Some(SocialEdit::of(&entry)));

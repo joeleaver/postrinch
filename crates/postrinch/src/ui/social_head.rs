@@ -159,7 +159,7 @@ pub const CSS: &str = r#"
 .social-where { color: var(--faint); font-size: 11.5px; font-weight: 400; }
 .social-tab-count { font-size: 11px; color: var(--accent); margin-left: -1px; }
 .social-ghost {
-    height: 30px; padding: 0 10px; flex-shrink: 0;
+    display: flex; align-items: center; height: 30px; padding: 0 10px; flex-shrink: 0;
     border: 1px solid var(--field); border-radius: 6px; background: var(--surface);
     color: var(--ink-2); font: inherit; font-size: 12.5px; cursor: pointer;
 }

@@ -419,6 +419,18 @@ type SocialDraft {
     record: Json
 }
 
+// A file of a draft uploaded before the draft is sent, or why it could
+// not be (SocialDraftUpload). Kept while the draft carries the file; Send
+// hands the uploads to the queued change.
+type SocialDraftUpload {
+    // "<draft id>\u001f<the file, as JSON>".
+    key: String @unique
+    account: String @indexed
+    // The draft's id.
+    draft: String @indexed
+    record: Json
+}
+
 // A notification from an account's home provider (SocialNotification).
 type SocialNotification {
     // "<account>\u001f<notification id>".

@@ -1,0 +1,263 @@
+use jiff::Zoned;
+use postrinch_commands::{SocialItem, SocialPending};
+use postrinch_store::{ReactionSum, SocialMessage};
+use serde_json::json;
+
+use crate::social_stream_shown::*;
+
+const MIN: i64 = 60_000;
+
+fn now() -> Zoned {
+    "2026-11-27T12:00:00+00:00[UTC]".parse().unwrap()
+}
+
+fn at(now: &Zoned, minutes_ago: i64) -> i64 {
+    now.timestamp().as_millisecond() - minutes_ago * MIN
+}
+
+fn message(id: &str, author: &str, created: i64) -> SocialMessage {
+    SocialMessage {
+        account: "sam@forumall.example".into(),
+        place: "general".into(),
+        id: id.into(),
+        author: author.into(),
+        kind: "message".into(),
+        created,
+        parent: None,
+        deleted: false,
+        mentions_me: false,
+        unread: false,
+        message: json!({ "id": id, "content": { "mime": "text/plain", "text": "hi" } }),
+        reactions: vec![],
+    }
+}
+
+fn item(m: SocialMessage) -> SocialItem {
+    SocialItem {
+        message: m,
+        posted: true,
+        replies: 0,
+        pending: None,
+    }
+}
+
+fn shown(m: SocialMessage) -> Shown {
+    Shown {
+        item: item(m),
+        html: "<p>hi</p>".into(),
+        place: None,
+    }
+}
+
+fn conts(rows: &[Row]) -> Vec<String> {
+    rows.iter()
+        .map(|r| match r {
+            Row::Day(d) => format!("[{d}]"),
+            Row::Message { shown, cont } => {
+                format!("{}{}", shown.message().id, if *cont { "+" } else { "" })
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn a_run_of_one_authors_messages_shows_one_name_and_each_day_its_heading() {
+    let now = now();
+    let list = [
+        shown(message("a", "mira@forumall.app", at(&now, 26 * 60))),
+        shown(message("b", "mira@forumall.app", at(&now, 26 * 60 - 2))),
+        shown(message("c", "tomas@sonic.example", at(&now, 26 * 60 - 3))),
+        shown(message("d", "Mira@Forumall.app", at(&now, 30))),
+        shown(message("e", "mira@forumall.app", at(&now, 29))),
+        // Ten minutes on: a new run.
+        shown(message("f", "mira@forumall.app", at(&now, 19))),
+    ];
+    let rows = rows(&list, &now);
+    assert_eq!(
+        conts(&rows),
+        ["[Yesterday]", "a", "b+", "c", "[Today]", "d", "e+", "f"]
+    );
+}
+
+#[test]
+fn a_deleted_message_or_another_place_breaks_a_run() {
+    let now = now();
+    let mut gone = message("b", "mira@forumall.app", at(&now, 9));
+    gone.deleted = true;
+    let mut elsewhere = message("d", "mira@forumall.app", at(&now, 7));
+    elsewhere.place = "ofscp".into();
+    let list = [
+        shown(message("a", "mira@forumall.app", at(&now, 10))),
+        shown(gone),
+        shown(message("c", "mira@forumall.app", at(&now, 8))),
+        shown(elsewhere),
+    ];
+    assert_eq!(conts(&rows(&list, &now)), ["[Today]", "a", "b", "c", "d"]);
+}
+
+#[test]
+fn days_and_times_read_as_the_mockup_has_them() {
+    let now = now();
+    assert_eq!(day_heading(now.date(), &now), "Today");
+    assert_eq!(
+        day_heading(now.date().yesterday().unwrap(), &now),
+        "Yesterday"
+    );
+    assert_eq!(
+        day_heading("2026-11-02".parse().unwrap(), &now),
+        "Monday 2 November"
+    );
+    assert_eq!(
+        day_heading("2025-12-31".parse().unwrap(), &now),
+        "Wednesday 31 December 2025"
+    );
+    assert_eq!(time_of(at(&now, 30), now.time_zone()), "11:30");
+    assert_eq!(when_of(at(&now, 30), &now), "11:30");
+    assert_eq!(when_of(at(&now, 20 * 60), &now), "Yesterday 16:00");
+    assert_eq!(when_of(at(&now, 3 * 24 * 60), &now), "Tue 12:00");
+    assert_eq!(when_of(at(&now, 30 * 24 * 60), &now), "28 Oct 12:00");
+}
+
+#[test]
+fn an_author_is_named_by_handle_and_whole_address() {
+    assert_eq!(
+        author_names("mira@forumall.app"),
+        ("mira".to_owned(), "@mira@forumall.app".to_owned())
+    );
+    assert_eq!(author_names("@ada@ofscp.org").1, "@ada@ofscp.org");
+    assert_eq!(initial("tomas@sonic.example"), "T");
+    assert_eq!(initial("_x@a.example"), "X");
+    assert_eq!(face_color("Ada@ofscp.org"), face_color("ada@ofscp.org"));
+}
+
+#[test]
+fn replies_say_how_many() {
+    assert_eq!(replies_line(0), None);
+    assert_eq!(replies_line(1).as_deref(), Some("1 reply"));
+    assert_eq!(replies_line(4).as_deref(), Some("4 replies"));
+}
+
+#[test]
+fn only_ones_own_sent_message_is_edited_and_only_until_edit_until() {
+    let now_ms = at(&now(), 0);
+    let mine = item(message("a", "Sam@forumall.example", now_ms));
+    assert!(may_edit(&mine, now_ms));
+    assert!(!may_edit(
+        &item(message("b", "mira@forumall.app", now_ms)),
+        now_ms
+    ));
+    let mut sending = mine.clone();
+    sending.posted = false;
+    assert!(!may_edit(&sending, now_ms));
+    let mut over = mine.clone();
+    over.message.message["permissions"] = json!({ "editUntil": "2026-11-27T11:00:00Z" });
+    assert!(!may_edit(&over, now_ms));
+    let mut open = mine;
+    open.message.message["permissions"] = json!({ "editUntil": "2026-11-27T13:00:00Z" });
+    assert!(may_edit(&open, now_ms));
+}
+
+#[test]
+fn showing_marks_read_the_newest_unread_of_each_place() {
+    let now = now();
+    let unread = |id: &str, place: &str, ago: i64| {
+        let mut m = message(id, "mira@forumall.app", at(&now, ago));
+        m.place = place.into();
+        m.unread = true;
+        item(m)
+    };
+    let mut sending = unread("z", "general", 0);
+    sending.posted = false;
+    let read = item(message("r", "mira@forumall.app", at(&now, 1)));
+    let items = [
+        unread("a", "general", 10),
+        unread("b", "general", 5),
+        unread("c", "ofscp", 3),
+        read,
+        sending,
+    ];
+    assert_eq!(
+        to_mark(&items, &[]),
+        [
+            ("sam@forumall.example".into(), "general".into(), "b".into()),
+            ("sam@forumall.example".into(), "ofscp".into(), "c".into()),
+        ]
+    );
+    // A message marked unread keeps its place from being marked read
+    // again by showing it.
+    let kept = [crate::social_stream::MessageAt::of(&items[0])];
+    assert_eq!(
+        to_mark(&items, &kept),
+        [("sam@forumall.example".into(), "ofscp".into(), "c".into())]
+    );
+}
+
+#[test]
+fn a_message_on_its_way_says_so_and_a_refused_one_says_why() {
+    let mut sending = item(message("c1", "sam@forumall.example", 0));
+    sending.posted = false;
+    sending.pending = Some(SocialPending {
+        client_id: "c1".into(),
+        attempts: 0,
+        error: None,
+        refused: false,
+        content: None,
+    });
+    assert_eq!(pending_line(&sending).as_deref(), Some("Sending…"));
+    sending.pending.as_mut().unwrap().attempts = 2;
+    assert_eq!(
+        pending_line(&sending).as_deref(),
+        Some("Sending… (trying again)")
+    );
+    let pending = sending.pending.as_mut().unwrap();
+    pending.refused = true;
+    pending.error = Some("too long".into());
+    assert_eq!(
+        pending_line(&sending).as_deref(),
+        Some("Not sent: too long")
+    );
+    assert_eq!(pending_line(&item(message("a", "x@y.z", 0))), None);
+}
+
+#[test]
+fn the_key_changes_with_what_shows() {
+    let a = shown(message("a", "mira@forumall.app", 0));
+    let mut reacted = a.clone();
+    reacted.item.message.reactions.push(ReactionSum {
+        key: "🔥".into(),
+        count: 1,
+        mine: true,
+    });
+    let mut replied = a.clone();
+    replied.item.replies = 1;
+    let mut edited = a.clone();
+    edited.html = "<p>hello</p>".into();
+    for changed in [&reacted, &replied, &edited] {
+        assert_ne!(a.key(), changed.key());
+    }
+    assert_eq!(a.key(), a.clone().key());
+    assert_eq!(reaction_text(&reacted.item.message.reactions[0]), "🔥 1");
+    assert_eq!(written_text(a.message()), "hi");
+    assert!(!edited_flag(&a));
+}
+
+fn edited_flag(s: &Shown) -> bool {
+    edited(s.message())
+}
+
+#[test]
+fn edited_follows_the_last_words() {
+    let note = "<span class=\"smsg-edited\">(edited)</span>";
+    assert_eq!(
+        with_edited("<p>a</p>\n<p>b</p>\n".into()),
+        format!("<p>a</p>\n<p>b {note}</p>")
+    );
+    assert_eq!(
+        with_edited("<div>a</div>".into()),
+        format!("<div>a {note}</div>")
+    );
+    assert_eq!(
+        with_edited("<ul><li>a</li></ul>".into()),
+        format!("<ul><li>a</li></ul><p>{note}</p>")
+    );
+}

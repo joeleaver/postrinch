@@ -72,7 +72,10 @@ impl Commands {
         };
         Ok(postrinch_render::social::render(
             &body,
-            Options { pictures },
+            Options {
+                pictures,
+                line_breaks: message.kind == "message",
+            },
         ))
     }
 

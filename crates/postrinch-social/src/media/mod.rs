@@ -1,14 +1,15 @@
 //! Media, both ways (the plan's PR 11; §5.8, §6.3).
 //!
-//! - **Uploads** (the outbox's `upload`): the outbox uploads a change's files before
-//!   the change, to the home provider, naming the provider that will hold
-//!   the message as the upload's `target`. Each file's Attachment is kept
-//!   with the queued change as soon as its provider gives it, so a retry
-//!   (after a broken connection, a stall, a restart) uploads only the
-//!   files not yet up, or up longer ago than
-//!   [`MediaOptions::upload_fresh`]; the spec's single-step upload cannot resume a file
-//!   part-way, so an interrupted one starts again. Progress is told live
-//!   and kept while it runs ([`progress`]).
+//! - **Uploads** (the outbox's `upload`, and its `tray` for a draft's
+//!   files as they join the composer's tray): the outbox uploads a
+//!   change's files before the change, to the home provider, naming the
+//!   provider that will hold the message as the upload's `target`. Each
+//!   file's Attachment is kept with the queued change as soon as its
+//!   provider gives it, so a retry (after a broken connection, a stall, a
+//!   restart) uploads only the files not yet up, or up longer ago than
+//!   [`MediaOptions::upload_fresh`]; the spec's single-step upload cannot
+//!   resume a file part-way, so an interrupted one starts again. Progress
+//!   is told live and kept while it runs ([`progress`]).
 //! - **Fetching** ([`fetch`]): a picture, video or file a message carries
 //!   is fetched unsigned by its capability URL, checked against its
 //!   `hash`, and kept in the store's media cache; asked for again, it is
@@ -61,6 +62,12 @@ impl Default for MediaOptions {
 pub(crate) struct Media {
     pub(crate) options: MediaOptions,
     pub(crate) uploads: Arc<progress::Uploads>,
+    /// One upload of each file of a change (or a draft, by its id) at a
+    /// time, by [`progress::file_key`]: the outbox waits for a draft's
+    /// upload still running rather than uploading the file again.
+    pub(crate) files: PassingLocks,
+    /// The drafts' uploads running in the background.
+    pub(crate) tray: Arc<crate::outbox::tray::Running>,
     /// One fetch of each piece of media at a time, so a second asking
     /// waits and is served from the cache.
     pub(crate) fetching: PassingLocks,
