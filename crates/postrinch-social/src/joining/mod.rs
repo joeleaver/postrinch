@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use postrinch_ofscp::http::{Client, JoinOutcome};
 use postrinch_ofscp::ofscp_core::LocalId;
+use postrinch_ofscp::ofscp_core::wire::{JoinPolicy, Tier};
 use postrinch_ofscp::{Error, Identity};
 use postrinch_store::{GroupFound, SocialAccount, SocialGroup, social_account_key};
 
@@ -86,7 +87,8 @@ impl Social {
     /// Ask to join the group at `group` (its URI). One that takes members
     /// openly lets the person in; one that takes requests keeps this one
     /// for its managers (asking again is the same request); one that takes
-    /// members by invite only is refused as such.
+    /// members by invite only is refused as such, and any other refusal as
+    /// [`SocialError::JoinRefused`].
     pub async fn join_group(&self, actor: &str, group: &str) -> SocialResult<JoinAnswer> {
         let actor = parse_actor(actor)?;
         let (authority, group_id) =
@@ -98,7 +100,9 @@ impl Social {
         let uri = group_uri(&authority, &group_id);
         let outcome = match client.join(&group_id).await {
             Err(error) if status(&error) == Some(403) => {
-                return Err(SocialError::InviteOnly { group: uri });
+                return Err(self
+                    .join_refused(&identity, &client, &group_id, &error)
+                    .await);
             }
             result => self.checked(&identity, &client, result).await?,
         };
@@ -125,6 +129,33 @@ impl Social {
         drop(held);
         self.groups_changed(&account.actor);
         Ok(answer)
+    }
+
+    /// Why a join of `group_id` at `client`'s provider was refused
+    /// (`error`, a `403`). The answer does not say (§5.7), so the group is
+    /// read: only one that takes members by invite, by its policy or for
+    /// being `private` (§11), is refused as that.
+    async fn join_refused(
+        &self,
+        identity: &Identity,
+        client: &Client,
+        group_id: &LocalId,
+        error: &Error,
+    ) -> SocialError {
+        let group = group_uri(client.provider().endpoint().authority(), group_id);
+        match self
+            .checked(identity, client, client.group(group_id).await)
+            .await
+        {
+            Ok(read) if read.tier == Tier::Private || read.join_policy == JoinPolicy::Invite => {
+                SocialError::InviteOnly { group }
+            }
+            Err(unusable @ SocialError::Unusable { .. }) => unusable,
+            Ok(_) | Err(_) => SocialError::JoinRefused {
+                group,
+                detail: error.problem().and_then(|p| p.detail.clone()),
+            },
+        }
     }
 
     /// The person is in `group_id` at `client`'s provider as `role`: keep

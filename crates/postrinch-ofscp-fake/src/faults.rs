@@ -34,6 +34,8 @@ pub(crate) struct FaultState {
     pub(crate) drop_answers: Option<DropAnswers>,
     /// `GET /api/groups/{groupId}` leaves out the caller's `membership`.
     pub(crate) omit_membership: bool,
+    /// Every join of someone not yet a member is answered `403`.
+    pub(crate) refuse_joins: bool,
 }
 
 /// Which signed requests are carried out and then left unanswered.
@@ -147,6 +149,12 @@ impl Faults {
     /// client then has to find itself in the member list.
     pub fn omit_membership(&self, on: bool) {
         self.inner.faults.lock().unwrap().omit_membership = on;
+    }
+
+    /// Answer every join of someone not yet a member `403 forbidden`,
+    /// whatever the group's policy, as for a person who is banned (§13).
+    pub fn refuse_joins(&self, on: bool) {
+        self.inner.faults.lock().unwrap().refuse_joins = on;
     }
 
     /// Make every WebSocket `authenticate` fail with `error`

@@ -16,7 +16,7 @@ use ofscp_core::{Actor, LocalId};
 use super::groups::{admit, announce_member, id};
 use super::respond::{Caller, Reply, created, no_content, ok, optional_body, page_query};
 use crate::inner::Inner;
-use crate::ops::paging;
+use crate::ops::paging::{self, Key};
 use crate::problem::{Outcome, Problem};
 use crate::random;
 use crate::state::State as Store;
@@ -133,17 +133,16 @@ async fn list_invites(
     managed(&state, &gid, &actor)?;
     // Oldest first, by `createdAt` and then id (re-ofscp#43), so paging
     // backward gives the newest first.
-    let mut list: Vec<Invite> = state
+    let list = state
         .invites
         .values()
         .filter(|r| r.invite.group_id == gid)
-        .map(|r| r.invite.clone())
-        .collect();
-    list.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
+        .map(|r| r.invite.clone());
     ok(&paging::page(
-        &list,
+        list,
         &page_query(&params, 50),
         &format!("inv-{}", gid.as_str()),
+        |i| Key::time(i.created_at, i.id.as_str()),
     )?)
 }
 

@@ -18,8 +18,9 @@ use super::RequestBody;
 use super::groups::id;
 use super::respond::{Caller, Reply, body, json, no_content, ok, optional_body, page_query};
 use crate::inner::Inner;
+use crate::ops::Made;
 use crate::ops::dms::{self, conversations, is_participant, parse_dm};
-use crate::ops::{Made, paging};
+use crate::ops::paging::{self, Key};
 use crate::problem::{Outcome, Problem};
 use crate::state::State as Store;
 use crate::state::timeline::{PageQuery, Stored};
@@ -156,7 +157,9 @@ async fn list(
     let state = inner.state.lock().unwrap();
     let all = conversations(&inner, &state, &actor);
     let tag = format!("dms-{}", actor.handle());
-    ok(&paging::page(&all, &page_query(&params, 50), &tag)?)
+    ok(&paging::page(all, &page_query(&params, 50), &tag, |c| {
+        Key::time(c.updated_at, c.id.to_string())
+    })?)
 }
 
 /// `404` for a caller outside the conversation, exactly as for one this
@@ -244,8 +247,9 @@ async fn reactions(
         .ok_or_else(|| Problem::not_found("no such message"))?;
     let tag = format!("rct-{}", mid.as_str());
     ok(&paging::page(
-        &stored.reactions,
+        stored.reactions.iter().cloned(),
         &page_query(&params, 50),
         &tag,
+        |r| Key::made(&r.id),
     )?)
 }

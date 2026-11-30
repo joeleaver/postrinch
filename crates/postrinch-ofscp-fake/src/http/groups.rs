@@ -20,7 +20,7 @@ use ofscp_core::{Actor, LocalId};
 use super::me::{group_uri, groups_updated};
 use super::respond::{Caller, Reply, body, json, no_content, ok, page_query};
 use crate::inner::Inner;
-use crate::ops::paging;
+use crate::ops::paging::{self, Key};
 use crate::problem::{Outcome, Problem};
 use crate::state::State as Store;
 use crate::state::groups::{GroupRec, OWNER};
@@ -130,12 +130,11 @@ async fn members(
     let gid = id(&raw)?;
     let state = inner.state.lock().unwrap();
     let g = viewable(&state, &gid, caller.viewer())?;
-    let mut list: Vec<Member> = g.members.values().cloned().collect();
-    list.sort_by_key(|m| m.joined_at);
     ok(&paging::page(
-        &list,
+        g.members.values().cloned(),
         &page_query(&params, 50),
         &format!("mem-{}", gid.as_str()),
+        |m: &Member| Key::time(m.joined_at, m.user.to_string()),
     )?)
 }
 
@@ -174,6 +173,11 @@ async fn join(
         .ok_or_else(|| Problem::not_found("no such group"))?;
     if let Some(m) = g.members.get(&actor) {
         return ok(m);
+    }
+    if inner.faults.lock().unwrap().refuse_joins {
+        return Err(Problem::forbidden(
+            "fault: joins are refused (refuse_joins)",
+        ));
     }
     // Whether the caller may read the group does not matter: a `private`
     // one takes members by invite, any other as its `joinPolicy` says (§11).

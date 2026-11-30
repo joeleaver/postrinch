@@ -1,10 +1,12 @@
 //! What a sync makes of groups joined or asked that home does not list,
 //! when their providers answer less than they might: a group not read
 //! after joining, a provider that keeps `membership` to itself (§5.5), one
-//! that refuses the signature, and a group closed to outsiders while a
+//! that refuses the signature, a long member list, and a group closed to outsiders while a
 //! request waits (§5.7).
 
 use postrinch_ofscp::ofscp_core::wire::{InviteCreateRequest, JoinPolicy, Tier};
+use postrinch_ofscp::ofscp_core::{Actor, LocalId};
+use postrinch_ofscp_fake::FakeProvider;
 use postrinch_social::JoinAnswer;
 use postrinch_store::GroupFound;
 
@@ -139,4 +141,99 @@ async fn a_followed_channel_spared_spares_its_group() {
     assert_eq!(found(&h, &uri), Some(GroupFound::Followed), "spared");
     let kept = h.social.store().social_place(&h.account(), &place).unwrap();
     assert!(kept.is_some(), "its channel too");
+}
+
+/// Members of `group` from elsewhere, one for each of `numbers`.
+fn crowd(provider: &FakeProvider, group: &LocalId, numbers: std::ops::Range<u32>) {
+    for n in numbers {
+        let actor = Actor::canonicalize(&format!("member{n}@members.example")).unwrap();
+        provider.add_member(group, &actor, "member");
+    }
+}
+
+/// The member-list reads `provider` was sent for `group`, by query.
+fn member_reads(provider: &FakeProvider, group: &LocalId) -> Vec<Option<String>> {
+    let path = format!("/api/groups/{}/members", group.as_str());
+    let requests = provider.requests().into_iter();
+    requests
+        .filter(|r| r.method == "GET" && r.path == path)
+        .map(|r| r.query)
+        .collect()
+}
+
+#[tokio::test]
+async fn a_request_reads_one_page_of_members_a_sync() {
+    let h = home().await;
+    h.add().await;
+    let (away, dan, group, _) = away_group(&h).await;
+    away.configure_group(&group, |g| {
+        g.tier = Tier::Public;
+        g.join_policy = JoinPolicy::Request;
+    });
+    // Three pages of them, with Dan.
+    crowd(&away, &group, 0..120);
+    away.faults().omit_membership(true);
+    let uri = group_uri(&away, &group);
+    h.social.join_group(&h.account(), &uri).await.unwrap();
+    let request = away.join_requests(&group)[0].id.clone();
+
+    for read in 1..=4 {
+        if read == 3 {
+            // Let in, and at once on the page already read: the lap after
+            // this one comes to her.
+            dan.approve_join_request(&group, &request).await.unwrap();
+        }
+        assert_eq!(found(&h, &uri), Some(GroupFound::Asked), "read {read}");
+        h.social.sync(&h.account()).await.unwrap();
+        let reads = member_reads(&away, &group);
+        assert_eq!(reads.len(), read, "one page a sync");
+        let starts = matches!(read, 1 | 4);
+        let from_start = reads[read - 1]
+            .as_deref()
+            .is_none_or(|q| !q.contains("cursor"));
+        assert_eq!(from_start, starts, "{reads:?}");
+    }
+    assert_eq!(found(&h, &uri), Some(GroupFound::Member));
+}
+
+#[tokio::test]
+async fn a_request_to_a_group_at_home_reads_no_members() {
+    let h = home().await;
+    h.add().await;
+    let (bob, group, _) = bobs_group(&h, JoinPolicy::Request).await;
+    h.provider.faults().omit_membership(true);
+    let uri = group_uri(&h.provider, &group);
+    h.social.join_group(&h.account(), &uri).await.unwrap();
+    h.social.sync(&h.account()).await.unwrap();
+    assert_eq!(found(&h, &uri), Some(GroupFound::Asked));
+    assert_eq!(member_reads(&h.provider, &group), []);
+
+    let request = h.provider.join_requests(&group)[0].id.clone();
+    bob.approve_join_request(&group, &request).await.unwrap();
+    h.social.sync(&h.account()).await.unwrap();
+    assert_eq!(found(&h, &uri), Some(GroupFound::Member));
+}
+
+#[tokio::test]
+async fn being_let_into_a_group_for_members_only_is_found_at_once() {
+    let h = home().await;
+    h.add().await;
+    let (away, dan, group, _) = away_group(&h).await;
+    away.configure_group(&group, |g| {
+        g.tier = Tier::Group;
+        g.join_policy = JoinPolicy::Request;
+    });
+    crowd(&away, &group, 0..120);
+    away.faults().omit_membership(true);
+    let uri = group_uri(&away, &group);
+    h.social.join_group(&h.account(), &uri).await.unwrap();
+    h.social.sync(&h.account()).await.unwrap();
+    assert_eq!(member_reads(&away, &group), [], "closed to her");
+
+    let request = away.join_requests(&group)[0].id.clone();
+    dan.approve_join_request(&group, &request).await.unwrap();
+    // Newer members put her off the first page.
+    crowd(&away, &group, 120..180);
+    h.social.sync(&h.account()).await.unwrap();
+    assert_eq!(found(&h, &uri), Some(GroupFound::Member));
 }

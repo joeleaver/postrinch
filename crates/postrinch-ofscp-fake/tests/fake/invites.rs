@@ -362,3 +362,38 @@ async fn invites_and_requests_list_newest_first_across_pages() {
     let path = format!("/api/groups/{}/requests", group.as_str());
     assert_eq!(walk(&p, &alice, &path, 2).await.concat(), newest_first);
 }
+
+#[tokio::test]
+async fn a_request_answered_between_pages_skips_and_repeats_none() {
+    let p = FakeProvider::start().await.unwrap();
+    let (alice, _, group, _) = team(&p);
+    p.configure_group(&group, |g| {
+        g.tier = ofscp_core::wire::Tier::Public;
+        g.join_policy = JoinPolicy::Request;
+    });
+    let join = format!("/api/groups/{}/join", group.as_str());
+    for handle in ["carol", "dan", "erin", "frank", "grace"] {
+        user(&p, handle).send(&p, Method::POST, &join, None).await;
+    }
+    let mut asked = p.join_requests(&group);
+    asked.sort_by(|a, b| (b.requested_at, &b.id).cmp(&(a.requested_at, &a.id)));
+    let path = format!("/api/groups/{}/requests?limit=2", group.as_str());
+    let first = alice.send(&p, Method::GET, &path, None).await;
+    let next = first.json["page"]["nextCursor"].as_str().unwrap();
+    // Both on the page are answered, the one the cursor names included.
+    for request in &asked[..2] {
+        let deny = format!(
+            "/api/groups/{}/requests/{}/deny",
+            group.as_str(),
+            request.id.as_str()
+        );
+        let r = alice.send(&p, Method::POST, &deny, None).await;
+        assert_eq!(r.status, StatusCode::NO_CONTENT);
+    }
+    let second = alice
+        .send(&p, Method::GET, &format!("{path}&cursor={next}"), None)
+        .await;
+    let ids: Vec<_> = second.json["items"].as_array().unwrap().iter().collect();
+    let ids: Vec<&str> = ids.iter().map(|i| i["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, [asked[2].id.as_str(), asked[3].id.as_str()]);
+}

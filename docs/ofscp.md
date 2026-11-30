@@ -388,13 +388,18 @@ when an account is deleted.
   single-use invite answers 409 even to a member). The provider says so by the group's
   `membership`, or, when it leaves that out (it need not send it, §5.5), by listing the person
   among the members. A group asked to join is kept as `Asked`; the sync asks its provider each
-  time and keeps it as joined once the person is let in. A 403 leaves it asked (a group closed
-  to outsiders keeps its pending requests, §5.7); only a 404 drops it. A group of a
-  channel followed without joining is kept as `Followed`, so All channels can name it and
-  offer Join. Neither has a session of its own. Making, listing and revoking invites and
-  answering requests ask the group's provider and keep nothing. The invite and request lists
-  are paged per §7.2, newest first (re-ofscp#43, settled 2026-11-27). A join's optional
-  `message` goes once ofscp-core has its `JoinCreate` type.
+  time and keeps it as joined once the person is let in. Where `membership` is left out, a
+  request to a public group elsewhere reads one page of the members a sync, going on from there
+  the next time, so being let in is found within a few syncs and a long list is never walked
+  whole; one at home reads none, as home lists every group it has the person in. A join
+  answered 403 is `InviteOnly` only when the group can be read and takes members by invite;
+  otherwise it is `JoinRefused`, with the provider's words. A 403 on reading the group leaves it
+  asked (a group closed to outsiders keeps its pending requests, §5.7); only a 404 drops it. A
+  group of a channel followed without joining is kept as `Followed`, so All channels can name it
+  and offer Join. Neither has a session of its own. Making, listing and revoking invites and
+  answering requests ask the group's provider and keep nothing. The invite and request lists are
+  paged per §7.2, newest first (re-ofscp#43, settled 2026-11-27). A join's optional `message`
+  goes once ofscp-core has its `JoinCreate` type.
 
 ### Agents (MCP)
 

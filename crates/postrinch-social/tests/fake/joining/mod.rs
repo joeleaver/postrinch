@@ -307,6 +307,27 @@ async fn an_invite_only_group_refuses_asking() {
 }
 
 #[tokio::test]
+async fn a_refusal_that_is_not_the_invite_policy_does_not_say_it_is() {
+    let h = home().await;
+    h.add().await;
+    let (_, group, _) = bobs_group(&h, JoinPolicy::Open).await;
+    let uri = group_uri(&h.provider, &group);
+    h.provider.faults().refuse_joins(true);
+    let refused = |answer: &_| matches!(answer, Err(SocialError::JoinRefused { group, detail: Some(_) }) if *group == uri);
+    for policy in [JoinPolicy::Open, JoinPolicy::Request] {
+        h.provider
+            .configure_group(&group, |g| g.join_policy = policy.clone());
+        let answer = h.social.join_group(&h.account(), &uri).await;
+        assert!(refused(&answer), "{answer:?}");
+    }
+    // Refused, and not read either: nobody can tell why.
+    h.provider.configure_group(&group, |g| g.tier = Tier::Group);
+    let answer = h.social.join_group(&h.account(), &uri).await;
+    assert!(refused(&answer), "{answer:?}");
+    assert_eq!(found(&h, &uri), None);
+}
+
+#[tokio::test]
 async fn a_followed_channels_group_is_kept_to_join_and_forgotten_with_it() {
     use postrinch_ofscp::ofscp_core::ObjectRef;
     use postrinch_ofscp::ofscp_core::wire::FollowCreateRequest;

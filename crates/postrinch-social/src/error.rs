@@ -73,6 +73,15 @@ pub enum SocialError {
     /// The group takes members only by invite (§5.7 `403`).
     #[error("{group} takes members by invite only")]
     InviteOnly { group: String },
+    /// The group's provider will not let the person join, for a reason
+    /// other than its taking members by invite only, or one that cannot be
+    /// told from here because the group may not be read (§5.7 `403`).
+    #[error("{group} does not let you join{}", detail.as_ref().map(|d| format!(": {d}")).unwrap_or_default())]
+    JoinRefused {
+        group: String,
+        /// The provider's own words, if it gave any.
+        detail: Option<String>,
+    },
     /// Not the URI of a group (§2.2 `https://{provider}/api/groups/{id}`).
     #[error("{0:?} is not a group")]
     NotAGroup(String),

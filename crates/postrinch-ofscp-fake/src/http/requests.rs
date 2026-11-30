@@ -14,7 +14,7 @@ use ofscp_core::{Actor, LocalId};
 use super::groups::{admit, announce_member, id};
 use super::respond::{Caller, Reply, no_content, ok, page_query};
 use crate::inner::Inner;
-use crate::ops::paging;
+use crate::ops::paging::{self, Key};
 use crate::problem::{Outcome, Problem};
 use crate::state::State as Store;
 use crate::state::groups::GroupRec;
@@ -64,17 +64,16 @@ async fn list(
     let g = overseen(&state, &gid, &actor)?;
     // Pending only, oldest first by `requestedAt` and then id
     // (re-ofscp#43), so paging backward gives the newest first.
-    let mut list: Vec<JoinRequest> = g
+    let list = g
         .requests
         .iter()
         .filter(|r| r.state == JoinRequestState::Pending)
-        .cloned()
-        .collect();
-    list.sort_by(|a, b| (a.requested_at, &a.id).cmp(&(b.requested_at, &b.id)));
+        .cloned();
     ok(&paging::page(
-        &list,
+        list,
         &page_query(&params, 50),
         &format!("jrq-{}", gid.as_str()),
+        |r| Key::time(r.requested_at, r.id.as_str()),
     )?)
 }
 
