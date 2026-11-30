@@ -66,10 +66,14 @@
 //! ([`Social::approve_join_request`]). A sync writes again the pointer at
 //! home that a group joined elsewhere is missing, and keeps a group asked
 //! to join as the person's once they are let in.
+//!
+//! Scrolling back past what is kept of a place fetches the page older than
+//! it ([`Social::fetch_older`]; docs/ofscp.md, Decision 8).
 
 mod accounts;
 mod conversations;
 mod error;
+mod history;
 mod joining;
 mod keys;
 mod live;
@@ -91,6 +95,7 @@ use tokio::sync::OwnedMutexGuard;
 
 pub use accounts::{Added, Found, Removed, Revocation};
 pub use error::{SocialError, SocialResult};
+pub use history::OlderPage;
 pub use joining::{
     GroupInvite, InviteLink, JoinAnswer, Joined, MadeInvite, MakeInvite, PendingRequest,
 };
@@ -119,6 +124,8 @@ pub struct Social {
     live: Arc<live::Registry>,
     /// Uploads running now, fetches running now, and how media is cached.
     media: Arc<media::Media>,
+    /// Pages of older messages on their way.
+    history: Arc<history::History>,
 }
 
 impl Social {
@@ -142,6 +149,7 @@ impl Social {
             passes: locks::Locks::default(),
             live: Arc::new(live::Registry::new(LiveOptions::default())),
             media: Arc::default(),
+            history: Arc::default(),
         }
     }
 

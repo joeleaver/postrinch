@@ -168,6 +168,17 @@ pub struct PlaceCursors {
     pub sent_complete: bool,
 }
 
+impl PlaceCursors {
+    /// Forget how far back the place's history was read. Where live events
+    /// resume from stays.
+    pub(crate) fn forget_history(&mut self) {
+        self.older = None;
+        self.complete = false;
+        self.older_sent = None;
+        self.sent_complete = false;
+    }
+}
+
 /// A channel or a private conversation, as one account knows it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SocialPlace {

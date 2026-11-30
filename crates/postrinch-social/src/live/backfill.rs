@@ -7,8 +7,15 @@
 //! what was here is kept, and history older than that is left to
 //! scrolling. A place with nothing kept gets its newest page, as on the
 //! first sync. The place resumes from the newest message afterwards.
+//!
+//! Nothing is kept until the walk has got there, and then the oldest page
+//! first. Kept as it went, what a walk that failed part-way had kept would
+//! be taken by the next try for what was here before, and the rest of the
+//! gap never read. Scrolling back ([`crate::history`]) starts below what
+//! was here, so a gap is never part of it.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use postrinch_ofscp::http::{Client, Direction, PageRequest};
 use postrinch_ofscp::ofscp_core::Authority;
@@ -34,9 +41,9 @@ pub(crate) async fn backfill(cx: &Context, scope: &Scope) -> SocialResult<usize>
                 return Ok(None);
             };
             let ids: HashSet<String> = store
-                .social_place_messages(&account, &place)?
+                .social_place_message_ids(&account, &place)?
                 .into_iter()
-                .map(|m| m.id)
+                .map(|(_, id)| id)
                 .collect();
             Ok(Some((kept, ids)))
         })
@@ -58,10 +65,11 @@ pub(crate) async fn backfill(cx: &Context, scope: &Scope) -> SocialResult<usize>
     let mut request = PageRequest::newest();
     let (mut live, mut first_older, mut reached_start) = (None, None, false);
     let mut first = true;
-    let mut new = 0;
+    let mut pages = Vec::new();
     loop {
+        // Out of reach, wherever the walk got to: the gap stays open.
         let Some(page) = fetch(cx, &client, scope, &request).await? else {
-            break;
+            return Ok(0);
         };
         let next = page.page.next_cursor.clone();
         if first {
@@ -85,16 +93,20 @@ pub(crate) async fn backfill(cx: &Context, scope: &Scope) -> SocialResult<usize>
         // side's messages under their URL there, and this provider's
         // pages are never matched against them.
         let known = kept_page.iter().any(|k| had.contains(&k.message.id));
-        new += keep_page(cx, &had, kept_page).await?;
+        pages.push(kept_page);
         first = false;
         let Some(next) = next else {
-            reached_start = !known;
+            reached_start = true;
             break;
         };
         if known || had.is_empty() {
             break;
         }
         request = PageRequest::after(next, Direction::Backward);
+    }
+    let mut new = 0;
+    for page in pages.into_iter().rev() {
+        new += keep_page(cx, &had, page).await?;
     }
     let (account, place, first_seen) = (cx.actor(), scope.place().to_owned(), had.is_empty());
     let sent = matches!(scope, Scope::Sent { .. });
@@ -162,7 +174,7 @@ fn reader_host(cx: &Context, scope: &Scope) -> Authority {
 /// The provider holding the message kept as `id` in a place kept against
 /// `host`: the one its URL names for a message of a conversation held at
 /// the other person's provider, else `host`.
-fn held_at(host: &Authority, id: &str) -> Authority {
+pub(crate) fn held_at(host: &Authority, id: &str) -> Authority {
     parse_dm_message_url(id).map_or_else(|| host.clone(), |(holder, _)| holder)
 }
 
@@ -181,13 +193,14 @@ async fn keep_page(cx: &Context, had: &HashSet<String>, page: Vec<Kept>) -> Soci
         })
         .collect();
     let (account, place) = (cx.actor(), page.first().map(|k| k.message.place.clone()));
+    let history = Arc::clone(&cx.social.history);
     let sent = cx
         .social
         .blocking(move |store| {
+            let mut events = history.watched();
             let (mut newest, mut sent) = (None, Vec::new());
             for k in &page {
-                // Reactions come with the page (§7.2), so they are fresh.
-                let put = store.put_social_message(&k.message, &k.search_text)?;
+                let put = apply::put_paged(store, k, &mut events)?;
                 sent.extend(apply::sent(&k.message, &put));
                 newest = newest.max(Some(k.message.created));
             }
@@ -209,15 +222,15 @@ async fn keep_page(cx: &Context, had: &HashSet<String>, page: Vec<Kept>) -> Soci
 
 /// Which messages are unread, walking a place from its newest message
 /// back: those after the read marker, unless the person wrote them.
-struct Walk {
-    marker: Option<String>,
+pub(crate) struct Walk {
+    pub(crate) marker: Option<String>,
     /// Whether the marker's message was passed: everything older is read.
-    passed_marker: bool,
+    pub(crate) passed_marker: bool,
 }
 
 impl Walk {
     /// Whether each of a page's messages (oldest first) is unread.
-    fn unread(&mut self, held: &[Held], me: &str) -> Vec<bool> {
+    pub(crate) fn unread(&mut self, held: &[Held], me: &str) -> Vec<bool> {
         let mut unread = vec![false; held.len()];
         for (i, h) in held.iter().enumerate().rev() {
             if self.marker.as_deref() == Some(h.message.id.as_str()) {

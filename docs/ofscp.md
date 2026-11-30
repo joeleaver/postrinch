@@ -233,7 +233,7 @@ provider**, not by provider or group.
 | `ofscp-core` (re-ofscp repo) | The protocol with no I/O, shared with the re-ofscp server: identifiers and dmId, the canonical string and Ed25519 signing (client side too), the WS-auth string, serde wire types, and the WebSocket frames. A pinned git dependency; see *Shared with re-ofscp*. | dependency |
 | `postrinch-ofscp` | The transport on top of `ofscp-core`, with no store and no Postrinch types. `http/`: a signed reqwest client per provider (discovery, sign-in and device keys, endpoints, media upload with progress, problem-details errors, 503 retry, clock offset); `ws/`: the socket (challenge auth, ping, close codes, subscribe/resume, correlation). | new |
 | `postrinch-ofscp-fake` | A fake provider on loopback for tests, like `postrinch-mailtest`: several providers at once, signatures checked as the spec says, switchable faults. | new, tests only |
-| `postrinch-social` | The sync engine: accounts and sign-in, a session per (account, provider), first sync, live events, resume and backfill, the outbox, media upload and fetch, private-message merging, mention scanning. | new |
+| `postrinch-social` | The sync engine: accounts and sign-in, a session per (account, provider), first sync, live events, resume and backfill, scrolling back, the outbox, media upload and fetch, private-message merging, mention scanning. | new |
 | `postrinch-store` | New types (below), a format bump, and the reads and writes. | changed |
 | `postrinch-render` | `social.rs`: plain text linkified; Markdown through `pulldown-cmark`; HTML through `rinch_html::clean` and the picture policy, as mail is; mentions marked. | changed |
 | `postrinch-commands` | `social/`: views, places, pages, threads, search, drafts, posting and changes (into the outbox), read markers, follows, the profile. | changed |
@@ -290,7 +290,10 @@ when an account is deleted.
 - Messages stay small (mail's rule, and the same guard test). Media bytes live in the blob
   store.
 - **History:** a place keeps the newest page when first seen, everything live after that, and
-  older pages when you scroll (decided).
+  older pages when you scroll (decided; see *Scrolling back*). Its cursors say where the next
+  older page starts (`older`), or that the beginning is here (`complete`), for each provider
+  that holds messages of it. Both go with the place when it is left, and with the last of its
+  messages when they are forgotten.
 - Presence and typing indicators are kept in memory only.
 - The pending outbox is laid over every read, so a message being sent shows up, and sync never
   undoes a pending change.
@@ -306,13 +309,46 @@ when an account is deleted.
   answer means a REST backfill. The home session also reads private conversations,
   notifications, read markers and follows again.
   - A place with no cursor is backfilled too. A backfill walks pages newest first until it
-    reaches a message already kept, so nothing missed is left out.
+    reaches a message already kept, so nothing missed is left out. It keeps them once it
+    got there, the oldest page first: kept as it went, one that failed part-way would leave
+    a gap the next try takes for what was already here.
   - Pages are read again only for places with no cursor. The rest resume from it.
   - A 4003 from a provider other than home is checked with home, the only judge of the key.
     While home still accepts the key, the session retries.
 - **Duplicates:** delivery is at least once (§7.1). An event that changes nothing that is kept
   is neither written nor reported. A reaction event refetches the message's reactions in
   full, so a repeated one changes nothing.
+- **Scrolling back** (`history/`): `Social::fetch_older(actor, place)` fetches the page older
+  than what is kept of a channel or a private conversation and keeps it, and says how many
+  messages were new, how many of them aren't replies, when the newest was made, and whether
+  more may exist. `LiveEvent::Older` tells the same to every window. `has_older` says from the
+  store whether to ask at all, and `older_below` the time below which a place's messages may
+  be missing, which a list of several places asks for first.
+  - **What older means:** below the cursor kept with the place. The page's messages and the next
+    cursor are written in one step, and nothing is written if the place is gone or its cursor
+    is no longer the one asked with. The cursor events resume from isn't touched, so a gap a
+    backfill has yet to fill is never taken for older messages.
+  - **No news:** messages scrolled back to are read, move no last activity, and are told only
+    by `LiveEvent::Older`. Old mentions are marked but not counted. (A place nothing is kept
+    of gets its newest page, unread after its read marker if it has one.)
+  - **One ask for a place at a time.** One made meanwhile gives the same answer; if the one it
+    waits for fails or is given up, it goes itself. A failed page leaves the store as it was,
+    and `SocialError::worth_retrying` says whether to offer it again. Going offline doesn't
+    stop an ask; signing out or leaving the place means its page isn't kept.
+  - **Events for messages not here** are dropped, as the page will have the change. While a
+    page is on its way they are noted, and applied once it's kept. A page (older, newest or
+    a backfill's) never undoes a newer edit, a delete or the reactions kept.
+  - **The end is remembered.** A page without a next cursor, or whose next cursor was asked
+    with already, is the last.
+  - **A lost cursor** (none kept, or one the provider answers `400` to) is found again by
+    walking back from the newest page to below the oldest message kept. What is in a gap
+    on the way isn't kept.
+  - **Replies** are in their place's timeline after what they answer (§7.2), so a thread is
+    whole once what it answers is here, and has no paging of its own.
+  - **A private conversation across providers** has two histories (§7.4). Each ask goes to the one
+    that goes back the least far.
+  - **Reactions** of messages scrolled back to aren't fetched, as pages carry messages alone
+    (§7.2) and each message's are a request of their own. The same is true of newest pages.
 - **Presence** is kept in memory only. It covers the people the account has private
   conversations with and anyone the window asks for. It is watched on the providers the
   account has sessions with, and forgotten when a session ends.
