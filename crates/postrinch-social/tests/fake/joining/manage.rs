@@ -5,7 +5,7 @@ use postrinch_ofscp::ofscp_core::wire::{JoinCreate, JoinPolicy, Tier};
 use postrinch_social::{InviteLink, MakeInvite, SocialError};
 
 use super::signed_in;
-use crate::common::{channel_uri, group_uri, home};
+use crate::common::{channel_uri, group_uri, home, requests_to};
 
 #[tokio::test]
 async fn a_manager_makes_lists_and_revokes_invites() {
@@ -69,6 +69,59 @@ async fn a_manager_makes_lists_and_revokes_invites() {
     assert!(
         carol.redeem_invite(&token).await.is_err(),
         "the link is dead"
+    );
+}
+
+/// A provider may refuse a create that is not an object, or that holds a
+/// `null` (re-ofscp#51).
+#[tokio::test]
+async fn an_invite_asked_for_sends_only_what_was_set() {
+    let h = home().await;
+    let (_, group, channel) = h.bob_with_group();
+    h.provider.add_member(&group, &h.ada, "admin");
+    h.add().await;
+    let uri = group_uri(&h.provider, &group);
+    let nothing = MakeInvite::default;
+    let asked = [
+        nothing(),
+        MakeInvite {
+            channel: Some(channel_uri(&h.provider, &group, &channel)),
+            ..nothing()
+        },
+        MakeInvite {
+            role: Some("member".to_owned()),
+            ..nothing()
+        },
+        MakeInvite {
+            max_uses: Some(10),
+            ..nothing()
+        },
+        MakeInvite {
+            // 2100-01-01T00:00:00Z
+            expires_at: Some(4_102_444_800_000),
+            ..nothing()
+        },
+    ];
+    for invite in asked {
+        h.social
+            .make_invite(&h.account(), &uri, invite)
+            .await
+            .expect("made");
+    }
+
+    let sent: Vec<String> = requests_to(&h.provider, &format!("/api/groups/{group}/invites"))
+        .iter()
+        .map(|r| String::from_utf8(r.body.to_vec()).expect("UTF-8"))
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            "{}".to_owned(),
+            format!(r#"{{"channelId":"{channel}"}}"#),
+            r#"{"role":"member"}"#.to_owned(),
+            r#"{"maxUses":10}"#.to_owned(),
+            r#"{"expiresAt":"2100-01-01T00:00:00Z"}"#.to_owned(),
+        ]
     );
 }
 
