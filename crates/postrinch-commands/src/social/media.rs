@@ -37,6 +37,13 @@ impl Commands {
         self.check_upload(actor, media)
     }
 
+    /// Keep a picture made here (a pasted one, or a profile picture
+    /// cropped) until it is uploaded: the media a draft or a profile
+    /// change names.
+    pub fn keep_social_picture(&self, bytes: &[u8], name: &str) -> CommandResult<DraftMedia> {
+        self.keep_social_bytes(name, Some(mime_for(name)), bytes)
+    }
+
     /// An error unless `media` can be uploaded from `actor`'s account: a
     /// file still on this computer, a kept blob still kept, or an
     /// attachment already uploaded; no larger than the home provider takes.

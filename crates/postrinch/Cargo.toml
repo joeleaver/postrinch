@@ -12,8 +12,10 @@ postrinch-commands = { workspace = true }
 postrinch-discover = { workspace = true }
 postrinch-log = { workspace = true }
 postrinch-model = { workspace = true }
+postrinch-ofscp = { workspace = true }
 postrinch-render = { workspace = true }
 postrinch-rules = { workspace = true }
+postrinch-social = { workspace = true }
 postrinch-store = { workspace = true }
 postrinch-sync = { workspace = true }
 postrinch-sync-core = { workspace = true }
@@ -22,6 +24,8 @@ postrinch-update = { workspace = true }
 base64 = "0.22"
 dark-light = "3"
 dirs = "7"
+# Profile pictures: read, cropped to a square and made a PNG to upload.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 jiff = "0.2"
 open = "5"
 png = "0.18"
@@ -46,5 +50,7 @@ winresource = "0.1"
 debug = ["rinch/debug"]
 
 [dev-dependencies]
+# Paused time, for the engine events' coalescing (social_engine).
+tokio = { version = "1", features = ["rt-multi-thread", "time", "test-util"] }
 postrinch-mailtest = { path = "../postrinch-mailtest" }
 tempfile = { workspace = true }

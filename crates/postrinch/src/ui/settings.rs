@@ -18,6 +18,7 @@ use crate::ui::labels::labels_page;
 use crate::ui::reading_settings::reading;
 use crate::ui::rule_editor::rule_editor;
 use crate::ui::rules_page::rules_page;
+use crate::ui::social_account::{confirm_social_removal, social_account_detail, social_rows};
 
 #[component]
 pub fn settings(state: State) -> NodeHandle {
@@ -45,6 +46,7 @@ pub fn settings(state: State) -> NodeHandle {
                 SettingsSection::About => {about(__scope, state)},
             }
             {confirm_removal(__scope, state)}
+            {confirm_social_removal(__scope, state)}
             {agent_dialogs(__scope, state)}
             {rule_editor(__scope, state)}
         }
@@ -65,7 +67,8 @@ fn accounts(state: State) -> NodeHandle {
                         {account_row(__scope, state, info.clone(), i)}
                     }
                 }
-                if state.accounts.get().is_empty() {
+                {social_rows(__scope, state)}
+                if state.accounts.get().is_empty() && state.social.accounts.list.get().is_empty() {
                     p { class: "settings-hint", "No accounts yet. Add one to start." }
                 }
             }
@@ -75,6 +78,11 @@ fn accounts(state: State) -> NodeHandle {
                         key: notice.text.clone(),
                         class: if notice.trouble { "notice trouble" } else { "notice" },
                         {notice.text.clone()}
+                    }
+                }
+                for row in state.social.accounts.shown_row() {
+                    div { key: format!("{row:?}"),
+                        {social_account_detail(__scope, state, row.clone())}
                     }
                 }
                 for info in shown(state) {
@@ -150,8 +158,12 @@ pub(crate) fn imap_page(state: State) -> Option<EmailAddress> {
         .map(|info| info.account.address)
 }
 
-/// The account the detail pane shows: the chosen one, or the first.
+/// The mail account the detail pane shows: the chosen one, or the first;
+/// none while a social account's page is shown.
 fn shown(state: State) -> Option<AccountInfo> {
+    if state.social.accounts.shown_row().is_some() {
+        return None;
+    }
     let accounts = state.accounts.get();
     let chosen = state.account_shown.get();
     accounts
@@ -193,7 +205,10 @@ fn account_row(state: State, info: AccountInfo, index: usize) -> NodeHandle {
                 let here = shown(state).is_some_and(|s| s.account.address == chosen);
                 if here { "account-row chosen" } else { "account-row" }
             }},
-            onclick: move || state.account_shown.set(Some(address.clone())),
+            onclick: move || {
+                state.social.accounts.shown.set(None);
+                state.account_shown.set(Some(address.clone()));
+            },
             span { class: "dot", style: {dot.clone()} }
             div { class: "account-row-text",
                 span { class: "account-address", {info.account.address.to_string()} }

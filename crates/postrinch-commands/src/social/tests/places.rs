@@ -246,11 +246,18 @@ fn a_profile_change_shows_at_once() {
             .contains("must be a picture")
     );
 
-    let picture = DraftMedia::Kept {
-        blob: world.store.put_social_kept_bytes(b"\x89PNG").unwrap(),
-        name: "me.png".into(),
-        mime: None,
+    let picture = world
+        .commands
+        .keep_social_picture(b"\x89PNG", "me.png")
+        .unwrap();
+    let DraftMedia::Kept { blob, mime, .. } = &picture else {
+        panic!("kept: {picture:?}");
     };
+    assert_eq!(mime.as_deref(), Some("image/png"));
+    assert_eq!(
+        world.store.social_kept_bytes(blob).unwrap().as_deref(),
+        Some(&b"\x89PNG"[..])
+    );
     let change = ProfileChange {
         display_name: Some(" Ada L. ".into()),
         bio: Some("Counting".into()),
@@ -327,4 +334,43 @@ fn a_marker_at_a_message_not_kept_here_stays_and_the_provider_decides() {
     assert_eq!(place.read_marker.as_deref(), Some("unfetched"));
     // Not known to be behind: the provider moves it forward only (§7.7).
     assert_eq!(reads(&world), ["a"]);
+}
+
+#[test]
+fn a_refused_profile_change_is_said_but_not_shown_until_it_is_given_up() {
+    let world = world();
+    let (commands, store) = (&world.commands, &world.store);
+    let named = |name: &str| ProfileChange {
+        display_name: Some(name.into()),
+        ..ProfileChange::default()
+    };
+    let before = commands.social_account(ADA).unwrap();
+    let refuse = |name: &str| {
+        commands.change_social_profile(ADA, &named(name)).unwrap();
+        let entry = store.social_outbox(ADA).unwrap().pop().unwrap();
+        store
+            .social_change_refused(ADA, &entry.client_id, "that name is taken")
+            .unwrap();
+        commands.social_account(ADA).unwrap()
+    };
+    let after = refuse("Root");
+    assert_eq!(after.display_name, before.display_name);
+    assert!(after.pending.is_some());
+
+    let saved = commands
+        .change_social_profile(ADA, &named("Ada L."))
+        .unwrap();
+    assert_eq!(saved.display_name.as_deref(), Some("Ada L."));
+
+    // Given up, what is queued after it stays.
+    let refused = after.pending.expect("the refused change");
+    assert!(refused.refused);
+    assert!(
+        commands
+            .give_up_social_change(ADA, &refused.client_id)
+            .unwrap()
+    );
+    let queued = store.social_outbox(ADA).unwrap();
+    assert_eq!(queued.len(), 1);
+    assert!(!queued[0].refused);
 }

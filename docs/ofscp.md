@@ -311,7 +311,7 @@ when an account is deleted.
   - Sends in order, per place. A change that fails for now (the provider can't be reached,
     a `5xx`, a `429`, a `401` from a provider other than home) is tried again with backoff,
     no sooner than a `Retry-After`. The changes after it in its place wait; other places
-    go on.
+    go on. Profile changes keep their order the same way, among themselves.
   - A change refused for good (another `4xx`) is kept with the reason, for the person to
     give up. It isn't tried again and holds nothing back.
   - Survives dropped sockets and restarts: the queue is in the store. A change is marked
@@ -352,7 +352,7 @@ when an account is deleted.
   `@handle` at their home and served for `MediaOptions::avatar_ttl` (24 h) before the
   profile is read again; the picture is fetched again only when the profile names
   another. `postrinch-cli ofscp send` and `ofscp avatar` drive both from the command line.
-  - Notices settings and the profile are queued but not sent yet (rows 14 and 22).
+  - The profile is sent home, its new picture uploaded first (row 14). Notices settings are queued but not sent yet (row 22).
 - **Private messages:** sending goes to the recipient's provider, then the pointer is written
   at home (best effort). A reply whose parent is held by the other side names that provider
   in `reference.provider`, as parents are keyed by (provider, id); one held by the
@@ -429,6 +429,9 @@ CI. Rows marked *spec* depend on the spec changes above, all merged on 2026-11-2
 - **In parallel from the start:** 1, 2, 3, 6 and 7, plus any further spec questions with the oracle.
 - **After 15:** 22 and 24 (once 9 and 10 are in); 18 once 17 is in. 23 comes after the
   composer, editor and private messages (16, 19, 20).
+- **In no row yet:** the profile mockup's presence select and "Privacy…" button. Row 14 sends
+  the name, the about line and the picture; those two first need the engine to set presence
+  and to read and write the privacy settings.
 - **Packaging:** `rinch-video` needs libmpv in every release (Linux, Windows, macOS). This is
   checked with the release work before PR 17.
 - **Rinch issues** (rinch is a git dependency, never edited here): a video node in
@@ -450,7 +453,10 @@ CI. Rows marked *spec* depend on the spec changes above, all merged on 2026-11-2
 - **Store and commands:** like the mail tests, including the guard that keeps messages small,
   cascades, and drafts surviving a restart.
 - **Window:** social accounts in the demo seed, and rinch visual tests for the rail, streams,
-  the editor and media.
+  the editor and media. To try the window by hand, `cargo run -p postrinch-ofscp-fake
+  --example serve -- <dir>` runs a fake provider with Ada and a group, writes its certificate
+  to `<dir>/root.pem` and prints Ada's actor; a window started with `SSL_CERT_FILE` naming the
+  system's roots plus that certificate adds Ada as any account is added.
 - **Interop:** `#[ignore]`d tests run by a CI job, like the GreenMail job, against Forumall (two
   instances, for federation), and against re-ofscp once it serves the protocol.
 

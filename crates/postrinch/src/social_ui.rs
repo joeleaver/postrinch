@@ -48,6 +48,8 @@ pub struct SocialUi {
     pub noticed: Signal<usize>,
     /// The open view's stream and thread (social_stream.rs).
     pub stream: crate::social_stream::StreamUi,
+    /// The social accounts in Settings: adding them, their profiles.
+    pub accounts: crate::social_accounts::SocialAccountsUi,
 }
 
 /// What the panel offers to put in a view.
@@ -71,6 +73,7 @@ impl SocialUi {
             changed: Signal::new(0),
             noticed: Signal::new(0),
             stream: crate::social_stream::StreamUi::new(),
+            accounts: crate::social_accounts::SocialAccountsUi::new(),
         }
     }
 

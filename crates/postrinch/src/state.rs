@@ -347,13 +347,7 @@ impl State {
         self.load_social_stream(ask.clone());
         self.watch_calendar_panel();
         self.watch_notices(ask.clone());
-        let accounts = ask.clone();
-        Effect::new(move || {
-            self.revision.get();
-            if self.view.get() == View::Settings {
-                accounts(Request::Accounts);
-            }
-        });
+        self.load_accounts(ask.clone());
         Effect::new(move || {
             // Again when an agent changes them.
             self.revision.get();
