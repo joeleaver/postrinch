@@ -114,7 +114,8 @@ impl Commands {
     }
 
     /// An account as shown: its profile with the pending changes laid
-    /// over it, in the order they were made.
+    /// over it, in the order they were made. One the provider refused is
+    /// said but not laid over: the profile is what the provider has.
     fn social_account_info(&self, account: &SocialAccount) -> CommandResult<SocialAccountInfo> {
         let profile = account.profile.as_ref().unwrap_or(&Value::Null);
         let mut info = SocialAccountInfo {
@@ -131,6 +132,10 @@ impl Commands {
             let SocialChange::Profile(change) = &entry.change else {
                 continue;
             };
+            info.pending = Some(SocialPending::of(&entry, None));
+            if entry.refused {
+                continue;
+            }
             if let Some(name) = &change.display_name {
                 info.display_name = Some(name.clone());
             }
@@ -146,7 +151,6 @@ impl Commands {
                 Some(AvatarChange::Remove) => info.avatar = SocialAvatar::None,
                 None => {}
             }
-            info.pending = Some(SocialPending::of(&entry, None));
         }
         Ok(info)
     }

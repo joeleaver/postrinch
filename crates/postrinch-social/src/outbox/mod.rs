@@ -7,7 +7,8 @@
 //!
 //! - **In order, per place.** A change that fails for now (the provider
 //!   cannot be reached, or fails) is tried again later, and the changes
-//!   after it in its place wait for it; other places go on.
+//!   after it in its place wait for it; other places go on. Profile changes
+//!   keep their order the same way, among themselves.
 //! - **Files first.** A post or edit's files are uploaded before it
 //!   ([`upload`]), each kept with the queued change as it goes up, so a
 //!   retry uploads only what is not up yet (or what went up too long
@@ -34,13 +35,15 @@
 //! told there is more ([`Social::outbox_changed`]), when a session catches
 //! up after connecting, and again with backoff while a change fails.
 //!
-//! Notices settings and the profile are queued by the commands but sent
-//! by the engines of those features (the plan's rows 14 and 22): a pass
-//! leaves them queued and untried.
+//! The profile, a change of no place, goes home, its picture uploaded
+//! first ([`profile`]). Notices settings are queued by the commands but
+//! sent by the engine of that feature (the plan's row 22): a pass leaves
+//! them queued and untried.
 
 mod content;
 mod marks;
 mod outcome;
+mod profile;
 pub(crate) mod run;
 mod send;
 mod target;
@@ -81,6 +84,17 @@ pub struct Sent {
     pub retry_after: Option<Duration>,
 }
 
+/// What `entry`'s order is kept in: its place, or the profile, so an
+/// older change tried again never lands over a newer one. `None` for a
+/// change nothing need wait for.
+fn lane(entry: &SocialOutboxEntry) -> Option<String> {
+    match entry.change {
+        // Not a place's id.
+        SocialChange::Profile(_) => Some("profile:".into()),
+        _ => entry.place.clone(),
+    }
+}
+
 impl Social {
     /// Send `actor`'s queued changes, as far as they go now (see the
     /// module's docs). Passes over one account run one at a time.
@@ -116,16 +130,17 @@ impl Social {
         let mut sent = Sent::default();
         let mut held_back: HashSet<String> = HashSet::new();
         for entry in entries {
-            if entry.refused || entry.place.as_ref().is_some_and(|p| held_back.contains(p)) {
+            let lane = lane(&entry);
+            if entry.refused || lane.as_ref().is_some_and(|l| held_back.contains(l)) {
                 continue;
             }
             let Some(outcome) = self.send_entry(&sender, &entry).await? else {
                 continue;
             };
             if outcome.holds_back()
-                && let Some(place) = &entry.place
+                && let Some(lane) = lane
             {
-                held_back.insert(place.clone());
+                held_back.insert(lane);
             }
             self.record(&account.actor, &entry, outcome, &mut sent)
                 .await?;
@@ -162,6 +177,9 @@ impl Social {
         if unsent_here(&entry.change) {
             return Ok(Some(Outcome::NotSentHere));
         }
+        if let SocialChange::Profile(_) = entry.change {
+            return self.send_profile(sender, entry).await;
+        }
         let (place, target) = match self.place_of(sender, entry).await? {
             Ok(found) => found,
             Err(outcome) => return Ok(Some(outcome)),
@@ -169,7 +187,7 @@ impl Social {
         // Uploaded before the account is held: an upload can take long,
         // and signing out or in again need not wait for it.
         let change = match self
-            .upload_files(sender, entry.clone(), &place, &target)
+            .upload_files(sender, entry.clone(), Some(&place), Some(&target))
             .await?
         {
             Uploaded::Ready(change) => *change,
@@ -209,9 +227,10 @@ impl Social {
             }
             SocialChange::Read { message } => sender.read(&going, message).await,
             SocialChange::Follow { on, .. } => sender.follow(&going, *on).await,
-            SocialChange::ChannelNotices { .. }
-            | SocialChange::GroupNotices { .. }
-            | SocialChange::Profile(_) => Ok(Outcome::NotSentHere),
+            // Sent above, by `send_profile`, or not sent here at all.
+            SocialChange::Profile(_)
+            | SocialChange::ChannelNotices { .. }
+            | SocialChange::GroupNotices { .. } => Ok(Outcome::NotSentHere),
         };
         settled(sent).map(Some)
     }
@@ -371,12 +390,10 @@ enum Recorded {
 }
 
 /// Whether `change` is one of the features another engine sends (notices
-/// settings, the profile): it is left queued for it.
+/// settings): it is left queued for it.
 fn unsent_here(change: &SocialChange) -> bool {
     matches!(
         change,
-        SocialChange::ChannelNotices { .. }
-            | SocialChange::GroupNotices { .. }
-            | SocialChange::Profile(_)
+        SocialChange::ChannelNotices { .. } | SocialChange::GroupNotices { .. }
     )
 }

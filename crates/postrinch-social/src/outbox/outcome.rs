@@ -33,7 +33,7 @@ pub(crate) enum Outcome {
         error: String,
         retry_after: Option<Duration>,
     },
-    /// Not a change this engine sends yet (notices settings, the profile):
+    /// Not a change this engine sends yet (notices settings):
     /// it stays queued and untried, holding back nothing.
     NotSentHere,
 }

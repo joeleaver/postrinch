@@ -252,6 +252,16 @@ impl<'a> Run<'a> {
             .collect();
         let profile = serde_json::to_value(&me.profile).ok();
         let settings = serde_json::to_value(&notices).ok();
+        // A picture changed on another device is not served from the cache.
+        let avatar = |profile: &Option<serde_json::Value>| {
+            profile
+                .as_ref()
+                .and_then(|p| p.get("avatar")?.as_str().map(str::to_owned))
+        };
+        if avatar(&profile) != avatar(&account.profile) {
+            let me = crate::parse_actor(&account.actor)?;
+            self.social.forget_avatar(&account.actor, &me).await?;
+        }
         let name = account.actor.clone();
         self.social
             .blocking(move |store| {

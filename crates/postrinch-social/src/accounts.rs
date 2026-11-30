@@ -69,16 +69,34 @@ impl Social {
     ///
     /// While [`Social::keep_connected`] is on, the new account goes live.
     pub async fn add(&self, found: &Found, password: &str) -> SocialResult<Added> {
-        let added = self.add_held(found, password).await?;
+        self.add_reporting(found, password, || {}).await
+    }
+
+    /// [`Social::add`], calling `signed_in` once the password was taken
+    /// and this computer's key registered, before the first sync: the
+    /// window shows the steps as they pass.
+    pub async fn add_reporting(
+        &self,
+        found: &Found,
+        password: &str,
+        signed_in: impl FnOnce() + Send,
+    ) -> SocialResult<Added> {
+        let added = self.add_held(found, password, signed_in).await?;
         self.live_if_kept(&added.account.actor).await;
         Ok(added)
     }
 
-    async fn add_held(&self, found: &Found, password: &str) -> SocialResult<Added> {
+    async fn add_held(
+        &self,
+        found: &Found,
+        password: &str,
+        signed_in: impl FnOnce() + Send,
+    ) -> SocialResult<Added> {
         let actor = &found.actor;
         let _held = self.hold(actor).await;
         self.refuse_if_added(actor).await?;
         let identity = Arc::new(self.sign_in(actor, password).await?);
+        signed_in();
         match self.keep_and_sync(&identity).await {
             Ok(added) => Ok(added),
             Err(e) => {
@@ -110,6 +128,18 @@ impl Social {
             .await?;
         let account = self.account(identity.actor()).await?;
         Ok(Added { account, synced })
+    }
+
+    /// How far `actor`'s home provider's clock is from this computer's, in
+    /// seconds, as its last answer's `Date` header said; 0 before it has
+    /// answered, or for what is not an actor. The window says it when a
+    /// provider refuses Postrinch's clock ([`SocialError::ClockSkewed`]).
+    pub fn clock_offset_secs(&self, actor: &str) -> i64 {
+        parse_actor(actor).map_or(0, |actor| {
+            self.transport
+                .clock(&Endpoint::home_of(&actor))
+                .offset_secs()
+        })
     }
 
     /// Sign `actor` in again with `password`: a new device key, kept in
@@ -242,7 +272,9 @@ impl Social {
         }
     }
 
-    /// Log in and register a new key (§4.1.2, §4.3).
+    /// Log in and register a new key (§4.1.2, §4.3). Neither is signed
+    /// (the key is registered with the token the login gave), so a refusal
+    /// is the password's, whatever the provider's clock says.
     async fn sign_in(&self, actor: &Actor, password: &str) -> SocialResult<Identity> {
         let provider = self.transport.provider(Endpoint::home_of(actor));
         match provider

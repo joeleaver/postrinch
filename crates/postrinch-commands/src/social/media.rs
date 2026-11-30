@@ -9,6 +9,18 @@ use super::str_at;
 use crate::{CommandError, CommandResult, Commands, mime_for};
 
 impl Commands {
+    /// Keep a picture made here (a pasted one, or a profile picture
+    /// cropped) until it is uploaded: the media a draft or a profile
+    /// change names.
+    pub fn keep_social_picture(&self, bytes: &[u8], name: &str) -> CommandResult<DraftMedia> {
+        let blob = self.store.put_social_kept_bytes(bytes)?;
+        Ok(DraftMedia::Kept {
+            blob,
+            name: name.to_owned(),
+            mime: Some(mime_for(name).to_owned()),
+        })
+    }
+
     /// An error unless `media` can be uploaded from `actor`'s account: a
     /// file still on this computer, a kept blob still kept, or an
     /// attachment already uploaded; no larger than the home provider takes.

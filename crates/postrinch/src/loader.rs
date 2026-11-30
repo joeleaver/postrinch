@@ -235,10 +235,16 @@ fn answer(commands: &Commands, state: State, request: Request) {
                 Err(e) => failed(e.to_string()),
             }
         }
-        Request::Accounts => match commands.accounts() {
-            Ok(accounts) => state.accounts.send(accounts),
-            Err(e) => failed(e.to_string()),
-        },
+        Request::Accounts => {
+            match commands.accounts() {
+                Ok(accounts) => state.accounts.send(accounts),
+                Err(e) => failed(e.to_string()),
+            }
+            match crate::social_accounts::rows(commands) {
+                Ok(rows) => state.social.accounts.list.send(rows),
+                Err(e) => failed(e),
+            }
+        }
         Request::Search { query: None, .. } => {
             state.search_error.send(None);
             state.results.send(None);

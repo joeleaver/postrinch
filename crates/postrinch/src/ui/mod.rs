@@ -52,9 +52,12 @@ mod share_card;
 mod sidebar;
 mod sign_in_again;
 mod social;
+mod social_account;
+mod social_add;
 mod social_head;
 mod social_panel;
 mod social_panel_places;
+mod social_profile;
 mod social_sidebar;
 mod splitter;
 mod status_line;
@@ -88,7 +91,13 @@ pub fn account_color(index: usize) -> &'static str {
 /// The whole window, over one store.
 pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle {
     let commands = Rc::new(Commands::new(store.clone()));
-    let sync = match sync::start(store, state.sync, state.revision, state.pass_ended) {
+    let sync = match sync::start(
+        store,
+        state.sync,
+        state.revision,
+        state.pass_ended,
+        state.social.accounts.live(state),
+    ) {
         Ok((handle, google_off)) => {
             // IMAP accounts sync all the same.
             if let Some(off) = google_off {
@@ -171,12 +180,15 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
                 style { {list_head::CSS} {attachment_cards::CSS} {invitation_card::CSS} {share_card::CSS} {compose_files::CSS} {label_new::CSS} }
                 style { {rail::CSS} {status_line::CSS} }
                 style { {social::CSS} {social_sidebar::CSS} {social_head::CSS} {social_panel::CSS} {social_panel_places::CSS} }
+                style { {social_add::CSS} {social_account::CSS} {social_profile::CSS} }
                 style { {list_bar::CSS} {list_order::CSS} {view_panel::CSS} {chooser::CSS} {category_picker::CSS} }
                 style { {calendar_side::CSS} {calendar_view::CSS} {calendar_month::CSS} {event_pane::CSS} {event_notes::CSS} {calendar_pane::CSS} {event_editor::CSS} {notices_settings::CSS} }
                 {label_edit::label_dialog(__scope, state)}
                 {label_new::new_label_dialog(__scope, state)}
                 {add_account::add_account_dialog(__scope, state)}
                 {sign_in_again::sign_in_again_dialog(__scope, state)}
+                {social_add::social_add_dialog(__scope, state)}
+                {social_profile::social_profile_dialog(__scope, state)}
                 {compose::compose_dialog(__scope, state)}
                 div { class: "window-body",
                     {rail::rail(__scope, state)}

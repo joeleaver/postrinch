@@ -33,5 +33,5 @@ tower = { version = "0.5", features = ["util"] }
 [dev-dependencies]
 rand_core = { version = "0.6", features = ["getrandom"] }
 reqwest = { version = "0.13", features = ["json"] }
-tokio = { version = "1.54", features = ["net", "io-util", "rt", "rt-multi-thread", "sync", "macros", "time"] }
+tokio = { version = "1.54", features = ["net", "io-std", "io-util", "rt", "rt-multi-thread", "sync", "macros", "time"] }
 tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
