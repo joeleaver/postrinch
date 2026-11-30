@@ -154,26 +154,23 @@ impl NoticeBoard {
 
     /// The person starts `action` on `object`.
     pub fn start(self, action: &'static str, object: impl Into<String>) -> Attempt {
-        self.start_each(action, [object.into()])
+        self.drop_said();
+        self.start_unasked(action, object)
     }
 
-    /// The person starts `action` on several objects at once. Its failure
-    /// goes once the action succeeded on every one of them.
-    pub fn start_each(
+    /// Postrinch starts `action` on `object` of itself: a load, a rule.
+    /// What the last success said stays.
+    pub fn start_unasked(self, action: &'static str, object: impl Into<String>) -> Attempt {
+        self.start_each_unasked(action, [object.into()])
+    }
+
+    /// [`start_unasked`](Self::start_unasked) on several objects at once.
+    /// A failure goes once the action succeeded on every one of them.
+    pub fn start_each_unasked(
         self,
         action: &'static str,
         objects: impl IntoIterator<Item = String>,
     ) -> Attempt {
-        self.drop_said();
-        self.attempt(action, objects)
-    }
-
-    /// Postrinch starts `action` on `object` of itself: a load, a rule.
-    pub fn start_unasked(self, action: &'static str, object: impl Into<String>) -> Attempt {
-        self.attempt(action, [object.into()])
-    }
-
-    fn attempt(self, action: &'static str, objects: impl IntoIterator<Item = String>) -> Attempt {
         // Numbered under the lock, so no later number is ever live, nor
         // succeeds, before this one is live.
         let mut live = live();

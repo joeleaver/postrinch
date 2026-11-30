@@ -105,7 +105,7 @@ impl State {
                 None => thread.summary.unread_count > 0,
             };
             if unread {
-                untracked(|| self.act(vec![row], ThreadAction::MarkRead));
+                untracked(|| self.change(vec![row], ThreadAction::MarkRead));
             }
         });
     }

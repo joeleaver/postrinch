@@ -200,7 +200,7 @@ impl State {
         if ids.is_empty() {
             return;
         }
-        let attempt = self.error.start_each(
+        let attempt = self.error.start_each_unasked(
             "download a message",
             ids.iter().map(|id| format!("{account} {}", id.0)),
         );

@@ -296,28 +296,41 @@ fn only_the_last_reading_asked_for_is_shown() {
         shown: "Sent".into(),
         role: None,
     };
-    let attempt =
-        |account: &EmailAddress| notice.start_unasked("read an account's folders", account.key());
+    let ask = |account: &EmailAddress| {
+        let attempt = notice.start_unasked("read an account's folders", account.key());
+        (attempt, folders.ask(account.clone()))
+    };
     assert!(!folders.follows(&ada));
-    let early = folders.ask(ada.clone());
-    let late = folders.ask(ada.clone());
+    let early = ask(&ada);
+    let late = ask(&ada);
     assert!(folders.follows(&ada));
-    folders.answered(attempt(&ada), late, ada.clone(), Ok(vec![sent.clone()]));
-    folders.answered(attempt(&ada), early, ada.clone(), Ok(Vec::new()));
+    folders.answered(late.0, late.1, ada.clone(), Ok(vec![sent.clone()]));
+    folders.answered(early.0, early.1, ada.clone(), Ok(Vec::new()));
     assert_eq!(folders.shown.get(), Some((ada.clone(), vec![sent])));
 
     // Opening another account follows it instead.
-    let other = folders.ask(bob.clone());
+    let other = ask(&bob);
     assert!(folders.follows(&bob) && !folders.follows(&ada));
     let failed = || Err(postrinch_sync::SyncError::SignIn("gone".into()));
-    folders.answered(attempt(&bob), other, bob.clone(), failed());
+    folders.answered(other.0, other.1, bob.clone(), failed());
     assert!(notice.shown().is_some_and(|n| n.trouble));
 
     // A reading that fails once its page closed tells nobody.
-    attempt(&bob).done();
-    let closed = folders.ask(bob.clone());
+    let again = ask(&bob);
+    folders.answered(again.0, again.1, bob.clone(), Ok(Vec::new()));
+    assert!(notice.shown().is_none(), "reading them again clears it");
+    let closed = ask(&bob);
     folders.unfollow();
     assert!(!folders.follows(&bob));
-    folders.answered(attempt(&bob), closed, bob, failed());
+    folders.answered(closed.0, closed.1, bob, failed());
+    assert!(notice.shown().is_none());
+
+    // One that succeeds then still clears what an earlier one said.
+    let shown = ask(&ada);
+    folders.answered(shown.0, shown.1, ada.clone(), failed());
+    assert!(notice.shown().is_some());
+    let late = ask(&ada);
+    folders.unfollow();
+    folders.answered(late.0, late.1, ada, Ok(Vec::new()));
     assert!(notice.shown().is_none());
 }

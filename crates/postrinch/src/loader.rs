@@ -174,7 +174,8 @@ fn serve(commands: &Commands, state: State, rx: &Receiver<Request>) {
 
 fn answer(commands: &Commands, state: State, request: Request) {
     // Each thing loaded is an attempt of its own: it failing is said until
-    // that same thing loads.
+    // that same thing loads. Search, the people found and the calendar's
+    // events are each one thing in the window, whatever is asked of them.
     let load = |what: &'static str, of: String| state.error.start_unasked(what, of);
     let load_all = |what: &'static str| load(what, String::new());
     match request {
@@ -262,9 +263,8 @@ fn answer(commands: &Commands, state: State, request: Request) {
                     state.search_error.send(None);
                     state.results.send(Some(results));
                 }
-                // Said by the search itself.
+                // Nothing was searched; the search itself says why.
                 Err(postrinch_commands::CommandError::Invalid(why)) => {
-                    search.done();
                     state.search_error.send(Some(why));
                     state.results.send(Some(postrinch_commands::SearchResults {
                         query,

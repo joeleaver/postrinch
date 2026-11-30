@@ -158,14 +158,15 @@ impl AccountFolders {
             self.asked
                 .with(|(number, followed)| *number == asked && followed.as_ref() == Some(&account))
         });
-        if !last {
-            return;
-        }
         match found {
             Ok(found) => {
-                self.shown.set_if_changed(Some((account, found)));
+                // Read all the same, when it is no longer to be shown.
                 attempt.done();
+                if last {
+                    self.shown.set_if_changed(Some((account, found)));
+                }
             }
+            Err(_) if !last => {}
             Err(e) => attempt.failed(format!("{account}'s folders could not be read: {e}")),
         }
     }

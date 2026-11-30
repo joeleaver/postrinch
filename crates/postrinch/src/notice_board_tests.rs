@@ -177,14 +177,16 @@ fn an_overtaken_attempt_takes_down_what_it_said_under_way() {
 fn an_action_on_several_objects_stands_until_each_is_done() {
     let board = NoticeBoard::new();
     let both = || ["a".to_owned(), "b".to_owned()];
-    board.start_each("archive", both()).failed("not archived");
+    board
+        .start_each_unasked("archive", both())
+        .failed("not archived");
     board.start("archive", "a").done();
     assert_eq!(shown(board), "!not archived");
     board.start("archive", "b").done();
     assert_eq!(shown(board), "");
 
     board.start("archive", "a").failed("not archived");
-    board.start_each("archive", both()).done();
+    board.start_each_unasked("archive", both()).done();
     assert_eq!(shown(board), "");
 }
 

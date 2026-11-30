@@ -182,7 +182,7 @@ pub struct State {
     pub outgoing: Signal<Vec<postrinch_commands::Queued>>,
     /// Why sync is not running, when it is not.
     pub sync_off: Signal<Option<String>>,
-    /// The last thing that went wrong loading, for the window to say.
+    /// What went wrong, for the title bar to say until it goes right.
     pub error: NoticeBoard,
     /// Where keeping the installed app current stands.
     pub update: Signal<crate::update::UpdateStatus>,

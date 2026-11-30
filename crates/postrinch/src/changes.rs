@@ -118,11 +118,18 @@ impl State {
     /// once, made in the background. When it takes the open row out of the
     /// list, what opens next follows the person's setting.
     pub fn act(self, rows: Vec<RowId>, action: ThreadAction) {
+        self.error.drop_said();
+        self.change(rows, action);
+    }
+
+    /// [`act`](Self::act), when it is Postrinch's own doing: marking read
+    /// what has been open a while.
+    pub fn change(self, rows: Vec<RowId>, action: ThreadAction) {
         if rows.is_empty() {
             return;
         }
         let sender = CHANGES.with(|c| c.get().cloned());
-        let attempt = self.error.start_each(
+        let attempt = self.error.start_each_unasked(
             "change mail",
             rows.iter().map(|row| format!("{action:?} {row:?}")),
         );
