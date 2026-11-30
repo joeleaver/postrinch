@@ -1,7 +1,7 @@
 use postrinch_model::{Account, AccountState, EmailAddress, ImapSettings, Provider};
 
 use crate::codec::{Fields, FieldsBuilder};
-use crate::removal_record::added_of;
+use crate::removal_record::{a_mark, added_of};
 use crate::{Store, StoreError, StoreResult};
 
 const TYPE: &str = "Account";
@@ -35,12 +35,6 @@ fn decode(fields: &Fields) -> StoreResult<Account> {
         state: fields.json("state")?,
         imap: fields.opt_json("imap")?,
     })
-}
-
-/// A number another adding of the account did not have.
-fn a_mark() -> u32 {
-    use std::hash::{BuildHasher, RandomState};
-    RandomState::new().hash_one(std::time::SystemTime::now()) as u32
 }
 
 impl Store {

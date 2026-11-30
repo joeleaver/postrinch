@@ -142,6 +142,7 @@ impl State {
                         gmail.recheck_rules(&account.address);
                     }
                     sync.accounts_changed();
+                    crate::tidy::after_change(&sync.store, self);
                     Notice {
                         text: format!("{} is signed in. Its mail is on the way.", account.address),
                         trouble: false,
@@ -189,7 +190,7 @@ impl State {
                     trouble: true,
                 },
             };
-            crate::tidy::after_removal(&sync.store, self);
+            crate::tidy::after_change(&sync.store, self);
             notice.send(Some(text));
             revision.update_send(|n| *n += 1);
         });

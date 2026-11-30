@@ -298,8 +298,11 @@ fn nothing_of_the_account_is_left() {
     assert_nothing_left(dir.path(), &store);
     assert!(store.outbox(&me).unwrap().is_empty(), "in memory too");
     assert!(store.accounts().unwrap().is_empty());
-    assert_eq!(store.removed_accounts().unwrap(), [me.key()]);
-    store.removal_tidied(&me.key()).unwrap();
+    let [(key, removal)] = &store.removed_accounts().unwrap()[..] else {
+        panic!("one removal");
+    };
+    assert_eq!(*key, me.key());
+    store.removal_tidied(key, *removal).unwrap();
     assert!(store.removed_accounts().unwrap().is_empty());
     assert!(counts(&store).is_empty());
     // The record said whose removal it was.
@@ -433,7 +436,29 @@ fn an_account_whose_address_starts_anothers_is_removed_after_a_reopen() {
             assert!(!owners.is_empty(), "{type_name}");
             assert!(owners.iter().all(|(_, o)| o == stays), "{type_name}");
         }
-        store.removal_tidied(gone).unwrap();
+        for (key, removal) in store.removed_accounts().unwrap() {
+            assert_eq!(key, gone);
+            store.removal_tidied(&key, removal).unwrap();
+        }
         assert!(store.removed_accounts().unwrap().is_empty());
     }
+}
+
+#[test]
+fn what_one_removal_left_outside_is_not_taken_for_anothers() {
+    let (_dir, store) = store_with(&["me@example.org"]);
+    let me = address("me@example.org");
+    let account = store.account(&me).unwrap().unwrap();
+    store.remove_account(&me).unwrap();
+    let first = store.removed_accounts().unwrap();
+    // Added again before the window cleared it: still to be cleared.
+    store.put_account(&account).unwrap();
+    assert_eq!(store.removed_accounts().unwrap(), first);
+
+    store.remove_account(&me).unwrap();
+    let second = store.removed_accounts().unwrap();
+    store.removal_tidied(&first[0].0, first[0].1).unwrap();
+    assert_eq!(store.removed_accounts().unwrap(), second);
+    store.removal_tidied(&second[0].0, second[0].1).unwrap();
+    assert!(store.removed_accounts().unwrap().is_empty());
 }

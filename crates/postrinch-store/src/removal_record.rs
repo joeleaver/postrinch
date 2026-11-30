@@ -9,11 +9,10 @@ use crate::{Store, StoreResult};
 pub(crate) const INFO: &str = "StoreInfo";
 /// A removal's record is named this and then the account's key.
 pub(crate) const REMOVAL: &str = "removal\u{1f}";
-/// `version` of a removal's record: its data is being deleted.
+/// `version` of a removal's record: its data is being deleted. Any other
+/// is a number of that removal's own: the store has nothing left of the
+/// account, and what the window keeps for it is to be cleared.
 pub(crate) const ERASING: u32 = 1;
-/// `version` of a removal's record: the store has nothing left of it, and
-/// what the window keeps for it is to be cleared.
-pub(crate) const TO_TIDY: u32 = 2;
 /// Set when a removal left files in the blob store that a message being
 /// written may still hold: they are collected at the next start.
 pub(crate) const COLLECT: &str = "collect";
@@ -24,6 +23,12 @@ pub(crate) const SHED: &str = "shed";
 /// and then the account's key.
 const ADDED: &str = "added\u{1f}";
 
+/// A number no other time had.
+pub(crate) fn a_mark() -> u32 {
+    use std::hash::{BuildHasher, RandomState};
+    RandomState::new().hash_one(std::time::SystemTime::now()) as u32
+}
+
 pub(crate) fn record_of(key: &str) -> String {
     format!("{REMOVAL}{key}")
 }
@@ -33,15 +38,18 @@ pub(crate) fn added_of(key: &str) -> String {
 }
 
 impl Store {
-    /// The accounts whose removal's record says `stage`.
-    pub(crate) fn removals(&self, stage: u32) -> StoreResult<Vec<String>> {
+    /// Record that what the window keeps for the account is to be cleared.
+    pub(crate) fn put_to_tidy(&self, key: &str) -> StoreResult<()> {
+        self.put_info(&record_of(key), a_mark().max(ERASING + 1))
+    }
+
+    /// The accounts removed, each with the version of its record.
+    pub(crate) fn removals(&self) -> StoreResult<Vec<(String, u32)>> {
         let mut found = BTreeMap::new();
         for object in self.db.scan_type_projected(INFO, &["key", "version"])? {
             let info = Fields::new(INFO, object);
-            if let Some(key) = info.str("key")?.strip_prefix(REMOVAL)
-                && info.u32("version")? == stage
-            {
-                found.insert(info.id(), key.to_owned());
+            if let Some(key) = info.str("key")?.strip_prefix(REMOVAL) {
+                found.insert(info.id(), (key.to_owned(), info.u32("version")?));
             }
         }
         Ok(found.into_values().collect())

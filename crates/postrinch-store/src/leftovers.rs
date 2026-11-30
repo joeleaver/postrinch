@@ -52,10 +52,13 @@ impl Store {
 
     /// Delete what an account that is not here yet, and is about to be
     /// added, would find left of it: none of that is the new one's. The
-    /// caller has found no account with the key.
+    /// caller has found no account with the key. What the window may still keep for
+    /// it, such as an agent's leave to see it, is left for it to clear.
     pub(crate) fn clear_leftovers_of(&self, key: &str) -> StoreResult<()> {
-        if self.info(LEFTOVERS)?.is_some() {
-            return Ok(());
+        match self.info(LEFTOVERS)? {
+            Some(LEFTOVERS_TO_TIDY) => return self.put_to_tidy(key),
+            Some(_) => return Ok(()),
+            None => self.put_to_tidy(key)?,
         }
         self.erase_absent(|owner| owner == key)?;
         self.forget_in_views(|a| a.key() == key && !self.is_here(a))
@@ -70,6 +73,7 @@ impl Store {
             for (id, owner) in self.owned(type_name, field, &wanted)? {
                 if absent(&self.here(), &owner) {
                     self.erase_object(type_name, id, |here| absent(here, &owner))?;
+                    self.let_others_write();
                 }
             }
         }

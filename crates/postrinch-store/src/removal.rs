@@ -26,7 +26,7 @@ use crate::codec::{Fields, FieldsBuilder};
 use crate::gate::{self, OWNED};
 use crate::messages::{CONTENT, THREAD, TYPE as MESSAGE};
 use crate::people::TYPE as PERSON;
-use crate::removal_record::{COLLECT, ERASING, SHED, TO_TIDY, added_of, record_of};
+use crate::removal_record::{COLLECT, ERASING, SHED, added_of, record_of};
 use crate::{Store, StoreError, StoreResult};
 
 const ACCOUNT: &str = "Account";
@@ -80,7 +80,7 @@ impl Store {
     /// Takes a while when there are any: run it off the window's thread.
     pub fn finish_removals(&self) -> StoreResult<usize> {
         let mut finished = 0;
-        for key in self.removals(ERASING)? {
+        for key in self.erasing()? {
             self.erase(&key)?;
             finished += 1;
         }
@@ -94,9 +94,19 @@ impl Store {
     }
 
     /// The accounts removed whose traces outside the store are still to be
-    /// cleared, by [`EmailAddress::key`].
-    pub fn removed_accounts(&self) -> StoreResult<Vec<String>> {
-        self.removals(TO_TIDY)
+    /// cleared, by [`EmailAddress::key`], each with the number of that
+    /// removal. One may have been added again since.
+    pub fn removed_accounts(&self) -> StoreResult<Vec<(String, u32)>> {
+        let mut removed = self.removals()?;
+        removed.retain(|(_, version)| *version != ERASING);
+        Ok(removed)
+    }
+
+    /// The accounts whose data is still to be deleted.
+    fn erasing(&self) -> StoreResult<Vec<String>> {
+        let removals = self.removals()?.into_iter();
+        let erasing = removals.filter(|(_, version)| *version == ERASING);
+        Ok(erasing.map(|(key, _)| key).collect())
     }
 
     /// A number for the account as it was added this time: removed and
@@ -107,11 +117,12 @@ impl Store {
     }
 
     /// What was kept outside the store for a removed account is cleared:
-    /// the store forgets there was one.
-    pub fn removal_tidied(&self, key: &str) -> StoreResult<()> {
+    /// the store forgets that removal, as [`Store::removed_accounts`] gave
+    /// it. A later one of the same account is still to be cleared up after.
+    pub fn removal_tidied(&self, key: &str, removal: u32) -> StoreResult<()> {
         let _erase = self.erase_lock.lock().unwrap_or_else(|e| e.into_inner());
         match self.info(&record_of(key))? {
-            Some(TO_TIDY) => {
+            Some(kept) if kept == removal && kept != ERASING => {
                 // The record names the account, so it goes from the files.
                 self.put_info(SHED, 1)?;
                 self.remove_info(&record_of(key))?;
@@ -123,7 +134,7 @@ impl Store {
 
     /// Read which accounts are here, as the store opens.
     pub(crate) fn read_accounts_here(&self) -> StoreResult<()> {
-        let erasing = self.removals(ERASING)?;
+        let erasing = self.erasing()?;
         let mut here = self.here_mut();
         for object in self.db.scan_type_projected(ACCOUNT, &["key"])? {
             here.added(&Fields::new(ACCOUNT, object).str("key")?);
@@ -173,7 +184,7 @@ impl Store {
         self.put_info(SHED, 1)?;
         {
             let _account = self.account_lock.lock().unwrap_or_else(|e| e.into_inner());
-            self.put_info(&record_of(key), TO_TIDY)?;
+            self.put_to_tidy(key)?;
             self.here_mut().removal_over(key);
         }
         // The account is gone either way; what could not be done now is at
@@ -277,10 +288,14 @@ impl Store {
     ) -> StoreResult<()> {
         for (id, _) in self.owned(type_name, field, |owner| owner == key)? {
             self.erase_object(type_name, id, |_| true)?;
-            // Let the writers that waited for it go first.
-            std::thread::sleep(Duration::from_millis(1));
+            self.let_others_write();
         }
         Ok(())
+    }
+
+    /// Between deletions: let the writers that waited for one go first.
+    pub(crate) fn let_others_write(&self) {
+        std::thread::sleep(Duration::from_millis(1));
     }
 
     /// Take accounts out of the views that name them; a view left with none
@@ -325,10 +340,12 @@ impl Store {
         for id in unused {
             // Not between a message's being given its people and being
             // linked to them.
-            let _held = self.referring.write().unwrap_or_else(|e| e.into_inner());
+            let held = self.referring.write().unwrap_or_else(|e| e.into_inner());
             if self.is_unused(id)? {
                 self.erase_object(PERSON, id, |_| true)?;
             }
+            drop(held);
+            self.let_others_write();
         }
         Ok(())
     }

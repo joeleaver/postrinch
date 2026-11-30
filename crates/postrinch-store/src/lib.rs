@@ -95,8 +95,9 @@ pub struct Store {
     thread_lock: Arc<Mutex<()>>,
     /// Held while an account's rules are read and written back.
     rules_lock: Arc<Mutex<()>>,
-    /// Held while an account's IMAP settings are written, or read and
-    /// written back (sent_filing.rs).
+    /// Held while an account is added or its removal begins or ends, and
+    /// while its IMAP settings are written, or read and written back
+    /// (sent_filing.rs). Taken before `outbox_lock` and `referring`.
     account_lock: Arc<Mutex<()>>,
     /// Held while an account's sync cursor is read, changed and written
     /// back ([`Store::update_sync_cursor`]), as several connections of one
@@ -131,7 +132,7 @@ pub struct Store {
     erase_lock: Arc<Mutex<()>>,
     /// Held while unused files are deleted (garbage.rs).
     collect_lock: Arc<Mutex<()>>,
-    /// The files attached to mail being written (garbage.rs).
+    /// The files attached to mail or posts since the store opened (garbage.rs).
     held: garbage::Held,
     /// Write failures a test programmed (faults.rs).
     #[cfg(any(test, feature = "faults"))]

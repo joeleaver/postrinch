@@ -30,6 +30,19 @@ struct Gone {
 }
 
 impl Gone {
+    /// `removed` whether or not it was added again since: it then starts
+    /// with nothing it had, above all no agent that was let see it.
+    fn of(store: &Store, removed: &[(String, u32)], leftovers: bool) -> StoreResult<Gone> {
+        let here = || -> StoreResult<HashSet<String>> {
+            Ok(store.accounts()?.iter().map(|a| a.address.key()).collect())
+        };
+        Ok(Gone {
+            removed: removed.iter().map(|(key, _)| key.clone()).collect(),
+            only: leftovers.then(here).transpose()?,
+            people: store.known_people()?,
+        })
+    }
+
     fn account(&self, key: &str) -> bool {
         self.removed.iter().any(|r| r == key)
             || self.only.as_ref().is_some_and(|here| !here.contains(key))
@@ -81,9 +94,10 @@ pub fn start(store: &Store, state: State) {
     });
 }
 
-/// Clear what is kept outside the store for an account now removed, on a
-/// thread of its own.
-pub fn after_removal(store: &Store, state: State) {
+/// Clear what is kept outside the store for an account now removed, or of
+/// one just added what it had before, on a thread of its own: before the
+/// person sets anything for it that the next start would clear.
+pub fn after_change(store: &Store, state: State) {
     run(store, move |store| tidy(store, state, false));
 }
 
@@ -130,17 +144,7 @@ fn tidy_settings(store: &Store, state: State, leftovers: bool, files: bool) -> S
     if removed.is_empty() && !leftovers {
         return Ok(());
     }
-    let here: HashSet<String> = store.accounts()?.iter().map(|a| a.address.key()).collect();
-    let gone = Gone {
-        // One added again since has what it has from then.
-        removed: removed
-            .iter()
-            .filter(|r| !here.contains(*r))
-            .cloned()
-            .collect(),
-        only: leftovers.then_some(here),
-        people: store.known_people()?,
-    };
+    let gone = Gone::of(store, &removed, leftovers)?;
     // On the window's thread, where the settings and agents are changed, so
     // neither change writes over the other.
     let (done, answer) = mpsc::channel();
@@ -157,8 +161,8 @@ fn tidy_settings(store: &Store, state: State, leftovers: bool, files: bool) -> S
         Err(_) => return Ok(()),
     }
     // Copies are looked for at every start: no record of them is needed.
-    for key in &removed {
-        store.removal_tidied(key)?;
+    for (key, removal) in &removed {
+        store.removal_tidied(key, *removal)?;
     }
     if leftovers && files {
         store.leftovers_tidied()?;
@@ -194,6 +198,8 @@ impl State {
 
 #[cfg(test)]
 mod tests {
+    use postrinch_model::{Account, Provider};
+
     use super::*;
 
     const GONE: &str = "gone@example.org";
@@ -244,6 +250,23 @@ mod tests {
             people: people(),
         };
         assert_eq!(cleared(&gone), expected());
+    }
+
+    #[test]
+    fn a_removed_account_goes_though_one_was_added_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let address = EmailAddress::parse(GONE).unwrap();
+        let account = Account::new(address.clone(), Provider::Google);
+        store.put_account(&account).unwrap();
+        store.remove_account(&address).unwrap();
+        store.put_account(&account).unwrap();
+
+        let removed = store.removed_accounts().unwrap();
+        let gone = Gone::of(&store, &removed, false).unwrap();
+        // Agents' leave goes by this too.
+        assert!(gone.account(GONE));
+        assert!(!gone.account(HERE));
     }
 
     #[test]

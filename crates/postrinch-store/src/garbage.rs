@@ -4,7 +4,7 @@
 //! take one in between. Three things keep it: a file stored while the
 //! collection runs is left (blobs.rs); a message being stored is waited
 //! for before it begins ([`Store::collect`]); and a file attached to mail
-//! still being written is held, in memory, until the mail is queued.
+//! or a post is held, in memory, until Postrinch closes.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard};

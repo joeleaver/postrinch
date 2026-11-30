@@ -60,9 +60,24 @@ fn an_account_added_before_the_clearing_finds_nothing_left_of_it() {
     }
     assert!(store.outbox(&me).unwrap().is_empty());
     assert_eq!(store.outbox(&other).unwrap().len(), 1);
+    let removed = store.removed_accounts().unwrap();
+    assert_eq!(removed.len(), 1, "the window is to clear its part");
+    assert_eq!(removed[0].0, me.key());
     store.put_account(&again).unwrap();
     assert!(store.clear_leftovers().unwrap());
     assert!(store.account(&me).unwrap().is_some());
+}
+
+/// The store is clear, and the window has not done its part.
+#[test]
+fn an_account_added_before_the_windows_part_leaves_it_to_be_done() {
+    let (_dir, store) = store_with(&[]);
+    store.remove_info("leftovers").unwrap();
+    assert!(store.clear_leftovers().unwrap());
+    let me = address("me@example.org");
+    let account = Account::new(me.clone(), Provider::Google);
+    store.put_account(&account).unwrap();
+    assert_eq!(store.removed_accounts().unwrap().len(), 1);
 }
 
 #[test]
