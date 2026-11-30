@@ -82,7 +82,7 @@ impl Composer {
         // its text, if any, is in before Send stops waiting.
         rinch::run_on_main_thread(move || {
             social_paste::picture(move |picture| {
-                rinch::run_on_main_thread(move || {
+                let answer = self.when_here(move |picture: Result<Option<Vec<u8>>, String>| {
                     self.pasting.update(|n| *n = n.saturating_sub(1));
                     match picture {
                         Ok(Some(png)) => {
@@ -98,6 +98,7 @@ impl Composer {
                         ),
                     }
                 });
+                rinch::run_on_main_thread(move || answer(picture));
             });
         });
     }
@@ -136,14 +137,14 @@ impl Composer {
         off_window(
             "social-attach",
             move || make(&commands, account.as_deref()),
-            move |items| match items {
+            self.when_here(move |items: Result<Vec<_>, String>| match items {
                 Ok(items) => items.into_iter().for_each(|i| self.arrived(message, i)),
                 Err(e) => {
                     for _ in 0..n {
                         self.arrived(message, Err(format!("A file could not be attached: {e}")));
                     }
                 }
-            },
+            }),
         );
     }
 

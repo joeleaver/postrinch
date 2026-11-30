@@ -16,6 +16,8 @@ use rinch::{Effect, untracked};
 use crate::loader::Request;
 use crate::social_compose::Composer;
 use crate::social_engine;
+use crate::social_stream_older::{Older, Stamp, Wants};
+use crate::social_stream_reach::{Known, Reaches};
 use crate::social_stream_shown::{Shown, to_mark};
 use crate::state::{State, View};
 
@@ -29,8 +31,14 @@ pub struct StreamUi {
     /// What was last loaded, and for which view and tab.
     pub loaded: Signal<Option<Loaded>>,
     /// How many messages to show, newest first: [`PAGE`] more each time
-    /// the person scrolls to the oldest.
+    /// the person scrolls to the oldest, and what a page of older ones
+    /// from a provider brings.
     pub limit: Signal<usize>,
+    /// Where the asks for messages older than the store holds are.
+    pub older: Signal<Older>,
+    /// Whether the person scrolled back from the newest: what they see
+    /// stays, however many new messages come.
+    pub reading_back: Signal<bool>,
     /// The thread open beside the stream.
     pub thread: Signal<Option<MessageAt>>,
     /// The place each composer posts to where its tab leaves a choice (in
@@ -72,13 +80,27 @@ impl MessageAt {
 }
 
 /// What the stream asked the loader for.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct StreamAsk {
     pub view: String,
     /// The tab chosen; `None` for All.
     pub tab: Option<PlaceRef>,
     pub limit: usize,
     pub thread: Option<MessageAt>,
+    /// A message to show, with all newer ones, whatever the limit: the
+    /// oldest shown, while the person reads back.
+    pub keep: Option<Keep>,
+    pub older: Wants,
+    /// The engine, to ask how far back places go; `None` where it doesn't
+    /// run (the demo).
+    pub reaches: Option<Reaches>,
+}
+
+/// A message and when it was made.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Keep {
+    pub at: MessageAt,
+    pub created: i64,
 }
 
 /// A stream as loaded.
@@ -92,8 +114,15 @@ pub struct Loaded {
     pub whole: bool,
     /// Its messages, oldest first.
     pub messages: Vec<Shown>,
-    /// Whether older messages wait beyond these.
+    /// Whether older messages that may be shown wait in the store.
     pub older: bool,
+    /// The place whose provider to ask once none do; `None` at the
+    /// beginning, and where providers aren't asked.
+    pub ask: Option<PlaceRef>,
+    /// The limit it was loaded to.
+    pub limit: usize,
+    /// Where the asks were when it was loaded.
+    pub at: Stamp,
     /// The view's places: where its composer may post, and whether each
     /// takes reactions.
     pub places: Vec<SocialPlaceInfo>,
@@ -117,6 +146,8 @@ impl StreamUi {
         Self {
             loaded: Signal::new(None),
             limit: Signal::new(PAGE),
+            older: Signal::new(Older::default()),
+            reading_back: Signal::new(false),
             thread: Signal::new(None),
             posting_to: Signal::new(HashMap::new()),
             menu: Signal::new(None),
@@ -132,9 +163,25 @@ impl StreamUi {
     /// or tab is shown.
     pub fn reset(self) {
         self.limit.set(PAGE);
+        self.older.update(Older::reset);
+        self.reading_back.set(false);
         self.thread.set(None);
         self.menu.set(None);
         self.kept_unread.set(Vec::new());
+    }
+
+    /// The oldest message shown, to be kept while the person reads back.
+    fn keep(self) -> Option<Keep> {
+        if !self.reading_back.get() {
+            return None;
+        }
+        self.loaded.with(|l| {
+            let oldest = l.as_ref()?.messages.first()?;
+            Some(Keep {
+                at: MessageAt::of(&oldest.item),
+                created: oldest.message().created,
+            })
+        })
     }
 }
 
@@ -152,6 +199,8 @@ impl State {
     /// stream.
     pub fn load_social_stream(self, ask: impl Fn(Request) + 'static) {
         let shown = Memo::new(move || self.view.get() == View::Social);
+        let older = Memo::new(move || self.social.stream.older.with(Older::wants));
+        let known = Known::default();
         Effect::new(move || {
             self.revision.get();
             self.social.changed.get();
@@ -172,6 +221,10 @@ impl State {
                 tab: self.social.open_tab(),
                 limit: self.social.stream.limit.get(),
                 thread: self.social.stream.thread.get(),
+                keep: untracked(|| self.social.stream.keep()),
+                older: older.get(),
+                reaches: crate::actions::sync()
+                    .map(|sync| Reaches::new(sync.social, sync.runtime, known.clone())),
             };
             untracked(|| ask(Request::SocialStream(Box::new(ask_for))));
         });

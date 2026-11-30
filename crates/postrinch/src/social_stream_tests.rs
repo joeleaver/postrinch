@@ -10,6 +10,9 @@ fn only_what_is_open_and_shown_whole_marks_read() {
         whole: true,
         messages: Vec::new(),
         older: false,
+        ask: None,
+        limit: PAGE,
+        at: Stamp::default(),
         places: Vec::new(),
         thread: None,
     };

@@ -108,6 +108,7 @@ impl State {
                 self.social.edit.set(None);
                 if self.social.open.get() != saved.id {
                     self.social.tab.set(None);
+                    self.social.stream.reset();
                     self.social.open.set(saved.id);
                 }
                 self.bump_social();
@@ -138,6 +139,7 @@ impl State {
                     self.social.edit.set(None);
                     if self.social.open.get() == id {
                         self.social.tab.set(None);
+                        self.social.stream.reset();
                         self.social.open.set(HOME.to_owned());
                     }
                 }

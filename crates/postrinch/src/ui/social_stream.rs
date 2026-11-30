@@ -1,10 +1,12 @@
 //! The open view's stream, after the Social mockup: its messages oldest at
 //! the top under day headings, a person's run of messages under one face,
 //! the composer at the foot, and files dropped on it joining the
-//! composer's tray. It opens at the newest; scrolled to its top, it shows
-//! a page more.
+//! composer's tray. It opens at the newest; scrolled near its top, or too
+//! short to scroll, it shows a page more, from the store and then from its
+//! places' providers, with a line at its top while one is asked or could
+//! not be.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::hash::{Hash, Hasher};
 
 use postrinch_commands::SocialPlaceInfo;
@@ -14,13 +16,14 @@ use rinch::{Effect, untracked};
 use crate::social_compose::{Composer, WriteTo};
 use crate::social_stream::{Loaded, MessageAt};
 use crate::social_stream_load::place_label;
+use crate::social_stream_older::Line;
 use crate::social_stream_post::{post_choices, posts_to};
 use crate::social_stream_shown::{Row, Shown, lasting, rows};
 use crate::social_ui::{is_place, place_ref};
 use crate::state::State;
 use crate::ui::social_composer::{Target, Targets, social_composer};
 use crate::ui::social_message::{Context, social_message};
-use crate::ui::social_scroll::{Ends, Moved, Scrolled, moved};
+use crate::ui::social_scroll::{Ends, Moved, Scrolled, moved, sent_now};
 
 /// How near its top, in pixels, the stream is scrolled before it shows a
 /// page more.
@@ -78,22 +81,37 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
     let end = rsx! { div { class: "sstream-end" } };
     let scrolled = Scrolled::new(end.clone());
     let on_scroll = scrolled.clone();
+    let load = Signal::new(0);
+    let loads = Memo::new(move || vec![load.get()]);
+    let row_list = rsx! {
+        div { class: "sstream-rows",
+            for row in rows.get() {
+                let id = row_id(&row);
+                div { key: row_key(row, &places.get()), id: id,
+                    {row_node(__scope, state, row.clone(), composer, places)}
+                }
+            }
+        }
+    };
+    let on_laid_out = scrolled.clone();
     let scroller = rsx! {
         div { class: "sstream-scroll",
-            onscroll: move |e: ScrollEvent| {
+            onscroll: move |_: ScrollEvent| {
                 on_scroll.moved();
-                if e.scroll_top < NEAR_TOP {
-                    state.show_older_social();
-                }
+                state.social.stream.reading_back.set(!on_scroll.at_end());
+                state.go_back_social(on_scroll.top() < NEAR_TOP);
             },
-            for row in rows.get() {
-                div { key: row_key(row, &places.get()), {row_node(__scope, state, row.clone(), composer, places)} }
+            {older_line(__scope, state, loaded)}
+            {row_list.clone()}
+            for n in loads.get() {
+                div { key: n, {load_mark(__scope, state, on_laid_out.clone())} }
             }
             {end}
         }
     };
     scrolled.list_is(&scroller);
-    keep_place(loaded, scrolled);
+    scrolled.hold(&row_list);
+    keep_place(state, loaded, load, scrolled);
     rsx! {
         div { class: "sstream",
             onfiledragenter: move || composer.dragging.set(mounted.get()),
@@ -137,41 +155,98 @@ fn row_node(
                 may_react: untracked(|| may_react(&places.get(), &shown)),
                 in_thread: false,
             };
-            let id = anchor(&lasting(&shown.item));
-            rsx! {
-                div { id: id,
-                    {social_message(__scope, state, (*shown).clone(), cont, None, composer, context)}
-                }
+            social_message(
+                __scope,
+                state,
+                (*shown).clone(),
+                cont,
+                None,
+                composer,
+                context,
+            )
+        }
+    }
+}
+
+/// The line at the stream's top about older messages. Its room is there
+/// for as long as there may be some, so that it comes and goes without
+/// moving anything.
+#[component]
+fn older_line(state: State, loaded: Memo<Option<Loaded>>) -> NodeHandle {
+    let whole = Memo::new(move || loaded.get().is_some_and(|l| l.whole));
+    let may_ask = Memo::new(move || loaded.get().is_some_and(|l| l.ask.is_some() && !l.older));
+    let line = Memo::new(move || {
+        let line = state.social.stream.older.with(|o| o.line());
+        line.filter(|_| whole.get())
+    });
+    rsx! {
+        div { class: "sstream-older",
+            style: {move || if line.get().is_some() || may_ask.get() { "" } else { "display: none" }},
+            span { {move || line.get().map(Line::text).unwrap_or_default()} }
+            if line.get() == Some(Line::Failed { retry: true }) {
+                button { class: "social-btn", onclick: move || state.retry_older_social(), "Try again" }
             }
         }
     }
 }
 
-/// Keep the stream scrolled to what it should show (social_scroll.rs).
-fn keep_place(loaded: Memo<Option<Loaded>>, scrolled: Scrolled) {
-    let last: RefCell<Option<Ends>> = RefCell::new(None);
+/// A mark made anew for each load of the stream, so that its first layout
+/// is told even when nothing in it moved: then the stream is put where it
+/// belongs, and goes further back if what it shows is too little.
+#[component]
+fn load_mark(state: State, scrolled: Scrolled) -> NodeHandle {
+    let mark = rsx! { div { class: "sstream-mark" } };
+    let bounds = mark.bounds_signal();
+    let told = Cell::new(false);
     Effect::new(move || {
-        let Some(l) = loaded.get() else { return };
-        let (Some(first), Some(newest)) = (l.messages.first(), l.messages.last()) else {
-            return;
-        };
-        let now = Ends {
-            of: written_for(&l),
-            oldest: lasting(&first.item),
-            newest: lasting(&newest.item),
-        };
-        let last = last.replace(Some(now.clone()));
-        match moved(last.as_ref(), &now) {
-            Moved::Opened => scrolled.to_end(),
-            Moved::Arrived => scrolled.arrived(newest),
-            Moved::Older => {
-                if let Some(last) = last {
-                    scrolled.keep_at_top(&anchor(&last.oldest));
-                }
-            }
-            Moved::Same => scrolled.stay(),
+        let laid_out = bounds.with(|b| b.width > 0.0);
+        if laid_out && !told.replace(true) {
+            untracked(|| {
+                scrolled.settle();
+                state.go_back_social(scrolled.top() < NEAR_TOP);
+            });
         }
     });
+    mark
+}
+
+/// Keep the stream scrolled to what it should show (social_scroll.rs), and
+/// count its loads in `load`.
+fn keep_place(state: State, loaded: Memo<Option<Loaded>>, load: Signal<u64>, scrolled: Scrolled) {
+    let last: RefCell<Option<(Ends, Vec<Shown>)>> = RefCell::new(None);
+    Effect::new(move || {
+        let Some(l) = loaded.get() else { return };
+        untracked(|| load.update(|n| *n += 1));
+        let now = ends(&l);
+        let before = last.replace(now.clone().map(|ends| (ends, l.messages.clone())));
+        let (Some(now), Some(newest)) = (now, l.messages.last()) else {
+            return;
+        };
+        match moved(before.as_ref().map(|(ends, _)| ends), &now) {
+            Moved::Opened => scrolled.to_end(),
+            Moved::Arrived => {
+                if before.is_some_and(|(_, shown)| sent_now(newest, &shown)) {
+                    scrolled.to_end();
+                } else {
+                    scrolled.stay();
+                }
+            }
+            // What is in sight stays there.
+            Moved::Older => {}
+            Moved::Same => scrolled.stay(),
+        }
+        untracked(|| state.social.stream.reading_back.set(!scrolled.at_end()));
+    });
+}
+
+/// What a stream is of, and its oldest and newest message; `None` when it
+/// shows none.
+fn ends(l: &Loaded) -> Option<Ends> {
+    Some(Ends {
+        of: written_for(l),
+        oldest: lasting(&l.messages.first()?.item),
+        newest: lasting(&l.messages.last()?.item),
+    })
 }
 
 /// A place the composer posts to.
@@ -227,6 +302,14 @@ pub fn may_react(places: &[SocialPlaceInfo], shown: &Shown) -> bool {
         .is_some_and(|p| p.may_react)
 }
 
+/// A message's row's element id; a day's has none.
+fn row_id(row: &Row) -> String {
+    match row {
+        Row::Day(_) => String::new(),
+        Row::Message { shown, .. } => anchor(&lasting(&shown.item)),
+    }
+}
+
 /// An element id for a message, the same however it changes.
 fn anchor(at: &MessageAt) -> String {
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -238,6 +321,7 @@ pub const CSS: &str = r#"
 .sstream { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .sstream-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 14px; }
 .sstream-end { height: 1px; }
+.sstream-older { display: flex; align-items: center; justify-content: center; gap: 10px; height: 36px; font-size: 12px; color: var(--faint); }
 .sday { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--faint); margin: 10px 0 6px; }
 .sday::before, .sday::after { content: ""; flex: 1; height: 1px; background: var(--line-soft); }
 .sdrop { position: absolute; left: 0; top: 0; right: 0; bottom: 0; margin: 6px; background: var(--accent-tint); border: 2px dashed var(--accent); border-radius: 8px; display: flex; align-items: center; justify-content: center; z-index: 5; }
@@ -245,3 +329,7 @@ pub const CSS: &str = r#"
 .sdrop-arrow { font-size: 30px; }
 .sdrop-hint { font-size: 12px; opacity: .8; }
 "#;
+
+#[cfg(test)]
+#[path = "social_stream_tests.rs"]
+mod tests;

@@ -48,11 +48,12 @@ impl Composer {
             .name("social-draft-save".into())
             .spawn(move || {
                 thread::sleep(SAVE_AFTER);
-                rinch::run_on_main_thread(move || {
+                let save = self.when_here(move |()| {
                     if self.keys.get() == n {
                         self.keep_draft(message);
                     }
                 });
+                rinch::run_on_main_thread(move || save(()));
             });
         if let Err(e) = timer {
             // Saved when the place is left or the tray changes instead.
@@ -177,10 +178,10 @@ impl Composer {
                     })
                     .collect()
             },
-            move |seen| match seen {
+            self.when_here(move |seen| match seen {
                 Ok(seen) => self.looked(message, seen),
                 Err(error) => tracing::warn!(error, "a draft's files could not be looked at"),
-            },
+            }),
         );
     }
 

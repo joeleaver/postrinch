@@ -236,6 +236,8 @@ pub fn told_by(event: &LiveEvent) -> Told {
         | LiveEvent::Read { .. }
         | LiveEvent::Notification { .. }
         | LiveEvent::Place { .. }
+        // No news, but the open stream may show it.
+        | LiveEvent::Older { .. }
         | LiveEvent::NotSent { place: Some(_), .. }
         | LiveEvent::Sent { place: Some(_), .. } => social,
         // A change of no place: the profile, or a group's notices.
@@ -253,8 +255,7 @@ pub fn told_by(event: &LiveEvent) -> Told {
         // An upload's progress, and a draft's file's end, are the composer's
         // to show, not a reload.
         | LiveEvent::Uploading(_)
-        | LiveEvent::DraftUpload(_)
-        | LiveEvent::Older { .. } => Told::default(),
+        | LiveEvent::DraftUpload(_) => Told::default(),
     }
 }
 

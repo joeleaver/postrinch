@@ -67,7 +67,9 @@ mod social_send;
 mod social_shown;
 mod social_stream;
 mod social_stream_load;
+mod social_stream_older;
 mod social_stream_post;
+mod social_stream_reach;
 mod social_stream_shown;
 #[cfg(test)]
 mod social_test_world;

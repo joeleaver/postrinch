@@ -6,8 +6,9 @@ use std::rc::Rc;
 
 use postrinch_commands::Commands;
 use postrinch_store::{
-    DraftMedia, GroupFound, PlaceCursors, PlaceKind, PlaceRef, SocialAccount, SocialAccountState,
-    SocialDraft, SocialGroup, SocialMessage, SocialPlace, Store,
+    DraftMedia, GroupFound, PlaceCursors, PlaceKind, PlaceRef, ReadAs, SocialAccount,
+    SocialAccountState, SocialCount, SocialDraft, SocialFilters, SocialGroup, SocialMessage,
+    SocialPlace, SocialView, Store,
 };
 use rinch::prelude::Signal;
 use serde_json::json;
@@ -85,28 +86,55 @@ impl World {
         self.commands.social_drafts().unwrap()
     }
 
+    /// A view of both channels, without filters, read as a stream.
+    pub fn view(&self) -> String {
+        let place = |id: &str| to(id).place;
+        let view = SocialView {
+            id: "both".into(),
+            order: 0,
+            name: "Both".into(),
+            places: vec![place(GENERAL), place(HELP)],
+            groups: Vec::new(),
+            filters: SocialFilters::default(),
+            read_as: ReadAs::Stream,
+            count: SocialCount::default(),
+        };
+        self.store.put_social_view(&view).unwrap();
+        view.id
+    }
+
     /// Keep a message in #general, by `author`.
     pub fn put(&self, id: &str, author: &str, created: i64) -> MessageAt {
-        let m = SocialMessage {
-            account: ADA.into(),
-            place: GENERAL.into(),
-            id: id.into(),
-            author: author.into(),
-            kind: "message".into(),
-            created,
-            parent: None,
-            deleted: false,
-            mentions_me: false,
-            unread: author != ADA,
-            message: json!({ "id": id, "content": { "mime": "text/plain", "text": "hi" } }),
-            reactions: vec![],
-        };
+        self.put_in(GENERAL, id, author, created)
+    }
+
+    /// Keep a message in a channel, by `author`.
+    pub fn put_in(&self, place: &str, id: &str, author: &str, created: i64) -> MessageAt {
+        let m = message(place, id, author, created);
         self.store.put_social_message(&m, "hi").unwrap();
         MessageAt {
             account: ADA.into(),
-            place: GENERAL.into(),
+            place: place.into(),
             id: id.into(),
         }
+    }
+}
+
+/// A message in a channel of Ada's, unread unless she wrote it.
+pub fn message(place: &str, id: &str, author: &str, created: i64) -> SocialMessage {
+    SocialMessage {
+        account: ADA.into(),
+        place: place.into(),
+        id: id.into(),
+        author: author.into(),
+        kind: "message".into(),
+        created,
+        parent: None,
+        deleted: false,
+        mentions_me: false,
+        unread: author != ADA,
+        message: json!({ "id": id, "content": { "mime": "text/plain", "text": "hi" } }),
+        reactions: vec![],
     }
 }
 

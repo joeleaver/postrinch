@@ -131,6 +131,17 @@ impl Composer {
         }
     }
 
+    /// What comes of work done elsewhere (a file read, a timer), for the
+    /// window's thread: `done` with its answer while the composer is still
+    /// there, nothing once it has gone or on a thread that isn't its own.
+    pub(crate) fn when_here<T>(self, done: impl FnOnce(T)) -> impl FnOnce(T) {
+        move |answer| {
+            if self.message.is_alive() {
+                done(answer);
+            }
+        }
+    }
+
     /// What is being written.
     pub fn held(self) -> Held {
         Held {

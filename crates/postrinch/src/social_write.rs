@@ -8,10 +8,12 @@ use postrinch_commands::SocialItem;
 use postrinch_store::PlaceRef;
 use rinch::batch;
 
+use crate::social_accounts::on_engine;
 use crate::social_compose::Composer;
 use crate::social_engine;
 use crate::social_send::{self, Sent};
-use crate::social_stream::{MessageAt, PAGE};
+use crate::social_stream::MessageAt;
+use crate::social_stream_older::{Answer, Asked, Older, Step, with_page};
 use crate::social_stream_shown::refused_change;
 use crate::state::State;
 
@@ -29,25 +31,85 @@ impl State {
         self.social.stream.thread.set(None);
     }
 
-    /// The stream was scrolled to its oldest message: show a page more,
-    /// when there is one.
-    pub fn show_older_social(self) {
-        let older = self
-            .social
-            .stream
-            .loaded
-            .with(|l| l.as_ref().is_some_and(|l| l.older));
-        let limit = self.social.stream.limit.get();
-        let shown = self
-            .social
-            .stream
-            .loaded
-            .with(|l| l.as_ref().map_or(0, |l| l.messages.len()));
-        // Only once what was asked for is in: a scroll that goes on while
-        // a page loads asks once.
-        if older && shown >= limit {
-            self.social.stream.limit.set(limit + PAGE);
+    /// The stream was loaded, laid out or scrolled, and is near its top or
+    /// not: show more of what the store holds, or ask the provider for
+    /// older messages once that runs out, when it is time to.
+    pub fn go_back_social(self, near_top: bool) {
+        let stream = self.social.stream;
+        let limit = stream.limit.get();
+        let step = stream.loaded.with(|l| {
+            l.as_ref()
+                .filter(|l| l.view == self.social.open.get() && l.tab == self.social.open_tab())
+                .map(|l| stream.older.with(|o| o.step(l, limit, near_top)))
+        });
+        match step {
+            Some(Step::ShowMore(limit)) => stream.limit.set(limit),
+            Some(Step::Ask(place)) => self.ask_older_social(place),
+            Some(Step::Nothing) | None => {}
         }
+    }
+
+    /// "Try again" at the stream's top.
+    pub fn retry_older_social(self) {
+        if let Some(place) = self.social.stream.older.with(Older::retry) {
+            self.ask_older_social(place);
+        }
+    }
+
+    /// Ask `place`'s provider for the page older than what is kept.
+    fn ask_older_social(self, place: PlaceRef) {
+        let mut asked = None;
+        self.social.stream.older.update(|o| asked = o.ask(place));
+        let Some(asked) = asked else {
+            return;
+        };
+        let PlaceRef { account, id } = asked.place.clone();
+        let unasked = asked.clone();
+        let started = on_engine(
+            move |social| async move { social.fetch_older(&account, &id).await },
+            move |answer| {
+                let answer = match answer {
+                    Ok(Ok(page)) => Answer::Page {
+                        shown: page.shown,
+                        more: page.more,
+                    },
+                    Ok(Err(e)) => {
+                        tracing::warn!(error = %e, "older messages were not fetched");
+                        Answer::Failed {
+                            retry: e.worth_retrying(),
+                        }
+                    }
+                    Err(e) => {
+                        tracing::warn!(error = e, "older messages were not fetched");
+                        Answer::Failed { retry: true }
+                    }
+                };
+                self.older_social_came(&asked, answer);
+            },
+        );
+        if !started {
+            self.older_social_came(&unasked, Answer::Failed { retry: false });
+        }
+    }
+
+    /// An ask was answered: what it brought shows, if its view still does.
+    fn older_social_came(self, asked: &Asked, answer: Answer) {
+        let stream = self.social.stream;
+        batch(|| {
+            let mut shown = false;
+            stream.older.update(|o| shown = o.answered(asked, answer));
+            if !shown {
+                return;
+            }
+            if let Answer::Page { shown: new, .. } = answer {
+                let shown = stream
+                    .loaded
+                    .with(|l| l.as_ref().map_or(0, |l| l.messages.len()));
+                stream
+                    .limit
+                    .update(|limit| *limit = with_page(*limit, shown, new));
+            }
+        });
     }
 
     /// A reaction chip, or one chosen from ☺: add it, or take it back when
@@ -179,3 +241,7 @@ impl State {
         self.social.changed.update(|n| *n += 1);
     }
 }
+
+#[cfg(test)]
+#[path = "social_write_tests.rs"]
+mod tests;

@@ -1,27 +1,55 @@
 //! Loading the open view's stream and its thread, on the loader's thread
-//! (loader.rs): the newest messages up to the stream's limit, each body
+//! (loader.rs): the newest messages up to the stream's limit, or down to
+//! where the person reads and, in "All", no further back than every place
+//! goes (social_stream_older.rs), each body
 //! cleaned for showing (`render_social`), in "All" the place each is in,
 //! the view's places, and the open thread's messages.
 
-use postrinch_commands::{CommandResult, Commands, SocialItem, SocialPlaceInfo};
+use postrinch_commands::{CommandResult, Commands, SocialItem, SocialPage, SocialPlaceInfo};
 use postrinch_store::social_account_key;
 
-use crate::social_stream::{Loaded, LoadedThread, StreamAsk};
+use crate::social_stream::{Keep, Loaded, LoadedThread, MessageAt, PAGE, StreamAsk};
+use crate::social_stream_older::{Reach, floor, next};
 use crate::social_stream_shown::{Shown, edited, with_edited};
+use crate::social_ui::is_place;
 use crate::state::State;
 
 /// Load what `ask` wants into the stream's signals, or say why it can't.
 pub fn answer(commands: &Commands, state: State, ask: StreamAsk) {
-    match load(commands, &ask) {
+    let reaches = |places: &[&SocialPlaceInfo]| {
+        ask.reaches
+            .as_ref()
+            .map_or_else(Vec::new, |r| r.of(places, &ask.older.skip))
+    };
+    match load(commands, &ask, reaches) {
         Ok(loaded) => state.social.stream.loaded.send(Some(loaded)),
         Err(e) => state.error.send(Some(e.to_string())),
     }
 }
 
-fn load(commands: &Commands, ask: &StreamAsk) -> CommandResult<Loaded> {
-    let page = commands.social_view_page(&ask.view, ask.tab.as_ref(), None, ask.limit)?;
+/// Load what `ask` wants, with `reaches` to say how far back places go.
+fn load(
+    commands: &Commands,
+    ask: &StreamAsk,
+    reaches: impl Fn(&[&SocialPlaceInfo]) -> Vec<Reach>,
+) -> CommandResult<Loaded> {
     let whole = commands.social_view(&ask.view)?.shows_places_whole();
     let places = commands.social_view_places(&ask.view)?;
+    // How far back the places go is read before their messages: a page
+    // kept in between is shown from the floor it had, not with a gap.
+    // Only a view showing its places whole goes on at their providers: a
+    // filtered one would have to walk all of them for a few matches.
+    let reaches = if whole {
+        let shown: Vec<&SocialPlaceInfo> = places
+            .iter()
+            .filter(|p| ask.tab.as_ref().is_none_or(|tab| is_place(p, tab)))
+            .collect();
+        reaches(&shown)
+    } else {
+        Vec::new()
+    };
+    let floor = floor(&reaches).filter(|_| ask.tab.is_none() && places.len() > 1);
+    let page = read(commands, ask, floor)?;
     // In "All" of a view of several places, each message says where it is.
     let named = ask.tab.is_none() && places.len() > 1;
     let mut messages = page
@@ -56,9 +84,44 @@ fn load(commands: &Commands, ask: &StreamAsk) -> CommandResult<Loaded> {
         whole,
         messages,
         older: page.older.is_some(),
+        ask: next(&reaches).cloned(),
+        limit: ask.limit,
+        at: ask.older.at,
         places,
         thread,
     })
+}
+
+/// The messages to show: the newest `limit`, and more down to the one to
+/// keep, but none below `floor` unless it is shown already.
+fn read(commands: &Commands, ask: &StreamAsk, floor: Option<i64>) -> CommandResult<SocialPage> {
+    let mut limit = ask.limit;
+    let mut page = loop {
+        let page = commands.social_view_page(&ask.view, ask.tab.as_ref(), None, limit)?;
+        let reached = ask.keep.as_ref().is_none_or(|keep| reaches_to(&page, keep));
+        if page.older.is_none() || reached {
+            break page;
+        }
+        limit += PAGE;
+    };
+    if let Some(floor) = floor {
+        let floor = ask.keep.as_ref().map_or(floor, |k| floor.min(k.created));
+        let read = page.items.len();
+        page.items.retain(|i| i.message.created >= floor);
+        if page.items.len() < read {
+            page.older = None;
+        }
+    }
+    Ok(page)
+}
+
+/// Whether `page` goes back to the message to keep, or past it when it is
+/// gone.
+fn reaches_to(page: &SocialPage, keep: &Keep) -> bool {
+    page.items
+        .last()
+        .is_none_or(|oldest| oldest.message.created < keep.created)
+        || page.items.iter().any(|i| MessageAt::of(i) == keep.at)
 }
 
 /// A message with its body cleaned for showing. Pictures from the web wait
@@ -96,3 +159,7 @@ pub fn place_label(info: &SocialPlaceInfo) -> String {
         None => format!("{glyph} {}", info.name),
     }
 }
+
+#[cfg(test)]
+#[path = "social_stream_load_tests.rs"]
+mod tests;

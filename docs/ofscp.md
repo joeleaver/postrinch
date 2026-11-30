@@ -171,6 +171,24 @@ provider**, not by provider or group.
     more;
   - "N replies" opens the thread beside the stream;
   - your own message shows faded until the provider confirms it.
+  - scrolled near its top, a stream shows more of what the store holds. Once that runs out
+    it asks the provider for the next older page (*Scrolling back*, below). So does one too
+    short to scroll. A page of replies alone is followed by the next.
+    - **Only a view that shows its places whole asks** (a tab, or "All" of a view without
+      filters). Mentions, and a view with "Only" filters or kinds, show what is held: to find
+      their rare matches, the whole history of every place would have to be fetched.
+    - **"All" shows no gaps.** The place that goes back the least far is asked first, and
+      nothing older than where it goes back to shows until it has answered, or a busy
+      channel's missing days would look like silence. A place nothing is kept of is asked
+      first but hides nothing, and what is being read isn't hidden again.
+    - One ask at a time. While it runs, a line at the top says "Getting older messages…". If it
+      fails, "Couldn't get older messages." with "Try again", and nothing is asked until that
+      is pressed. A place that can't be asked at all (gone, refused) hides nothing and isn't
+      asked again until another view or tab is opened.
+    - What is being read stays where it is, whatever comes above it or below, and new
+      messages push nothing out while the person reads back. Only the person's own new
+      message goes to the end.
+    - An account that isn't signed in, and the demo, have nobody to ask.
 - **Lists and a reader** (posts) read like mail. An article has its cover, its title,
   pictures and videos inline, and its replies below.
 - **Media:**
@@ -505,7 +523,7 @@ CI. Rows marked *spec* depend on the spec changes above, all merged on 2026-11-2
 | 13 | Commands: `social/` (views, places, pages, threads, search, drafts, changes, profile) | 6, 7 |
 | 14 | Window: add account, settings page, profile and avatar | 8, 11, 13 |
 | 15 | Window: Social mode, views in the sidebar, the view panel, tabs | 1, 13 |
-| 16 | Window: streams, threads, the composer (paste, drop, tray, uploads) (uploads: *spec*, question 16) | 10, 11, 15 |
+| 16 | Window: streams (older pages on scroll), threads, the composer (paste, drop, tray, uploads) (uploads: *spec*, question 16) | 10, 11, 15 |
 | 17 | Window: pictures and video (inline, full size, rinch-video), file cards | 11, 16 |
 | 18 | Window: lists and the reader, Home | 15, 17 |
 | 19 | Window: private messages | 12, 16 |
@@ -565,6 +583,7 @@ CI. Rows marked *spec* depend on the spec changes above, all merged on 2026-11-2
 6. **Agents: everything**, with anything that speaks for the person to others as a
    proposal the person sends, as mail does.
 7. **Forumall is a start, not the interop target;** the spec is pushed as Postrinch is built.
-8. **History:** the newest page, then live, with older pages on scroll.
+8. **History:** the newest page, then live, with older pages on scroll (a stream's window:
+   *Reading*; the engine: *Scrolling back*).
 
 Slack and Discord are the inspiration for the window, not something to copy.

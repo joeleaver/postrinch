@@ -41,6 +41,18 @@ fn what_each_event_changes() {
         state: SocialAccountState::NeedsSignIn,
     };
     assert_eq!(told_by(&state), BOTH);
+    // Another window's page shows in this one's stream too.
+    let older = LiveEvent::Older {
+        account: "ada@groups.example".into(),
+        place: "p".into(),
+        page: postrinch_social::OlderPage {
+            kept: 1,
+            shown: 1,
+            newest: Some(1),
+            more: true,
+        },
+    };
+    assert_eq!(told_by(&older), SOCIAL);
     // The profile is a change of no place: Settings shows it.
     let profile = LiveEvent::Sent {
         account: "ada@groups.example".into(),
