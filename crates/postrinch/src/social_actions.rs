@@ -15,8 +15,8 @@ use crate::state::State;
 const NEEDS_NAME: &str = "Give the view a name to save it.";
 
 impl State {
-    /// Open a view, on All. An open panel closes without saving, as
-    /// Cancel would.
+    /// Open a view, on All, at its newest, also when it is open already.
+    /// An open panel closes without saving, as Cancel would.
     pub fn open_social_view(self, id: &str) {
         batch(|| {
             self.social.edit.set(None);
@@ -26,7 +26,8 @@ impl State {
         });
     }
 
-    /// Choose a tab: a place of the open view, or `None` for All.
+    /// Choose a tab, a place of the open view or `None` for All: it opens
+    /// at its newest, also when it is chosen already.
     pub fn choose_social_tab(self, tab: Option<PlaceRef>) {
         batch(|| {
             self.social.stream.reset();

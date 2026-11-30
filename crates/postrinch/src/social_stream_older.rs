@@ -2,9 +2,11 @@
 //! "Scrolling back"): which of its places' providers is asked for older
 //! messages and when, below what time nothing is shown until then, what
 //! the line at the stream's top says, and how many messages to show once a
-//! page is in. Pure, so it is tested without a window
-//! (social_stream_older_tests.rs); social_write.rs asks, and
-//! social_stream_reach.rs reads how far back each place goes.
+//! page is in. Where a place begins is for the engine to say, with each
+//! load: it keeps that with the history, and forgets it with it. Pure, so
+//! it is tested without a window (social_stream_older_tests.rs);
+//! social_write.rs asks, and social_stream_reach.rs reads how far back each
+//! place goes.
 
 use postrinch_store::{PlaceRef, social_account_key};
 
@@ -49,12 +51,9 @@ pub struct Older {
     asking: Option<PlaceRef>,
     /// The place whose ask failed, and may be tried again.
     failed: Option<PlaceRef>,
-    /// Places whose ask failed for good: not asked again until another
-    /// view or tab is opened.
+    /// Places whose ask failed for good: not asked again until a view or
+    /// tab is opened.
     given_up: Vec<PlaceRef>,
-    /// Places whose beginning a provider gave. It stays so, whatever is
-    /// opened.
-    ended: Vec<PlaceRef>,
     /// The last page held nothing the list shows, and more is there.
     again: bool,
 }
@@ -72,6 +71,13 @@ pub struct Wants {
 pub struct Stamp {
     showing: u64,
     answered: u64,
+}
+
+impl Stamp {
+    /// Which showing of a view or tab it was loaded for.
+    pub fn showing(self) -> u64 {
+        self.showing
+    }
 }
 
 /// An ask on its way, to know its answer by.
@@ -111,12 +117,11 @@ impl Line {
 }
 
 impl Older {
-    /// Another view or tab is shown.
+    /// A view or tab is opened, the one shown again included.
     pub fn reset(&mut self) {
         *self = Self {
             showing: self.showing + 1,
             answered: self.answered,
-            ended: std::mem::take(&mut self.ended),
             ..Self::default()
         };
     }
@@ -124,8 +129,13 @@ impl Older {
     pub fn wants(&self) -> Wants {
         Wants {
             at: self.stamp(),
-            skip: self.ended.iter().chain(&self.given_up).cloned().collect(),
+            skip: self.given_up.clone(),
         }
+    }
+
+    /// Whether a stream loaded `at` is of the showing there is now.
+    pub fn shows(&self, at: Stamp) -> bool {
+        at.showing == self.showing
     }
 
     fn stamp(&self) -> Stamp {
@@ -155,9 +165,6 @@ impl Older {
 
     /// `asked` was answered. Whether it was for what is shown now.
     pub fn answered(&mut self, asked: &Asked, answer: Answer) -> bool {
-        if matches!(answer, Answer::Page { more: false, .. }) && !holds(&self.ended, &asked.place) {
-            self.ended.push(asked.place.clone());
-        }
         if asked.showing != self.showing {
             return false;
         }

@@ -16,7 +16,7 @@ use rinch::prelude::*;
 use rinch::{Effect, untracked};
 
 use crate::social_stream::MessageAt;
-use crate::social_stream_shown::{Shown, is_mine};
+use crate::social_stream_shown::{Shown, is_mine, lasting};
 
 /// How near its end, in pixels, a list still shows its newest.
 const NEAR_END: f64 = 40.0;
@@ -111,7 +111,7 @@ impl Scrolled {
         self.end.scroll_into_view();
     }
 
-    /// Another message is the newest.
+    /// A message that was not in the list before is its newest.
     pub fn arrived(&self, newest: &Shown) {
         if self.at_end.get() || is_mine(newest.message()) {
             self.to_end();
@@ -210,7 +210,7 @@ impl Placed {
     }
 }
 
-/// Whether a list scrolls to its newest message, which just became so,
+/// Whether a list scrolls to its newest message, which was not in it before,
 /// wherever the person is in it: they sent it. One of theirs that a page of
 /// a place nothing was shown of brought was written some other time.
 pub fn sent_now(newest: &Shown, before: &[Shown]) -> bool {
@@ -223,12 +223,19 @@ pub fn sent_now(newest: &Shown, before: &[Shown]) -> bool {
             }))
 }
 
-/// What a list showed last: what it is of, and its oldest and newest.
+/// What a list showed last: what it is of, and its messages, oldest first.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Ends {
-    pub of: String,
-    pub oldest: MessageAt,
-    pub newest: MessageAt,
+pub struct Seen {
+    of: String,
+    shown: Vec<MessageAt>,
+}
+
+impl Seen {
+    /// `None` for a list that shows nothing.
+    pub fn of<'a>(of: String, shown: impl IntoIterator<Item = &'a Shown>) -> Option<Self> {
+        let shown: Vec<_> = shown.into_iter().map(|s| lasting(&s.item)).collect();
+        (!shown.is_empty()).then_some(Self { of, shown })
+    }
 }
 
 /// How a list changed, for where it scrolls to.
@@ -236,20 +243,21 @@ pub struct Ends {
 pub enum Moved {
     /// It is another list, or the first messages in it.
     Opened,
-    /// A newer message than the newest came.
+    /// Its newest message was not in it before.
     Arrived,
-    /// Older ones were put above the oldest.
+    /// Its oldest is another: older ones were put above it, or it went.
     Older,
-    /// Neither end changed.
+    /// Neither. The newest may have gone, and the one before it be the
+    /// newest now.
     Same,
 }
 
-pub fn moved(last: Option<&Ends>, now: &Ends) -> Moved {
+pub fn moved(last: Option<&Seen>, now: &Seen) -> Moved {
     match last {
         Some(last) if last.of == now.of => {
-            if last.newest != now.newest {
+            if now.shown.last().is_some_and(|n| !last.shown.contains(n)) {
                 Moved::Arrived
-            } else if last.oldest != now.oldest {
+            } else if last.shown.first() != now.shown.first() {
                 Moved::Older
             } else {
                 Moved::Same

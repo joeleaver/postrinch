@@ -1,136 +1,13 @@
 //! The stream laid out in a window of its own, off screen: where it is
 //! scrolled to as it loads, and when it goes further back.
 
-use rinch::testing::TestApp;
-
 use super::*;
 use crate::social_stream::PAGE;
-use crate::social_stream_older::{Answer, Asked};
-use crate::social_test_world::{ADA, GENERAL, message, to, world};
-use postrinch_commands::SocialItem;
+use crate::social_stream_older::Answer;
+use crate::social_test_world::{ADA, GENERAL, HELP, to};
+use crate::ui::social_test_window::{Window, at, minutes, stream};
 
 const BOB: &str = "bob@far.example";
-const HOUR: i64 = 3_600_000;
-
-struct Window {
-    app: TestApp,
-    state: State,
-    _world: crate::social_test_world::World,
-}
-
-fn at(n: i64, author: &str) -> Shown {
-    // An hour apart: none goes on another's run.
-    minutes(n, n * 60, author)
-}
-
-fn minutes(n: i64, minute: i64, author: &str) -> Shown {
-    let noon = 1_700_000_000_000 / HOUR * HOUR;
-    Shown {
-        item: SocialItem {
-            message: message(GENERAL, &format!("m{n}"), author, noon + minute * 60_000),
-            posted: true,
-            replies: 0,
-            pending: None,
-        },
-        html: "<p>hi</p>".into(),
-        place: None,
-    }
-}
-
-fn stream(state: State, messages: Vec<Shown>) -> Loaded {
-    let stream = state.social.stream;
-    Loaded {
-        view: "v".into(),
-        tab: None,
-        whole: true,
-        messages,
-        older: false,
-        ask: None,
-        limit: stream.limit.get(),
-        at: stream.older.get().wants().at,
-        places: Vec::new(),
-        thread: None,
-    }
-}
-
-impl Window {
-    fn open(messages: Vec<Shown>) -> Self {
-        let world = world();
-        let state = State::new();
-        state.social.open.set("v".into());
-        let app = TestApp::builder(move |__scope| {
-            let composer = state.social.stream.composer;
-            rsx! {
-                div { style: "display: flex; flex-direction: column; height: 400px;",
-                    style { {CSS} {crate::ui::social_message::CSS} }
-                    {social_stream(__scope, state, composer)}
-                }
-            }
-        })
-        .size(600, 400)
-        .mount();
-        let mut window = Self {
-            app,
-            state,
-            _world: world,
-        };
-        window.load(stream(state, messages));
-        window
-    }
-
-    fn load(&mut self, loaded: Loaded) {
-        self.state.social.stream.loaded.set(Some(loaded));
-        self.app.settle();
-    }
-
-    fn show(&mut self, messages: Vec<Shown>) {
-        self.load(stream(self.state, messages));
-    }
-
-    /// Where message `n` is in the window.
-    fn y(&self, n: i64) -> f32 {
-        self.app
-            .bounds(
-                format!(
-                    "#{}",
-                    row_id(&Row::Message {
-                        shown: Box::new(at(n, BOB)),
-                        cont: false,
-                    })
-                )
-                .as_str(),
-            )
-            .y
-    }
-
-    fn list(&self) -> NodeHandle {
-        self.app.query(".sstream-scroll").unwrap()
-    }
-
-    fn left(&self) -> f64 {
-        let list = self.list();
-        list.scroll_height() - list.client_height() - list.scroll_top()
-    }
-
-    /// Scroll to `top`, by the wheel.
-    fn scroll_to(&mut self, top: f64) {
-        let by = top - self.list().scroll_top();
-        self.app.wheel_on(".sstream-scroll", 0.0, by);
-        self.app.settle();
-        let now = self.list().scroll_top();
-        assert!((now - top).abs() < 1.0, "scrolled to {now}, not {top}");
-    }
-
-    fn ask(&self) -> Asked {
-        let mut asked = None;
-        self.state
-            .social
-            .stream
-            .older
-            .update(|o| asked = o.ask(to(GENERAL).place));
-        asked.unwrap()
-    }
-}
 
 fn range(from: i64, until: i64) -> Vec<Shown> {
     (from..until).map(|n| at(n, BOB)).collect()
@@ -279,7 +156,14 @@ fn the_line_comes_and_goes_without_moving_anything() {
     assert!(text.contains("Couldn't get older messages."), "{text}");
     assert!(text.contains("Try again"), "{text}");
     assert!(near(w.y(104), was), "{was}, then {}", w.y(104));
-    w.state.social.stream.older.update(|o| o.reset());
+    let asked = w.ask();
+    w.state.social.stream.older.update(|o| {
+        let page = Answer::Page {
+            shown: 0,
+            more: true,
+        };
+        o.answered(&asked, page);
+    });
     w.app.settle();
     assert!(near(w.y(104), was), "{was}, then {}", w.y(104));
     let height = w.list().scroll_height();
@@ -360,4 +244,100 @@ fn the_store_shows_more_by_itself_when_a_page_does_not_fill_the_list() {
     l.older = true;
     w.load(l);
     assert_eq!(w.state.social.stream.limit.get(), 2 * PAGE);
+}
+
+#[test]
+fn the_view_or_tab_open_already_opened_again_goes_to_its_newest() {
+    let open: [fn(State); 2] = [
+        |state| state.open_social_view("v"),
+        |state| state.choose_social_tab(None),
+    ];
+    for open in open {
+        let mut w = Window::open(range(100, 140));
+        w.scroll_to(60.0);
+        open(w.state);
+        w.app.settle();
+        w.show(range(90, 140));
+        assert!(w.left() < 12.0, "{}", w.left());
+        assert!(!w.state.social.stream.reading_back.get());
+    }
+}
+
+#[test]
+fn the_persons_own_message_becoming_the_newest_again_moves_nothing() {
+    for posted in [true, false] {
+        let with_own = |until: i64| {
+            let mut all = range(100, until);
+            all[38] = at(138, ADA);
+            all[38].item.posted = posted;
+            all
+        };
+        let mut w = Window::open(with_own(140));
+        w.scroll_to(60.0);
+        let was = w.y(104);
+        // The newest went away (deleted, or given up).
+        w.show(with_own(139));
+        assert!(near(w.y(104), was), "{was}, then {}", w.y(104));
+        assert!(w.state.social.stream.reading_back.get());
+    }
+}
+
+#[test]
+fn the_persons_own_message_moves_nothing_once_it_is_posted() {
+    let with_own = |id: &str, posted: bool| {
+        let mut own = at(140, ADA);
+        own.item.posted = posted;
+        own.item.message.id = id.into();
+        own.item.message.message = serde_json::json!({"clientMessageId": "local"});
+        let mut all = range(100, 140);
+        all.push(own);
+        all
+    };
+    let mut w = Window::open(with_own("local", false));
+    w.scroll_to(60.0);
+    let was = w.y(104);
+    // Its provider gives it an id of its own.
+    w.show(with_own("theirs", true));
+    assert!(near(w.y(104), was), "{was}, then {}", w.y(104));
+    assert!(w.state.social.stream.reading_back.get());
+}
+
+#[test]
+fn scrolling_what_was_open_before_does_not_read_back_in_what_is_open_now() {
+    let mut w = Window::open(range(100, 140));
+    // Until it is loaded, the one before shows.
+    w.state.choose_social_tab(Some(to(HELP).place));
+    w.app.settle();
+    w.scroll_to(60.0);
+    assert!(!w.state.social.stream.reading_back.get());
+    w.show(range(100, 140));
+    w.scroll_to(60.0);
+    assert!(w.state.social.stream.reading_back.get());
+}
+
+#[test]
+fn a_late_load_of_what_was_open_before_does_not_read_back_either() {
+    let mut w = Window::open(range(100, 140));
+    w.scroll_to(60.0);
+    let late = stream(w.state, range(99, 140));
+    w.state.choose_social_tab(Some(to(HELP).place));
+    w.load(late);
+    assert!(!w.state.social.stream.reading_back.get());
+}
+
+#[test]
+fn a_stream_of_another_view_or_tab_is_not_what_is_open() {
+    let w = Window::open(range(0, 2));
+    let now = stream(w.state, range(0, 2));
+    assert!(w.state.is_open_social(&now));
+    let view = Loaded {
+        view: "other".into(),
+        ..now.clone()
+    };
+    assert!(!w.state.is_open_social(&view));
+    let tab = Loaded {
+        tab: Some(to(HELP).place),
+        ..now
+    };
+    assert!(!w.state.is_open_social(&tab));
 }

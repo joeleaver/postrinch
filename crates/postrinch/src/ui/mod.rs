@@ -64,6 +64,8 @@ mod social_profile;
 mod social_scroll;
 mod social_sidebar;
 mod social_stream;
+#[cfg(test)]
+mod social_test_window;
 mod social_thread;
 mod social_tray;
 mod splitter;

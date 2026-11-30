@@ -184,10 +184,11 @@ provider**, not by provider or group.
     - One ask at a time. While it runs, a line at the top says "Getting older messages…". If it
       fails, "Couldn't get older messages." with "Try again", and nothing is asked until that
       is pressed. A place that can't be asked at all (gone, refused) hides nothing and isn't
-      asked again until another view or tab is opened.
+      asked again until a view or tab is opened.
     - What is being read stays where it is, whatever comes above it or below, and new
       messages push nothing out while the person reads back. Only the person's own new
-      message goes to the end.
+      message goes to the end. Opening a view or choosing a tab shows its newest, also when it
+      is the one open already.
     - An account that isn't signed in, and the demo, have nobody to ask.
 - **Lists and a reader** (posts) read like mail. An article has its cover, its title,
   pictures and videos inline, and its replies below.

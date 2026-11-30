@@ -109,20 +109,27 @@ fn a_page_of_replies_is_followed_by_the_next_by_itself() {
 }
 
 #[test]
-fn the_beginning_is_not_asked_past_whatever_is_opened() {
+fn at_the_beginning_nothing_is_asked_and_the_engine_says_where_that_is() {
     let mut older = Older::default();
+    let before = loaded(&older, Some("a"));
     let asked = older.ask(place("a")).unwrap();
-    older.answered(
-        &asked,
-        Answer::Page {
-            shown: 0,
-            more: false,
-        },
-    );
+    let last = Answer::Page {
+        shown: 0,
+        more: false,
+    };
+    older.answered(&asked, last);
     assert_eq!(older.line(), None);
-    assert_eq!(older.wants().skip, [place("a")]);
-    older.reset();
-    assert_eq!(older.wants().skip, [place("a")]);
+    // A stream read before the answer doesn't ask for it again, nor does
+    // one read after, when the engine has nothing to ask.
+    for near_top in [true, false] {
+        assert_eq!(older.step(&before, PAGE, near_top), Step::Nothing);
+        let after = loaded(&older, None);
+        assert_eq!(older.step(&after, PAGE, near_top), Step::Nothing);
+    }
+    // The place left and joined again has its history to fetch.
+    assert_eq!(older.wants().skip, []);
+    let again = loaded(&older, Some("a"));
+    assert_eq!(older.step(&again, PAGE, true), Step::Ask(place("a")));
 }
 
 #[test]
@@ -153,7 +160,7 @@ fn a_page_of_replies_then_a_failure_waits_for_the_person() {
 }
 
 #[test]
-fn a_place_that_failed_for_good_is_left_until_another_view_opens() {
+fn a_place_that_failed_for_good_is_left_until_a_view_opens() {
     let mut older = Older::default();
     let asked = older.ask(place("a")).unwrap();
     older.answered(&asked, Answer::Failed { retry: false });
@@ -172,7 +179,7 @@ fn a_place_that_failed_for_good_is_left_until_another_view_opens() {
 }
 
 #[test]
-fn an_answer_for_what_was_shown_before_changes_nothing_but_the_beginning() {
+fn an_answer_for_what_was_shown_before_changes_nothing() {
     let mut older = Older::default();
     let asked = older.ask(place("a")).unwrap();
     older.reset();
@@ -188,8 +195,7 @@ fn an_answer_for_what_was_shown_before_changes_nothing_but_the_beginning() {
             more: false
         }
     ));
-    assert_eq!(older.line(), Some(Line::Getting), "its own is on its way");
-    assert_eq!(older.wants().skip, [place("a")]);
+    assert_eq!(older, before, "its own is still on its way");
     assert!(older.answered(&mine, PAGE_OF_REPLIES));
 }
 

@@ -45,10 +45,10 @@ pub struct StreamUi {
     /// "All"), once the person has posted or chosen one there with ▾; by
     /// what it writes for.
     pub posting_to: Signal<HashMap<String, PlaceRef>>,
-    /// The message whose ☺ (`true`) or ⋯ (`false`) menu is open.
-    pub menu: Signal<Option<(String, bool)>>,
+    /// The message's menu that is open.
+    pub menu: Signal<Option<OpenMenu>>,
     /// Messages the person marked unread: showing them doesn't mark their
-    /// places read again until another view or tab is opened.
+    /// places read again until a view or tab is opened.
     pub kept_unread: Signal<Vec<MessageAt>>,
     /// The composers' files on their way up.
     pub uploads: Signal<Vec<DraftFileUpload>>,
@@ -58,6 +58,17 @@ pub struct StreamUi {
     pub thread_composer: Composer,
     /// A message the person asked to delete, until they confirm.
     pub deleting: Signal<Option<SocialItem>>,
+}
+
+/// A message's open menu: its message may be drawn again meanwhile.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenMenu {
+    /// The message, in the pane the menu was opened in.
+    pub of: String,
+    /// ☺'s, rather than ⋯'s.
+    pub react: bool,
+    /// Whether it opened above its toolbar.
+    pub above: bool,
 }
 
 /// A message, by its account, place and id.
@@ -159,8 +170,8 @@ impl StreamUi {
         }
     }
 
-    /// Start again from the newest page, with no thread open: another view
-    /// or tab is shown.
+    /// Start again from the newest page, with no thread open: a view or
+    /// tab is opened, be it the one shown already.
     pub fn reset(self) {
         self.limit.set(PAGE);
         self.older.update(Older::reset);
@@ -254,6 +265,14 @@ impl State {
             };
             untracked(|| self.mark_shown_read(&loaded));
         });
+    }
+
+    /// Whether `loaded` is of what is open now. What was open before shows
+    /// until that is loaded.
+    pub fn is_open_social(self, loaded: &Loaded) -> bool {
+        loaded.view == self.social.open.get()
+            && loaded.tab == self.social.open_tab()
+            && self.social.stream.older.with(|o| o.shows(loaded.at))
     }
 
     /// Mark read what `loaded` shows, if it is still what the window shows.

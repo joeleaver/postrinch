@@ -1,30 +1,40 @@
 use super::*;
 
-fn ends(of: &str, oldest: &str, newest: &str) -> Ends {
-    let at = |id: &str| MessageAt {
+fn seen(of: &str, ids: &str) -> Seen {
+    let at = |id: char| MessageAt {
         account: "sam@forumall.example".into(),
         place: "general".into(),
         id: id.into(),
     };
-    Ends {
+    Seen {
         of: of.into(),
-        oldest: at(oldest),
-        newest: at(newest),
+        shown: ids.chars().map(at).collect(),
     }
 }
 
 #[test]
 fn a_list_knows_opening_from_a_new_message_and_from_older_ones() {
-    let now = ends("rust", "b", "d");
-    assert_eq!(moved(None, &now), Moved::Opened);
-    assert_eq!(moved(Some(&now), &now), Moved::Same);
-    assert_eq!(moved(Some(&now), &ends("rust", "a", "d")), Moved::Older);
-    assert_eq!(moved(Some(&now), &ends("rust", "b", "e")), Moved::Arrived);
+    let was = seen("rust", "bcd");
+    let to = |ids| moved(Some(&was), &seen("rust", ids));
+    assert_eq!(moved(None, &was), Moved::Opened);
+    assert_eq!(to("bcd"), Moved::Same);
+    assert_eq!(to("abcd"), Moved::Older);
+    assert_eq!(to("bcde"), Moved::Arrived);
     // The newest page is kept to a length: both ends move.
-    assert_eq!(moved(Some(&now), &ends("rust", "c", "e")), Moved::Arrived);
+    assert_eq!(to("cde"), Moved::Arrived);
     // Another tab with the same newest message.
     assert_eq!(
-        moved(Some(&now), &ends("rust|general", "a", "d")),
+        moved(Some(&was), &seen("rust|general", "abcd")),
         Moved::Opened
     );
+}
+
+#[test]
+fn a_newest_that_was_shown_already_did_not_arrive() {
+    let was = seen("rust", "bcd");
+    let to = |ids| moved(Some(&was), &seen("rust", ids));
+    assert_eq!(to("bc"), Moved::Same);
+    assert_eq!(to("abc"), Moved::Older);
+    // One gone and another come.
+    assert_eq!(to("bce"), Moved::Arrived);
 }

@@ -1,6 +1,7 @@
 use postrinch_store::DraftMedia;
 
 use super::*;
+use crate::social_send::{Sent, send};
 use crate::social_test_world::{ADA, GENERAL, HELP, file, to, world};
 
 #[test]
@@ -86,6 +87,29 @@ fn a_paste_of_nothing_leaves_nothing_behind() {
     c.expect(m);
     c.came_to_nothing(m);
     assert_eq!(c.place.get(), None);
+    assert!(w.drafts().is_empty());
+}
+
+#[test]
+fn a_paste_of_nothing_leaves_nothing_behind_also_once_send_was_pressed() {
+    let w = world();
+    let c = w.c;
+    c.writes("general", Some(to(GENERAL)));
+    let m = c.message.get();
+    c.expect(m);
+    assert_eq!(c.place.get(), Some(to(GENERAL)));
+    assert_eq!(send(&w.commands, c, m), Sent::Waits);
+    c.came_to_nothing(m);
+    assert_eq!(c.place.get(), None);
+    assert!(!c.send.get());
+    assert!(c.due.get().is_empty());
+    // A draft it had, emptied meanwhile, goes too.
+    c.pin(m);
+    c.start_draft(&w.commands, m).unwrap();
+    c.expect(m);
+    c.send.set(true);
+    c.came_to_nothing(m);
+    assert_eq!((c.place.get(), c.draft.get()), (None, None));
     assert!(w.drafts().is_empty());
 }
 

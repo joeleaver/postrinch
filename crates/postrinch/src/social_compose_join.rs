@@ -182,7 +182,8 @@ impl Composer {
     }
 
     /// With no more files coming for the message numbered `message`, it is
-    /// sent if Send was pressed, and let go if nothing is in it.
+    /// let go if nothing is in it, whether Send was pressed or not, and
+    /// else sent if it was.
     fn settle(self, message: u64) {
         let Some(held) = self.held_of(message) else {
             return;
@@ -190,11 +191,12 @@ impl Composer {
         if held.joining > 0 {
             return;
         }
-        if held.send {
-            self.due.update(|due| due.push(message));
-        } else if held.is_empty() {
+        if held.is_empty() {
+            self.change(message, |h| h.send = false);
             self.keep_draft(message);
             self.unpin(message);
+        } else if held.send {
+            self.due.update(|due| due.push(message));
         }
     }
 }

@@ -10,6 +10,7 @@ use std::rc::Rc;
 use rinch::prelude::*;
 
 use crate::social_compose::Composer;
+use crate::social_stream::OpenMenu;
 use crate::social_stream_shown::{
     QUICK_REACTIONS, Shown, author_names, face_color, initial, is_mine, may_delete, may_edit,
     pending_line, reaction_text, refused_change, replies_line, time_of,
@@ -156,28 +157,23 @@ fn tools(
     let posted = item.posted && !m.deleted;
     let open_menu = {
         let key = key.clone();
-        Memo::new(move || {
-            state
-                .social
-                .stream
-                .menu
-                .get()
-                .filter(|(k, _)| *k == key)
-                .map(|(_, react)| react)
-        })
+        Memo::new(move || state.social.stream.menu.get().filter(|menu| menu.of == key))
     };
     // The list cuts off what passes its edge, so a menu opens on the side
     // of the toolbar with room for it.
     let bar: Rc<OnceCell<NodeHandle>> = Rc::default();
-    let above = Signal::new(false);
     let toggle_bar = bar.clone();
     let toggle = move |key: String, react: bool| {
         let room = toggle_bar.get().and_then(room_around);
-        above.set(room.is_some_and(|(over, under)| opens_above(over, under)));
+        let above = room.is_some_and(|(over, under)| opens_above(over, under));
         state.social.stream.menu.update(|open| {
             *open = match open {
-                Some((k, r)) if *k == key && *r == react => None,
-                _ => Some((key, react)),
+                Some(menu) if menu.of == key && menu.react == react => None,
+                _ => Some(OpenMenu {
+                    of: key,
+                    react,
+                    above,
+                }),
             };
         });
     };
@@ -202,10 +198,10 @@ fn tools(
     let deletable = may_delete(&item);
     let tools = rsx! {
         div {
-            class: {move || match (open_menu.get().is_some(), above.get()) {
-                (false, _) => "smsg-tools",
-                (true, false) => "smsg-tools open",
-                (true, true) => "smsg-tools open above",
+            class: {move || match open_menu.get() {
+                None => "smsg-tools",
+                Some(menu) if menu.above => "smsg-tools open above",
+                Some(_) => "smsg-tools open",
             }},
             {react_button}
             {reply_button}
@@ -215,7 +211,7 @@ fn tools(
             if open_menu.get().is_some() {
                 div { class: "smsg-away", onclick: move || state.social.stream.menu.set(None) }
             }
-            if open_menu.get() == Some(true) {
+            if open_menu.get().is_some_and(|menu| menu.react) {
                 div { class: "smsg-menu picks",
                     for emoji in QUICK_REACTIONS {
                         button { key: emoji, class: "smsg-pick",
@@ -228,7 +224,7 @@ fn tools(
                     }
                 }
             }
-            if open_menu.get() == Some(false) {
+            if open_menu.get().is_some_and(|menu| !menu.react) {
                 div { class: "smsg-menu",
                     if posted && !mine {
                         button { class: "smsg-menu-item", onclick: {
@@ -332,14 +328,5 @@ pub const CSS: &str = r#"
 "#;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_menu_opens_above_only_where_it_would_be_cut_off_below() {
-        assert!(!opens_above(500.0, 300.0));
-        assert!(opens_above(500.0, 20.0));
-        // A short list: the side with more room.
-        assert!(!opens_above(10.0, 60.0));
-    }
-}
+#[path = "social_message_tests.rs"]
+mod tests;

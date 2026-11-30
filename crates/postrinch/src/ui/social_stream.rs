@@ -23,7 +23,7 @@ use crate::social_ui::{is_place, place_ref};
 use crate::state::State;
 use crate::ui::social_composer::{Target, Targets, social_composer};
 use crate::ui::social_message::{Context, social_message};
-use crate::ui::social_scroll::{Ends, Moved, Scrolled, moved, sent_now};
+use crate::ui::social_scroll::{Moved, Scrolled, Seen, moved, sent_now};
 
 /// How near its top, in pixels, the stream is scrolled before it shows a
 /// page more.
@@ -98,7 +98,7 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
         div { class: "sstream-scroll",
             onscroll: move |_: ScrollEvent| {
                 on_scroll.moved();
-                state.social.stream.reading_back.set(!on_scroll.at_end());
+                reads_back(state, loaded, &on_scroll);
                 state.go_back_social(on_scroll.top() < NEAR_TOP);
             },
             {older_line(__scope, state, loaded)}
@@ -213,16 +213,16 @@ fn load_mark(state: State, scrolled: Scrolled) -> NodeHandle {
 /// Keep the stream scrolled to what it should show (social_scroll.rs), and
 /// count its loads in `load`.
 fn keep_place(state: State, loaded: Memo<Option<Loaded>>, load: Signal<u64>, scrolled: Scrolled) {
-    let last: RefCell<Option<(Ends, Vec<Shown>)>> = RefCell::new(None);
+    let last: RefCell<Option<(Seen, Vec<Shown>)>> = RefCell::new(None);
     Effect::new(move || {
         let Some(l) = loaded.get() else { return };
         untracked(|| load.update(|n| *n += 1));
-        let now = ends(&l);
-        let before = last.replace(now.clone().map(|ends| (ends, l.messages.clone())));
+        let now = seen(&l);
+        let before = last.replace(now.clone().map(|seen| (seen, l.messages.clone())));
         let (Some(now), Some(newest)) = (now, l.messages.last()) else {
             return;
         };
-        match moved(before.as_ref().map(|(ends, _)| ends), &now) {
+        match moved(before.as_ref().map(|(seen, _)| seen), &now) {
             Moved::Opened => scrolled.to_end(),
             Moved::Arrived => {
                 if before.is_some_and(|(_, shown)| sent_now(newest, &shown)) {
@@ -235,18 +235,24 @@ fn keep_place(state: State, loaded: Memo<Option<Loaded>>, load: Signal<u64>, scr
             Moved::Older => {}
             Moved::Same => scrolled.stay(),
         }
-        untracked(|| state.social.stream.reading_back.set(!scrolled.at_end()));
+        untracked(|| reads_back(state, loaded, &scrolled));
     });
 }
 
-/// What a stream is of, and its oldest and newest message; `None` when it
-/// shows none.
-fn ends(l: &Loaded) -> Option<Ends> {
-    Some(Ends {
-        of: written_for(l),
-        oldest: lasting(&l.messages.first()?.item),
-        newest: lasting(&l.messages.last()?.item),
-    })
+/// Note whether the person reads back in the stream. What was open before
+/// stays up until what is open now is loaded, and says nothing of it.
+fn reads_back(state: State, loaded: Memo<Option<Loaded>>, scrolled: &Scrolled) {
+    if loaded.get().is_some_and(|l| state.is_open_social(&l)) {
+        let back = !scrolled.at_end();
+        state.social.stream.reading_back.set(back);
+    }
+}
+
+/// What a stream is of, and its messages; `None` when it shows none. Opened
+/// again it is another, so that it goes to its newest.
+fn seen(l: &Loaded) -> Option<Seen> {
+    let of = format!("{}|{}", l.at.showing(), written_for(l));
+    Seen::of(of, &l.messages)
 }
 
 /// A place the composer posts to.
@@ -303,7 +309,7 @@ pub fn may_react(places: &[SocialPlaceInfo], shown: &Shown) -> bool {
 }
 
 /// A message's row's element id; a day's has none.
-fn row_id(row: &Row) -> String {
+pub(super) fn row_id(row: &Row) -> String {
     match row {
         Row::Day(_) => String::new(),
         Row::Message { shown, .. } => anchor(&lasting(&shown.item)),

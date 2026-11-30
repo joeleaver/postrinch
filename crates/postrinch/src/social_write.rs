@@ -39,7 +39,7 @@ impl State {
         let limit = stream.limit.get();
         let step = stream.loaded.with(|l| {
             l.as_ref()
-                .filter(|l| l.view == self.social.open.get() && l.tab == self.social.open_tab())
+                .filter(|l| self.is_open_social(l))
                 .map(|l| stream.older.with(|o| o.step(l, limit, near_top)))
         });
         match step {

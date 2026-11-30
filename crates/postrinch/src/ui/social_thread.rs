@@ -12,12 +12,12 @@ use rinch::{Effect, untracked};
 use crate::social_compose::{Composer, WriteTo};
 use crate::social_stream::{LoadedThread, MessageAt};
 use crate::social_stream_load::place_label;
-use crate::social_stream_shown::{Shown, lasting, replies_line, when_of};
+use crate::social_stream_shown::{Shown, replies_line, when_of};
 use crate::social_ui::place_ref;
 use crate::state::State;
 use crate::ui::social_composer::{Target, Targets, social_composer};
 use crate::ui::social_message::{Context, social_message};
-use crate::ui::social_scroll::{Ends, Moved, Scrolled, moved};
+use crate::ui::social_scroll::{Moved, Scrolled, Seen, moved};
 use crate::ui::social_stream::shown_stream;
 
 /// The open thread, when the stream has loaded it.
@@ -63,14 +63,13 @@ pub fn social_thread(state: State, composer: Composer) -> NodeHandle {
         }
     };
     scrolled.list_is(&scroller);
-    let last: RefCell<Option<Ends>> = RefCell::new(None);
+    let last: RefCell<Option<Seen>> = RefCell::new(None);
     Effect::new(move || {
         let Some(t) = thread.get() else { return };
         let newest = t.replies.last().unwrap_or(&t.root);
-        let now = Ends {
-            of: written_for(&t),
-            oldest: lasting(&t.root.item),
-            newest: lasting(&newest.item),
+        let shown = std::iter::once(&t.root).chain(&t.replies);
+        let Some(now) = Seen::of(written_for(&t), shown) else {
+            return;
         };
         let last = last.replace(Some(now.clone()));
         match moved(last.as_ref(), &now) {
@@ -192,3 +191,7 @@ pub const CSS: &str = r#"
 .sthread-close { display: flex; align-items: center; height: 30px; border: 1px solid var(--field); border-radius: 6px; background: var(--surface); color: var(--ink-2); font-size: 12.5px; padding: 0 10px; cursor: pointer; }
 .sthread-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 14px; }
 "#;
+
+#[cfg(test)]
+#[path = "social_thread_tests.rs"]
+mod tests;

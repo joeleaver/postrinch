@@ -2,6 +2,7 @@ use postrinch_ofscp::{Options, Tls, Transport};
 use postrinch_social::Keychain;
 
 use super::*;
+use crate::social_stream_older::{Answer, Older as Asks};
 use crate::social_test_world::{ADA, GENERAL, HELP, World, to, world};
 
 fn reaches(w: &World, runtime: &tokio::runtime::Runtime) -> Reaches {
@@ -72,6 +73,26 @@ fn what_is_known_holds_until_the_cursors_say_otherwise() {
     assert_eq!(below(), 9);
     set_cursors(&w, GENERAL, Some("c0"), false, None);
     assert_eq!(below(), i64::MAX);
+}
+
+#[test]
+fn a_place_at_its_beginning_is_asked_again_once_its_history_is_gone() {
+    let (w, rt) = (world(), runtime());
+    let r = reaches(&w, &rt);
+    set_cursors(&w, GENERAL, None, true, Some(7));
+    set_cursors(&w, HELP, None, true, Some(7));
+    let mut older = Asks::default();
+    let asked = older.ask(to(GENERAL).place).unwrap();
+    let last = Answer::Page {
+        shown: 2,
+        more: false,
+    };
+    older.answered(&asked, last);
+    assert_eq!(read(&w, &r, &older.wants().skip), []);
+    // Left and joined again, or its account removed and added.
+    set_cursors(&w, GENERAL, None, false, None);
+    let found = read(&w, &r, &older.wants().skip);
+    assert_eq!(found, [(GENERAL.to_owned(), i64::MAX)]);
 }
 
 #[test]
