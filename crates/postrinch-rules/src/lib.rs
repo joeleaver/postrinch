@@ -15,6 +15,7 @@ pub mod guard;
 pub mod matching;
 mod record;
 mod rule;
+mod shown;
 mod summary;
 mod words;
 

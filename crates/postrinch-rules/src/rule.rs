@@ -318,27 +318,6 @@ impl Rule {
                 .any(|c| matches!(&c.test, Test::HasLabel(l) if l == id))
     }
 
-    /// Whether the rule editor can show it just as it is, so that what the
-    /// person saves there is what was proposed. The editor has no words for
-    /// the opposite of some tests, and shows sizes to a hundredth of a MB.
-    pub fn editor_shows(&self) -> bool {
-        self.conditions.iter().all(|c| match &c.test {
-            Test::FromAddress(_)
-            | Test::SubjectWords(_)
-            | Test::Words(_)
-            | Test::HasAttachment
-            | Test::Unread
-            | Test::HasLabel(_)
-            | Test::InCategory(_) => true,
-            Test::LargerThan(bytes) | Test::SmallerThan(bytes) => {
-                let mb = 1_048_576.0;
-                let shown = format!("{:.2}", *bytes as f64 / mb).parse::<f64>();
-                !c.negate && shown.is_ok_and(|n| (n * mb) as u64 == *bytes)
-            }
-            _ => !c.negate,
-        })
-    }
-
     /// Whether any of its actions [is](Action::is_sensitive).
     pub fn is_sensitive(&self) -> bool {
         self.actions.iter().any(Action::is_sensitive)

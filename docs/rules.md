@@ -112,7 +112,7 @@ account has, before or after the change:
 - a rule that forwards, asks an agent or never sends to spam, on or off,
   imported or refused by Gmail or not;
 - a filter made for such a rule that Gmail may still have;
-- a filter made in Gmail itself that forwards.
+- a filter made in Gmail itself that forwards, or that Postrinch can't read.
 
 In such an account an agent can't, on its own, make or change any rule, switch
 one on or off, move one or delete one, whatever the rule does; nor rename or

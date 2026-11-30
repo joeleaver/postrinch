@@ -82,8 +82,8 @@ pub struct Local {
     pub proposed: Vec<Proposed>,
 }
 
-/// A rule an agent proposed: one that forwards mail or asks an agent,
-/// which only the person may save.
+/// A rule an agent proposed, where only the person may save one
+/// (see [`crate::guard`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Proposed {
     /// Unique among the account's proposals.
