@@ -48,6 +48,7 @@ mod social_accounts;
 mod social_actions;
 mod social_add;
 mod social_add_flow;
+mod social_ask;
 mod social_avatars;
 mod social_compose;
 mod social_compose_held;

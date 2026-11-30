@@ -85,6 +85,13 @@ pub(crate) fn problem(reply: &Reply) -> Error {
     // The status line is the truth; a body may claim another.
     problem.status = reply.status;
     problem.retry_after = retry_after(&reply.headers);
+    // What the person reads of a refusal leaves these out.
+    tracing::debug!(
+        authority = %problem.authority,
+        status = problem.status,
+        code = ?problem.error_code,
+        "a provider answered with a problem"
+    );
     Error::Problem(Box::new(problem))
 }
 

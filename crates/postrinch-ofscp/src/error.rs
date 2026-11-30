@@ -207,6 +207,13 @@ impl Problem {
         }
     }
 
+    /// Whether the provider refuses the request for what it asks: a `4xx`,
+    /// but for `401` (a signature another provider could not check yet:
+    /// home is the key's judge), `408` and `429`, which pass.
+    pub fn is_refusal(&self) -> bool {
+        (400..500).contains(&self.status) && ![401, 408, 429].contains(&self.status)
+    }
+
     /// Whether the effective code is `code`.
     pub fn is(&self, code: &ErrorCode) -> bool {
         self.effective_code().as_ref() == Some(code)
@@ -229,13 +236,19 @@ fn code_for_status(status: u16) -> Option<ErrorCode> {
     })
 }
 
+/// As the person reads it: a refusal in the provider's own words, when it
+/// gave any. What else there is (the status, the code) is for the log.
 impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = self.detail.as_ref().or(self.title.as_ref());
+        if let Some(text) = text.filter(|_| self.is_refusal()) {
+            return write!(f, "{} refused: {text}", self.authority);
+        }
         write!(f, "{} answered {}", self.authority, self.status)?;
         if let Some(code) = &self.error_code {
             write!(f, " {code}")?;
         }
-        if let Some(text) = self.detail.as_ref().or(self.title.as_ref()) {
+        if let Some(text) = text {
             write!(f, ": {text}")?;
         }
         Ok(())
@@ -277,9 +290,25 @@ mod tests {
     fn it_reads_well() {
         let mut p = problem(403, Some("forbidden"));
         p.detail = Some("Not permitted to post".into());
-        assert_eq!(
-            p.to_string(),
-            "a.example answered 403 forbidden: Not permitted to post"
-        );
+        assert_eq!(p.to_string(), "a.example refused: Not permitted to post");
+    }
+
+    #[test]
+    fn a_refusal_without_words_and_a_failure_say_the_status() {
+        let silent = problem(403, Some("forbidden"));
+        assert_eq!(silent.to_string(), "a.example answered 403 forbidden");
+        for (status, code) in [
+            (401, "unauthorized"),
+            (429, "too_many_requests"),
+            (503, "service_unavailable"),
+        ] {
+            let mut p = problem(status, Some(code));
+            p.detail = Some("Not now".into());
+            assert!(!p.is_refusal());
+            assert_eq!(
+                p.to_string(),
+                format!("a.example answered {status} {code}: Not now")
+            );
+        }
     }
 }

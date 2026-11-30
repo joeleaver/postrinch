@@ -97,18 +97,15 @@ pub(crate) fn outcome_of(error: SocialError) -> SocialResult<Outcome> {
 }
 
 /// Whether `error` is the provider refusing the request for what it asks:
-/// a `4xx` answer, but for `401` (a signature another provider could not
-/// check yet: home is the key's judge, and a `401` there marks the
-/// account before this is asked), `408` and `429`, which pass. A request
+/// an answer that is one ([`postrinch_ofscp::Problem::is_refusal`]; home's
+/// `401` marks the account before this is asked). A request
 /// that could not even be made (a body that does not encode, a file to
 /// upload that is gone or may not be read) would fail the same way every
 /// time; a file that failed to read otherwise (a drive not mounted yet)
 /// may read later.
 pub(crate) fn is_refusal(error: &Error) -> bool {
     match error {
-        Error::Problem(problem) => {
-            (400..500).contains(&problem.status) && ![401, 408, 429].contains(&problem.status)
-        }
+        Error::Problem(problem) => problem.is_refusal(),
         Error::Encode(_) | Error::Sign(_) | Error::Endpoint(_) | Error::InvalidUpload(_) => true,
         Error::Read { source, .. } => is_gone(source),
         _ => false,

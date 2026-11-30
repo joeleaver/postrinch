@@ -251,7 +251,7 @@ const askNote = (step) => step && step !== 'asked' ? `<div class="ask">
   <textarea class="${step === 'sending' ? '' : 'at'}" placeholder="A note to its managers (optional)" ${step === 'sending' ? 'disabled' : ''}>${step === 'empty' ? '' : said}</textarea>
   <p class="hint">Asking tells forumall.app who you are. Its managers see the note with your request.</p>
   ${step === 'refused' ? '<div class="trouble">forumall.app refused: `message` is longer than 60 characters</div>' : ''}
-  <div class="actions"><button class="btn" data-close>Cancel</button><button class="btn filled ${step === 'sending' ? 'busy' : ''}" ${step === 'sending' ? 'disabled' : 'data-send'}>Send</button></div></div>` : '';
+  <div class="actions"><button class="btn" data-close>${step === 'sending' ? 'Close' : 'Cancel'}</button><button class="btn filled ${step === 'sending' ? 'busy' : ''}" ${step === 'sending' ? 'disabled' : 'data-send'}>Send</button></div></div>` : '';
 const askStand = (step) => step === 'asked' ? '<span>Asked · waiting for its managers</span>' : step ? '' : '<button class="btn" data-ask>Ask to join</button>';
 const groups = (joined, ask) => [
   grp({ l: 'R', c: '#7a4fc2', name: 'Rust Audio', sub: 'forumall.app · you are an admin · 2 asking to join', edit: true, stand: '<span class="pill">Admin</span>', chans: [chan('general', true), chan('announcements', true), chan('standup', false)] }),
@@ -267,12 +267,13 @@ const all = (o = {}) => `${rail()}${sidebar()}<div class="main"><div class="pane
   <input class="filter" placeholder="Filter groups and channels"><button class="ghost" data-link>Join with a link…</button></div></div>
   ${o.banner || ''}<div class="scroll" style="padding:4px 0">${groups(o.joined, o.ask)}</div></div></div>${o.over || ''}`;
 
+// `joining`: sent, the provider not yet answered; Cancel is then Close.
 const linkDialog = (step) => `<div class="dialog"><h3>Join with a link</h3>
   <div class="field"><label>Invite link</label><input value="https://sonic.example/invite/q3V9…xT2a"></div>
   ${step === 'used' ? '<div class="trouble">This invite has been used up. Ask whoever sent it for a new one.</div>'
     : '<div class="found">' + sq('?', '#8a909c') + '<div><b>An invite to a group on sonic.example</b><div class="hint" style="margin:0">Joining tells sonic.example who you are. The group\'s name shows once you are in.</div></div></div>'}
   <div class="field" style="margin-top:12px"><label>Join as</label><select><option>joe@forumall.app</option><option>joe@ofscp.org</option></select></div>
-  <div class="actions"><button class="btn">Cancel</button><button class="btn filled">Join</button></div></div>`;
+  <div class="actions"><button class="btn" data-close>${step === 'joining' ? 'Close' : 'Cancel'}</button><button class="btn filled ${step === 'joining' ? 'busy' : ''}" ${step === 'joining' ? 'disabled' : 'data-join'}>Join</button></div></div>`;
 const joinedBanner = '<div class="banner" style="display:flex;align-items:center;gap:10px"><span style="flex:1">You joined <b>Synth Makers</b> on sonic.example, landing in # blog.</span><button class="btn">Add to a view…</button><button class="btn filled">Open # blog</button></div>';
 
 const panel = (made) => `<div class="panel"><h3>Rust Audio<span class="sub" style="color:var(--muted);font-size:12.5px;font-weight:400;margin-left:8px">forumall.app</span></h3>
@@ -294,10 +295,11 @@ const states = {
   all: { label: 'All channels', html: () => all(), note: 'Every group your accounts know, yours first. Each says where you stand and offers the one thing to do: Join for an open group, Ask to join for one that takes requests; Asked and Invite only offer nothing. Channels can be followed without joining; clicking one opens it. ✎ (on hover) on a group you manage opens its panel.' },
   ask: { label: 'Ask to join', html: () => all({ ask: 'empty' }), note: 'Ask to join opens a note in the group\'s row, and the button gives way to Cancel and Send. The note is optional: Send with nothing written asks without one. Cancel closes it and asks nothing. Join on an open group is unchanged.' },
   written: { label: 'Note written', html: () => all({ ask: 'written' }), note: 'The note as written. No limit is shown, as each provider sets its own.' },
-  sending: { label: 'Note sending', html: () => all({ ask: 'sending' }), note: 'While the provider answers, the note cannot be changed and Send shows that it is working. Cancel closes the note; the request has gone.' },
+  sending: { label: 'Note sending', html: () => all({ ask: 'sending' }), note: 'While the provider answers, the note cannot be changed and Send shows that it is working. Cancel becomes Close: the request has gone and cannot be taken back. If it is refused after that, the window says so as it does for any action that failed.' },
   refused: { label: 'Note refused', html: () => all({ ask: 'refused' }), note: 'The provider refused: its own reason shows in the window\'s trouble colours, under the note, which is kept to change and send again. Nothing was asked.' },
   asked: { label: 'Asked', html: () => all({ ask: 'asked' }), note: 'Sent: the note closes and the row says it is waiting, as for any group asked.' },
   link: { label: 'Join with a link', html: () => all({ over: linkDialog('found') }), note: 'Pasting a link says which provider holds the group before anything is sent; with several accounts you pick which joins. Join is rightmost.' },
+  joining: { label: 'Link joining', html: () => all({ over: linkDialog('joining') }), note: 'While the provider answers, Join shows that it is working and Cancel becomes Close: the request has gone and cannot be taken back. If it is refused after that, the window says so as it does for any action that failed.' },
   used: { label: 'Link refused', html: () => all({ over: linkDialog('used') }), note: 'An expired, revoked or used-up invite says so in the dialog, in the window\'s trouble colours.' },
   joined: { label: 'Joined', html: () => all({ joined: true, banner: joinedBanner }), note: 'After joining, a banner names the group and offers to open the channel the invite lands in, or add the group to a view. The group is now among yours.' },
   panel: { label: 'Group panel', html: () => all({ over: panel(false) }), note: 'The group\'s one panel, where the view panel opens: requests to join (Refuse, then Approve rightmost) and invites. Moderators who may not manage see only the requests.' },
@@ -313,6 +315,7 @@ function show(name) {
   w.querySelectorAll('[data-panel]').forEach(e => e.onclick = () => show('panel'));
   w.querySelectorAll('[data-ask]').forEach(e => e.onclick = () => show('ask'));
   w.querySelectorAll('[data-send]').forEach(e => e.onclick = () => show('asked'));
+  w.querySelectorAll('[data-join]').forEach(e => e.onclick = () => show('joined'));
   w.querySelectorAll('[data-close]').forEach(e => e.onclick = () => show('all'));
 }
 Object.keys(states).forEach(name => { const b = document.createElement('button'); b.textContent = states[name].label; b.dataset.name = name; b.onclick = () => show(name); strip.appendChild(b); });

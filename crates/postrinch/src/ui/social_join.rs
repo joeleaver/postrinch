@@ -91,7 +91,9 @@ fn body(state: State) -> NodeHandle {
                 }
             }
             div { class: "dialog-actions",
-                Button { variant: "default", size: "sm", onclick: move || link.close(), "Cancel" }
+                Button { variant: "default", size: "sm", onclick: move || link.close(),
+                    {|| if link.busy.get() { "Close" } else { "Cancel" }}
+                }
                 Button {
                     variant: "filled",
                     size: "sm",

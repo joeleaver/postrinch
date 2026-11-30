@@ -12,6 +12,7 @@ use crate::social_directory::{
 use crate::social_shown::place_glyph;
 use crate::social_ui::place_ref;
 use crate::state::State;
+use crate::ui::social_ask::ask_note;
 use crate::ui::social_sidebar::square;
 
 #[component]
@@ -103,7 +104,9 @@ fn group_row(state: State, group: SocialDirectoryGroup, several: Memo<bool>) -> 
         }
     });
     let mark = square(__scope, &group_mark(&group), "sdir-square");
-    let standing = standing(__scope, state, &at, stand(&group));
+    let stands = stand(&group);
+    let note = (stands == Stand::Ask).then(|| ask_note(__scope, state, &at));
+    let standing = standing(__scope, state, &at, stands);
     let channels: Vec<NodeHandle> = group
         .channels
         .iter()
@@ -119,6 +122,7 @@ fn group_row(state: State, group: SocialDirectoryGroup, several: Memo<bool>) -> 
                 }
                 div { class: "sdir-stand", {standing} }
             }
+            {note}
             {channels}
             div { class: "sdir-sep" }
         }
@@ -130,26 +134,38 @@ fn standing(__scope: &mut RenderScope, state: State, at: &GroupAt, stand: Stand)
     match stand {
         Stand::Role(role) => rsx! { span { class: "sdir-pill", {role} } },
         Stand::Said(said) => rsx! { span { {said} } },
-        Stand::Join => join_button(__scope, state, at, "social-btn filled", "Join"),
-        Stand::Ask => join_button(__scope, state, at, "social-btn", "Ask to join"),
+        Stand::Join => join_button(__scope, state, at),
+        Stand::Ask => ask_button(__scope, state, at),
     }
 }
 
-fn join_button(
-    __scope: &mut RenderScope,
-    state: State,
-    at: &GroupAt,
-    class: &'static str,
-    label: &'static str,
-) -> NodeHandle {
+fn join_button(__scope: &mut RenderScope, state: State, at: &GroupAt) -> NodeHandle {
     let (waits_for, joins) = (at.clone(), at.clone());
     let busy = Memo::new(move || state.social.join.busy.with(|b| b.contains(&waits_for)));
     rsx! {
         button {
-            class: class,
+            class: "social-btn filled",
             disabled: {move || busy.get()},
             onclick: move || state.join_social_group(&joins),
-            {label}
+            "Join"
+        }
+    }
+}
+
+/// Opens the note, and gives way to it. A request still on its way, its
+/// note closed, is not asked again.
+fn ask_button(__scope: &mut RenderScope, state: State, at: &GroupAt) -> NodeHandle {
+    let ui = state.social.join;
+    let (waits_for, noted, opens) = (at.clone(), at.clone(), at.clone());
+    let busy = Memo::new(move || ui.busy.with(|b| b.contains(&waits_for)));
+    let open = Memo::new(move || ui.notes.with(|n| n.contains_key(&noted)));
+    rsx! {
+        button {
+            class: "social-btn",
+            style: {move || if open.get() { "display: none" } else { "" }},
+            disabled: {move || busy.get()},
+            onclick: move || state.open_ask(&opens),
+            "Ask to join"
         }
     }
 }

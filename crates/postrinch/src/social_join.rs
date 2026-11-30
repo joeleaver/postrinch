@@ -13,6 +13,7 @@ use rinch::prelude::*;
 use rinch::{Effect, batch, untracked};
 
 use crate::social_accounts::on_engine;
+use crate::social_ask::AskNote;
 use crate::social_directory::{GroupAt, Landed, may_answer};
 use crate::social_edit::SocialEdit;
 use crate::social_invites::InvitesUi;
@@ -33,6 +34,8 @@ pub struct JoinUi {
     pub filter: Signal<String>,
     /// How many ask to join each group whose requests the person answers.
     pub asking: Signal<HashMap<GroupAt, usize>>,
+    /// The notes open under groups asked to join, not yet sent or refused.
+    pub notes: Signal<HashMap<GroupAt, AskNote>>,
     /// Groups being joined now.
     pub busy: Signal<HashSet<GroupAt>>,
     /// What was joined last, for the banner.
@@ -64,6 +67,7 @@ impl JoinUi {
             accounts: Signal::new(Vec::new()),
             filter: Signal::new(String::new()),
             asking: Signal::new(HashMap::new()),
+            notes: Signal::new(HashMap::new()),
             busy: Signal::new(HashSet::new()),
             landed: Signal::new(None),
             adding: Signal::new(false),
@@ -180,8 +184,19 @@ impl State {
         }
     }
 
-    /// Join, or Ask to join, on a group's row.
+    /// Join, on the row of a group open to anyone.
     pub fn join_social_group(self, at: &GroupAt) {
+        self.join_saying(at, None, move |why| self.say_trouble(why));
+    }
+
+    /// Join `at`, or ask to with `message`; `failed` is told what the
+    /// person is to hear when that does not work.
+    pub(crate) fn join_saying(
+        self,
+        at: &GroupAt,
+        message: Option<String>,
+        failed: impl Fn(String) + Clone + Send + 'static,
+    ) {
         let ui = self.social.join;
         if ui.busy.with(|b| b.contains(at)) {
             return;
@@ -189,17 +204,26 @@ impl State {
         ui.busy.update(|b| {
             b.insert(at.clone());
         });
-        let (asked, done) = (at.clone(), at.clone());
+        let (asked, done, told) = (at.clone(), at.clone(), failed.clone());
         let started = on_engine(
-            move |social| async move { social.join_group(&asked.account, &asked.uri, None).await },
+            move |social| async move {
+                social
+                    .join_group(&asked.account, &asked.uri, message.as_deref())
+                    .await
+            },
             move |answer| {
                 ui.busy.update(|b| {
                     b.remove(&done);
                 });
                 match flat(answer) {
-                    Ok(JoinAnswer::Joined(joined)) => self.joined(joined),
-                    Ok(JoinAnswer::Asked { .. }) => self.bump_social(),
-                    Err(why) => self.say_trouble(why),
+                    Ok(answer) => {
+                        self.close_ask(&done);
+                        match answer {
+                            JoinAnswer::Joined(joined) => self.joined(joined),
+                            JoinAnswer::Asked { .. } => self.bump_social(),
+                        }
+                    }
+                    Err(why) => told(why),
                 }
             },
         );
@@ -207,7 +231,7 @@ impl State {
             ui.busy.update(|b| {
                 b.remove(at);
             });
-            self.say_trouble(OFF.to_owned());
+            failed(OFF.to_owned());
         }
     }
 

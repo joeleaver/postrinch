@@ -422,11 +422,16 @@ when an account is deleted.
   first (re-ofscp#43, settled 2026-11-27). `Social::join_group` takes an optional message for the
   managers (`JoinCreate`). Its longest length is the provider's to set (§5.7), so none is kept
   here: one too long is the provider's 400, with its reason, and asks nothing.
+  A refusal reads "<provider> refused: <its words>" wherever it shows (`Problem`'s `Display`:
+  a `4xx` but 401, 408 and 429, with words); its status and code go to the log.
 - **Joining in the window:** All channels lists every group the accounts know, with Join, Ask
   to join, or what there is to say; a channel opens there, in place of the list, and All
   channels in the sidebar goes back to it. "Join with a link…" shows the link's provider, and
   the account it joins as, before anything is sent. Once in, a banner offers the channel and
-  "Add to a view…", which opens the view panel with the group in it, for Save to keep. ✎ on a
+  "Add to a view…", which opens the view panel with the group in it, for Save to keep. Ask to
+  join opens an optional note to the managers in the group's row (`social_ask.rs`), kept with
+  the provider's reason when it is refused. While a request (or a link) is on its way, Cancel is
+  Close: it cannot be taken back, and a refusal after that shows in the title bar. ✎ on a
   group the person manages or moderates opens its panel, where the view panel opens: requests
   to join for both, invites for managers alone. The panel asks the provider each time it
   opens, and so is the count of people asking, when All channels opens; nothing of either is
