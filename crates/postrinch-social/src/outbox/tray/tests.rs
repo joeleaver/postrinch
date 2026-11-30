@@ -124,9 +124,11 @@ impl World {
     /// task goes on.
     async fn ask_at_once(&self) {
         let mut asking = pin!(self.ask());
-        poll_once(asking.as_mut()).await;
-        self.store_idle();
-        asking.await;
+        // Done at once, when the store's thread was that quick.
+        if !poll_once(asking.as_mut()).await {
+            self.store_idle();
+            asking.await;
+        }
     }
 
     /// Wait, letting no task go on, until the store's calls so far ran.
