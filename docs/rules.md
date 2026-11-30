@@ -110,7 +110,8 @@ forwards or asks when, after it:
 
 - the rule is new, is switched on, has a new address, agent or prompt, or may
   match mail it did not (only adding conditions to an "all of", or taking
-  them from an "any of", surely matches no more);
+  them from an "any of", surely matches no more; a Gmail search it or an
+  earlier stop gains is never taken to);
 - an earlier rule that says "stop" is gone, off, moved after it, no longer
   stops, or may match less;
 - Gmail would start to run it, and did not: only Gmail forwards. Saving a
@@ -121,26 +122,35 @@ forwards or asks when, after it:
 - a rule that asks an agent, or a stop before it, looks at a label or flag
   (or either kind of rule searches Gmail by one), and which mail some rule
   puts it on changes;
-- a rule that trashes mail or skips the inbox does so less, and some rule
-  asks an agent;
-- the Gmail filters of a rule with a Gmail search change, and that rule asks
-  an agent or stops before one that does: until Gmail has the new ones it
-  runs here, where such a search matches nothing and its opposite everything.
+- a rule that trashes mail or skips the inbox does so less, or has its Gmail
+  filters made anew, and some rule asks an agent;
+- a rule that asks an agent, or a stop before it, has a Gmail search, and the
+  Gmail filters of any of them change: until Gmail has the new ones they run
+  here, where such a search matches nothing and its opposite everything.
 
 A rule that is off is held to the same as one that is on, so nothing is
 readied for the moment the person switches it on. A saved rule that itself
-forwards or asks, and widens no other, is proposed: the editor shows all it
+forwards or asks, and widens no other as the rules then are, is proposed: the editor shows all it
 would do. Any other widening change is refused, with a message that the
 person makes it in Settings › Rules, as the window has no way to show what
 it would come to. Switching off, deleting or narrowing a forwarding rule is
 done at once, unless it also keeps mail from another.
 
 An agent also can't make, rename or delete a label under `[Postrinch]`, which
-rules are read from and marked with, nor rename or delete any label while a
-rule that forwards, asks or stops searches Gmail by label. Running a rule
-over mail already here, and an agent's own changes to mail, forward nothing:
-Gmail forwards only as mail arrives. A label an agent puts on mail can bring
-that mail to a rule that asks about mail with the label, as any label does.
+rules are read from and marked with, nor rename or delete any label while
+some rule forwards or asks and any rule searches Gmail by label. A Gmail
+search closes every bracket and quote it opens, so it can't reach out of its
+place in a filter's query.
+
+Not covered, as these are not changes to rules:
+
+- Running a rule over mail already here, and an agent's own changes to mail,
+  forward nothing: Gmail forwards only as mail arrives. But the label, star,
+  read state or place in the inbox they give mail can bring it to a rule the
+  person made that asks an agent about such mail.
+- The check knows this computer's copy of the rules. Any change here that is
+  sent before another computer's was read replaces that one's (the settings
+  message is written whole), so it can undo a rule's switching off there.
 
 ## 3. Splitting a rule
 

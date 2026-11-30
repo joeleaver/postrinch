@@ -1,5 +1,6 @@
-//! No change an agent makes starts or widens forwarding, or asking an
-//! agent: over a real loopback connection, each route an agent has.
+//! No change an agent makes to rules starts or widens forwarding, or asking
+//! an agent: over a real loopback connection, each call an agent has. What
+//! widens is tested where it is decided, in `postrinch_rules::exposure`.
 
 use std::net::TcpListener;
 use std::sync::Arc;
@@ -288,6 +289,17 @@ fn run_over_old_mail_a_rule_forwards_nothing_and_asks_nobody() {
     assert_eq!(after.labels, message.labels, "not marked for the agent");
     assert_eq!(app.store.rules(&app.me).unwrap(), before);
     assert!(app.store.outgoing().unwrap().is_empty(), "nothing is sent");
+    // Nor does the next pass of the rules ask about it.
+    let now = Timestamp::from_millis(1_800_000_000_000);
+    app.commands.run_rules(&app.me, now).unwrap();
+    let later = Timestamp::from_millis(1_800_000_060_000);
+    assert!(
+        app.commands
+            .run_rules(&app.me, later)
+            .unwrap()
+            .asks
+            .is_empty()
+    );
 }
 
 #[test]

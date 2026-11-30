@@ -121,12 +121,12 @@ fn label_name(name: &str) -> Result<String, String> {
     Ok(name)
 }
 
-/// Refuse to change labels' names while a rule that forwards, asks an agent
-/// or stops other rules finds mail by them, as Gmail's search does: the
-/// rule would reach other mail than the person saved it for.
+/// Refuse to change labels' names while some rule forwards or asks an agent
+/// and any rule finds mail by them, as Gmail's search does: the first could
+/// reach other mail than the person saved it for.
 fn not_searched_by_rules(commands: &Commands, account: &EmailAddress) -> Result<(), String> {
     if commands.rules_search_by_label(account).map_err(say)? {
-        return Err("A rule finds mail by its labels' names (gmail_search), and renaming or deleting one could make it forward other mail, or ask an agent about it. The person does this, in Postrinch or Gmail.".into());
+        return Err("A rule finds mail by its labels' names (gmail_search), and renaming or deleting one could make a rule forward other mail, or ask an agent about it. The person does this, in Postrinch or Gmail.".into());
     }
     Ok(())
 }

@@ -57,17 +57,17 @@ pub fn widened(before: &Settings, after: &Settings, others: usize) -> BTreeSet<u
         .collect()
 }
 
-/// Whether the settings have a rule, forwarding or asking an agent or
-/// stopping before one that may, with a `GmailSearch` that names labels:
-/// what it finds changes with a label's name.
+/// Whether the settings have a rule that forwards or asks an agent, and
+/// any rule with a `GmailSearch` that may name labels. What such a search
+/// finds changes with a label's name, and every rule may decide what the
+/// first reaches: by stopping, by what it changes, by keeping from spam.
 pub fn searches_by_label(settings: &Settings) -> bool {
-    settings
-        .rules
-        .rules
-        .iter()
-        .filter(|r| r.is_sensitive() || r.stop)
-        .flat_map(searches)
-        .any(|q| q.to_lowercase().contains("label"))
+    let rules = &settings.rules.rules;
+    rules.iter().any(Rule::is_sensitive)
+        && rules
+            .iter()
+            .flat_map(searches)
+            .any(|q| contains_any(q, &["label", "l:", "in:", "category:"]))
 }
 
 /// An account's rules and where each runs, were Postrinch allowed to make
@@ -75,6 +75,8 @@ pub fn searches_by_label(settings: &Settings) -> bool {
 struct View<'s> {
     rules: &'s [Rule],
     plan: Plan,
+    /// The plan were the rules that forward or ask, and are off, on.
+    readied: Plan,
 }
 
 impl<'s> View<'s> {
@@ -82,6 +84,7 @@ impl<'s> View<'s> {
         Self {
             rules: &settings.rules.rules,
             plan: settings.plan(true, others),
+            readied: readied(settings).plan(true, others),
         }
     }
 
@@ -110,9 +113,42 @@ impl<'s> View<'s> {
         self.plan.filters.iter().any(|f| f.rule == id)
     }
 
+    fn would_be_in_gmail(&self, id: u32) -> bool {
+        self.readied.filters.iter().any(|f| f.rule == id)
+    }
+
+    /// The Gmail searches that end up in the rule's query: its own, and
+    /// those of the rules that stop before it.
+    fn searches(&self, id: u32) -> BTreeSet<&'s str> {
+        self.get(id)
+            .into_iter()
+            .chain(self.stops(id))
+            .flat_map(searches)
+            .collect()
+    }
+
     fn enabled(&self) -> impl Iterator<Item = &'s Rule> {
         self.rules.iter().filter(|r| r.enabled)
     }
+}
+
+/// The settings, with every rule that forwards or asks on. One that was off
+/// still stops nothing.
+fn readied(settings: &Settings) -> Settings {
+    let mut settings = settings.clone();
+    for rule in &mut settings.rules.rules {
+        if rule.is_sensitive() && !rule.enabled {
+            rule.enabled = true;
+            rule.stop = false;
+        }
+    }
+    settings
+}
+
+/// Whether a Gmail search is newly part of rule `id`'s query. What is
+/// written there is Gmail's to read, so it is not taken to narrow anything.
+fn newly_searches(before: &View<'_>, after: &View<'_>, id: u32) -> bool {
+    !after.searches(id).is_subset(&before.searches(id))
 }
 
 /// Whether `rule`, as it is after the change, could do those of its actions
@@ -134,9 +170,11 @@ fn reaches_more(
         || (rule.enabled && !old.enabled)
         || !covers(old, rule)
         || less_stopped(before, after, rule.id)
+        || newly_searches(before, after, rule.id)
         // Gmail alone forwards and keeps mail from spam, and it marks for an
         // agent mail that a rule run here leaves alone (spam, sent mail).
         || (after.in_gmail(rule.id) && !before.in_gmail(rule.id))
+        || (after.would_be_in_gmail(rule.id) && !before.would_be_in_gmail(rule.id))
 }
 
 /// Whether some rule that kept mail from rule `id` no longer keeps it all.
@@ -181,9 +219,10 @@ fn sees_differently(before: &View<'_>, after: &View<'_>, rule: &Rule) -> bool {
     // Until Gmail has its filters a rule runs here, where a Gmail search
     // matches nothing (and its opposite everything).
     if asks
+        && deciding.iter().any(|r| searches(r).next().is_some())
         && deciding
             .iter()
-            .any(|r| searches(r).next().is_some() && before.filters(r.id) != after.filters(r.id))
+            .any(|r| before.filters(r.id) != after.filters(r.id))
     {
         return true;
     }
@@ -217,8 +256,10 @@ fn withholds_less(before: &View<'_>, after: &View<'_>, old: &Rule) -> bool {
     gone || !covers(new, old)
         // Stopped more often than it was.
         || less_stopped(after, before, old.id)
-        // Gmail withholds mail before rules here look at it.
-        || (before.in_gmail(old.id) && !after.in_gmail(old.id))
+        || newly_searches(before, after, old.id)
+        // Gmail withholds mail before rules here look at it, and until it
+        // has a changed rule's filters it doesn't.
+        || (before.in_gmail(old.id) && before.filters(old.id) != after.filters(old.id))
 }
 
 /// Something about a message that other rules can change: a label's id, or
@@ -251,10 +292,12 @@ fn states(rule: &Rule) -> Vec<State> {
 /// Whether a Gmail search may ask about labels, places or flags. Broader
 /// than Gmail's own reading: a word that merely holds one counts.
 fn search_looks_at_state(query: &str) -> bool {
+    contains_any(query, &["label", "in:", "is:", "category:", "has:", "l:"])
+}
+
+fn contains_any(query: &str, operators: &[&str]) -> bool {
     let query = query.to_lowercase();
-    ["label", "in:", "is:", "category:", "has:", "l:"]
-        .iter()
-        .any(|op| query.contains(op))
+    operators.iter().any(|op| query.contains(op))
 }
 
 fn searches(rule: &Rule) -> impl Iterator<Item = &str> {

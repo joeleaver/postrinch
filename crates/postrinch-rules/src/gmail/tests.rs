@@ -1,4 +1,34 @@
 use super::*;
+
+#[test]
+fn a_search_that_closes_what_it_is_put_in_stays_out_of_gmail() {
+    for q in [
+        "x) OR (in:anywhere",
+        "x}",
+        "{x",
+        "\"x",
+        "\"(\" x",
+        "(x}",
+        "a \u{201d}b",
+    ] {
+        let search = Condition::is(Test::GmailSearch(q.into()));
+        assert_eq!(term(&search), None, "{q}");
+        assert!(check_search(q).is_err(), "{q}");
+    }
+    for q in ["x", "(a OR b) {c d} \"e f\"", "-label:x"] {
+        assert!(term(&Condition::is(Test::GmailSearch(q.into()))).is_some());
+        assert!(check_search(q).is_ok());
+    }
+}
+
+fn check_search(query: &str) -> Result<(), crate::RuleError> {
+    Rule {
+        conditions: vec![Condition::is(Test::GmailSearch(query.into()))],
+        actions: vec![Action::Star],
+        ..Rule::new(1, "R")
+    }
+    .check()
+}
 use crate::{Category, Condition, Rule, RuleSet, Test};
 
 fn server() -> Context {

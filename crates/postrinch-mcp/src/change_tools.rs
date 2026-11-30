@@ -136,8 +136,8 @@ impl Postrinch {
     }
 
     /// Rename one of the person's labels; its mail keeps it. Only the
-    /// person does while a rule that forwards mail, asks an agent or stops
-    /// other rules finds mail by a label's name (gmail_search).
+    /// person does while some rule forwards mail or asks an agent and any
+    /// rule may find mail by a label's name (gmail_search).
     #[tool(name = "rename_label")]
     async fn rename_label(
         &self,

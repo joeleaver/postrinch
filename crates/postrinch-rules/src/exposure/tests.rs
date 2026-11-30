@@ -184,6 +184,12 @@ fn a_rule_gmail_starts_to_run_starts_to_forward() {
     let here = stop(1, vec![from("b"), Condition::is(Test::Unread)]);
     let set = with(vec![here, forward()]);
     assert!(saving(&set, 1, |r| r.conditions.truncate(1)));
+    // Readied, for when the person switches the rule on.
+    let set = with(vec![set.rules.rules[0].clone(), off(forward())]);
+    assert!(saving(&set, 1, |r| r.conditions.truncate(1)));
+    let mut off_refused = with(vec![off(forward())]);
+    off_refused.refused.insert(FORWARD, "why".into());
+    assert!(saving(&off_refused, FORWARD, |r| r.name = "Renamed".into()));
     // Nor past the most filters Gmail keeps, until others make room.
     let set = with(vec![label(1, "L"), forward()]);
     let mut after = set.clone();
@@ -248,6 +254,11 @@ fn what_a_rule_looks_at_is_not_changed_under_it() {
     let set = with(vec![label(1, "L"), forward()]);
     assert!(!widens(&set, RuleEdit::Delete(1)));
     assert!(!searches_by_label(&set));
+    for query in ["-in:work", "l:work", "LABEL:work"] {
+        let other = rule(1, vec![search(query)], vec![Action::NeverSpam]);
+        assert!(searches_by_label(&with(vec![other.clone(), forward()])));
+        assert!(!searches_by_label(&with(vec![other])), "nothing forwards");
+    }
 }
 
 #[test]
@@ -268,6 +279,9 @@ fn mail_taken_out_of_an_agents_sight_stays_so() {
             r.matching = Match::Any;
             r.conditions.push(Condition::is(Test::Unread));
         }));
+        // Made anew in Gmail, its filter is away for a while.
+        assert!(saving(&set, 1, |r| r.actions.push(Action::Star)));
+        assert!(!saving(&set, 1, |r| r.name = "Renamed".into()));
         // More of it is fine.
         let more = Rule {
             id: 0,
@@ -309,4 +323,37 @@ fn a_search_only_gmail_runs_is_not_sent_back_here() {
     assert!(saving(&set, 1, |r| r.actions.push(Action::MarkRead)));
     let set = with(vec![stop(1, vec![search("invoice")]), forward()]);
     assert!(!saving(&set, 1, |r| r.actions.push(Action::MarkRead)));
+}
+
+#[test]
+fn an_asking_rule_behind_a_search_is_not_sent_back_here() {
+    let set = with(vec![
+        stop(1, vec![search("invoice")]),
+        stop(2, vec![from("b")]),
+        ask(vec![from("a")]),
+    ]);
+    // Narrower, but run here, where the search stops nothing.
+    assert!(saving(&set, FORWARD, |r| {
+        r.conditions.push(Condition::is(Test::Unread));
+    }));
+    // Its filter made anew, it runs here meanwhile.
+    let mut later = set.clone();
+    later.rules.reorder(2, 2);
+    assert!(widens(&later, RuleEdit::Move(2, 1)));
+    assert!(!saving(&set, FORWARD, |r| r.name = "Renamed".into()));
+}
+
+#[test]
+fn a_search_is_not_taken_to_narrow() {
+    let set = with(vec![forward(), stop(1, vec![search("x")])]);
+    assert!(saving(&set, FORWARD, |r| r.conditions.push(search("x"))));
+    assert!(widens(&set, RuleEdit::Move(1, 0)));
+    let set = with(vec![off(stop(1, vec![search("x")])), forward()]);
+    assert!(widens(&set, RuleEdit::SetOn(1, true)));
+    let searching = Rule {
+        conditions: vec![from("a"), search("x")],
+        ..forward()
+    };
+    let set = with(vec![searching]);
+    assert!(!saving(&set, FORWARD, |r| r.conditions.push(from("b"))));
 }
