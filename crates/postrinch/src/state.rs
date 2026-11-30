@@ -411,23 +411,7 @@ impl State {
                 }),
             });
         });
-        // An open thread's messages known only by their headers download
-        // at once: the person is reading them.
-        Effect::new(move || {
-            let Some(thread) = self.thread.get() else {
-                return;
-            };
-            let waiting: Vec<_> = thread
-                .messages
-                .iter()
-                .filter(|m| !m.downloaded)
-                .map(|m| m.id.clone())
-                .collect();
-            if !waiting.is_empty() {
-                let summary = &thread.summary;
-                self.download_now(summary.account.clone(), &summary.id, waiting);
-            }
-        });
+        self.download_open();
         Effect::new(move || crate::actions::finished(&self.downloaded.get()));
         self.watch_remote();
     }

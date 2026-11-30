@@ -169,23 +169,23 @@ impl State {
         };
         let (revision, status) = (self.revision, self.sync);
         sync.runtime.clone().spawn(async move {
-            let told = match remove(&sync, &account).await {
-                Ok(_) => {
-                    sync.accounts_changed();
-                    // Its last word on sync goes with it.
-                    let gone = account.clone();
-                    status.update_send(move |all| all.retain(|s| s.account != gone));
-                    Notice {
-                        text: format!("{account} is removed from this computer."),
-                        trouble: false,
-                    }
+            let removed = remove(&sync, &account).await;
+            // A removal that fails part way can leave no account to try
+            // again with.
+            if removed.is_ok() || matches!(sync.store.account(&account), Ok(None)) {
+                sync.accounts_changed();
+                // Its last word on sync goes with it.
+                let gone = account.clone();
+                status.update_send(move |all| all.retain(|s| s.account != gone));
+                match removed {
+                    Ok(_) => attempt.said(format!("{account} is removed from this computer.")),
+                    Err(e) => attempt.done_but(format!(
+                        "{account} is removed from this computer, but not all went well: {e}"
+                    )),
                 }
-                Err(e) => Notice {
-                    text: format!("{account} could not be removed: {e}"),
-                    trouble: true,
-                },
-            };
-            attempt.told(told);
+            } else if let Err(e) = removed {
+                attempt.failed(format!("{account} could not be removed: {e}"));
+            }
             revision.update_send(|n| *n += 1);
         });
     }

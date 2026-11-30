@@ -234,6 +234,14 @@ impl State {
     /// first was. Removing the open one opens the first view.
     pub fn remove_view(self, key: &str) {
         let key = key.to_owned();
+        let Some(commands) = crate::actions::commands() else {
+            return;
+        };
+        // First where it is kept: a view that stays is not shown as gone.
+        let attempt = self.error.start("remove a view", view_object(&key));
+        if attempt.ended(commands.remove_view(&key)).is_none() {
+            return;
+        }
         self.views.update(|views| {
             if let Some(at) = views.iter().position(|e| e.view.key == key) {
                 match views[at].original.clone() {
@@ -247,12 +255,7 @@ impl State {
         if self.open_view.get() == key && self.saved_view().is_none() {
             self.open_view(FIRST);
         }
-        if let Some(commands) = crate::actions::commands() {
-            let attempt = self.error.start("remove a view", view_object(&key));
-            if attempt.ended(commands.remove_view(&key)).is_some() {
-                self.revision.update(|n| *n += 1);
-            }
-        }
+        self.revision.update(|n| *n += 1);
     }
 }
 

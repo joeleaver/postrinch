@@ -119,6 +119,39 @@ impl State {
         });
     }
 
+    /// Keep the open conversation whole: its messages known only by their
+    /// headers download at once, as the person is reading them.
+    pub fn download_open(self) {
+        Effect::new(move || {
+            let Some(thread) = self.thread.get() else {
+                return;
+            };
+            // Not one that loaded once the person had left it.
+            if !untracked(|| self.is_selected(&thread)) {
+                return;
+            }
+            let waiting: Vec<_> = thread
+                .messages
+                .iter()
+                .filter(|m| !m.downloaded)
+                .map(|m| m.id.clone())
+                .collect();
+            if !waiting.is_empty() {
+                let summary = &thread.summary;
+                self.download_now(summary.account.clone(), &summary.id, waiting);
+            }
+        });
+    }
+
+    /// Whether `thread` is the conversation open.
+    fn is_selected(self, thread: &Thread) -> bool {
+        let of = &thread.summary;
+        self.selected.with(|open| {
+            open.as_ref()
+                .is_some_and(|(account, id, _)| *account == of.account && *id == of.id)
+        })
+    }
+
     /// The open message, when mail is read one message at a time.
     pub fn open_message_id(self) -> Option<postrinch_model::ProviderMessageId> {
         self.selected.get().and_then(|(_, _, message)| message)

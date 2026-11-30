@@ -125,7 +125,11 @@ impl SocialAccountsUi {
                     self.shown.set(None);
                 }
                 self.changed(state);
-                match removed_notice(&actor, answer) {
+                // A removal that fails part way can leave no account to
+                // try again with.
+                let gone = crate::actions::sync()
+                    .is_some_and(|sync| matches!(sync.store.social_account(&actor), Ok(None)));
+                match removed_notice(&actor, answer, gone) {
                     Err(why) => attempt.failed(why),
                     Ok(removed) if removed.trouble => attempt.done_but(removed.text),
                     Ok(removed) => attempt.said(removed.text),
@@ -170,11 +174,19 @@ pub fn rows(commands: &postrinch_commands::Commands) -> Result<Vec<SocialAccount
 fn removed_notice(
     actor: &str,
     answer: Result<postrinch_social::SocialResult<postrinch_social::Removed>, String>,
+    gone: bool,
 ) -> Result<Notice, String> {
     let who = shown_actor(actor);
-    let removed = answer
-        .and_then(|r| r.map_err(|e| e.to_string()))
-        .map_err(|e| format!("{who} could not be removed: {e}"))?;
+    let removed = match answer.and_then(|r| r.map_err(|e| e.to_string())) {
+        Ok(removed) => removed,
+        Err(e) if gone => {
+            return Ok(Notice {
+                text: format!("{who} was removed from this computer, but not all went well: {e}"),
+                trouble: true,
+            });
+        }
+        Err(e) => return Err(format!("{who} could not be removed: {e}")),
+    };
     Ok(match removed.revocation {
         Revocation::Revoked | Revocation::AlreadyGone => Notice {
             text: format!("{who} was signed out and removed from this computer."),
@@ -226,6 +238,7 @@ mod tests {
             Ok(Ok(Removed {
                 revocation: Revocation::Revoked,
             })),
+            false,
         );
         let revoked = revoked.unwrap();
         assert!(!revoked.trouble);
@@ -235,6 +248,7 @@ mod tests {
             Ok(Ok(Removed {
                 revocation: Revocation::Failed("offline".into()),
             })),
+            false,
         );
         let kept = kept.unwrap();
         assert!(kept.trouble);
@@ -242,7 +256,11 @@ mod tests {
         let failed = removed_notice(
             "joe@forumall.app",
             Ok(Err(SocialError::NoAccount("joe@forumall.app".into()))),
+            false,
         );
         assert!(failed.is_err());
+        let part_way = removed_notice("joe@forumall.app", Err("no keyring".into()), true);
+        let part_way = part_way.unwrap();
+        assert!(part_way.trouble && part_way.text.contains("was removed"));
     }
 }

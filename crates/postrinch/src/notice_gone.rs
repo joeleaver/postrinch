@@ -14,7 +14,8 @@ use crate::notice_board::{Attempt, NoticeBoard};
 use crate::notice_object::{Object, Thing};
 use crate::state::State;
 
-/// Tell `boards` each thing `here` had and no longer has. `None` is not
+/// Tell `boards` each thing `here` had and no longer has, and each it now
+/// has. `None` is not
 /// known yet (or any more): nothing is gone for that.
 pub fn watch(boards: [NoticeBoard; 2], here: impl Fn() -> Option<HashSet<Thing>> + 'static) {
     let before = RefCell::new(HashSet::new());
@@ -24,9 +25,12 @@ pub fn watch(boards: [NoticeBoard; 2], here: impl Fn() -> Option<HashSet<Thing>>
         };
         let was = before.replace(now.clone());
         untracked(|| {
-            for thing in was.difference(&now) {
-                for board in boards {
+            for board in boards {
+                for thing in was.difference(&now) {
                     board.gone(thing.clone());
+                }
+                for thing in now.difference(&was) {
+                    board.here(thing.clone());
                 }
             }
         });
@@ -49,12 +53,13 @@ impl State {
 
     /// A search about to run, and the attempt at it, as with `opening`.
     pub fn searching(self, query: String) -> (String, Attempt) {
-        let of = Object::new("").of(Thing::Search);
+        let of = Object::new("").of(Thing::Search(query.clone()));
         (query, self.error.start_unasked("search", of))
     }
 
-    /// Watch everything notices can be about, except what an action takes
-    /// away itself and says so (an event).
+    /// Watch the things notices can be about. An event is gone when it is
+    /// deleted here (calendar_edit.rs); messages and drafts go only with
+    /// their account.
     pub fn watch_gone(self) {
         let watch = |here: Box<dyn Fn() -> Option<HashSet<Thing>>>| {
             watch([self.error, self.notice], here);
@@ -97,8 +102,8 @@ impl State {
             Some(list.into_iter().collect())
         }));
         watch(Box::new(move || {
-            let searching = self.search.with(Option::is_some);
-            Some(searching.then_some(Thing::Search).into_iter().collect())
+            let search = self.search.get().map(Thing::Search);
+            Some(search.into_iter().collect())
         }));
         watch(Box::new(move || {
             let open = self.selected.get();
@@ -136,5 +141,46 @@ mod tests {
         assert!(boards[1].shown().is_some(), "still there");
         here.set(Some(Vec::new()));
         assert!(boards[1].shown().is_none());
+    }
+
+    /// A download goes on while its conversation is left and opened again,
+    /// and is not asked for twice.
+    #[test]
+    fn what_fails_once_its_conversation_is_open_again_is_told() {
+        let boards = [NoticeBoard::new(), NoticeBoard::new()];
+        let open = Signal::new("a");
+        watch(boards, move || {
+            Some(HashSet::from([Thing::Thread(open.get().into())]))
+        });
+        let download = |of: &str| {
+            let object = Object::new("m").of(Thing::Thread(of.into()));
+            boards[0].start_unasked("download a message", object)
+        };
+        let downloading = download("a");
+        open.set("b");
+        open.set("a");
+        downloading.failed("no network");
+        assert!(boards[0].shown().is_some());
+        let again = download("a");
+        open.set("b");
+        assert!(boards[0].shown().is_none(), "left");
+        again.failed("no network");
+        assert!(boards[0].shown().is_none(), "and it fails once left");
+    }
+
+    #[test]
+    fn one_searchs_error_is_not_told_over_another() {
+        let boards = [NoticeBoard::new(), NoticeBoard::new()];
+        let search = Signal::new(Some("a".to_owned()));
+        watch(boards, move || {
+            Some(search.get().map(Thing::Search).into_iter().collect())
+        });
+        let object = |query: &str| Object::new("").of(Thing::Search(query.into()));
+        boards[0].start_unasked("search", object("a")).failed("no");
+        search.set(Some("b".into()));
+        assert!(boards[0].shown().is_none());
+        boards[0].start_unasked("search", object("b")).failed("no");
+        search.set(None);
+        assert!(boards[0].shown().is_none());
     }
 }

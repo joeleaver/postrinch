@@ -24,8 +24,8 @@ pub enum Thing {
     List(String),
     /// The conversation on screen.
     Thread(String),
-    /// The search on screen.
-    Search,
+    /// The search on screen, by its words.
+    Search(String),
 }
 
 impl Thing {

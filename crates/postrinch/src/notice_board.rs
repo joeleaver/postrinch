@@ -10,8 +10,8 @@
 //! - What an action under way asks of the person ("Finish signing in in
 //!   your browser.") stays until that attempt ends, or a later one of the
 //!   same action answers.
-//!   An error about a thing that is gone (an account removed, a
-//!   conversation no longer on screen) goes with it.
+//! - An error, or what is asked of the person, about a thing that is gone
+//!   (an account removed, a conversation no longer on screen) goes with it.
 //! - What a success said stays until the next notice, or until the person
 //!   starts something else on the board.
 //! - A success's caveat ("... could not be told to forget its key") stays
@@ -125,6 +125,12 @@ impl Ledger {
         self.prune();
     }
 
+    /// `thing` is there, or on screen, again: what earlier attempts at it
+    /// come to is told.
+    fn here(&mut self, thing: &Thing) {
+        self.gone.remove(thing);
+    }
+
     /// Forget what no attempt still to end can come before.
     fn prune(&mut self) {
         let oldest = live().iter().next().copied();
@@ -227,6 +233,12 @@ impl NoticeBoard {
             NEXT.fetch_add(1, Ordering::Relaxed)
         };
         self.0.update_send(move |ledger| ledger.gone(number, thing));
+    }
+
+    /// `thing` is there. If it was gone before, attempts that started
+    /// before then are told of again.
+    pub fn here(self, thing: Thing) {
+        self.0.update_send(move |ledger| ledger.here(&thing));
     }
 
     /// The person starts `action` on `object`.
