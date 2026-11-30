@@ -86,6 +86,12 @@ pub enum GroupFound {
     Invite,
     /// From a provider's list of groups, to browse in All channels.
     Directory,
+    /// The person asked to join (§5.7, `request` policy) and no manager
+    /// has let them in yet. It becomes `Member` once one does.
+    Asked,
+    /// A channel of it is followed without joining (§7.6): it is kept to
+    /// name the channel's group, and to join from All channels.
+    Followed,
 }
 
 /// A group, as one account knows it.
@@ -105,6 +111,10 @@ pub struct SocialGroup {
     pub found: GroupFound,
     /// The group's notification setting; `None` for the provider's default.
     pub notices: Option<Notices>,
+    /// For a group asked to join, the cursor the next sync goes on from in
+    /// its member list, looking for the person; `None` for the start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_page: Option<String>,
 }
 
 /// What a place is.
