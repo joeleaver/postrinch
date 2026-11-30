@@ -15,6 +15,7 @@
 //! was here, so a gap is never part of it.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use postrinch_ofscp::http::{Client, Direction, PageRequest};
 use postrinch_ofscp::ofscp_core::Authority;
@@ -192,12 +193,14 @@ async fn keep_page(cx: &Context, had: &HashSet<String>, page: Vec<Kept>) -> Soci
         })
         .collect();
     let (account, place) = (cx.actor(), page.first().map(|k| k.message.place.clone()));
+    let history = Arc::clone(&cx.social.history);
     let sent = cx
         .social
         .blocking(move |store| {
+            let mut events = history.watched();
             let (mut newest, mut sent) = (None, Vec::new());
             for k in &page {
-                let put = apply::put_paged(store, k)?;
+                let put = apply::put_paged(store, k, &mut events)?;
                 sent.extend(apply::sent(&k.message, &put));
                 newest = newest.max(Some(k.message.created));
             }

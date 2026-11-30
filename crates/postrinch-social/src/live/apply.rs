@@ -287,8 +287,13 @@ pub(crate) fn edited(kept: &SocialMessage) -> Option<Timestamp> {
     wire(kept).and_then(|m| m.edited_at)
 }
 
-/// Keep a message a page of the newest has.
-pub(crate) fn put_paged(store: &Store, kept: &Kept) -> StoreResult<MessagePut> {
+/// Keep a message a page of the newest has. `_events` is held so that no
+/// event is kept between reading what is here and writing over it.
+pub(crate) fn put_paged(
+    store: &Store,
+    kept: &Kept,
+    _events: &mut Watched,
+) -> StoreResult<MessagePut> {
     let m = &kept.message;
     let here = store.social_message(&m.account, &m.place, &m.id)?;
     match &here {

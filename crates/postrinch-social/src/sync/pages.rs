@@ -2,6 +2,8 @@
 //! a place keeps the newest page when first seen, everything live after
 //! that, and older pages on scrolling).
 
+use std::sync::Arc;
+
 use postrinch_ofscp::http::PageRequest;
 use postrinch_ofscp::ofscp_core::Authority;
 use postrinch_ofscp::ofscp_core::wire::MessagesPage;
@@ -58,16 +60,18 @@ impl Run<'_> {
         let count = kept.len();
         let (account, place) = (self.actor(), target.place.clone());
         let host = target.host.clone();
+        let history = Arc::clone(&self.social.history);
         let sent = self
             .social
             .blocking(move |store| {
+                let mut events = history.watched();
                 // What each provider's side of the place held before.
                 let here = store.social_place_message_ids(&account, &place)?;
                 let (here, theirs): (Vec<_>, Vec<_>) =
                     here.iter().partition(|(_, id)| held_at(&host, id) == host);
                 let mut sent = Vec::new();
                 for k in &kept {
-                    let put = apply::put_paged(store, k)?;
+                    let put = apply::put_paged(store, k, &mut events)?;
                     sent.extend(apply::sent(&k.message, &put));
                 }
                 store.change_social_place(&account, &place, |p| {
