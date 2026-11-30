@@ -61,6 +61,18 @@ async fn a_wrong_password_keeps_nothing() {
 }
 
 #[tokio::test]
+async fn a_wrong_password_is_wrong_however_far_off_the_clock_is() {
+    let h = home().await;
+    h.provider.faults().set_clock_offset(900);
+    let found = h.social.look_up(&h.account()).await.unwrap();
+    let error = h.social.add(&found, "not the password").await.unwrap_err();
+    assert!(
+        matches!(error, SocialError::WrongPassword { .. }),
+        "{error}"
+    );
+}
+
+#[tokio::test]
 async fn an_account_is_added_once() {
     let h = home().await;
     h.add().await;

@@ -14,6 +14,7 @@
 //! Records keep protocol objects whole as JSON (`postrinch-store`); the
 //! few fields the commands read are named after the spec's section.
 
+mod account_facts;
 mod accounts;
 mod directory;
 mod drafts;
@@ -36,6 +37,7 @@ mod views_built_in;
 use postrinch_store::ContentKind;
 use serde_json::Value;
 
+pub use account_facts::SocialAccountFacts;
 pub use accounts::{SocialAccountInfo, SocialAvatar};
 pub use directory::{SocialDirectoryGroup, SocialGroupStanding};
 pub use notices::{Heard, Notice, PROVIDER_DEFAULT, heard, notice};

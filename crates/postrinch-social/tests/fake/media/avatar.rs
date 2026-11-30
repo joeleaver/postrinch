@@ -122,3 +122,19 @@ async fn an_avatar_is_fetched_from_the_profile_and_cached() {
     let new = changed.media.blob.as_deref().unwrap();
     assert!(store.cached_social_media_bytes(new).unwrap().is_none());
 }
+
+#[tokio::test]
+async fn a_picture_changed_on_another_device_replaces_the_cached_one_at_the_next_sync() {
+    let h = home().await;
+    h.add().await;
+    let account = h.account();
+    for seed in [4, 8] {
+        let picture = bytes(seed, 2048);
+        let media = uploaded(&h.phone, "me.png", picture.clone()).await;
+        set_avatar(&h.phone, Patch::Set(media.url.clone())).await;
+        h.social.sync(&account).await.unwrap();
+        // The second time, well before the cached one is old.
+        let shown = h.social.fetch_avatar(&account, &account).await.unwrap();
+        assert_eq!(shown.expect("a picture").bytes, picture);
+    }
+}

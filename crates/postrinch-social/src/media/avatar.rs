@@ -77,6 +77,21 @@ impl Social {
     }
 }
 
+impl Social {
+    /// Forget `user`'s cached avatar as `account` sees it, so the next
+    /// [`Social::fetch_avatar`] reads their profile again rather than
+    /// serving a picture it no longer names (once the account changed its
+    /// own, say).
+    pub(crate) async fn forget_avatar(&self, account: &str, user: &Actor) -> SocialResult<()> {
+        let wanted = avatar_ref(user, String::new());
+        // After a fetch under way, which could keep the old one again.
+        let _fetching = self.media.fetching.hold(fetch_key(account, &wanted)).await;
+        let (name, issuer, id) = (account.to_owned(), wanted.issuer, wanted.id);
+        self.blocking(move |store| store.remove_social_media(&name, &issuer, &id))
+            .await
+    }
+}
+
 /// `user`'s avatar at `url`, as media to fetch.
 fn avatar_ref(user: &Actor, url: String) -> MediaRef {
     MediaRef {
