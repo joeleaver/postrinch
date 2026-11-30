@@ -375,3 +375,43 @@ fn a_label_a_forwarding_rule_searches_by_keeps_its_name() {
         assert!(refusal.contains("by its labels' names"), "{refusal}");
     }
 }
+
+#[test]
+fn an_agents_searches_close_what_they_open() {
+    let pipes = |q: &str| Rule {
+        conditions: vec![Condition::is(Test::GmailSearch(q.into()))],
+        actions: vec![Action::Star],
+        ..Rule::new(0, "Pipes")
+    };
+    let app = App::with(vec![]);
+    // The person searches as Gmail lets them.
+    for q in ["10\" pipe", "„Rechnung“", "”faktura”"] {
+        app.commands.save_rule(&app.me, pipes(q)).unwrap();
+    }
+    let shape = |name: &str, q: &str| {
+        json!({
+            "name": name,
+            "conditions": [{ "test": "gmail_search", "value": q }],
+            "actions": [{ "action": "star" }],
+        })
+    };
+    for (q, stray) in [("10\" pipe", "\""), ("„Rechnung“", "“"), ("”a”", "”")] {
+        let before = app.rules();
+        let refusal = app.call(save(None, shape("New", q))).unwrap_err();
+        assert!(
+            refusal.contains(&format!("{stray} has no other half")),
+            "{refusal}"
+        );
+        assert_eq!(app.rules(), before);
+    }
+    // What the person wrote may stay; what an agent writes may not join it.
+    let id = app.rules()[0].id;
+    app.call(save(Some(id), shape("Renamed", "10\" pipe")))
+        .unwrap();
+    assert_eq!(app.rules()[0].name, "Renamed");
+    let changed = app.call(save(Some(id), shape("Renamed", "12\" pipe")));
+    assert!(changed.unwrap_err().contains("no other half"));
+    let mut renamed = app.rules()[0].clone();
+    renamed.name = "Mine".into();
+    app.commands.save_rule(&app.me, renamed).unwrap();
+}

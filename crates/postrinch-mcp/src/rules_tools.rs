@@ -24,7 +24,8 @@ pub struct SaveRuleArgs {
     /// phrase, has_attachment, attachment_type, attachment_name,
     /// larger_than_mb, smaller_than_mb, unread, starred, label, category
     /// (primary, social, promotions, updates, forums), in_inbox,
-    /// older_than_days (only with when `waited`), gmail_search. Actions
+    /// older_than_days (only with when `waited`), gmail_search (which closes
+    /// each bracket and quote it opens). Actions
     /// (`action`, `value`, `prompt`): add_label, skip_inbox, mark_read,
     /// star, mark_important, never_important, category, never_spam, trash,
     /// forward, ask_agent. Labels by name or id, as list_labels gives them.

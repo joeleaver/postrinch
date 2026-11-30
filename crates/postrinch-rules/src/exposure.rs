@@ -22,7 +22,7 @@ use std::collections::BTreeSet;
 
 use postrinch_model::SystemLabel;
 
-use crate::gmail::{Filter, Plan};
+use crate::gmail::{Filter, Plan, unpaired};
 use crate::{Action, Category, Match, Rule, Settings, Test};
 
 const UNREAD: &str = "UNREAD";
@@ -66,7 +66,7 @@ pub fn searches_by_label(settings: &Settings) -> bool {
     rules.iter().any(Rule::is_sensitive)
         && rules
             .iter()
-            .flat_map(searches)
+            .flat_map(Rule::gmail_searches)
             .any(|q| contains_any(q, &["label", "l:", "in:", "category:"]))
 }
 
@@ -129,7 +129,7 @@ impl<'s> View<'s> {
         self.get(id)
             .into_iter()
             .chain(self.stops(id))
-            .flat_map(searches)
+            .flat_map(Rule::gmail_searches)
             .collect()
     }
 
@@ -152,10 +152,14 @@ fn readied(settings: &Settings) -> Settings {
     settings
 }
 
-/// Whether a Gmail search is newly part of rule `id`'s query. What is
-/// written there is Gmail's to read, so it is not taken to narrow anything.
+/// Whether a Gmail search is newly part of rule `id`'s query, or one that
+/// leaves something open stands in a new query. What is written there is
+/// Gmail's to read, so neither is taken to narrow anything.
 fn newly_searches(before: &View<'_>, after: &View<'_>, id: u32) -> bool {
-    !after.searches(id).is_subset(&before.searches(id))
+    let searches = after.searches(id);
+    !searches.is_subset(&before.searches(id))
+        || (searches.iter().any(|q| unpaired(q).is_some())
+            && !after.filters(id).is_subset(&before.filters(id)))
 }
 
 /// Whether `rule`, as it is after the change, could do those of its actions
@@ -226,7 +230,7 @@ fn sees_differently(before: &View<'_>, after: &View<'_>, rule: &Rule) -> bool {
     // Until Gmail has its filters a rule runs here, where a Gmail search
     // matches nothing (and its opposite everything).
     if asks
-        && deciding.iter().any(|r| searches(r).next().is_some())
+        && deciding.iter().any(|r| r.gmail_searches().next().is_some())
         && deciding
             .iter()
             .any(|r| before.filters(r.id) != after.filters(r.id))
@@ -234,37 +238,43 @@ fn sees_differently(before: &View<'_>, after: &View<'_>, rule: &Rule) -> bool {
         return true;
     }
     let looked_at: Vec<State> = deciding.iter().flat_map(|r| states(r)).collect();
-    if feeders(before, &looked_at) != feeders(after, &looked_at) {
+    if fed_differently(before, after, rule, &looked_at) {
         return true;
     }
     // Mail in the trash is never asked about, nor, for some rules, mail
     // out of the inbox.
-    asks && before
-        .live()
-        .any(|w| withholds(w) && withholds_less(before, after, w))
+    asks && before.rules.iter().any(|w| {
+        withholds(w)
+            && if w.enabled {
+                withholds_less(before, after, w)
+            } else {
+                // Off, it withholds nothing but, once on, from itself.
+                w.id == rule.id && withholdings(w).any(|a| !rule.actions.contains(a))
+            }
+    })
+}
+
+/// The rule's actions that take mail out of an agent's sight.
+fn withholdings(rule: &Rule) -> impl Iterator<Item = &Action> {
+    rule.actions
+        .iter()
+        .filter(|a| matches!(a, Action::SkipInbox | Action::Trash))
 }
 
 fn withholds(rule: &Rule) -> bool {
-    rule.actions
-        .iter()
-        .any(|a| matches!(a, Action::SkipInbox | Action::Trash))
+    withholdings(rule).next().is_some()
 }
 
-/// Whether the withholding rule `old` takes less mail out of sight after
-/// the change.
+/// Whether the withholding rule `old`, which was on, takes less mail out of
+/// sight after the change.
 fn withholds_less(before: &View<'_>, after: &View<'_>, old: &Rule) -> bool {
-    let Some(new) = after.get(old.id).filter(|r| r.enabled || !old.enabled) else {
-        // One that was off withheld nothing that its going gives back.
-        return old.enabled;
+    let Some(new) = after.get(old.id).filter(|r| r.enabled) else {
+        return true;
     };
-    let gone = old
-        .actions
-        .iter()
-        .any(|a| matches!(a, Action::SkipInbox | Action::Trash) && !new.actions.contains(a));
-    gone || !covers(new, old)
+    withholdings(old).any(|a| !new.actions.contains(a))
+        || !covers(new, old)
         // Stopped more often than it was.
         || less_stopped(after, before, old.id)
-        || newly_searches(before, after, old.id)
         // Gmail withholds mail before rules here look at it, and until it
         // has a changed rule's filters it doesn't.
         || (before.in_gmail(old.id) && before.filters(old.id) != after.filters(old.id))
@@ -308,13 +318,6 @@ fn contains_any(query: &str, operators: &[&str]) -> bool {
     operators.iter().any(|op| query.contains(op))
 }
 
-fn searches(rule: &Rule) -> impl Iterator<Item = &str> {
-    rule.conditions.iter().filter_map(|c| match &c.test {
-        Test::GmailSearch(q) => Some(q.as_str()),
-        _ => None,
-    })
-}
-
 /// The labels (and flags, as labels) an action adds or removes.
 fn touches(action: &Action) -> Vec<&str> {
     let important = SystemLabel::Important.provider_id();
@@ -334,31 +337,54 @@ fn touches(action: &Action) -> Vec<&str> {
     }
 }
 
-/// The rules that change one of `looked_at`, with all that decides which
-/// mail they change it on, for comparing: in order, each rule's name aside.
-fn feeders<'v>(
-    view: &'v View<'_>,
-    looked_at: &[State],
-) -> Vec<(Rule, Vec<Rule>, BTreeSet<&'v Filter>)> {
-    let feeds = |rule: &Rule| {
-        rule.actions.iter().flat_map(touches).any(|id| {
+/// Whether the rules that change one of `looked_at` change it on other mail
+/// after the change than before, as `rule` could come to see. One that is
+/// off, and stays so, feeds nothing: it may go, or be narrowed.
+fn fed_differently(before: &View<'_>, after: &View<'_>, rule: &Rule, looked_at: &[State]) -> bool {
+    let fed = |action: &Action| {
+        touches(action).into_iter().any(|id| {
             looked_at.iter().any(|s| match s {
                 State::Any => true,
                 State::Label(l) => l == id,
             })
         })
     };
-    let unnamed = |rule: &Rule| Rule {
+    let feeds = |r: &Rule| r.actions.iter().any(fed);
+    let unnamed = |r: &Rule| Rule {
         name: String::new(),
-        ..rule.clone()
+        ..r.clone()
     };
-    view.live()
-        .filter(|r| feeds(r))
-        .map(|r| {
-            let stops = view.stops(r.id).into_iter().map(unnamed).collect();
-            (unnamed(r), stops, view.filters(r.id))
-        })
-        .collect()
+    // One that was off and, if it is still there to switch on, feeds no
+    // more. The rule itself also goes on changing what it looks at: that
+    // may be what keeps it from asking again.
+    let reduced = |old: &Rule, new: Option<&Rule>| {
+        !old.enabled
+            && new.is_none_or(|new| {
+                !reaches_more(before, after, new, fed)
+                    && (new.id != rule.id
+                        || old
+                            .actions
+                            .iter()
+                            .all(|a| !fed(a) || new.actions.contains(a)))
+            })
+    };
+    // Each in order, with all that decides which mail it changes: nothing
+    // where that is only reduced.
+    let feeders = |view: &View<'_>| -> Vec<(u32, Option<(Rule, Vec<Rule>, BTreeSet<Filter>)>)> {
+        view.live()
+            .filter(|r| feeds(r))
+            .filter_map(|r| {
+                let new = after.live().find(|n| n.id == r.id);
+                if before.get(r.id).is_some_and(|old| reduced(old, new)) {
+                    return new.filter(|n| feeds(n)).map(|n| (n.id, None));
+                }
+                let stops = view.stops(r.id).into_iter().map(unnamed).collect();
+                let filters = view.filters(r.id).into_iter().cloned().collect();
+                Some((r.id, Some((unnamed(r), stops, filters))))
+            })
+            .collect()
+    };
+    feeders(before) != feeders(after)
 }
 
 #[cfg(test)]

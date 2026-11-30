@@ -297,6 +297,14 @@ impl Rule {
         self.actions.iter().any(Action::sends_mail)
     }
 
+    /// The Gmail searches among its conditions.
+    pub fn gmail_searches(&self) -> impl Iterator<Item = &str> {
+        self.conditions.iter().filter_map(|c| match &c.test {
+            Test::GmailSearch(q) => Some(q.as_str()),
+            _ => None,
+        })
+    }
+
     /// Whether it forwards mail or asks an agent.
     pub fn is_sensitive(&self) -> bool {
         self.actions.iter().any(Action::is_sensitive)
@@ -374,9 +382,6 @@ fn check_test(test: &Test, when: When) -> Result<(), RuleError> {
         Test::GmailSearch(q) => {
             if q.trim().is_empty() {
                 return bad("A Gmail search can't be empty.");
-            }
-            if !crate::gmail::is_whole_search(q) {
-                return bad("A Gmail search closes each bracket and quote it opens.");
             }
         }
         Test::HasAttachment

@@ -1,3 +1,5 @@
+mod off;
+
 use super::*;
 use crate::{Condition, RuleEdit, RuleSet, When};
 
@@ -398,6 +400,8 @@ fn nothing_is_readied_while_an_asking_rule_is_off() {
     };
     let mut set = with(vec![Rule { id: 1, ..off(own) }]);
     assert!(saving(&set, 1, |r| r.actions.truncate(1)));
+    assert!(!saving(&set, 1, |r| r.conditions.push(from("b"))));
     set.rules.put(ask(vec![from("a")]));
     assert!(!widens(&set, RuleEdit::Delete(1)), "it was off");
+    assert!(!saving(&set, 1, |r| r.conditions.push(from("b"))));
 }

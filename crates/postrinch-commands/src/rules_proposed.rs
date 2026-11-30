@@ -5,7 +5,7 @@
 //! saves or discards it in the rule editor.
 
 use postrinch_model::EmailAddress;
-use postrinch_rules::{Proposed, Rule, RuleEdit, exposure};
+use postrinch_rules::{Proposed, Rule, RuleEdit, exposure, gmail};
 use serde::{Deserialize, Serialize};
 
 use crate::{CommandError, CommandResult, Commands};
@@ -54,6 +54,7 @@ impl Commands {
             }
             let mut saves = None;
             if let RuleEdit::Save(rule) = &mut edit {
+                closes_its_searches(rule, current)?;
                 rule.enabled = current.is_none_or(|c| c.enabled);
                 saves = Some(rule.clone());
             }
@@ -126,5 +127,19 @@ impl Commands {
         self.store
             .update_rules(account, |_, local| local.proposed.retain(|p| p.id != id))?;
         Ok(())
+    }
+}
+
+/// Refuse a Gmail search an agent writes that doesn't close what it opens,
+/// which could reach out of its place in a filter's query. The person may
+/// write one, and what they wrote may stay.
+fn closes_its_searches(rule: &Rule, current: Option<&Rule>) -> CommandResult<()> {
+    let written = |q: &str| !current.is_some_and(|c| c.gmail_searches().any(|old| old == q));
+    let mut new = rule.gmail_searches().filter(|q| written(q));
+    match new.find_map(gmail::unpaired) {
+        Some(c) => Err(CommandError::Invalid(format!(
+            "An agent's gmail_search closes each bracket and quote it opens, as \"…\", “…”, (…) or {{…}}: this one's {c} has no other half."
+        ))),
+        None => Ok(()),
     }
 }

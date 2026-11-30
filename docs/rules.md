@@ -129,19 +129,22 @@ forwards or asks when, after it:
   here, where such a search matches nothing and its opposite everything.
 
 A rule that is off is held to the same as one that is on, so nothing is
-readied for the moment the person switches it on. A saved rule that itself
-forwards or asks, and widens no other as the rules then are, is proposed:
-the editor shows all it would do. Any other widening change is refused, with
-a message that the person makes it in Settings › Rules, as the window has no
-way to show what it would come to. Switching off, deleting or narrowing a
-forwarding rule is done at once, unless another such rule could reach more
-by it.
+readied for the moment the person switches it on; but as it puts no mail
+anywhere, deleting or narrowing it takes nothing from another. A saved rule
+that itself forwards or asks, and widens no other as the rules then are, is
+proposed: the editor shows all it would do. Any other widening change is
+refused, with a message that the person makes it in Settings › Rules, as the
+window has no way to show what it would come to. Switching off, deleting or
+narrowing a forwarding rule is done at once, unless another such rule could
+reach more by it.
 
 An agent also can't make, rename or delete a label under `[Postrinch]`, which
 rules are read from and marked with, nor rename or delete any label while
 some rule forwards or asks and any rule searches Gmail by label. A Gmail
-search closes every bracket and quote it opens, so it can't reach out of its
-place in a filter's query.
+search an agent writes closes every bracket and quote it opens ("…", “…”, (…)
+or {…}), so it can't reach out of its place in a filter's query. The person's
+may leave one open (`10" pipe`); then no change an agent makes to the query
+it stands in is taken to narrow anything.
 
 Not covered:
 

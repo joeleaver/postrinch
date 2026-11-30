@@ -309,33 +309,41 @@ fn term(condition: &Condition) -> Option<String> {
     })
 }
 
-/// Whether a Gmail search closes the brackets and quotes it opens, and no
-/// others, so that it stays one term put in brackets among others. Brackets
-/// in quotes close there, so it holds whichever quotes Gmail honours.
-pub fn is_whole_search(query: &str) -> bool {
-    // The quote that closes the one open, and the brackets open in it.
-    let mut quoted: Option<(char, Vec<char>)> = None;
+/// The first bracket or quote a Gmail search leaves open, or closes without
+/// having opened. Without one it stays one term, put in brackets among
+/// others. Brackets in quotes close there, so that holds whichever quotes
+/// Gmail honours; other languages' pairs („a“, ”a”) are not taken for pairs,
+/// as Gmail doesn't say whether it reads both their ends alike.
+pub fn unpaired(query: &str) -> Option<char> {
+    // The quote open, what closes it, and the brackets open in it.
+    let mut quoted: Option<(char, char, Vec<char>)> = None;
     let mut outside = Vec::new();
     for c in query.chars() {
         let brackets = match &mut quoted {
-            Some((_, inside)) => inside,
+            Some((_, _, inside)) => inside,
             None => &mut outside,
         };
         match c {
-            '(' => brackets.push(')'),
-            '{' => brackets.push('}'),
-            ')' | '}' if brackets.pop() != Some(c) => return false,
+            '(' | '{' => brackets.push(c),
+            ')' if brackets.pop() != Some('(') => return Some(c),
+            '}' if brackets.pop() != Some('{') => return Some(c),
             '"' | '\u{201c}' | '\u{201d}' => match quoted.take() {
-                Some((close, inside)) if close == c && inside.is_empty() => {}
-                Some(_) => return false,
-                None if c == '"' => quoted = Some(('"', Vec::new())),
-                None if c == '\u{201c}' => quoted = Some(('\u{201d}', Vec::new())),
-                None => return false,
+                Some((_, close, _)) if close != c => return Some(c),
+                Some((_, _, inside)) => {
+                    if let Some(open) = inside.last() {
+                        return Some(*open);
+                    }
+                }
+                None if c == '"' => quoted = Some((c, '"', Vec::new())),
+                None if c == '\u{201c}' => quoted = Some((c, '\u{201d}', Vec::new())),
+                None => return Some(c),
             },
             _ => {}
         }
     }
-    outside.is_empty() && quoted.is_none()
+    quoted
+        .map(|(open, _, _)| open)
+        .or_else(|| outside.last().copied())
 }
 
 /// An address safe to put in a query as it is.

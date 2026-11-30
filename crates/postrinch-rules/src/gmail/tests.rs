@@ -2,19 +2,25 @@ use super::*;
 
 #[test]
 fn a_search_closes_what_it_opens() {
-    for q in [
-        "x) OR (in:anywhere",
-        "x}",
-        "{x",
-        "\"(a\"",
-        "\"x",
-        "\"(\" x \")\"",
-        "(x}",
-        "a \u{201d}b",
-        "\u{201c}a",
-        "\"a \u{201c}b\" c\u{201d}",
+    for (q, stray) in [
+        ("x) OR (in:anywhere", ')'),
+        ("x}", '}'),
+        ("{x", '{'),
+        ("(x", '('),
+        ("\"(a\"", '('),
+        ("\"x", '"'),
+        ("10\" pipe", '"'),
+        ("\"(\" x \")\"", '('),
+        ("(\"a)\"", ')'),
+        ("(x}", '}'),
+        ("{x)", ')'),
+        ("a \u{201d}b", '\u{201d}'),
+        ("\u{201c}a", '\u{201c}'),
+        ("\"a \u{201c}b\" c\u{201d}", '\u{201c}'),
+        ("\u{201e}Rechnung\u{201c}", '\u{201c}'),
+        ("\u{201d}faktura\u{201d}", '\u{201d}'),
     ] {
-        assert!(check_search(q).is_err(), "{q}");
+        assert_eq!(unpaired(q), Some(stray), "{q}");
     }
     for q in [
         "x",
@@ -24,18 +30,10 @@ fn a_search_closes_what_it_opens() {
         "(\"a b\" c)",
         "\u{201c}a (b)\u{201d}",
     ] {
-        assert!(check_search(q).is_ok(), "{q}");
+        assert_eq!(unpaired(q), None, "{q}");
     }
 }
 
-fn check_search(query: &str) -> Result<(), crate::RuleError> {
-    Rule {
-        conditions: vec![Condition::is(Test::GmailSearch(query.into()))],
-        actions: vec![Action::Star],
-        ..Rule::new(1, "R")
-    }
-    .check()
-}
 use crate::{Category, Condition, Rule, RuleSet, Test};
 
 fn server() -> Context {
