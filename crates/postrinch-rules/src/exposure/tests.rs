@@ -95,6 +95,9 @@ fn switching_one_on_widens_and_off_or_away_does_not() {
         let was_off = with(vec![off(sensitive)]);
         assert!(widens(&was_off, RuleEdit::SetOn(FORWARD, true)));
     }
+    // Run here, too, where Gmail has no filter for it.
+    let here = off(ask(vec![Condition::is(Test::Unread)]));
+    assert!(widens(&with(vec![here]), RuleEdit::SetOn(FORWARD, true)));
 }
 
 #[test]
@@ -259,6 +262,11 @@ fn mail_taken_out_of_an_agents_sight_stays_so() {
         assert!(saving(&set, 1, |r| {
             r.conditions
                 .push(Condition::is(Test::FromDomain("b.com".into())));
+        }));
+        // Matching more, but after Gmail has let the mail in.
+        assert!(saving(&set, 1, |r| {
+            r.matching = Match::Any;
+            r.conditions.push(Condition::is(Test::Unread));
         }));
         // More of it is fine.
         let more = Rule {
