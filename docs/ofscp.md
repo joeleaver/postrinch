@@ -204,7 +204,14 @@ provider**, not by provider or group.
     one edited on disk afterwards, at the same path, is sent as it was when attached. To
     send the edited file, take it off the tray and add it again. A video's poster frame, when Postrinch can
     take one, goes up with it as the `thumbnail` part.
-  - Enter sends; Shift+Enter starts a new line.
+  - Files are read, and a pasted picture encoded, off the window's thread. Each joins the
+    message it was meant for, or none if that is gone; Send waits for those being read too.
+    Ctrl+V with text on the clipboard pastes the text, and Ctrl+Shift+V pastes text only.
+  - What is being written goes to the place it was begun for, whatever is opened or sent
+    since; only "Posting to ▾" on that composer changes it.
+  - What a provider refused can be given up from the message's ⋯: a post goes, and an edit
+    or a delete leaves the message as it was.
+  - Enter in the text sends; Shift+Enter starts a new line.
 - **The article and memo editor** opens in the main pane:
   - Article or Memo, and where it goes (▾ lists the places that allow that kind).
   - Article: a cover, a title, tags, and the body in rinch's rich-text editor
@@ -330,7 +337,8 @@ when an account is deleted.
   - What the provider answers is kept as live events are: the sent or edited message, the
     tombstone, the message's reactions read again in full. A change the provider has is
     done even when reading back fails: the next live event or sync reads it again.
-  - A read marker is sent only for a place home keeps markers for: a home channel, or a
+  - What moves a read marker is under Reading, Unread; moving one asks the outbox to send
+    it at once. It is sent only for a place home keeps markers for: a home channel, or a
     conversation up to a message home holds. A follow names a home channel by local id and
     any other by URI; an unfollow names the ref exactly as home lists it.
   - Media is uploaded before the message that carries it (PR 11), to the home provider,
@@ -391,6 +399,10 @@ when an account is deleted.
   provider. What the spec lacks (question 8) is a notification for a remote mention that
   reaches the person's other clients.
 - **Unread:** the provider's read markers at home; local markers elsewhere.
+  Showing a place's messages whole marks them read: a tab, or "All" of a view without
+  filters. Mentions, and a view with "Only" filters or kinds, mark nothing, since a marker
+  is per place and up to a time, and would take the messages they don't show with it. A
+  thread open beside a stream marks only where its view does.
 - **Groups on other providers** are kept as pointers at home (`/api/me/groups`, updated live
   by `groups.updated`), so a new computer finds them. Postrinch drops a pointer only on a
   group-level signal: a 403 or 404 from `GET /api/groups/{id}`, or no longer being listed as

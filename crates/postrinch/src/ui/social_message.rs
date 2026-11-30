@@ -8,8 +8,8 @@ use rinch::prelude::*;
 
 use crate::social_compose::Composer;
 use crate::social_stream_shown::{
-    QUICK_REACTIONS, Shown, author_names, face_color, initial, may_edit, pending_line,
-    reaction_text, replies_line, time_of,
+    QUICK_REACTIONS, Shown, author_names, face_color, initial, is_mine, may_delete, may_edit,
+    pending_line, reaction_text, refused_change, replies_line, time_of,
 };
 use crate::state::State;
 
@@ -35,7 +35,8 @@ pub fn social_message(
 ) -> NodeHandle {
     let item = shown.item.clone();
     let m = item.message.clone();
-    let key = format!("{}|{}", m.place, m.id);
+    // Its menus are its own in each pane it shows in.
+    let key = format!("{}|{}|{}|{}", m.account, m.place, m.id, context.in_thread);
     let now_ms = jiff::Timestamp::now().as_millisecond();
     let editable = may_edit(&item, now_ms);
     let (name, address) = author_names(&m.author);
@@ -145,10 +146,11 @@ fn tools(
 ) -> NodeHandle {
     let item = shown.item.clone();
     let m = &item.message;
-    if m.deleted {
+    let refused = refused_change(&item).is_some();
+    if m.deleted && !refused {
         return rsx! { span {} };
     }
-    let posted = item.posted;
+    let posted = item.posted && !m.deleted;
     let open_menu = {
         let key = key.clone();
         Memo::new(move || {
@@ -185,7 +187,9 @@ fn tools(
     let pick_item = item.clone();
     let unread_item = item.clone();
     let delete_item = item.clone();
-    let mine = crate::social_stream_shown::is_mine(m);
+    let give_up_item = item.clone();
+    let mine = is_mine(m);
+    let deletable = may_delete(&item);
     rsx! {
         div {
             class: {move || if open_menu.get().is_some() { "smsg-tools open" } else { "smsg-tools" }},
@@ -218,7 +222,13 @@ fn tools(
                             move || state.mark_social_unread(&item)
                         }, "Mark unread" }
                     }
-                    if mine {
+                    if refused {
+                        button { class: "smsg-menu-item", onclick: {
+                            let item = give_up_item.clone();
+                            move || state.give_up_social(&item)
+                        }, "Give up" }
+                    }
+                    if deletable {
                         button { class: "smsg-menu-item red", onclick: {
                             let item = delete_item.clone();
                             move || state.ask_delete_social(&item)

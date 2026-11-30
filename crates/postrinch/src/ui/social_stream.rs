@@ -11,15 +11,14 @@ use postrinch_commands::SocialPlaceInfo;
 use rinch::prelude::*;
 use rinch::{Effect, untracked};
 
-use crate::social_compose::Composer;
-use crate::social_edit::same_place;
+use crate::social_compose::{Composer, WriteTo};
 use crate::social_stream::{Loaded, MessageAt};
 use crate::social_stream_load::place_label;
 use crate::social_stream_post::{post_choices, posts_to};
-use crate::social_stream_shown::{Row, Shown, rows};
-use crate::social_ui::place_ref;
+use crate::social_stream_shown::{Row, Shown, lasting, rows};
+use crate::social_ui::{is_place, place_ref};
 use crate::state::State;
-use crate::ui::social_composer::{Target, social_composer};
+use crate::ui::social_composer::{Target, Targets, social_composer};
 use crate::ui::social_message::{Context, social_message};
 use crate::ui::social_scroll::{Ends, Moved, Scrolled, moved};
 
@@ -40,17 +39,29 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
     let loaded = shown_stream(state);
     let places = Memo::new(move || loaded.get().map(|l| l.places).unwrap_or_default());
     let tab = Memo::new(move || loaded.get().and_then(|l| l.tab));
-    let to = Memo::new(move || {
-        let chosen = state.social.stream.posting_to.get();
-        posts_to(&places.get(), tab.get().as_ref(), chosen.as_ref()).cloned()
+    let default = Memo::new(move || {
+        let l = loaded.get()?;
+        let chosen = state
+            .social
+            .stream
+            .posting_to
+            .with(|to| to.get(&written_for(&l)).cloned());
+        posts_to(&l.places, l.tab.as_ref(), chosen.as_ref()).map(target_of)
     });
-    let target = Memo::new(move || {
-        to.get().map(|p| Target {
-            place: place_ref(&p),
-            reply_to: None,
-            placeholder: format!("Message {}", place_label(&p)),
-        })
+    let targets = Targets::new(composer, default, move |to| {
+        let name = places
+            .get()
+            .iter()
+            .find(|p| is_place(p, &to.place))
+            .map(place_label);
+        named(
+            to.clone(),
+            name.unwrap_or_else(|| "a place not in this view".into()),
+        )
     });
+    let Targets {
+        target, mounted, ..
+    } = targets;
     let choices = Memo::new(move || post_choices(&places.get(), tab.get().as_ref()));
     let rows = Memo::new(move || {
         loaded
@@ -60,13 +71,8 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
     });
     Effect::new(move || {
         if let Some(l) = loaded.get() {
-            untracked(|| composer.write_for(&written_for(&l)));
-            // The place posted to may still be the last tab's.
-            if let Some(t) = target.get()
-                && l.tab.as_ref().is_none_or(|tab| same_place(tab, &t.place))
-            {
-                untracked(|| composer.resume(&t.write_to()));
-            }
+            let to = default.get().map(|t| t.to);
+            untracked(|| composer.writes(&written_for(&l), to));
         }
     });
     let end = rsx! { div { class: "sstream-end" } };
@@ -81,7 +87,7 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
                 }
             },
             for row in rows.get() {
-                div { key: row.key(), {row_node(__scope, state, row.clone(), composer, places)} }
+                div { key: row_key(row, &places.get()), {row_node(__scope, state, row.clone(), composer, places)} }
             }
             {end}
         }
@@ -90,11 +96,11 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
     keep_place(loaded, scrolled);
     rsx! {
         div { class: "sstream",
-            onfiledragenter: move || composer.dragging.set(to.get().is_some()),
+            onfiledragenter: move || composer.dragging.set(mounted.get()),
             onfiledragleave: move || composer.dragging.set(false),
             ondropfiles: move |dropped: Vec<rinch::file::LocalFile>| {
                 composer.dragging.set(false);
-                if to.get().is_some() {
+                if mounted.get() {
                     composer.attach(dropped);
                 }
             },
@@ -103,13 +109,13 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
                 style: {move || if composer.dragging.get() { "" } else { "display: none" }},
                 div { class: "sdrop-card",
                     div { class: "sdrop-arrow", "\u{21e9}" }
-                    b { {move || to.get().map(|p| format!("Drop to attach to {}", place_label(&p))).unwrap_or_default()} }
+                    b { {move || drop_line(composer, target)} }
                     if state.social.stream.thread.get().is_some() {
                         span { class: "sdrop-hint", "Drop on the thread to attach to a reply instead." }
                     }
                 }
             }
-            if to.get().is_some() {
+            if mounted.get() {
                 {social_composer(__scope, state, composer, target, choices)}
             }
         }
@@ -131,7 +137,7 @@ fn row_node(
                 may_react: untracked(|| may_react(&places.get(), &shown)),
                 in_thread: false,
             };
-            let id = anchor(&MessageAt::of(&shown.item));
+            let id = anchor(&lasting(&shown.item));
             rsx! {
                 div { id: id,
                     {social_message(__scope, state, (*shown).clone(), cont, None, composer, context)}
@@ -151,8 +157,8 @@ fn keep_place(loaded: Memo<Option<Loaded>>, scrolled: Scrolled) {
         };
         let now = Ends {
             of: written_for(&l),
-            oldest: MessageAt::of(&first.item),
-            newest: MessageAt::of(&newest.item),
+            oldest: lasting(&first.item),
+            newest: lasting(&newest.item),
         };
         let last = last.replace(Some(now.clone()));
         match moved(last.as_ref(), &now) {
@@ -166,6 +172,42 @@ fn keep_place(loaded: Memo<Option<Loaded>>, scrolled: Scrolled) {
             Moved::Same => scrolled.stay(),
         }
     });
+}
+
+/// A place the composer posts to.
+fn target_of(p: &SocialPlaceInfo) -> Target {
+    let to = WriteTo {
+        place: place_ref(p),
+        reply_to: None,
+    };
+    named(to, place_label(p))
+}
+
+fn named(to: WriteTo, label: String) -> Target {
+    Target {
+        to,
+        placeholder: format!("Message {label}"),
+        label,
+    }
+}
+
+/// What the card shown while files are dragged over says.
+fn drop_line(composer: Composer, target: Memo<Option<Target>>) -> String {
+    if composer.editing.get().is_some() {
+        return "Drop to attach to the message you are editing".into();
+    }
+    target
+        .get()
+        .map(|t| format!("Drop to attach to {}", t.label))
+        .unwrap_or_default()
+}
+
+/// Changes whenever what a row shows or offers does.
+fn row_key(row: &Row, places: &[SocialPlaceInfo]) -> String {
+    match row {
+        Row::Day(_) => row.key(),
+        Row::Message { shown, .. } => format!("{}|{}", row.key(), may_react(places, shown)),
+    }
 }
 
 /// What the stream is of, which its composer writes for: a view's tab.

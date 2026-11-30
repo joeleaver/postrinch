@@ -1,21 +1,20 @@
 //! A composer's state (docs/ofscp.md "Writing", the authoring mockup's
 //! composer): its text, the tray of pictures, videos and files above it,
-//! the message being edited, and the draft it sends. Files join the tray
-//! picked with ＋, dropped on the pane, or pasted (a picture, encoded to
-//! PNG); each is checked against the home provider's limit as it joins.
+//! the message being edited, and the draft it sends. What is kept for
+//! other places is social_compose_held.rs's, files joining the tray
+//! social_compose_join.rs's, their uploads social_compose_upload.rs's, and
+//! the draft social_compose_draft.rs's.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use postrinch_commands::{Commands, SocialItem, size_text};
-use postrinch_model::mime_for;
+use postrinch_commands::{SocialItem, size_text};
 use postrinch_social::DraftFileUpload;
 use postrinch_store::{ContentKind, DraftMedia, PlaceRef, SocialDraft, social_account_key};
-use rinch::file::{FilePicker, LocalFile};
 use rinch::prelude::*;
 use serde_json::Value;
 
 use crate::social_compose_held::Held;
-use crate::social_compose_upload::{DraftAt, WriteTo};
 use crate::social_stream::MessageAt;
 use crate::social_stream_shown::written_text;
 
@@ -52,7 +51,7 @@ pub struct TrayItem {
     pub size: Option<u64>,
     pub kind: TrayKind,
     /// A picture's bytes as a `data:` URL, to draw it.
-    pub thumb: Option<String>,
+    pub thumb: Option<Arc<str>>,
 }
 
 impl TrayItem {
@@ -63,6 +62,14 @@ impl TrayItem {
             None => self.name.clone(),
         }
     }
+}
+
+/// Where a message being written goes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WriteTo {
+    pub place: PlaceRef,
+    /// The message a thread's composer answers.
+    pub reply_to: Option<String>,
 }
 
 /// The message a composer is editing.
@@ -77,29 +84,39 @@ pub struct Editing {
 pub struct Composer {
     /// Where it posts.
     pub to: Signal<Option<WriteTo>>,
+    /// The message being written: what [`Held`] says of each.
+    pub message: Signal<u64>,
     pub text: Signal<String>,
     pub tray: Signal<Vec<TrayItem>>,
+    pub place: Signal<Option<WriteTo>>,
     /// The draft it is kept as, once a file joins or Send is first pressed:
     /// its id is the post's client id, so Send pressed again after a
     /// failure queues it once. None again after each send.
-    pub draft: Signal<Option<DraftAt>>,
+    pub draft: Signal<Option<String>>,
     pub editing: Signal<Option<Editing>>,
+    pub joining: Signal<usize>,
+    pub(crate) send: Signal<bool>,
+    /// How many pastes the clipboard hasn't answered yet.
+    pub(crate) pasting: Signal<usize>,
     pub error: Signal<Option<String>>,
+    /// What was being written before ✎.
+    pub(crate) before: Signal<Option<Box<Held>>>,
     /// Files are being dragged over its pane.
     pub dragging: Signal<bool>,
     /// What it writes for: a view's tab, or a thread
     /// (social_compose_held.rs), and what is kept for the others.
     pub(crate) key: Signal<String>,
     pub(crate) elsewhere: Signal<HashMap<String, Held>>,
-    /// What was being written before ✎.
-    pub(crate) before: Signal<Option<Box<Held>>>,
+    /// Messages whose Send waited for files that are in now: the window
+    /// sends them (social_write.rs).
+    pub(crate) due: Signal<Vec<u64>>,
     /// The drafts' files going up, up and failed, of every composer.
     pub(crate) uploads: Signal<Vec<DraftFileUpload>>,
     /// Counts changes of the text, to save the draft after the last.
     pub(crate) keys: Signal<u64>,
     /// The places whose draft has been looked for, by what was written for.
     pub(crate) resumed: Signal<Vec<(String, WriteTo)>>,
-    /// The next tray item's `n`.
+    /// The next message's or tray item's number.
     next: Signal<u64>,
 }
 
@@ -108,35 +125,31 @@ impl Composer {
     pub fn new(uploads: Signal<Vec<DraftFileUpload>>) -> Self {
         Self {
             to: Signal::new(None),
+            message: Signal::new(0),
             text: Signal::new(String::new()),
             tray: Signal::new(Vec::new()),
+            place: Signal::new(None),
             draft: Signal::new(None),
             editing: Signal::new(None),
+            joining: Signal::new(0),
+            send: Signal::new(false),
+            pasting: Signal::new(0),
             error: Signal::new(None),
+            before: Signal::new(None),
             dragging: Signal::new(false),
             key: Signal::new(String::new()),
             elsewhere: Signal::new(HashMap::new()),
-            before: Signal::new(None),
+            due: Signal::new(Vec::new()),
             uploads,
             keys: Signal::new(0),
             resumed: Signal::new(Vec::new()),
-            next: Signal::new(0),
+            next: Signal::new(1),
         }
     }
 
-    /// Whether Send has something to send.
-    pub fn ready(self) -> bool {
-        sendable(&self.text.get(), self.tray.with(Vec::len))
-    }
-
-    /// Done with this message: what was being written before editing comes
-    /// back, else it is empty for the next.
+    /// Cancel, editing: what was being written before comes back.
     pub fn clear(self) {
-        let before = self.before.get().map(|b| *b).unwrap_or_default();
-        batch(|| {
-            self.error.set(None);
-            self.put(before);
-        });
+        self.done(self.message.get());
     }
 
     /// Write `item` again: its text, and its files in the tray.
@@ -157,45 +170,20 @@ impl Composer {
 
     /// Edit the message at `at`, keeping what was being written.
     pub fn begin_edit(self, at: MessageAt, text: String, tray: Vec<TrayItem>) {
+        // Its text too, typed since it was last saved.
+        self.keep_draft(self.message.get());
         let before = match self.before.get() {
             // ✎ on another message while editing one.
             Some(before) if self.editing.get().is_some() => before,
             _ => Box::new(self.held()),
         };
-        batch(|| {
-            self.error.set(None);
-            self.put(Held {
-                text,
-                tray,
-                draft: None,
-                editing: Some(Editing { at }),
-                before: Some(before),
-            });
+        self.put(Held {
+            text,
+            tray,
+            editing: Some(Editing { at }),
+            before: Some(before),
+            ..self.fresh()
         });
-    }
-
-    /// The tray's media, in order.
-    pub fn attachments(self) -> Vec<DraftMedia> {
-        self.tray
-            .with(|t| t.iter().map(|i| i.media.clone()).collect())
-    }
-
-    /// The draft Send queues, under the id `id`.
-    pub fn draft_to_send(
-        self,
-        id: &str,
-        place: &PlaceRef,
-        reply_to: Option<&str>,
-        kind: ContentKind,
-    ) -> SocialDraft {
-        draft_of(
-            id,
-            place,
-            reply_to,
-            kind,
-            &self.text.get(),
-            self.attachments(),
-        )
     }
 
     /// ✕ on a tile.
@@ -204,167 +192,25 @@ impl Composer {
             return;
         };
         self.tray.update(|t| t.retain(|i| i.n != n));
-        self.taken_out(&self.key.get(), &item.media);
-    }
-
-    /// ＋: pick files to attach.
-    pub fn pick(self) {
-        FilePicker::new()
-            .multiple(true)
-            .set_title("Attach files")
-            .open(move |picked| self.attach(picked));
-    }
-
-    /// Attach files picked or dropped: by path where they have one, else
-    /// by their bytes, kept here until sent.
-    pub fn attach(self, files: Vec<LocalFile>) {
-        // Once for them all: one refused still says so beside the rest.
-        let (key, to) = (self.key.get(), self.to.get());
-        self.error.set(None);
-        for file in files {
-            let name = file.name().to_owned();
-            let mime = mime_for(&name).to_owned();
-            let kind = TrayKind::of_mime(&mime);
-            let size = file.size();
-            match file.path().map(std::path::Path::to_path_buf) {
-                Some(path) => {
-                    let media = DraftMedia::File {
-                        path,
-                        mime: Some(mime.clone()),
-                    };
-                    let item = TrayItem {
-                        n: 0,
-                        media,
-                        name,
-                        size: Some(size),
-                        kind,
-                        thumb: None,
-                    };
-                    // It joins at once, so Send takes it; a picture is
-                    // drawn once its bytes are read.
-                    let Some(n) = self.join(&key, to.clone(), item) else {
-                        continue;
-                    };
-                    if kind == TrayKind::Picture && size <= THUMB_MAX {
-                        let key = key.clone();
-                        file.read(move |bytes| {
-                            let Ok(bytes) = bytes else { return };
-                            self.with_tray(&key, |tray| {
-                                if let Some(item) = tray.iter_mut().find(|i| i.n == n) {
-                                    item.thumb = Some(data_url(&mime, &bytes));
-                                }
-                            });
-                        });
-                    }
-                }
-                None => {
-                    let (key, to) = (key.clone(), to.clone());
-                    file.read(move |bytes| match bytes {
-                        Ok(bytes) => self.keep(&key, to, &name, &mime, &bytes),
-                        Err(e) => self
-                            .error
-                            .set(Some(format!("{name} could not be read: {e}"))),
-                    })
-                }
-            }
-        }
-    }
-
-    /// Ctrl+V with a picture on the clipboard: encode it to PNG and keep
-    /// it. Returns whether there was one, so the key goes on to paste
-    /// text otherwise.
-    pub fn paste_picture(self) -> bool {
-        if !rinch::clipboard::has_image() {
-            return false;
-        }
-        let (key, to) = (self.key.get(), self.to.get());
-        self.error.set(None);
-        rinch::clipboard::paste_image_async(move |image| {
-            let png = image
-                .map_err(|e| e.to_string())
-                .and_then(|i| crate::social_paste::encode_png(i.width, i.height, &i.bytes));
-            // The clipboard answers on a thread of its own; the picture is
-            // kept back on the window's.
-            rinch::run_on_main_thread(move || match png {
-                Ok(png) => self.keep(&key, to, "Pasted picture.png", "image/png", &png),
-                Err(e) => self
-                    .error
-                    .set(Some(format!("The picture could not be pasted: {e}"))),
-            });
-        });
-        true
-    }
-
-    /// Keep bytes with no file behind them (pasted, or dropped from
-    /// somewhere with no path) until they are sent.
-    fn keep(self, key: &str, to: Option<WriteTo>, name: &str, mime: &str, bytes: &[u8]) {
-        let Some(commands) = crate::actions::commands() else {
-            return;
-        };
-        match commands.keep_social_bytes(name, Some(mime), bytes) {
-            Ok(media) => {
-                let kind = TrayKind::of_mime(mime);
-                let thumb = (kind == TrayKind::Picture && bytes.len() as u64 <= THUMB_MAX)
-                    .then(|| data_url(mime, bytes));
-                self.join(
-                    key,
-                    to,
-                    TrayItem {
-                        n: 0,
-                        media,
-                        name: name.to_owned(),
-                        size: Some(bytes.len() as u64),
-                        kind,
-                        thumb,
-                    },
-                );
-            }
-            Err(e) => self
-                .error
-                .set(Some(format!("{name} could not be kept: {e}"))),
-        }
-    }
-
-    /// Put `item` in the tray of what is written for `key`, if its
-    /// account's provider takes it: its number there.
-    fn join(self, key: &str, to: Option<WriteTo>, item: TrayItem) -> Option<u64> {
-        let account = match self.editing.get() {
-            Some(editing) => editing.at.account,
-            None => to
-                .as_ref()
-                .map(|to| to.place.account.clone())
-                .unwrap_or_default(),
-        };
-        if let Some(commands) = crate::actions::commands()
-            && let Err(e) = fits(&commands, &account, &item.media)
-        {
-            self.error.set(Some(e));
-            return None;
-        }
-        let item = self.numbered(item);
-        let (n, media) = (item.n, item.media.clone());
-        self.with_tray(key, |t| t.push(item));
-        self.joined(key, to, &media);
-        Some(n)
+        self.send.set(false);
+        let message = self.message.get();
+        self.taken_out(message, &item.media);
+        self.unpin(message);
     }
 
     pub(crate) fn numbered(self, item: TrayItem) -> TrayItem {
+        TrayItem {
+            n: self.number(),
+            ..item
+        }
+    }
+
+    /// The next number, for a message or a tray item.
+    pub(crate) fn number(self) -> u64 {
         let n = self.next.get();
         self.next.set(n + 1);
-        TrayItem { n, ..item }
+        n
     }
-}
-
-/// An error, said in the composer, unless the account's home provider
-/// takes `media` (its `maxUploadBytes`). An account not chosen yet is
-/// checked at Send.
-fn fits(commands: &Commands, account: &str, media: &DraftMedia) -> Result<(), String> {
-    if account.is_empty() {
-        return Ok(());
-    }
-    commands
-        .check_social_upload(account, media)
-        .map_err(|e| e.to_string())
 }
 
 /// Whether there is something to send: words, or a file.
@@ -375,17 +221,16 @@ pub fn sendable(text: &str, files: usize) -> bool {
 /// The draft a composer sends: its text trimmed, its files in order.
 pub fn draft_of(
     id: &str,
-    place: &PlaceRef,
-    reply_to: Option<&str>,
+    to: &WriteTo,
     kind: ContentKind,
     text: &str,
     attachments: Vec<DraftMedia>,
 ) -> SocialDraft {
     SocialDraft {
         id: id.to_owned(),
-        account: social_account_key(&place.account),
-        place: Some(place.id.clone()),
-        reply_to: reply_to.map(str::to_owned),
+        account: social_account_key(&to.place.account),
+        place: Some(to.place.id.clone()),
+        reply_to: to.reply_to.clone(),
         updated: 0,
         kind,
         title: None,
@@ -411,12 +256,6 @@ pub fn uploaded_item(attachment: Value) -> TrayItem {
         thumb: None,
         media: DraftMedia::Uploaded { attachment },
     }
-}
-
-pub(crate) fn data_url(mime: &str, bytes: &[u8]) -> String {
-    use base64::Engine as _;
-    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
-    format!("data:{mime};base64,{data}")
 }
 
 #[cfg(test)]

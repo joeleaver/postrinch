@@ -24,8 +24,10 @@ fn the_draft_carries_the_text_trimmed_its_files_and_where_it_goes() {
     };
     let draft = draft_of(
         "d1",
-        &place,
-        Some("m7"),
+        &WriteTo {
+            place: place.clone(),
+            reply_to: Some("m7".into()),
+        },
         ContentKind::Chat,
         "  Here it is.\n",
         vec![file.clone()],

@@ -5,13 +5,14 @@
 //! the engine sends it.
 
 use postrinch_commands::SocialItem;
-use postrinch_store::{ContentKind, PlaceRef, SocialContent};
+use postrinch_store::PlaceRef;
 use rinch::batch;
 
-use crate::social_compose::{Composer, Editing};
-use crate::social_compose_upload::WriteTo;
+use crate::social_compose::Composer;
 use crate::social_engine;
+use crate::social_send::{self, Sent};
 use crate::social_stream::{MessageAt, PAGE};
+use crate::social_stream_shown::refused_change;
 use crate::state::State;
 
 impl State {
@@ -81,6 +82,19 @@ impl State {
         }
     }
 
+    /// ⋯ › Give up, on what its provider refused: a post goes, and an edit
+    /// or a deletion leaves the message as it was.
+    pub fn give_up_social(self, item: &SocialItem) {
+        self.social.stream.menu.set(None);
+        let (Some(id), Some(commands)) = (refused_change(item), crate::actions::commands()) else {
+            return;
+        };
+        match commands.give_up_social_change(&item.message.account, id) {
+            Ok(_) => self.bump_social_stream(),
+            Err(e) => self.error.set(Some(e.to_string())),
+        }
+    }
+
     /// ⋯ › Delete…: ask first, as a deletion can't be taken back once its
     /// provider has it.
     pub fn ask_delete_social(self, item: &SocialItem) {
@@ -113,51 +127,37 @@ impl State {
         }
     }
 
-    /// Send what a composer holds to `place`, answering `reply_to` there:
-    /// it shows at once, faded until its provider has it, and the
-    /// composer empties for the next. Its files upload first (Engine IV).
-    pub fn send_social(self, composer: Composer, place: &PlaceRef, reply_to: Option<&str>) {
-        if let Some(editing) = composer.editing.get() {
-            self.save_social_message_edit(composer, &editing);
-            return;
-        }
-        if !composer.ready() {
-            return;
-        }
+    /// Send what is being written in a composer: it shows at once, faded
+    /// until its provider has it, and the composer empties for the next.
+    /// Its files upload first (Engine IV).
+    pub fn send_social(self, composer: Composer) {
+        self.send_social_message(composer, composer.message.get());
+    }
+
+    /// Send the message numbered `message` in `composer`, being written
+    /// there or put aside.
+    pub(crate) fn send_social_message(self, composer: Composer, message: u64) {
         let Some(commands) = crate::actions::commands() else {
             return;
         };
-        let to = WriteTo {
-            place: place.clone(),
-            reply_to: reply_to.map(str::to_owned),
-        };
-        let id = match composer.draft.get() {
-            Some(draft) => draft.id,
-            None => match composer.start_draft(&commands, &to) {
-                Ok(draft) => {
-                    composer.draft.set(Some(draft.clone()));
-                    draft.id
+        match batch(|| social_send::send(&commands, composer, message)) {
+            Sent::Not | Sent::Waits => {}
+            Sent::Posted { account, stream } => {
+                if let Some((key, place)) = stream {
+                    self.post_social_to(key, place);
                 }
-                Err(e) => {
-                    composer.error.set(Some(e));
-                    return;
-                }
-            },
-        };
-        let draft = composer.draft_to_send(&id, place, reply_to, ContentKind::Chat);
-        match commands.send_social(&draft) {
-            Ok(_) => {
-                batch(|| {
-                    composer.forget(|u| u.draft == id);
-                    composer.clear();
-                    if reply_to.is_none() {
-                        self.social.stream.posting_to.set(Some(place.clone()));
-                    }
-                });
-                self.queued_social(&place.account);
+                self.queued_social(&account);
             }
-            Err(e) => composer.error.set(Some(e.to_string())),
+            Sent::Edited { account } => self.queued_social(&account),
         }
+    }
+
+    /// What is written for `key` posts to `place` from now on, where the
+    /// tab leaves a choice.
+    pub fn post_social_to(self, key: String, place: PlaceRef) {
+        self.social.stream.posting_to.update(|to| {
+            to.insert(key, place);
+        });
     }
 
     /// ✎ on the person's own message: write it again in the composer of
@@ -165,35 +165,6 @@ impl State {
     pub fn edit_social(self, composer: Composer, item: &SocialItem) {
         self.social.stream.menu.set(None);
         composer.edit(item);
-    }
-
-    /// Save, editing: the message's new text, its files kept, any added
-    /// uploaded first.
-    fn save_social_message_edit(self, composer: Composer, editing: &Editing) {
-        let Some(commands) = crate::actions::commands() else {
-            return;
-        };
-        let content = SocialContent {
-            body: composer.text.get().trim().to_owned(),
-            title: None,
-            tags: Vec::new(),
-            cover: None,
-            attachments: composer.attachments(),
-        };
-        if content.body.is_empty() && content.attachments.is_empty() {
-            composer.error.set(Some(
-                "Write something, or delete the message instead.".into(),
-            ));
-            return;
-        }
-        let at = &editing.at;
-        match commands.edit_social_message(&at.account, &at.place, &at.id, &content) {
-            Ok(_) => {
-                composer.clear();
-                self.queued_social(&at.account);
-            }
-            Err(e) => composer.error.set(Some(e.to_string())),
-        }
     }
 
     /// A change of `actor`'s was queued: the engine sends it now, and the

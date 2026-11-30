@@ -1,30 +1,42 @@
 //! What a composer keeps for elsewhere: each view's tab, and each thread,
 //! has its own half-written message, so one never goes to another place
 //! than it was written for, and what was being written comes back after
-//! editing a sent message.
+//! editing a sent message. Each message has a number of its own, so what
+//! comes in late for one (a file read, a picture pasted) finds it wherever
+//! it is now, or finds it gone.
 
 use rinch::prelude::*;
 
 use postrinch_store::DraftMedia;
 
-use crate::social_compose::{Composer, Editing, TrayItem};
-use crate::social_compose_upload::DraftAt;
+use crate::social_compose::{Composer, Editing, TrayItem, WriteTo};
 
 /// A message being written: what the composer's signals hold.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Held {
+    /// The message's number in its composer, no other message's.
+    pub message: u64,
     pub text: String,
     pub tray: Vec<TrayItem>,
-    pub draft: Option<DraftAt>,
+    /// Where it goes: set once there is something in it, so it is sent
+    /// there whatever the composer would post to by then.
+    pub to: Option<WriteTo>,
+    /// The draft it is kept as.
+    pub draft: Option<String>,
     pub editing: Option<Editing>,
     /// What was being written before ✎, to come back to.
     pub before: Option<Box<Held>>,
+    /// How many files are being read or pasted for it.
+    pub joining: usize,
+    /// Send was pressed while some were: it goes once they are in.
+    pub send: bool,
+    pub error: Option<String>,
 }
 
 impl Held {
-    /// Whether there is nothing in it worth keeping.
+    /// Whether there is nothing in it worth keeping, nor on its way in.
     pub fn is_empty(&self) -> bool {
-        self.text.is_empty() && self.tray.is_empty() && self.editing.is_none()
+        self.text.is_empty() && self.tray.is_empty() && self.editing.is_none() && self.joining == 0
     }
 
     /// Whether `media` is in its tray.
@@ -32,10 +44,42 @@ impl Held {
         self.tray.iter().any(|i| i.media == *media)
     }
 
+    /// The account it is written from, once known.
+    pub fn account(&self) -> Option<&str> {
+        match &self.editing {
+            Some(editing) => Some(&editing.at.account),
+            None => self.to.as_ref().map(|to| to.place.account.as_str()),
+        }
+    }
+
     /// Whether the draft `id` is being written in it.
     fn writes(&self, id: &str) -> bool {
-        self.draft.as_ref().is_some_and(|d| d.id == id)
-            || self.before.as_ref().is_some_and(|b| b.writes(id))
+        self.draft.as_deref() == Some(id) || self.before.as_ref().is_some_and(|b| b.writes(id))
+    }
+
+    /// The message numbered `message`: this one, or the one behind ✎.
+    fn find(&self, message: u64) -> Option<&Held> {
+        if self.message == message {
+            return Some(self);
+        }
+        self.before.as_ref().and_then(|b| b.find(message))
+    }
+
+    fn find_mut(&mut self, message: u64) -> Option<&mut Held> {
+        if self.message == message {
+            return Some(self);
+        }
+        self.before.as_mut().and_then(|b| b.find_mut(message))
+    }
+
+    /// This without the message numbered `message`: what was behind it, or
+    /// `None` when that leaves nothing.
+    fn without(mut self, message: u64) -> Option<Held> {
+        if self.message == message {
+            return self.before.map(|b| *b);
+        }
+        self.before = self.before.and_then(|b| b.without(message)).map(Box::new);
+        Some(self)
     }
 }
 
@@ -49,13 +93,13 @@ impl Composer {
             return;
         }
         // Its text too, typed since it was last saved.
-        self.keep_draft(&last);
+        self.keep_draft(self.message.get());
         batch(|| {
             let now = self.held();
             let next = self
                 .elsewhere
                 .with(|e| e.get(key).cloned())
-                .unwrap_or_default();
+                .unwrap_or_else(|| self.fresh());
             self.elsewhere.update(|e| {
                 e.remove(key);
                 if !now.is_empty() {
@@ -63,40 +107,113 @@ impl Composer {
                 }
             });
             self.key.set(key.to_owned());
-            self.error.set(None);
             self.put(next);
         });
+    }
+
+    /// Write for `key`, where the next message goes `to`; a draft kept for
+    /// there comes back.
+    pub fn writes(self, key: &str, to: Option<WriteTo>) {
+        batch(|| {
+            self.write_for(key);
+            set(self.to, to.clone());
+            if let Some(to) = &to {
+                self.resume(to);
+            }
+        });
+    }
+
+    /// A message with nothing in it yet.
+    pub(crate) fn fresh(self) -> Held {
+        Held {
+            message: self.number(),
+            ..Held::default()
+        }
     }
 
     /// What is being written.
     pub fn held(self) -> Held {
         Held {
+            message: self.message.get(),
             text: self.text.get(),
             tray: self.tray.get(),
+            to: self.place.get(),
             draft: self.draft.get(),
             editing: self.editing.get(),
             before: self.before.get(),
+            joining: self.joining.get(),
+            send: self.send.get(),
+            error: self.error.get(),
         }
     }
 
-    /// What is being written for `key`.
-    pub fn held_for(self, key: &str) -> Held {
-        if self.key.get() == key {
-            return self.held();
-        }
-        self.elsewhere
-            .with(|e| e.get(key).cloned())
-            .unwrap_or_default()
-    }
-
-    /// What is written for `key` is kept as `draft`.
-    pub(crate) fn set_draft(self, key: &str, draft: Option<DraftAt>) {
-        if self.key.get() == key {
-            self.draft.set(draft);
-        } else {
+    /// The message numbered `message`; `None` once it is sent or let go.
+    pub fn held_of(self, message: u64) -> Option<Held> {
+        self.held().find(message).cloned().or_else(|| {
             self.elsewhere
-                .update(|e| e.entry(key.to_owned()).or_default().draft = draft);
+                .with(|e| e.values().find_map(|h| h.find(message)).cloned())
+        })
+    }
+
+    /// What the message numbered `message` is written for: a view's tab or
+    /// a thread.
+    pub fn key_of(self, message: u64) -> Option<String> {
+        if self.held().find(message).is_some() {
+            return Some(self.key.get());
         }
+        self.elsewhere.with(|e| {
+            e.iter()
+                .find(|(_, h)| h.find(message).is_some())
+                .map(|(key, _)| key.clone())
+        })
+    }
+
+    /// Change the message numbered `message`, wherever it is now. Returns
+    /// whether there is one.
+    pub(crate) fn change(self, message: u64, change: impl FnOnce(&mut Held)) -> bool {
+        let mut now = self.held();
+        if let Some(held) = now.find_mut(message) {
+            change(held);
+            self.put(now);
+            return true;
+        }
+        let mut found = false;
+        self.elsewhere.update(|e| {
+            if let Some(held) = e.values_mut().find_map(|h| h.find_mut(message)) {
+                change(held);
+                found = true;
+            }
+        });
+        found
+    }
+
+    /// Done with the message numbered `message`: what was being written
+    /// before editing comes back, else it is empty for the next.
+    pub fn done(self, message: u64) {
+        let now = self.held();
+        if now.find(message).is_some() {
+            let next = now.without(message).unwrap_or_else(|| self.fresh());
+            self.put(next);
+            return;
+        }
+        self.elsewhere.update(|e| {
+            let key = e
+                .iter()
+                .find(|(_, h)| h.find(message).is_some())
+                .map(|(key, _)| key.clone());
+            if let Some(key) = key
+                && let Some(left) = e.remove(&key).and_then(|h| h.without(message))
+                && !left.is_empty()
+            {
+                e.insert(key, left);
+            }
+        });
+    }
+
+    /// Say `error` with the message numbered `message`, if it is still
+    /// being written.
+    pub(crate) fn say(self, message: u64, error: String) {
+        self.change(message, |h| h.error = Some(error));
     }
 
     /// Whether the draft `id` is being written here, for any place.
@@ -107,116 +224,52 @@ impl Composer {
     /// Write `held`.
     pub fn put(self, held: Held) {
         batch(|| {
-            self.text.set(held.text);
-            self.tray.set(held.tray);
-            self.draft.set(held.draft);
-            self.editing.set(held.editing);
-            self.before.set(held.before);
+            set(self.message, held.message);
+            set(self.text, held.text);
+            set(self.tray, held.tray);
+            set(self.place, held.to);
+            set(self.draft, held.draft);
+            set(self.editing, held.editing);
+            set(self.before, held.before);
+            set(self.joining, held.joining);
+            set(self.send, held.send);
+            set(self.error, held.error);
         });
     }
 
-    /// Change the tray of what is written for `key`, wherever that is now:
-    /// a file read or pasted may arrive after the person has moved on.
-    pub fn with_tray(self, key: &str, change: impl FnOnce(&mut Vec<TrayItem>)) {
-        if self.key.get() == key {
-            self.tray.update(change);
-        } else {
-            self.elsewhere
-                .update(|e| change(&mut e.entry(key.to_owned()).or_default().tray));
+    /// Something is being put in the message numbered `message`: it goes
+    /// where the composer posts now, unless it goes somewhere already or
+    /// something else is being written by now.
+    pub(crate) fn pin(self, message: u64) {
+        if self.message.get() != message {
+            return;
         }
+        let to = self.to.get();
+        self.change(message, |h| {
+            if h.to.is_none() && h.editing.is_none() {
+                h.to = to;
+            }
+        });
+    }
+
+    /// With nothing left in the message numbered `message`, nor a draft of
+    /// it, it goes nowhere yet.
+    pub(crate) fn unpin(self, message: u64) {
+        self.change(message, |h| {
+            if h.is_empty() && h.draft.is_none() {
+                h.to = None;
+            }
+        });
+    }
+}
+
+/// Set `signal`, unless it is `value` already.
+fn set<T: PartialEq + 'static>(signal: Signal<T>, value: T) {
+    if signal.with(|now| *now != value) {
+        signal.set(value);
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use postrinch_store::PlaceRef;
-
-    use super::*;
-    use crate::social_compose_upload::WriteTo;
-
-    fn draft(id: &str) -> DraftAt {
-        DraftAt {
-            id: id.into(),
-            to: WriteTo {
-                place: PlaceRef {
-                    account: "sam@forumall.example".into(),
-                    id: "p".into(),
-                },
-                reply_to: None,
-            },
-        }
-    }
-
-    #[test]
-    fn a_draft_put_aside_is_still_being_written() {
-        let c = Composer::new(Signal::new(Vec::new()));
-        c.write_for("general");
-        c.text.set("hi".into());
-        c.draft.set(Some(draft("d1")));
-        c.write_for("help");
-        assert!(c.writing("d1"));
-        assert!(!c.writing("d2"));
-        c.write_for("general");
-        c.begin_edit(
-            crate::social_stream::MessageAt {
-                account: "sam@forumall.example".into(),
-                place: "p".into(),
-                id: "m".into(),
-            },
-            "sent".into(),
-            Vec::new(),
-        );
-        assert!(c.writing("d1"), "waiting behind ✎");
-    }
-
-    #[test]
-    fn each_place_keeps_its_own_half_written_message() {
-        let c = Composer::new(Signal::new(Vec::new()));
-        c.write_for("general");
-        c.text.set("for general".into());
-        c.draft.set(Some(draft("d1")));
-        c.write_for("help");
-        assert_eq!(c.text.get(), "");
-        assert_eq!(c.draft.get(), None);
-        c.text.set("for help".into());
-        c.write_for("general");
-        assert_eq!(c.text.get(), "for general");
-        assert_eq!(c.draft.get(), Some(draft("d1")));
-        c.write_for("help");
-        assert_eq!(c.text.get(), "for help");
-    }
-
-    #[test]
-    fn a_file_that_arrives_late_joins_the_message_it_was_for() {
-        let c = Composer::new(Signal::new(Vec::new()));
-        c.write_for("general");
-        c.write_for("help");
-        let item = crate::social_compose::uploaded_item(serde_json::json!({ "id": "a" }));
-        c.with_tray("general", |t| t.push(item));
-        assert!(c.tray.get().is_empty());
-        c.write_for("general");
-        assert_eq!(c.tray.get().len(), 1);
-    }
-
-    #[test]
-    fn done_editing_what_was_being_written_comes_back() {
-        let c = Composer::new(Signal::new(Vec::new()));
-        c.write_for("general");
-        c.text.set("half written".into());
-        c.begin_edit(
-            crate::social_stream::MessageAt {
-                account: "sam@forumall.example".into(),
-                place: "p".into(),
-                id: "m".into(),
-            },
-            "sent words".into(),
-            Vec::new(),
-        );
-        assert_eq!(c.text.get(), "sent words");
-        c.clear();
-        assert_eq!(c.text.get(), "half written");
-        assert!(c.editing.get().is_none());
-        c.clear();
-        assert_eq!(c.text.get(), "");
-    }
-}
+#[path = "social_compose_held_tests.rs"]
+mod tests;

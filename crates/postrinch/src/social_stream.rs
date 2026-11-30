@@ -1,11 +1,13 @@
 //! The open view's stream and the thread beside it (docs/ofscp.md
 //! "Reading", the Social mockup's stream and thread): what is loaded for
 //! them, how far back the stream goes, which thread is open, and showing
-//! them marking their messages read. The loader fills it
+//! them whole marking their messages read. The loader fills it
 //! (social_stream_load.rs); what the person does to the messages is
 //! social_write.rs's.
 
-use postrinch_commands::{SocialItem, SocialPlaceInfo};
+use std::collections::HashMap;
+
+use postrinch_commands::{Commands, SocialItem, SocialPlaceInfo};
 use postrinch_social::DraftFileUpload;
 use postrinch_store::{PlaceRef, ReadAs};
 use rinch::prelude::*;
@@ -13,6 +15,7 @@ use rinch::{Effect, untracked};
 
 use crate::loader::Request;
 use crate::social_compose::Composer;
+use crate::social_engine;
 use crate::social_stream_shown::{Shown, to_mark};
 use crate::state::{State, View};
 
@@ -30,9 +33,10 @@ pub struct StreamUi {
     pub limit: Signal<usize>,
     /// The thread open beside the stream.
     pub thread: Signal<Option<MessageAt>>,
-    /// The place the view's composer posts to in "All", once the person
-    /// has posted or chosen one with ▾.
-    pub posting_to: Signal<Option<PlaceRef>>,
+    /// The place each composer posts to where its tab leaves a choice (in
+    /// "All"), once the person has posted or chosen one there with ▾; by
+    /// what it writes for.
+    pub posting_to: Signal<HashMap<String, PlaceRef>>,
     /// The message whose ☺ (`true`) or ⋯ (`false`) menu is open.
     pub menu: Signal<Option<(String, bool)>>,
     /// Messages the person marked unread: showing them doesn't mark their
@@ -83,6 +87,9 @@ pub struct Loaded {
     /// The view and tab it is of.
     pub view: String,
     pub tab: Option<PlaceRef>,
+    /// Whether it shows its places' messages all, so that showing them
+    /// marks the places read.
+    pub whole: bool,
     /// Its messages, oldest first.
     pub messages: Vec<Shown>,
     /// Whether older messages wait beyond these.
@@ -111,7 +118,7 @@ impl StreamUi {
             loaded: Signal::new(None),
             limit: Signal::new(PAGE),
             thread: Signal::new(None),
-            posting_to: Signal::new(None),
+            posting_to: Signal::new(HashMap::new()),
             menu: Signal::new(None),
             kept_unread: Signal::new(Vec::new()),
             uploads,
@@ -168,6 +175,24 @@ impl State {
             };
             untracked(|| ask(Request::SocialStream(Box::new(ask_for))));
         });
+        // A Send that waited for files being read goes once they are in.
+        for composer in [
+            self.social.stream.composer,
+            self.social.stream.thread_composer,
+        ] {
+            Effect::new(move || {
+                let due = composer.due.get();
+                if due.is_empty() {
+                    return;
+                }
+                untracked(|| {
+                    composer.due.set(Vec::new());
+                    for message in due {
+                        self.send_social_message(composer, message);
+                    }
+                });
+            });
+        }
         // Showing messages marks them read: the newest shown in each
         // place, whose marker moves there (§7.7). The counts follow.
         Effect::new(move || {
@@ -180,7 +205,13 @@ impl State {
 
     /// Mark read what `loaded` shows, if it is still what the window shows.
     fn mark_shown_read(self, loaded: &Loaded) {
-        if self.view.get() != View::Social || self.social.open.get() != loaded.view {
+        let shown = self.view.get() == View::Social
+            && marks(
+                loaded,
+                &self.social.open.get(),
+                self.social.open_tab().as_ref(),
+            );
+        if !shown {
             return;
         }
         let items = loaded
@@ -193,29 +224,55 @@ impl State {
                     .flat_map(|t| std::iter::once(&t.root).chain(t.replies.iter())),
             )
             .map(|s| &s.item);
-        let marks = self
+        let unread = self
             .social
             .stream
             .kept_unread
             .with(|kept| to_mark(items, kept));
-        if marks.is_empty() {
+        if unread.is_empty() {
             return;
         }
         let Some(commands) = crate::actions::commands() else {
             return;
         };
-        let mut marked = 0;
-        for (account, place, id) in marks {
-            match commands.mark_social_read(&account, &place, Some(&id)) {
-                Ok(n) => marked += n,
-                Err(e) => {
-                    self.error.set(Some(e.to_string()));
-                    return;
-                }
-            }
+        let (accounts, error) = mark_read(&commands, unread);
+        // Their providers are told, as of any other change.
+        for account in &accounts {
+            social_engine::nudge_outbox(account);
         }
-        if marked > 0 {
+        if !accounts.is_empty() {
             self.social.changed.update(|n| *n += 1);
+        }
+        if let Some(error) = error {
+            self.error.set(Some(error));
         }
     }
 }
+
+/// Whether showing `loaded` marks its messages read, with the view `open`
+/// and the tab `tab` open: it is theirs, and shows its places whole.
+fn marks(loaded: &Loaded, open: &str, tab: Option<&PlaceRef>) -> bool {
+    loaded.whole && loaded.view == open && loaded.tab.as_ref() == tab
+}
+
+/// Mark each place read up to its message. Returns the accounts something
+/// was marked for, and what went wrong on the way.
+fn mark_read(
+    commands: &Commands,
+    unread: Vec<(String, String, String)>,
+) -> (Vec<String>, Option<String>) {
+    let mut accounts = Vec::new();
+    for (account, place, id) in unread {
+        match commands.mark_social_read(&account, &place, Some(&id)) {
+            Ok(0) => {}
+            Ok(_) if accounts.contains(&account) => {}
+            Ok(_) => accounts.push(account),
+            Err(e) => return (accounts, Some(e.to_string())),
+        }
+    }
+    (accounts, None)
+}
+
+#[cfg(test)]
+#[path = "social_stream_tests.rs"]
+mod tests;

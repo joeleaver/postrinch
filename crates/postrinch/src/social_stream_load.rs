@@ -20,6 +20,7 @@ pub fn answer(commands: &Commands, state: State, ask: StreamAsk) {
 
 fn load(commands: &Commands, ask: &StreamAsk) -> CommandResult<Loaded> {
     let page = commands.social_view_page(&ask.view, ask.tab.as_ref(), None, ask.limit)?;
+    let whole = commands.social_view(&ask.view)?.shows_places_whole();
     let places = commands.social_view_places(&ask.view)?;
     // In "All" of a view of several places, each message says where it is.
     let named = ask.tab.is_none() && places.len() > 1;
@@ -52,6 +53,7 @@ fn load(commands: &Commands, ask: &StreamAsk) -> CommandResult<Loaded> {
     Ok(Loaded {
         view: ask.view.clone(),
         tab: ask.tab.clone(),
+        whole,
         messages,
         older: page.older.is_some(),
         places,
