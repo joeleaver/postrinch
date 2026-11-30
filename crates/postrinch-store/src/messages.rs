@@ -50,6 +50,9 @@ impl Store {
         {
             return self.set_message_labels(account, &message.id, &message.labels, message.flags);
         }
+        // The people, the file and the account found here stay until the
+        // message refers to them.
+        let _referring = self.referring.read().unwrap_or_else(|e| e.into_inner());
         let account_id = self.account_id(account)?;
         let thread_id = self.thread_id(account, account_id, &message.thread)?;
         // Changes made here and not yet forgotten win over what the

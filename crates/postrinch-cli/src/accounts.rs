@@ -1,6 +1,7 @@
 //! Listing accounts, signing them in (again), and removing them, each
 //! with its own provider.
 
+use postrinch_commands::Opened;
 use postrinch_model::{AccountState, EmailAddress, Provider, SignInMethod};
 use postrinch_sync::google::{remove_google_account, sign_in_google};
 use postrinch_sync::imap::{Added, ImapSecret, SignInAgain};
@@ -80,7 +81,8 @@ pub async fn sign_in(cx: &Context, address: Option<EmailAddress>) -> Result<()> 
     }
 }
 
-/// Signs an account out and removes it and its mail from this machine.
+/// Signs an account out and removes it, and all Postrinch keeps for it,
+/// from this machine.
 pub async fn remove_account(cx: &Context, address: &EmailAddress) -> Result<()> {
     let account = cx
         .store
@@ -93,6 +95,11 @@ pub async fn remove_account(cx: &Context, address: &EmailAddress) -> Result<()> 
             cx.imap(&oauth)?.remove_account(&oauth, address).await?
         }
     };
-    println!("Removed {address} and {removed} stored messages' raw copies.");
+    // What the window keeps in its settings, it clears at its next start.
+    let left = Opened::of(&cx.store)?.sweep()?;
+    if left > 0 {
+        eprintln!("{left} copies of its mail are open in other programs; they go at a later start");
+    }
+    println!("Removed {address} and {removed} raw messages and attached files.");
     Ok(())
 }

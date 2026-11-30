@@ -1,8 +1,6 @@
 //! Adding and removing Google accounts: what the window and the command
 //! line both do.
 
-use std::time::Duration;
-
 use postrinch_model::{Account, EmailAddress, Provider};
 use postrinch_store::Store;
 
@@ -41,9 +39,10 @@ pub async fn sign_in_google(
     Ok(account)
 }
 
-/// Sign a Google account out and delete it, and its mail, from this
-/// computer. Nothing is deleted from Gmail. Returns how many raw messages
-/// were deleted.
+/// Sign a Google account out and delete it, and all the store keeps for it,
+/// from this computer. A sync or send of the account still running writes
+/// nothing more. Nothing is deleted from Gmail. Returns how many raw messages
+/// and attached files were deleted.
 pub async fn remove_google_account(
     auth: &GoogleAuth,
     store: &Store,
@@ -53,8 +52,7 @@ pub async fn remove_google_account(
     let store = store.clone();
     let account = account.clone();
     let removed = tokio::task::spawn_blocking(move || -> SyncResult<usize> {
-        store.remove_account(&account)?;
-        Ok(store.collect_garbage(Duration::ZERO)?)
+        Ok(store.remove_account(&account)?)
     })
     .await
     .map_err(|e| crate::SyncError::Io(std::io::Error::other(e)))??;
