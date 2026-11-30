@@ -131,6 +131,8 @@ async fn reactions_noted_before_a_message_was_here_do_not_undo_later_ones() {
     store
         .change_social_place(&account, &s.place, |p| p.cursors.reach = None)
         .unwrap();
+    let here = s.h.messages(&s.place);
+    let here = here.iter().find(|m| m.id == id.as_str()).expect("kept");
     store
         .remove_social_message(&account, &s.place, id.as_str())
         .unwrap();
@@ -139,8 +141,12 @@ async fn reactions_noted_before_a_message_was_here_do_not_undo_later_ones() {
     let ask = asking(&s, &social);
     hold.caught(1).await;
     like(&s, &bob, id).await;
-    edit(&s, &bob, id).await;
-    told.until("the edit", |e| is_new(e, id.as_str())).await;
+    // Events are kept in turn: the one before this was noted.
+    let new = s.h.provider.post_as(&s.bob, &s.group, &s.channel, "new");
+    told.until("the new message", |e| is_new(e, new.id.as_str()))
+        .await;
+    // Another read of the place keeps it.
+    store.put_social_message(here, "").unwrap();
     let looks: ReactionPut = serde_json::from_value(json!({})).unwrap();
     bob.put_reaction(&s.group, &s.channel, id, "heart", &looks)
         .await
