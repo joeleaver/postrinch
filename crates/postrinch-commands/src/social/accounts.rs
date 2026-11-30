@@ -110,11 +110,27 @@ impl Commands {
             &SocialChange::Profile(change),
             now(),
         )?;
+        // Saved over what the provider refused before.
+        self.give_up_refused_profile(&account.actor)?;
         self.social_account_info(&account)
     }
 
+    /// Give up the profile changes `actor`'s provider refused: the profile
+    /// stays as the provider has it.
+    pub fn give_up_refused_profile(&self, actor: &str) -> CommandResult<()> {
+        let account = self.check_social(actor)?;
+        for entry in self.store.social_outbox(&account.actor)? {
+            if entry.refused && matches!(entry.change, SocialChange::Profile(_)) {
+                self.store
+                    .remove_social_change(&account.actor, &entry.client_id)?;
+            }
+        }
+        Ok(())
+    }
+
     /// An account as shown: its profile with the pending changes laid
-    /// over it, in the order they were made.
+    /// over it, in the order they were made. One the provider refused is
+    /// said but not laid over: the profile is what the provider has.
     fn social_account_info(&self, account: &SocialAccount) -> CommandResult<SocialAccountInfo> {
         let profile = account.profile.as_ref().unwrap_or(&Value::Null);
         let mut info = SocialAccountInfo {
@@ -131,6 +147,10 @@ impl Commands {
             let SocialChange::Profile(change) = &entry.change else {
                 continue;
             };
+            info.pending = Some(SocialPending::of(&entry, None));
+            if entry.refused {
+                continue;
+            }
             if let Some(name) = &change.display_name {
                 info.display_name = Some(name.clone());
             }
@@ -146,7 +166,6 @@ impl Commands {
                 Some(AvatarChange::Remove) => info.avatar = SocialAvatar::None,
                 None => {}
             }
-            info.pending = Some(SocialPending::of(&entry, None));
         }
         Ok(info)
     }

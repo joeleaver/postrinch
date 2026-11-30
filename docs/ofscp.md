@@ -429,6 +429,9 @@ CI. Rows marked *spec* depend on the spec changes above, all merged on 2026-11-2
 - **In parallel from the start:** 1, 2, 3, 6 and 7, plus any further spec questions with the oracle.
 - **After 15:** 22 and 24 (once 9 and 10 are in); 18 once 17 is in. 23 comes after the
   composer, editor and private messages (16, 19, 20).
+- **In no row yet:** the profile mockup's presence select and "Privacy…" button. Row 14 sends
+  the name, the about line and the picture; those two first need the engine to set presence
+  and to read and write the privacy settings.
 - **Packaging:** `rinch-video` needs libmpv in every release (Linux, Windows, macOS). This is
   checked with the release work before PR 17.
 - **Rinch issues** (rinch is a git dependency, never edited here): a video node in

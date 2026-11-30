@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use postrinch_ofscp::ofscp_core::Actor;
 use postrinch_ofscp::ofscp_core::wire::{DiscoveryDocument, ErrorCode};
-use postrinch_ofscp::{Endpoint, Identity, SKEW_WINDOW_SECS};
+use postrinch_ofscp::{Endpoint, Identity};
 use postrinch_store::{SocialAccount, SocialAccountState};
 
 use crate::sync::Synced;
@@ -267,9 +267,9 @@ impl Social {
         }
     }
 
-    /// Log in and register a new key (§4.1.2, §4.3). A refusal is the
-    /// password's, unless the provider's clock is too far from this one's
-    /// for the key's registration, which is signed, to be taken.
+    /// Log in and register a new key (§4.1.2, §4.3). Neither is signed
+    /// (the key is registered with the token the login gave), so a refusal
+    /// is the password's, whatever the provider's clock says.
     async fn sign_in(&self, actor: &Actor, password: &str) -> SocialResult<Identity> {
         let provider = self.transport.provider(Endpoint::home_of(actor));
         match provider
@@ -278,16 +278,9 @@ impl Social {
         {
             Ok(identity) => Ok(identity),
             Err(e) if e.problem().is_some_and(|p| p.is(&ErrorCode::Unauthorized)) => {
-                if provider.clock().offset_secs().abs() >= SKEW_WINDOW_SECS {
-                    Err(SocialError::Unusable {
-                        actor: actor.to_string(),
-                        state: SocialAccountState::ClockSkewed,
-                    })
-                } else {
-                    Err(SocialError::WrongPassword {
-                        actor: actor.to_string(),
-                    })
-                }
+                Err(SocialError::WrongPassword {
+                    actor: actor.to_string(),
+                })
             }
             Err(e) => Err(e.into()),
         }

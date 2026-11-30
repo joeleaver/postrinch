@@ -87,6 +87,8 @@ impl SocialAddUi {
 
     /// Go to `step`, leaving whatever was asked for behind.
     pub fn go(self, step: SocialStep) {
+        // Typed for one provider, never sent to another.
+        self.password.set(String::new());
         self.error.set(None);
         self.busy.set(false);
         self.generation.update(|g| *g += 1);
@@ -166,10 +168,15 @@ impl SocialAddUi {
         self.skew_back.set(SocialStep::Found);
         let generation = self.generation.get();
         let actor = found.actor.to_string();
-        let signed_in = self.signed_in;
         let started = on_engine(
             move |social: Social| async move {
-                let tell = move || rinch::run_on_main_thread(move || signed_in.set(true));
+                let tell = move || {
+                    rinch::run_on_main_thread(move || {
+                        if self.current(generation) {
+                            self.signed_in.set(true);
+                        }
+                    })
+                };
                 let added = social.add_reporting(&found, &password, tell).await;
                 let offset = social.clock_offset_secs(&found.actor.to_string());
                 (added, offset)

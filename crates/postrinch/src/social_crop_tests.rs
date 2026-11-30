@@ -69,3 +69,35 @@ fn what_is_not_a_picture_says_so() {
             .contains("not a picture")
     );
 }
+
+#[test]
+fn every_size_can_be_moved_and_zoomed() {
+    // Rounding leaves some (3024 among them) a hair smaller than the frame.
+    for side in 1..=MAX_SIDE {
+        for crop in [Crop::new(side, side), Crop::new(side, side * 2)] {
+            let (_, _, cropped) = crop.moved_to(5.0, 5.0).zoomed(1.0).square();
+            assert!((1..=side).contains(&cropped), "{side}");
+        }
+    }
+}
+
+#[test]
+fn a_photo_is_turned_the_way_up_its_camera_says() {
+    let mut jpeg = Cursor::new(Vec::new());
+    DynamicImage::ImageRgb8(image::RgbImage::new(40, 20))
+        .write_to(&mut jpeg, ImageFormat::Jpeg)
+        .unwrap();
+    let jpeg = jpeg.into_inner();
+    // An EXIF segment with one entry, Orientation = 6 (a quarter turn),
+    // after the JPEG's start marker.
+    let exif: &[u8] = b"\xff\xe1\x00\x22Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+    let turned = [&jpeg[..2], exif, &jpeg[2..]].concat();
+    assert_eq!(decode(&jpeg).unwrap().dimensions(), (40, 20));
+    assert_eq!(decode(&turned).unwrap().dimensions(), (20, 40));
+}
+
+#[test]
+fn pixels_that_do_not_fill_the_picture_are_refused() {
+    assert!(from_pixels(2, 2, vec![0; 16]).is_ok());
+    assert!(from_pixels(2, 2, vec![0; 15]).is_err());
+}

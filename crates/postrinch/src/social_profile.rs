@@ -108,15 +108,26 @@ impl ProfileUi {
         self.over.set(false);
     }
 
-    /// Read a picture from a file's or a paste's bytes, off the window's
-    /// thread: a large one takes a moment.
-    pub fn take(self, bytes: Vec<u8>) {
+    /// A picture is being given (a file chosen or dropped, a paste): it
+    /// replaces any given before it, and Save waits for it. What comes of
+    /// it goes to [`Self::take`] or [`Self::not_taken`] with the
+    /// generation this returns.
+    pub fn giving(self) -> u64 {
         self.generation.update(|g| *g += 1);
-        let generation = self.generation.get();
         self.reading.set(true);
         self.error.set(None);
+        self.generation.get()
+    }
+
+    /// Make the picture being given with `image`, off the window's
+    /// thread: a large one takes a moment.
+    pub fn take(
+        self,
+        generation: u64,
+        image: impl FnOnce() -> Result<RgbaImage, String> + Send + 'static,
+    ) {
         std::thread::spawn(move || {
-            let read = social_crop::decode(&bytes).and_then(|image| {
+            let read = image().and_then(|image| {
                 let shown = shown_url(&image)?;
                 Ok(Picture {
                     id: PICTURES.fetch_add(1, Ordering::Relaxed),
@@ -128,15 +139,9 @@ impl ProfileUi {
         });
     }
 
-    /// A picture pasted: its pixels, as the clipboard gives them.
-    pub fn take_pixels(self, width: u32, height: u32, rgba: Vec<u8>) {
-        match RgbaImage::from_raw(width, height, rgba).map(|image| social_crop::png(&image)) {
-            Some(Ok(png)) => self.take(png),
-            Some(Err(e)) => self.error.set(Some(e)),
-            None => self
-                .error
-                .set(Some("The pasted picture could not be read.".into())),
-        }
+    /// The picture being given could not be had.
+    pub fn not_taken(self, generation: u64, error: String) {
+        self.read(generation, Err(error));
     }
 
     fn read(self, generation: u64, read: Result<Picture, String>) {
@@ -178,53 +183,64 @@ impl ProfileUi {
         });
     }
 
-    /// What Save sends, or `None` when nothing changed.
-    fn change(self) -> Result<Option<ProfileChange>, String> {
+    /// The name and about line Save sends: those that changed.
+    fn words(self) -> ProfileChange {
         let (was_name, was_about) = self.was.get();
         let (name, about) = (self.name.get(), self.about.get());
-        let display_name = (name.trim() != was_name.trim()).then(|| name.trim().to_owned());
-        let bio = (about.trim() != was_about.trim()).then(|| about.trim().to_owned());
-        let avatar = match (self.picture.get(), self.crop.get()) {
-            (Some(picture), Some(crop)) => {
-                let png = social_crop::cropped_png(&picture.image, &crop)?;
-                let commands = crate::actions::commands()
-                    .ok_or_else(|| "Postrinch is still starting.".to_owned())?;
-                let media = commands
-                    .keep_social_picture(&png, "avatar.png")
-                    .map_err(|e| e.to_string())?;
-                Some(AvatarChange::Set { media })
-            }
-            _ => None,
-        };
-        if display_name.is_none() && bio.is_none() && avatar.is_none() {
-            return Ok(None);
+        ProfileChange {
+            display_name: (name.trim() != was_name.trim()).then(|| name.trim().to_owned()),
+            bio: (about.trim() != was_about.trim()).then(|| about.trim().to_owned()),
+            avatar: None,
         }
-        Ok(Some(ProfileChange {
-            display_name,
-            bio,
-            avatar,
-        }))
     }
 
     /// Save: the change is queued and the provider told, and the dialog
-    /// closes.
+    /// closes. A new picture is cropped first, off the window's thread.
     pub fn save(self, state: State) {
-        let Some(actor) = self.actor.get() else {
-            return;
-        };
-        if self.reading.get() {
+        if self.actor.get().is_none() || self.reading.get() {
             return;
         }
-        let change = match self.change() {
-            Ok(Some(change)) => change,
-            Ok(None) => return self.close(),
-            Err(e) => return self.error.set(Some(e)),
+        let words = self.words();
+        let (Some(picture), Some(crop)) = (self.picture.get(), self.crop.get()) else {
+            return self.queue(state, words, None);
         };
-        let Some(commands) = crate::actions::commands() else {
-            return;
+        let generation = self.giving();
+        std::thread::spawn(move || {
+            let png = social_crop::cropped_png(&picture.image, &crop);
+            rinch::run_on_main_thread(move || {
+                if self.generation.get() != generation {
+                    return;
+                }
+                self.reading.set(false);
+                match png {
+                    Ok(png) => self.queue(state, words, Some(png)),
+                    Err(e) => self.error.set(Some(e)),
+                }
+            });
+        });
+    }
+
+    /// Queue `change`, with the picture `png` when there is a new one, and
+    /// close. With nothing changed, what the provider refused before is
+    /// given up: the person has seen it, and keeps the profile as it is.
+    fn queue(self, state: State, mut change: ProfileChange, png: Option<Vec<u8>>) {
+        let (Some(actor), Some(commands)) = (self.actor.get(), crate::actions::commands()) else {
+            return self.error.set(Some("Postrinch is still starting.".into()));
         };
-        match commands.change_social_profile(&actor, &change) {
-            Ok(_) => {
+        let nothing = change == ProfileChange::default() && png.is_none();
+        let done = png
+            .map(|png| commands.keep_social_picture(&png, "avatar.png"))
+            .transpose()
+            .and_then(|media| {
+                change.avatar = media.map(|media| AvatarChange::Set { media });
+                if nothing {
+                    commands.give_up_refused_profile(&actor)
+                } else {
+                    commands.change_social_profile(&actor, &change).map(|_| ())
+                }
+            });
+        match done {
+            Ok(()) => {
                 crate::social_engine::nudge_outbox(&actor);
                 state.social.accounts.changed(state);
                 self.close();
@@ -280,14 +296,19 @@ mod tests {
     fn a_picture_read_late_replaces_no_newer_one() {
         let ui = ProfileUi::new();
         ui.actor.set(Some("ada@a.example".into()));
-        let (first, second) = (1, 2);
-        ui.generation.set(second);
+        let first = ui.giving();
+        let second = ui.giving();
+        // The first, read last of the two or before the second, is dropped.
+        ui.read(first, Ok(picture(4)));
+        assert!(ui.picture.get().is_none() && ui.reading.get());
         let newer = picture(8);
         ui.read(second, Ok(newer.clone()));
-        ui.read(first, Ok(picture(4)));
+        ui.not_taken(first, "unreadable".into());
         assert_eq!(ui.picture.get(), Some(newer));
+        assert!(!ui.reading.get() && ui.error.get().is_none());
+        let third = ui.giving();
         ui.close();
-        ui.read(second, Ok(picture(4)));
+        ui.read(third, Ok(picture(4)));
         assert_eq!(ui.picture.get(), None);
     }
 }

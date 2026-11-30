@@ -116,3 +116,41 @@ fn events_after_a_quiet_spell_are_told_afresh() {
     });
     assert_eq!(told, vec![SOCIAL, SOCIAL]);
 }
+
+#[test]
+fn steady_events_are_told_as_they_come() {
+    let (told, seen) = heard(|tx| {
+        tokio::spawn(async move {
+            for i in 0..50 {
+                tx.send(message(&format!("m{i}"))).unwrap();
+                tokio::time::sleep(SETTLE / 3).await;
+            }
+        });
+    });
+    assert_eq!(seen, 50);
+    // Every SETTLE, so about a third as often as the events came.
+    assert!((14..=20).contains(&told.len()), "{}", told.len());
+}
+
+#[test]
+fn missed_events_are_everything_changed_and_the_sessions_read_anew() {
+    let missed = Arc::new(Mutex::new(0));
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let (tx, rx) = broadcast::channel(2);
+    for i in 0..5 {
+        tx.send(message(&format!("m{i}"))).unwrap();
+    }
+    drop(tx);
+    let (m, t) = (missed.clone(), told.clone());
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap()
+        .block_on(listen(
+            rx,
+            move |event| *m.lock().unwrap() += usize::from(event.is_none()),
+            move |told| t.lock().unwrap().push(told),
+        ));
+    assert_eq!(*missed.lock().unwrap(), 1);
+    assert_eq!(told.lock().unwrap()[0], BOTH);
+}

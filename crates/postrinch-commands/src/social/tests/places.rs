@@ -335,3 +335,38 @@ fn a_marker_at_a_message_not_kept_here_stays_and_the_provider_decides() {
     // Not known to be behind: the provider moves it forward only (§7.7).
     assert_eq!(reads(&world), ["a"]);
 }
+
+#[test]
+fn a_refused_profile_change_is_said_but_not_shown_and_the_next_save_gives_it_up() {
+    let world = world();
+    let (commands, store) = (&world.commands, &world.store);
+    let named = |name: &str| ProfileChange {
+        display_name: Some(name.into()),
+        ..ProfileChange::default()
+    };
+    let before = commands.social_account(ADA).unwrap();
+    let refuse = |name: &str| {
+        commands.change_social_profile(ADA, &named(name)).unwrap();
+        let entry = store.social_outbox(ADA).unwrap().pop().unwrap();
+        store
+            .social_change_refused(ADA, &entry.client_id, "that name is taken")
+            .unwrap();
+        commands.social_account(ADA).unwrap()
+    };
+    let after = refuse("Root");
+    assert_eq!(after.display_name, before.display_name);
+    assert!(after.pending.is_some());
+
+    let saved = commands
+        .change_social_profile(ADA, &named("Ada L."))
+        .unwrap();
+    assert_eq!(saved.display_name.as_deref(), Some("Ada L."));
+    let queued = store.social_outbox(ADA).unwrap();
+    assert_eq!(queued.len(), 1);
+    assert!(!queued[0].refused);
+
+    // Given up with nothing saved over it: what is queued stays.
+    refuse("Admin");
+    commands.give_up_refused_profile(ADA).unwrap();
+    assert_eq!(store.social_outbox(ADA).unwrap(), queued);
+}

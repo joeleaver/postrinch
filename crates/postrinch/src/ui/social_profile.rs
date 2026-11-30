@@ -6,6 +6,7 @@
 use rinch::prelude::*;
 
 use crate::social_add_flow::shown_actor;
+use crate::social_crop;
 use crate::social_profile::ProfileUi;
 use crate::state::State;
 
@@ -15,18 +16,15 @@ pub fn social_profile_dialog(state: State) -> NodeHandle {
     let avatars = state.social.accounts.avatars;
     // A picture pasted while the dialog is open is taken as the new one.
     on_app_key(move |key: &KeyEventData| {
-        if ui.actor.get().is_none()
-            || !key.is_down()
-            || !key.ctrl
-            || !key.key.eq_ignore_ascii_case("v")
+        if ui.actor.get().is_some()
+            && key.is_down()
+            && key.ctrl
+            && key.key.eq_ignore_ascii_case("v")
         {
-            return false;
+            paste(ui);
         }
-        if !rinch::clipboard::has_image() {
-            return false;
-        }
-        paste(ui);
-        true
+        // The key goes on to the field: it pastes text.
+        false
     });
     let current = move || {
         let actor = ui.actor.get()?.to_ascii_lowercase();
@@ -122,7 +120,13 @@ pub fn social_profile_dialog(state: State) -> NodeHandle {
                 }
                 div { class: "dialog-actions",
                     Button { variant: "default", size: "sm", onclick: move || ui.close(), "Cancel" }
-                    Button { variant: "filled", size: "sm", onclick: move || ui.save(state), "Save" }
+                    Button {
+                        variant: "filled",
+                        size: "sm",
+                        disabled: {|| ui.reading.get()},
+                        onclick: move || ui.save(state),
+                        "Save"
+                    }
                 }
             }
         }
@@ -162,35 +166,45 @@ fn choose(ui: ProfileUi) {
 /// Read a file chosen or dropped as the new picture.
 fn read_file(ui: ProfileUi, file: rinch::file::LocalFile) {
     let name = file.name().to_owned();
-    let generation = ui.generation.get();
-    file.read(move |read| {
-        if ui.generation.get() != generation {
-            return;
-        }
-        match read {
-            Ok(bytes) => ui.take(bytes),
-            Err(e) => ui.error.set(Some(format!("{name} could not be read: {e}"))),
-        }
+    let generation = ui.giving();
+    file.read(move |read| match read {
+        Ok(bytes) => ui.take(generation, move || social_crop::decode(&bytes)),
+        Err(e) => ui.not_taken(generation, format!("{name} could not be read: {e}")),
     });
 }
 
-/// The clipboard's picture, read off the window's thread.
+/// Take the clipboard's picture as the new one, unless it has text, which
+/// is pasted in the field the person is in. The clipboard is read off the
+/// window's thread.
 fn paste(ui: ProfileUi) {
-    let generation = ui.generation.get();
-    rinch::clipboard::paste_image_async(move |pasted| {
-        let pasted = pasted.map(|image| {
-            (
-                image.width as u32,
-                image.height as u32,
-                image.bytes.into_owned(),
-            )
+    let now = ui.generation.get();
+    rinch::clipboard::paste_text_async(move |text| {
+        if text.is_ok_and(|text| !text.is_empty()) {
+            return;
+        }
+        rinch::run_on_main_thread(move || {
+            if ui.generation.get() == now && ui.actor.get().is_some() {
+                paste_picture(ui);
+            }
         });
+    });
+}
+
+fn paste_picture(ui: ProfileUi) {
+    let generation = ui.giving();
+    rinch::clipboard::paste_image_async(move |pasted| {
         rinch::run_on_main_thread(move || match pasted {
-            _ if ui.generation.get() != generation => {}
-            Ok((width, height, rgba)) => ui.take_pixels(width, height, rgba),
-            Err(e) => ui
-                .error
-                .set(Some(format!("The pasted picture could not be read: {e}"))),
+            Ok(image) => ui.take(generation, move || {
+                social_crop::from_pixels(
+                    image.width as u32,
+                    image.height as u32,
+                    image.bytes.into_owned(),
+                )
+            }),
+            Err(e) => {
+                let error = format!("The pasted picture could not be read: {e}");
+                ui.not_taken(generation, error);
+            }
         });
     });
 }

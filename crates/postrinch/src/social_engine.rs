@@ -19,7 +19,7 @@ use rinch::prelude::*;
 use tokio::runtime::Handle;
 use tokio::sync::broadcast::{self, error::RecvError};
 
-/// How long the window waits for more of a burst before it is told again.
+/// The least time between two tellings of the window.
 const SETTLE: Duration = Duration::from_millis(300);
 
 /// What the engine's events change in the window: signals it bumps or
@@ -70,9 +70,13 @@ pub fn engine(store: Store) -> Result<Social, String> {
 pub fn run(social: &Social, runtime: &Handle, live: SocialLive) {
     // Subscribed before anything connects, so nothing told is missed.
     let events = social.live_events();
+    let engine = social.clone();
     runtime.spawn(listen(
         events,
-        move |event| note_session(live, event),
+        move |event| match event {
+            Some(event) => note_session(live, event),
+            None => note_sessions(live, &engine),
+        },
         move |told| tell(live, told),
     ));
     let social = social.clone();
@@ -92,12 +96,13 @@ pub fn nudge_outbox(actor: &str) {
     }
 }
 
-/// Hand each of `events` to `seen`, and tell the window by `tell` what
-/// they change: the first of a burst at once, the rest once it settles.
+/// Hand each of `events` to `seen` (`None` when some were missed), and
+/// tell the window by `tell` what they change: the first of a burst at
+/// once, the rest every [`SETTLE`].
 /// Ends when the engine is gone.
 pub(crate) async fn listen(
     mut events: broadcast::Receiver<LiveEvent>,
-    seen: impl Fn(&LiveEvent),
+    seen: impl Fn(Option<&LiveEvent>),
     tell: impl Fn(Told),
 ) {
     loop {
@@ -109,9 +114,12 @@ pub(crate) async fn listen(
             continue;
         }
         tell(first);
+        // Told again at a fixed time, not once events stop: a busy channel
+        // or someone typing never goes quiet.
+        let mut due = tokio::time::Instant::now() + SETTLE;
         let mut rest = Told::default();
         loop {
-            match tokio::time::timeout(SETTLE, next(&mut events, &seen)).await {
+            match tokio::time::timeout_at(due, next(&mut events, &seen)).await {
                 Ok(Some(told)) => rest = rest.and(told),
                 Ok(None) => {
                     if rest.any() {
@@ -119,11 +127,12 @@ pub(crate) async fn listen(
                     }
                     return;
                 }
-                Err(_settled) => break,
+                Err(_due) if rest.any() => {
+                    tell(std::mem::take(&mut rest));
+                    due = tokio::time::Instant::now() + SETTLE;
+                }
+                Err(_due) => break,
             }
-        }
-        if rest.any() {
-            tell(rest);
         }
     }
 }
@@ -133,15 +142,16 @@ pub(crate) async fn listen(
 /// everything changed.
 async fn next(
     events: &mut broadcast::Receiver<LiveEvent>,
-    seen: &impl Fn(&LiveEvent),
+    seen: &impl Fn(Option<&LiveEvent>),
 ) -> Option<Told> {
     match events.recv().await {
         Ok(event) => {
-            seen(&event);
+            seen(Some(&event));
             Some(told_by(&event))
         }
         Err(RecvError::Lagged(missed)) => {
             tracing::debug!(missed, "social events missed; reloading");
+            seen(None);
             Some(Told {
                 social: true,
                 accounts: true,
@@ -157,6 +167,29 @@ fn tell(live: SocialLive, told: Told) {
     }
     if told.accounts {
         live.accounts.update_send(|n| *n += 1);
+    }
+}
+
+/// Read anew which providers each account is connected to: what says so
+/// may be among the events missed.
+fn note_sessions(live: SocialLive, social: &Social) {
+    match social.store().social_accounts() {
+        Ok(accounts) => {
+            let connected = accounts
+                .into_iter()
+                .map(|account| {
+                    let providers = social
+                        .sessions(&account.actor)
+                        .into_iter()
+                        .filter(|session| session.connected)
+                        .map(|session| session.provider)
+                        .collect();
+                    (account.actor.to_ascii_lowercase(), providers)
+                })
+                .collect();
+            live.connected.update_send(move |c| *c = connected);
+        }
+        Err(error) => tracing::warn!(%error, "the social accounts could not be read"),
     }
 }
 

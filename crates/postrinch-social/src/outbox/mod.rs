@@ -78,6 +78,17 @@ pub struct Sent {
     pub retry_after: Option<Duration>,
 }
 
+/// What `entry`'s order is kept in: its place, or the profile, so an
+/// older change tried again never lands over a newer one. `None` for a
+/// change nothing need wait for.
+fn lane(entry: &SocialOutboxEntry) -> Option<String> {
+    match entry.change {
+        // Not a place's id.
+        SocialChange::Profile(_) => Some("profile:".into()),
+        _ => entry.place.clone(),
+    }
+}
+
 impl Social {
     /// Send `actor`'s queued changes, as far as they go now (see the
     /// module's docs). Passes over one account run one at a time.
@@ -113,16 +124,17 @@ impl Social {
         let mut sent = Sent::default();
         let mut held_back: HashSet<String> = HashSet::new();
         for entry in entries {
-            if entry.refused || entry.place.as_ref().is_some_and(|p| held_back.contains(p)) {
+            let lane = lane(&entry);
+            if entry.refused || lane.as_ref().is_some_and(|l| held_back.contains(l)) {
                 continue;
             }
             let Some(outcome) = self.send_entry(&sender, &entry).await? else {
                 continue;
             };
             if outcome.holds_back()
-                && let Some(place) = &entry.place
+                && let Some(lane) = lane
             {
-                held_back.insert(place.clone());
+                held_back.insert(lane);
             }
             self.record(&account.actor, &entry, outcome, &mut sent)
                 .await?;

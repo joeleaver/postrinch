@@ -6,7 +6,7 @@
 use std::io::Cursor;
 
 use image::imageops::FilterType;
-use image::{DynamicImage, ImageFormat, RgbaImage};
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbaImage};
 
 /// The frame's side on screen, in px.
 pub const FRAME: f32 = 128.0;
@@ -62,8 +62,9 @@ impl Crop {
     pub fn moved_to(&self, x: f32, y: f32) -> Self {
         let (w, h) = self.shown();
         Self {
-            x: x.clamp(FRAME - w, 0.0),
-            y: y.clamp(FRAME - h, 0.0),
+            // `min`: rounding can leave a side a hair under the frame's.
+            x: x.clamp((FRAME - w).min(0.0), 0.0),
+            y: y.clamp((FRAME - h).min(0.0), 0.0),
             ..self.clone()
         }
     }
@@ -102,16 +103,38 @@ impl Crop {
     }
 }
 
-/// A picture read from the bytes of a file or a paste.
+/// A picture read from a file's bytes, turned the way up its camera says
+/// (the uploaded PNG says nothing of it).
 pub fn decode(bytes: &[u8]) -> Result<RgbaImage, String> {
-    let picture = image::load_from_memory(bytes)
-        .map_err(|e| format!("That is not a picture Postrinch can read: {e}"))?;
-    if picture.width().max(picture.height()) > MAX_SIDE {
+    let unread = |e: image::ImageError| format!("That is not a picture Postrinch can read: {e}");
+    let mut decoder = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| unread(e.into()))?
+        .into_decoder()
+        .map_err(unread)?;
+    // Before it is decoded, which takes its size in memory.
+    let (width, height) = decoder.dimensions();
+    check_side(width, height)?;
+    let orientation = decoder.orientation().map_err(unread)?;
+    let mut picture = DynamicImage::from_decoder(decoder).map_err(unread)?;
+    picture.apply_orientation(orientation);
+    Ok(picture.to_rgba8())
+}
+
+/// A picture as the clipboard gives it: its pixels.
+pub fn from_pixels(width: u32, height: u32, rgba: Vec<u8>) -> Result<RgbaImage, String> {
+    check_side(width, height)?;
+    RgbaImage::from_raw(width, height, rgba)
+        .ok_or_else(|| "The pasted picture could not be read.".to_owned())
+}
+
+fn check_side(width: u32, height: u32) -> Result<(), String> {
+    if width.max(height) > MAX_SIDE {
         return Err(format!(
             "That picture is too large: at most {MAX_SIDE} px on a side."
         ));
     }
-    Ok(picture.to_rgba8())
+    Ok(())
 }
 
 /// What the frame shows of `picture`, as a PNG at most [`UPLOAD_SIDE`]

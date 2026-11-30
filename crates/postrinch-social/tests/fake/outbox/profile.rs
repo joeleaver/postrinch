@@ -129,3 +129,24 @@ async fn a_removed_picture_is_cleared_and_the_name_kept() {
     assert!(kept.get("avatar").is_none_or(serde_json::Value::is_null));
     assert_eq!(uploads(&h.provider), 0);
 }
+
+fn named(name: &str) -> ProfileChange {
+    ProfileChange {
+        display_name: Some(name.into()),
+        ..ProfileChange::default()
+    }
+}
+
+#[tokio::test]
+async fn an_older_change_tried_again_does_not_land_over_a_newer_one() {
+    let h = home().await;
+    h.add().await;
+    queue_profile(&h, "p1", named("First"));
+    queue_profile(&h, "p2", named("Second"));
+    // The first is taken, but its answer is lost.
+    h.provider.faults().drop_answers("PATCH", "/profile", 1);
+    let sent = send(&h).await;
+    assert_eq!((sent.sent, sent.failed), (0, 1));
+    assert_eq!(send(&h).await.sent, 2);
+    assert_eq!(kept_profile(&h)["displayName"], "Second");
+}
