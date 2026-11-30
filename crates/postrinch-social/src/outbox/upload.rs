@@ -20,7 +20,10 @@
 //! still be taken back, and a failed upload is not counted as an attempt.
 
 use postrinch_ofscp::http::{MediaUpload, Source};
-use postrinch_store::{ContentKind, DraftMedia, SocialChange, SocialOutboxEntry, SocialPlace};
+use postrinch_store::{
+    AvatarChange, ContentKind, DraftMedia, ProfileChange, SocialChange, SocialOutboxEntry,
+    SocialPlace,
+};
 
 use super::outcome::{Outcome, outcome_of};
 use super::send::Sender;
@@ -41,13 +44,15 @@ pub(crate) enum Uploaded {
 }
 
 impl Social {
-    /// Upload `entry`'s files not yet up, in order, to go to `place`.
+    /// Upload `entry`'s files not yet up, in order, to go to `place` at
+    /// `target`; with neither, a change of no place (the profile's
+    /// picture), kept at home.
     pub(crate) async fn upload_files(
         &self,
         sender: &Sender<'_>,
         entry: SocialOutboxEntry,
-        place: &SocialPlace,
-        target: &Target,
+        place: Option<&SocialPlace>,
+        target: Option<&Target>,
     ) -> SocialResult<Uploaded> {
         let fresh = i64::try_from(self.media.options.upload_fresh.as_millis()).unwrap_or(i64::MAX);
         let since = now_ms().saturating_sub(fresh);
@@ -58,7 +63,7 @@ impl Social {
             )));
         }
         let home = sender.home().clone();
-        let holder = target.upload_target(&home);
+        let holder = target.and_then(|target| target.upload_target(&home));
         let client = sender.client(&home);
         let mut entry = entry;
         for (file, media) in pending.iter().enumerate() {
@@ -143,23 +148,36 @@ impl Social {
 
 /// The files `entry`'s change carries that are not up since `since`, each
 /// once, in the order they go: an article's cover first, then the
-/// attachments. Another kind's cover is not sent, so it is not uploaded.
+/// attachments; or the profile's new picture. Another kind's cover is not
+/// sent, so it is not uploaded.
 async fn to_upload(
     sender: &Sender<'_>,
-    place: &SocialPlace,
+    place: Option<&SocialPlace>,
     entry: &SocialOutboxEntry,
     since: i64,
 ) -> SocialResult<Vec<DraftMedia>> {
-    let (content, article) = match &entry.change {
-        SocialChange::Post(post) => (&post.content, post.kind == ContentKind::Article),
-        SocialChange::Edit { message, content } => {
-            (content, sender.is_article(place, message).await?)
+    let carried: Vec<&DraftMedia> = match (&entry.change, place) {
+        (SocialChange::Post(post), _) => {
+            let article = post.kind == ContentKind::Article;
+            let cover = post.content.cover.iter().filter(|_| article);
+            cover.chain(&post.content.attachments).collect()
         }
+        (SocialChange::Edit { message, content }, Some(place)) => {
+            let article = sender.is_article(place, message).await?;
+            let cover = content.cover.iter().filter(|_| article);
+            cover.chain(&content.attachments).collect()
+        }
+        (
+            SocialChange::Profile(ProfileChange {
+                avatar: Some(AvatarChange::Set { media }),
+                ..
+            }),
+            _,
+        ) => vec![media],
         _ => return Ok(Vec::new()),
     };
-    let cover = content.cover.iter().filter(|_| article);
     let mut pending: Vec<DraftMedia> = Vec::new();
-    for media in cover.chain(&content.attachments) {
+    for media in carried {
         let up = matches!(media, DraftMedia::Uploaded { .. })
             || entry.uploaded_since(media, since).is_some();
         if !up && !pending.contains(media) {

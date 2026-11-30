@@ -6,6 +6,7 @@ mod changes;
 mod dms;
 mod order;
 mod posts;
+mod profile;
 
 use postrinch_social::{LiveEvent, Sent};
 use postrinch_store::{
