@@ -309,7 +309,7 @@ impl State {
         let Some(edit) = self.view_edit.get() else {
             return;
         };
-        let key = edit.draft.key;
+        let key = edit.draft.key.clone();
         let original = self.views.with(|v| {
             v.iter()
                 .find(|e| e.view.key == key)
@@ -317,7 +317,11 @@ impl State {
         });
         // Closed first, so nothing of it is kept again on the way out.
         self.view_edit.set(None);
-        self.remove_view(&key);
+        if !self.remove_view(&key) {
+            // Still there, as the panel had it.
+            self.view_edit.set(Some(edit));
+            return;
+        }
         match original {
             Some(original) => self
                 .view_edit

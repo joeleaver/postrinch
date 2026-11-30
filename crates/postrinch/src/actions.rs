@@ -180,7 +180,7 @@ impl State {
                 match removed {
                     Ok(_) => attempt.said(format!("{account} is removed from this computer.")),
                     Err(e) => attempt.done_but(format!(
-                        "{account} is removed from this computer, but not all went well: {e}"
+                        "{account} is no longer on this computer, but removing it did not finish: {e}"
                     )),
                 }
             } else if let Err(e) = removed {

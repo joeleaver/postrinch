@@ -1,7 +1,7 @@
 //! Telling the notice boards what is gone, so that no error about it
-//! stands or comes back (notice_board.rs): an account, agent, view, place
-//! or such that was there and is no longer, however it was removed, and a
-//! list, conversation or search left for another.
+//! stands or comes back (notice_board.rs): an account, agent, view or place
+//! that was there and is no longer, however it was removed, and a list,
+//! conversation or search left for another.
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -15,8 +15,7 @@ use crate::notice_object::{Object, Thing};
 use crate::state::State;
 
 /// Tell `boards` each thing `here` had and no longer has, and each it now
-/// has. `None` is not
-/// known yet (or any more): nothing is gone for that.
+/// has. `None` is not known yet (or any more): nothing is gone for that.
 pub fn watch(boards: [NoticeBoard; 2], here: impl Fn() -> Option<HashSet<Thing>> + 'static) {
     let before = RefCell::new(HashSet::new());
     Effect::new(move || {

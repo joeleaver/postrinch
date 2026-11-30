@@ -231,16 +231,17 @@ impl State {
     }
 
     /// Remove one of the person's views, or put a built-in one back as it
-    /// first was. Removing the open one opens the first view.
-    pub fn remove_view(self, key: &str) {
+    /// first was. Removing the open one opens the first view. `false` when
+    /// it stays as it is, which the title bar says.
+    pub fn remove_view(self, key: &str) -> bool {
         let key = key.to_owned();
         let Some(commands) = crate::actions::commands() else {
-            return;
+            return false;
         };
         // First where it is kept: a view that stays is not shown as gone.
         let attempt = self.error.start("remove a view", view_object(&key));
         if attempt.ended(commands.remove_view(&key)).is_none() {
-            return;
+            return false;
         }
         self.views.update(|views| {
             if let Some(at) = views.iter().position(|e| e.view.key == key) {
@@ -256,6 +257,7 @@ impl State {
             self.open_view(FIRST);
         }
         self.revision.update(|n| *n += 1);
+        true
     }
 }
 

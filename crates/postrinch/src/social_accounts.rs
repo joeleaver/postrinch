@@ -181,7 +181,9 @@ fn removed_notice(
         Ok(removed) => removed,
         Err(e) if gone => {
             return Ok(Notice {
-                text: format!("{who} was removed from this computer, but not all went well: {e}"),
+                text: format!(
+                    "{who} is no longer on this computer, but removing it did not finish: {e}"
+                ),
                 trouble: true,
             });
         }
@@ -261,6 +263,6 @@ mod tests {
         assert!(failed.is_err());
         let part_way = removed_notice("joe@forumall.app", Err("no keyring".into()), true);
         let part_way = part_way.unwrap();
-        assert!(part_way.trouble && part_way.text.contains("was removed"));
+        assert!(part_way.trouble && part_way.text.contains("is no longer"));
     }
 }
