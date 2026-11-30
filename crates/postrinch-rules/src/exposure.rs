@@ -67,7 +67,7 @@ pub fn searches_by_label(settings: &Settings) -> bool {
         && rules
             .iter()
             .flat_map(searches)
-            .any(|q| contains_any(q, &["label", "l:", "in:", "category:"]))
+            .any(|q| contains_any(q, &["label", "l:", "in:", "category:", "has:"]))
 }
 
 /// An account's rules and where each runs, were Postrinch allowed to make
@@ -104,9 +104,15 @@ impl<'s> View<'s> {
             .collect()
     }
 
-    /// Every filter Gmail would have for the rule.
+    /// Every filter Gmail would have for the rule, as the rules are and were
+    /// those that forward or ask on.
     fn filters(&self, id: u32) -> BTreeSet<&Filter> {
-        self.plan.filters.iter().filter(|f| f.rule == id).collect()
+        self.plan
+            .filters
+            .iter()
+            .chain(&self.readied.filters)
+            .filter(|f| f.rule == id)
+            .collect()
     }
 
     fn in_gmail(&self, id: u32) -> bool {
@@ -127,8 +133,9 @@ impl<'s> View<'s> {
             .collect()
     }
 
-    fn enabled(&self) -> impl Iterator<Item = &'s Rule> {
-        self.rules.iter().filter(|r| r.enabled)
+    /// The rules that are on, or that only the person switches on.
+    fn live(&self) -> impl Iterator<Item = &'s Rule> {
+        self.rules.iter().filter(|r| r.enabled || r.is_sensitive())
     }
 }
 
@@ -233,7 +240,7 @@ fn sees_differently(before: &View<'_>, after: &View<'_>, rule: &Rule) -> bool {
     // Mail in the trash is never asked about, nor, for some rules, mail
     // out of the inbox.
     asks && before
-        .enabled()
+        .live()
         .any(|w| withholds(w) && withholds_less(before, after, w))
 }
 
@@ -246,8 +253,9 @@ fn withholds(rule: &Rule) -> bool {
 /// Whether the withholding rule `old` takes less mail out of sight after
 /// the change.
 fn withholds_less(before: &View<'_>, after: &View<'_>, old: &Rule) -> bool {
-    let Some(new) = after.get(old.id).filter(|r| r.enabled) else {
-        return true;
+    let Some(new) = after.get(old.id).filter(|r| r.enabled || !old.enabled) else {
+        // One that was off withheld nothing that its going gives back.
+        return old.enabled;
     };
     let gone = old
         .actions
@@ -344,7 +352,7 @@ fn feeders<'v>(
         name: String::new(),
         ..rule.clone()
     };
-    view.enabled()
+    view.live()
         .filter(|r| feeds(r))
         .map(|r| {
             let stops = view.stops(r.id).into_iter().map(unnamed).collect();

@@ -1,23 +1,30 @@
 use super::*;
 
 #[test]
-fn a_search_that_closes_what_it_is_put_in_stays_out_of_gmail() {
+fn a_search_closes_what_it_opens() {
     for q in [
         "x) OR (in:anywhere",
         "x}",
         "{x",
+        "\"(a\"",
         "\"x",
-        "\"(\" x",
+        "\"(\" x \")\"",
         "(x}",
         "a \u{201d}b",
+        "\u{201c}a",
+        "\"a \u{201c}b\" c\u{201d}",
     ] {
-        let search = Condition::is(Test::GmailSearch(q.into()));
-        assert_eq!(term(&search), None, "{q}");
         assert!(check_search(q).is_err(), "{q}");
     }
-    for q in ["x", "(a OR b) {c d} \"e f\"", "-label:x"] {
-        assert!(term(&Condition::is(Test::GmailSearch(q.into()))).is_some());
-        assert!(check_search(q).is_ok());
+    for q in [
+        "x",
+        "(a OR b) {c d} \"e f\"",
+        "-label:x",
+        "subject:\"Invoice (paid)\"",
+        "(\"a b\" c)",
+        "\u{201c}a (b)\u{201d}",
+    ] {
+        assert!(check_search(q).is_ok(), "{q}");
     }
 }
 

@@ -287,8 +287,6 @@ fn term(condition: &Condition) -> Option<String> {
         Test::HasAttachment if !condition.negate => "has:attachment".into(),
         Test::AttachmentType(t) => format!("filename:{}", word_list(t.trim_start_matches('.'))?),
         Test::AttachmentName(n) => format!("filename:{}", file_name(n)?),
-        // One that closes what it is put in would change the rest's meaning.
-        Test::GmailSearch(q) if !is_whole_search(q) => return None,
         Test::GmailSearch(q) => format!("({})", q.trim()),
         Test::LargerThan(n) => format!("larger:{n}"),
         Test::SmallerThan(n) => format!("smaller:{n}"),
@@ -312,28 +310,32 @@ fn term(condition: &Condition) -> Option<String> {
 }
 
 /// Whether a Gmail search closes the brackets and quotes it opens, and no
-/// others, so that it stays one term put in brackets among others.
+/// others, so that it stays one term put in brackets among others. Brackets
+/// in quotes close there, so it holds whichever quotes Gmail honours.
 pub fn is_whole_search(query: &str) -> bool {
-    let mut open = Vec::new();
-    let mut quoted = false;
+    // The quote that closes the one open, and the brackets open in it.
+    let mut quoted: Option<(char, Vec<char>)> = None;
+    let mut outside = Vec::new();
     for c in query.chars() {
-        // Gmail reads these as quotes too; which closes which is its to say.
-        if matches!(c, '\u{201c}' | '\u{201d}') {
-            return false;
-        }
+        let brackets = match &mut quoted {
+            Some((_, inside)) => inside,
+            None => &mut outside,
+        };
         match c {
-            '"' => quoted = !quoted,
-            // Quoted or not, whatever Gmail makes of a bracket in quotes.
-            '(' | '{' => open.push(c),
-            ')' if open.pop() != Some('(') => return false,
-            '}' if open.pop() != Some('{') => return false,
+            '(' => brackets.push(')'),
+            '{' => brackets.push('}'),
+            ')' | '}' if brackets.pop() != Some(c) => return false,
+            '"' | '\u{201c}' | '\u{201d}' => match quoted.take() {
+                Some((close, inside)) if close == c && inside.is_empty() => {}
+                Some(_) => return false,
+                None if c == '"' => quoted = Some(('"', Vec::new())),
+                None if c == '\u{201c}' => quoted = Some(('\u{201d}', Vec::new())),
+                None => return false,
+            },
             _ => {}
         }
-        if quoted && matches!(c, '(' | ')' | '{' | '}') {
-            return false;
-        }
     }
-    open.is_empty() && !quoted
+    outside.is_empty() && quoted.is_none()
 }
 
 /// An address safe to put in a query as it is.

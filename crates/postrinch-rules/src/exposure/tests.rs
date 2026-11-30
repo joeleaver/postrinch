@@ -254,7 +254,7 @@ fn what_a_rule_looks_at_is_not_changed_under_it() {
     let set = with(vec![label(1, "L"), forward()]);
     assert!(!widens(&set, RuleEdit::Delete(1)));
     assert!(!searches_by_label(&set));
-    for query in ["-in:work", "l:work", "LABEL:work"] {
+    for query in ["-in:work", "l:work", "LABEL:work", "has:userlabels"] {
         let other = rule(1, vec![search(query)], vec![Action::NeverSpam]);
         assert!(searches_by_label(&with(vec![other.clone(), forward()])));
         assert!(!searches_by_label(&with(vec![other])), "nothing forwards");
@@ -356,4 +356,46 @@ fn a_search_is_not_taken_to_narrow() {
     };
     let set = with(vec![searching]);
     assert!(!saving(&set, FORWARD, |r| r.conditions.push(from("b"))));
+}
+
+#[test]
+fn nothing_is_readied_while_an_asking_rule_is_off() {
+    // Sent back to run here, where the search stops nothing.
+    let stopped = stop(1, vec![search("invoice")]);
+    let set = with(vec![stopped.clone(), off(ask(vec![from("a")]))]);
+    assert!(saving(&set, FORWARD, |r| {
+        r.conditions.push(Condition::is(Test::Unread));
+    }));
+    assert!(!saving(&set, FORWARD, |r| r.name = "Renamed".into()));
+    assert!(!widens(&set, RuleEdit::Delete(FORWARD)));
+    let here = off(stop(2, vec![Condition::is(Test::Unread)]));
+    let set = with(vec![stopped.clone(), here, off(ask(vec![from("a")]))]);
+    assert!(widens(&set, RuleEdit::SetOn(2, true)));
+    let set = with(vec![stopped, ask(vec![from("a")])]);
+    assert!(!widens(&set, RuleEdit::SetOn(FORWARD, false)));
+
+    // Given a label another asks about.
+    let asking = ask(vec![Condition::is(Test::HasLabel("L".into()))]);
+    let one = Rule {
+        id: 1,
+        ..off(forward())
+    };
+    let set = with(vec![one, asking]);
+    assert!(saving(&set, 1, |r| r
+        .actions
+        .push(Action::AddLabel("L".into()))));
+    assert!(!saving(&set, 1, |r| r
+        .actions
+        .push(Action::AddLabel("M".into()))));
+
+    // No longer put out of its own sight.
+    let own = Rule {
+        when: When::Waited,
+        actions: [ask(vec![]).actions, vec![Action::SkipInbox]].concat(),
+        ..ask(vec![Condition::is(Test::OlderThanDays(2))])
+    };
+    let mut set = with(vec![Rule { id: 1, ..off(own) }]);
+    assert!(saving(&set, 1, |r| r.actions.truncate(1)));
+    set.rules.put(ask(vec![from("a")]));
+    assert!(!widens(&set, RuleEdit::Delete(1)), "it was off");
 }

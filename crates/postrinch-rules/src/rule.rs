@@ -376,9 +376,7 @@ fn check_test(test: &Test, when: When) -> Result<(), RuleError> {
                 return bad("A Gmail search can't be empty.");
             }
             if !crate::gmail::is_whole_search(q) {
-                return bad(
-                    "A Gmail search closes each bracket and quote it opens, with no bracket in quotes.",
-                );
+                return bad("A Gmail search closes each bracket and quote it opens.");
             }
         }
         Test::HasAttachment

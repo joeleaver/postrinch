@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use postrinch_agents::client::Client;
 use postrinch_agents::{Agents, Call, Changed, Reach};
-use postrinch_commands::Commands;
+use postrinch_commands::{Commands, ThreadAction};
 use postrinch_model::{
     Account, EmailAddress, Flags, Label, LabelKind, Mailbox, Message, MessageHeaders, Provider,
     ProviderMessageId, ProviderThreadId, SystemLabel, Timestamp,
@@ -279,6 +279,15 @@ fn run_over_old_mail_a_rule_forwards_nothing_and_asks_nobody() {
         size: 0,
     };
     app.store.put_message(&message, None).unwrap();
+    // It arrived, and was asked about as the person's rule says.
+    let pass = |millis| {
+        let now = Timestamp::from_millis(millis);
+        app.commands.run_rules(&app.me, now).unwrap()
+    };
+    pass(1_400_000_000_000);
+    assert_eq!(pass(1_600_000_000_000).asks.len(), 1);
+    let thread = [(app.me.clone(), message.thread.clone())];
+    app.commands.act(&thread, &ThreadAction::Unstar).unwrap();
     let before = app.store.rules(&app.me).unwrap();
     let ran = app
         .call(json!({ "call": "run_rule", "rule_id": 1, "all": true }))
@@ -289,17 +298,8 @@ fn run_over_old_mail_a_rule_forwards_nothing_and_asks_nobody() {
     assert_eq!(after.labels, message.labels, "not marked for the agent");
     assert_eq!(app.store.rules(&app.me).unwrap(), before);
     assert!(app.store.outgoing().unwrap().is_empty(), "nothing is sent");
-    // Nor does the next pass of the rules ask about it.
-    let now = Timestamp::from_millis(1_800_000_000_000);
-    app.commands.run_rules(&app.me, now).unwrap();
-    let later = Timestamp::from_millis(1_800_000_060_000);
-    assert!(
-        app.commands
-            .run_rules(&app.me, later)
-            .unwrap()
-            .asks
-            .is_empty()
-    );
+    // Nor does the next pass of the rules ask about it again.
+    assert!(pass(1_700_000_000_000).asks.is_empty());
 }
 
 #[test]
