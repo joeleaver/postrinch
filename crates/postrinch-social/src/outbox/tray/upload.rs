@@ -2,6 +2,8 @@
 //! lock, by the outbox's path, and what came of it kept (see the module
 //! above).
 
+use std::sync::Arc;
+
 use postrinch_ofscp::ofscp_core::Actor;
 use postrinch_store::{
     DraftMedia, DraftUploadKept, DraftUploadResult, NotUploadable, SocialDraftUpload, Store,
@@ -39,22 +41,43 @@ impl Social {
         // The store's or the engine's trouble: nothing could be kept, but
         // whoever waits for the file is told, unless it was stopped.
         tracing::warn!(%actor, draft = file.draft, %error, "a draft's file was not uploaded");
-        let tray = &self.media.tray;
-        let _changing = tray.change().await;
-        let key = file.key();
-        if !tray.is_current(&key, id) {
-            return;
+        self.tray_upload_failed(file, id, error.to_string()).await;
+    }
+
+    /// The upload `id` of `file` came to `error` with nothing kept: forget
+    /// it as running, and tell of it unless the draft was sent, as its
+    /// change's uploads are the outbox's to tell of.
+    pub(super) async fn tray_upload_failed(&self, file: TrayFile, id: u64, error: String) {
+        let social = self.clone();
+        let changing = self.media.tray.change().await;
+        let told = self
+            .blocking(move |store| {
+                let _changing = changing;
+                let (tray, key) = (&social.media.tray, file.key());
+                if !tray.is_current(&key, id) {
+                    return Ok(());
+                }
+                tray.forget(&key, id);
+                // A store that cannot say whether it was sent does not keep
+                // whoever waits for the file waiting.
+                if let Ok(Some(_)) = store.social_change(&file.account, &file.draft) {
+                    return Ok(());
+                }
+                social.live.tell(LiveEvent::DraftUpload(DraftFileUpload {
+                    account: file.account,
+                    draft: file.draft,
+                    media: file.media,
+                    state: DraftUploadState::Failed {
+                        error,
+                        refused: false,
+                    },
+                }));
+                Ok(())
+            })
+            .await;
+        if let Err(error) = told {
+            tracing::warn!(%error, "a draft's failed upload was not told of");
         }
-        tray.forget(&key, id);
-        self.live.tell(LiveEvent::DraftUpload(DraftFileUpload {
-            account: file.account,
-            draft: file.draft,
-            media: file.media,
-            state: DraftUploadState::Failed {
-                error: error.to_string(),
-                refused: false,
-            },
-        }));
     }
 
     /// Upload `wanted` as `actor`, as the task `id`, unless its draft
@@ -74,14 +97,25 @@ impl Social {
         } = wanted;
         let file = self.media.files.hold(wanted.key()).await;
         let since = self.fresh_since();
-        let it = wanted.clone();
+        let (it, tray) = (wanted.clone(), Arc::clone(&self.media.tray));
+        let changing = tray.change().await;
+        // Found and recorded in one step: whoever asks for the file after
+        // saving its draft finds the place it goes up for, or, when there
+        // is nothing to do, that it is not running.
         let going = self
-            .blocking(move |store| going(store, &it.account, &it.draft, &it.media, since))
+            .blocking(move |store| {
+                let _changing = changing;
+                let going = going(store, &it.account, &it.draft, &it.media, since)?;
+                match &going {
+                    Some(going) => tray.set_place(&it.key(), id, &going.place),
+                    None => tray.forget(&it.key(), id),
+                }
+                Ok(going)
+            })
             .await?;
         let Some(going) = going else {
             return Ok(());
         };
-        self.media.tray.set_place(&wanted.key(), id, &going.place);
         let progress = UploadProgress {
             account: account.clone(),
             client_id: draft.clone(),

@@ -33,11 +33,14 @@
 //! drafts' uploads.
 
 mod running;
+#[cfg(test)]
+mod tests;
 mod upload;
 
 use std::sync::Arc;
 
-use postrinch_store::{DraftMedia, DraftUploadResult, social_account_key};
+use postrinch_ofscp::ofscp_core::Actor;
+use postrinch_store::{DraftMedia, DraftUploadResult, Store, StoreResult, social_account_key};
 use tokio::runtime::Handle;
 
 pub(crate) use running::Running;
@@ -87,53 +90,66 @@ impl Social {
     ) -> SocialResult<()> {
         let actor = parse_actor(actor)?;
         let account = social_account_key(&actor.to_string());
-        let tray = &self.media.tray;
-        let changing = tray.change().await;
-        let (key, id) = (account.clone(), draft.to_owned());
-        let (kept, queued) = self
-            .blocking(move |store| Ok((store.social_draft(&id)?, store.social_change(&key, &id)?)))
-            .await?;
+        let (social, here) = (self.clone(), Handle::current());
+        let (draft, media) = (draft.to_owned(), media.clone());
+        let changing = self.media.tray.change().await;
+        let stopped = self
+            .blocking(move |store| {
+                // Held to the end even if this call is given up on.
+                let _changing = changing;
+                social.start_tray_upload(store, &here, actor, account, draft, media)
+            })
+            .await??;
+        all_ended(stopped).await;
+        Ok(())
+    }
+
+    /// [`Social::upload_draft_media`], run on `here`: `actor`'s store key is
+    /// `account`. Returns what was stopped. Called with
+    /// [`Running::change`] held.
+    fn start_tray_upload(
+        &self,
+        store: &Store,
+        here: &Handle,
+        actor: Actor,
+        account: String,
+        draft: String,
+        media: DraftMedia,
+    ) -> StoreResult<SocialResult<Vec<Stopped>>> {
+        let kept = store.social_draft(&draft)?;
         let Some(kept) = kept.filter(|d| social_account_key(&d.account) == account) else {
-            return Err(SocialError::NoDraft {
-                actor: actor.to_string(),
-                draft: draft.to_owned(),
-            });
+            let actor = actor.to_string();
+            return Ok(Err(SocialError::NoDraft { actor, draft }));
         };
-        if !kept.media().any(|m| m == media) {
-            return Err(SocialError::NotOnDraft {
-                draft: draft.to_owned(),
-                file: media.file_name().unwrap_or_default(),
-            });
+        if !kept.media().any(|m| *m == media) {
+            let file = media.file_name().unwrap_or_default();
+            return Ok(Err(SocialError::NotOnDraft { draft, file }));
         }
         if matches!(media, DraftMedia::Uploaded { .. }) {
-            return Ok(());
+            return Ok(Ok(Vec::new()));
         }
         // A late save may have kept the draft again after it was sent: the
         // change that carries the file is then what it is for.
-        let queued = queued.filter(|entry| entry.change.media().contains(&media));
+        let queued = store
+            .social_change(&account, &draft)?
+            .filter(|entry| entry.change.media().contains(&&media));
         let file = TrayFile {
             account,
-            draft: draft.to_owned(),
-            media: media.clone(),
+            draft,
+            media,
             place: queued.map_or(kept.place, |entry| entry.place),
         };
-        let (running, ours) = (Arc::clone(tray), file.clone());
-        let stopped = self
-            .blocking(move |store| {
-                running.stop_unsent_where(store, |f| {
-                    f.draft == ours.draft && f.media == ours.media && f.account != ours.account
-                })
-            })
-            .await?;
+        let tray = &self.media.tray;
+        let stopped = tray.stop_unsent_where(store, |f| {
+            f.draft == file.draft && f.media == file.media && f.account != file.account
+        })?;
         if tray.place_of(&file.key()).as_ref() != Some(&file.place) {
             let social = self.clone();
-            tray.start(&Handle::current(), file.clone(), move |id| async move {
+            tray.start(here, file.clone(), move |id| async move {
                 social.run_tray_upload(&actor, file, id).await;
             });
         }
-        drop(changing);
-        all_ended(stopped).await;
-        Ok(())
+        Ok(Ok(stopped))
     }
 
     /// Stop uploading `media` for `actor`'s draft `draft` (it left the
