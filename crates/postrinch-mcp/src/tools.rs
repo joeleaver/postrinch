@@ -53,8 +53,11 @@ or from mail; the person sees where each came from.
 Mail rules act on mail as it arrives, from then on. list_rules shows an account's rules; \
 save_rule makes or changes one, and set_rule_on, move_rule and delete_rule do what the \
 person can do in Settings › Rules; run_rule runs a saved rule now over the mail already \
-here, all of it if asked. A rule that labels, files or flags mail is saved at once. One \
-that forwards mail or asks an agent is proposed: the person saves it or not.
+here, all of it if asked. A rule that labels, files or flags mail is saved at once. \
+Only the person starts or widens forwarding, or asking an agent: a rule that does either is \
+proposed, for them to save or not, and any other change that could (switching such a rule on, \
+or lifting, moving or narrowing a rule that keeps mail from it) is refused, for them to make \
+in Settings › Rules.
 
 Calendars are each Google account's, kept here by sync. list_calendars names them; \
 list_events gives the events between two moments, each time of a repeating one apart; \

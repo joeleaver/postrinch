@@ -76,6 +76,7 @@ pub(crate) fn run(
         } => {
             let name = label_name(&name)?;
             let (id, _) = user_label(commands, &account, &label)?;
+            not_searched_by_rules(commands, &account)?;
             if let Some((other, _)) = find(commands, &account, &name)?
                 && other != id
             {
@@ -95,6 +96,7 @@ pub(crate) fn run(
                     rule.id, rule.name
                 ));
             }
+            not_searched_by_rules(commands, &account)?;
             remote.ok_or(NO_REMOTE)?.delete_label(&account, &id)?;
             Ok(json!({ "deleted": id, "name": name }))
         }
@@ -110,7 +112,23 @@ fn label_name(name: &str) -> Result<String, String> {
             "{name:?} is not a label name: give it a name (`Parent/Child` puts it under another)."
         ));
     }
-    Ok(parts.join("/"))
+    let name = parts.join("/");
+    if postrinch_rules::is_reserved_label(&name) {
+        return Err(format!(
+            "{name:?} is Postrinch's own, as every label under [Postrinch] is: choose another name."
+        ));
+    }
+    Ok(name)
+}
+
+/// Refuse to change labels' names while a rule that forwards, asks an agent
+/// or stops other rules finds mail by them, as Gmail's search does: the
+/// rule would reach other mail than the person saved it for.
+fn not_searched_by_rules(commands: &Commands, account: &EmailAddress) -> Result<(), String> {
+    if commands.rules_search_by_label(account).map_err(say)? {
+        return Err("A rule finds mail by its labels' names (gmail_search), and renaming or deleting one could make it forward other mail, or ask an agent about it. The person does this, in Postrinch or Gmail.".into());
+    }
+    Ok(())
 }
 
 /// The person's label with this id or name, as (id, name).
@@ -119,7 +137,8 @@ fn find(
     account: &EmailAddress,
     label: &str,
 ) -> Result<Option<(String, String)>, String> {
-    let labels = commands.user_labels(account).map_err(say)?;
+    let mut labels = commands.user_labels(account).map_err(say)?;
+    labels.retain(|l| !postrinch_rules::is_reserved_label(&l.name));
     Ok(labels
         .iter()
         .find(|l| l.provider_id == label)
@@ -161,5 +180,13 @@ mod tests {
         assert_eq!(label_name("Work / Clients").unwrap(), "Work/Clients");
         assert!(label_name("").is_err());
         assert!(label_name("Work/").is_err());
+    }
+
+    #[test]
+    fn postrinchs_own_labels_are_not_an_agents_to_make() {
+        for name in ["[Postrinch]/Settings", "[postrinch] / r5", " [Postrinch] "] {
+            assert!(label_name(name).unwrap_err().contains("choose another"));
+        }
+        assert!(label_name("[Postrinchy]/x").is_ok());
     }
 }

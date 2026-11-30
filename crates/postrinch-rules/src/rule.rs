@@ -202,6 +202,16 @@ impl Action {
     pub fn sends_mail(&self) -> bool {
         matches!(self, Action::Forward(_))
     }
+
+    /// Whether it hands mail to an agent.
+    pub fn asks_agent(&self) -> bool {
+        matches!(self, Action::AskAgent { .. })
+    }
+
+    /// Whether only the person may start or widen it ([`crate::exposure`]).
+    pub fn is_sensitive(&self) -> bool {
+        self.sends_mail() || self.asks_agent()
+    }
 }
 
 /// One rule.
@@ -286,6 +296,19 @@ impl Rule {
     pub fn sends_mail(&self) -> bool {
         self.actions.iter().any(Action::sends_mail)
     }
+
+    /// Whether it forwards mail or asks an agent.
+    pub fn is_sensitive(&self) -> bool {
+        self.actions.iter().any(Action::is_sensitive)
+    }
+}
+
+/// Whether a label's name is one Postrinch keeps for itself: under
+/// [`MARKER_PREFIX`], or what those labels are under, in any case.
+pub fn is_reserved_label(name: &str) -> bool {
+    let name = name.trim().to_lowercase();
+    let prefix = MARKER_PREFIX.to_lowercase();
+    name.starts_with(&prefix) || name == prefix.trim_end_matches('/')
 }
 
 /// The marker label's name for rule `id`.

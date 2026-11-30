@@ -4,7 +4,7 @@
 
 use postrinch_model::{EmailAddress, ProviderMessageId, ProviderThreadId, SystemLabel, Timestamp};
 use postrinch_rules::matching::{Verdict, matches};
-use postrinch_rules::{Action, Elsewhere, Rule, Test};
+use postrinch_rules::{Action, Elsewhere, Rule, RuleEdit, Test};
 use postrinch_store::Find;
 use serde::{Deserialize, Serialize};
 
@@ -69,19 +69,19 @@ impl Commands {
 
     /// Save `rule` in place of the rule with its id, or as a new rule at
     /// the end when its id is 0. Returns its id.
-    pub fn save_rule(&self, account: &EmailAddress, mut rule: Rule) -> CommandResult<u32> {
-        self.check(account)?;
+    pub fn save_rule(&self, account: &EmailAddress, rule: Rule) -> CommandResult<u32> {
         rule.check()
             .map_err(|e| CommandError::Invalid(e.to_string()))?;
+        self.edit_rules(account, RuleEdit::Save(rule))
+    }
+
+    /// Make a change to the account's rules that the person asked for.
+    /// Returns the changed rule's id.
+    fn edit_rules(&self, account: &EmailAddress, edit: RuleEdit) -> CommandResult<u32> {
+        self.check(account)?;
         Ok(self.store.update_rules(account, |settings, local| {
-            if rule.id == 0 {
-                rule.id = settings.rules.take_id();
-            }
-            settings.refused.remove(&rule.id);
-            let id = rule.id;
-            settings.rules.put(rule);
             local.dirty = true;
-            id
+            edit.apply(settings)
         })?)
     }
 
@@ -152,34 +152,16 @@ impl Commands {
     }
 
     pub fn delete_rule(&self, account: &EmailAddress, id: u32) -> CommandResult<()> {
-        self.check(account)?;
-        self.store.update_rules(account, |settings, local| {
-            settings.rules.remove(id);
-            settings.refused.remove(&id);
-            local.dirty = true;
-        })?;
-        Ok(())
+        self.edit_rules(account, RuleEdit::Delete(id)).map(drop)
     }
 
     pub fn set_rule_on(&self, account: &EmailAddress, id: u32, on: bool) -> CommandResult<()> {
-        self.check(account)?;
-        self.store.update_rules(account, |settings, local| {
-            if let Some(rule) = settings.rules.rules.iter_mut().find(|r| r.id == id) {
-                rule.enabled = on;
-                local.dirty = true;
-            }
-        })?;
-        Ok(())
+        self.edit_rules(account, RuleEdit::SetOn(id, on)).map(drop)
     }
 
     /// Move a rule to `to` in the order rules run.
     pub fn move_rule(&self, account: &EmailAddress, id: u32, to: usize) -> CommandResult<()> {
-        self.check(account)?;
-        self.store.update_rules(account, |settings, local| {
-            settings.rules.reorder(id, to);
-            local.dirty = true;
-        })?;
-        Ok(())
+        self.edit_rules(account, RuleEdit::Move(id, to)).map(drop)
     }
 
     /// What `rule` matches among the last three months' mail, at `now`.

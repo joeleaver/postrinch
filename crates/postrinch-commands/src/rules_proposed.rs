@@ -1,10 +1,11 @@
-//! Rules agents propose. An agent may save a rule that labels, files or
-//! flags mail, but one that forwards mail out of the account or asks an
-//! agent waits here, on this computer, until the person saves or discards
-//! it in the rule editor.
+//! Rules agents change and propose. An agent may change rules as the person
+//! can, unless the change could start or widen forwarding or asking an
+//! agent ([`postrinch_rules::exposure`]). A rule that forwards or asks may
+//! be proposed instead: it waits here, on this computer, until the person
+//! saves or discards it in the rule editor.
 
 use postrinch_model::EmailAddress;
-use postrinch_rules::{Proposed, Rule};
+use postrinch_rules::{Proposed, Rule, RuleEdit, exposure};
 use serde::{Deserialize, Serialize};
 
 use crate::{CommandError, CommandResult, Commands};
@@ -16,7 +17,73 @@ pub struct RuleProposal {
     pub proposed: Proposed,
 }
 
+/// What became of a change an agent asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AgentEdit {
+    /// Made, to this rule.
+    Done(u32),
+    /// Not made: it saves this rule, which would forward mail or ask an
+    /// agent as it did not before, and leaves other rules' reach alone. The
+    /// rule editor shows all it would do, so it may be proposed.
+    Proposable(Rule),
+    /// Not made: these rules would forward mail or ask an agent about mail
+    /// they don't now.
+    Persons(Vec<Rule>),
+}
+
 impl Commands {
+    /// Make a change to the account's rules for an agent, unless it could
+    /// start or widen forwarding or asking an agent. Deciding and changing
+    /// are one step, so no other change comes between. A saved rule stays
+    /// on or off as it is.
+    pub fn edit_rules_for_agent(
+        &self,
+        account: &EmailAddress,
+        mut edit: RuleEdit,
+    ) -> CommandResult<AgentEdit> {
+        self.check(account)?;
+        if let RuleEdit::Save(rule) = &edit {
+            rule.check()
+                .map_err(|e| CommandError::Invalid(e.to_string()))?;
+        }
+        self.store.update_rules(account, |settings, local| {
+            let id = edit.rule();
+            let current = settings.rules.get(id);
+            if id != 0 && current.is_none() {
+                return Err(CommandError::Invalid(format!("{account} has no rule {id}")));
+            }
+            let mut saves = None;
+            if let RuleEdit::Save(rule) = &mut edit {
+                rule.enabled = current.is_none_or(|c| c.enabled);
+                saves = Some(rule.clone());
+            }
+            let mut after = settings.clone();
+            let changed = edit.apply(&mut after);
+            let widened = exposure::widened(settings, &after, local.elsewhere.len());
+            if widened.is_empty() {
+                *settings = after;
+                local.dirty = true;
+                return Ok(AgentEdit::Done(changed));
+            }
+            if let Some(rule) = saves
+                && widened.iter().eq([&changed])
+            {
+                return Ok(AgentEdit::Proposable(rule));
+            }
+            let mut rules = after.rules.rules;
+            rules.retain(|r| widened.contains(&r.id));
+            Ok(AgentEdit::Persons(rules))
+        })?
+    }
+
+    /// Whether the account has rules whose reach depends on labels' names
+    /// ([`exposure::searches_by_label`]).
+    pub fn rules_search_by_label(&self, account: &EmailAddress) -> CommandResult<bool> {
+        self.check(account)?;
+        let (settings, _) = self.store.rules(account)?;
+        Ok(exposure::searches_by_label(&settings))
+    }
+
     /// Keep `rule` for the person to check. Returns the proposal's id.
     pub fn propose_rule(
         &self,

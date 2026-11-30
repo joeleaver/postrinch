@@ -137,7 +137,8 @@ pub enum Call {
         account: EmailAddress,
     },
     /// Make a rule, or change the one with `rule_id`. One that forwards mail or
-    /// asks an agent is proposed to the person instead.
+    /// asks an agent is proposed to the person instead. This and the calls
+    /// below are refused when they could widen what another such rule does.
     SaveRule {
         account: EmailAddress,
         /// The rule's id (`id` names the request).
