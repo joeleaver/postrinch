@@ -5,7 +5,7 @@
 //! (social_stream_load.rs); what the person does to the messages is
 //! social_write.rs's.
 
-use postrinch_commands::{SocialItem, SocialPlaceInfo};
+use postrinch_commands::{BuiltInView, SocialItem, SocialPlaceInfo};
 use postrinch_social::DraftFileUpload;
 use postrinch_store::{PlaceRef, ReadAs};
 use rinch::prelude::*;
@@ -141,8 +141,8 @@ impl State {
     /// Keep the open view's stream loaded while Social shows one: again
     /// when sync or a change made here changes the store, another view or
     /// tab is chosen, the person scrolls back for more, or a thread opens.
-    /// A view read as a list, or one listing drafts or places, has no
-    /// stream.
+    /// A view read as a list, or one listing drafts, has no stream; nor
+    /// has All channels until one of its channels is opened.
     pub fn load_social_stream(self, ask: impl Fn(Request) + 'static) {
         let shown = Memo::new(move || self.view.get() == View::Social);
         Effect::new(move || {
@@ -154,15 +154,20 @@ impl State {
             let Some(entry) = self.social.open_entry() else {
                 return;
             };
-            let streams = entry.view.read_as == ReadAs::Stream
-                && entry.built_in.is_none_or(|b| b.shows_messages());
+            let tab = self.social.open_tab();
+            let streams = match entry.built_in {
+                // A channel opened from it (social_join.rs).
+                Some(BuiltInView::AllChannels) => tab.is_some(),
+                Some(b) if !b.shows_messages() => false,
+                _ => entry.view.read_as == ReadAs::Stream,
+            };
             if !streams {
                 self.social.stream.loaded.set(None);
                 return;
             }
             let ask_for = StreamAsk {
                 view: entry.view.id,
-                tab: self.social.open_tab(),
+                tab,
                 limit: self.social.stream.limit.get(),
                 thread: self.social.stream.thread.get(),
             };

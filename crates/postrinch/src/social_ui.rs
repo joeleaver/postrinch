@@ -50,6 +50,8 @@ pub struct SocialUi {
     pub stream: crate::social_stream::StreamUi,
     /// The social accounts in Settings: adding them, their profiles.
     pub accounts: crate::social_accounts::SocialAccountsUi,
+    /// All channels, joining groups, and the group panel.
+    pub join: crate::social_join::JoinUi,
 }
 
 /// What the panel offers to put in a view.
@@ -74,6 +76,7 @@ impl SocialUi {
             noticed: Signal::new(0),
             stream: crate::social_stream::StreamUi::new(),
             accounts: crate::social_accounts::SocialAccountsUi::new(),
+            join: crate::social_join::JoinUi::new(),
         }
     }
 

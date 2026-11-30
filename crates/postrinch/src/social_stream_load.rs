@@ -3,7 +3,7 @@
 //! cleaned for showing (`render_social`), in "All" the place each is in,
 //! the view's places, and the open thread's messages.
 
-use postrinch_commands::{CommandResult, Commands, SocialItem, SocialPlaceInfo};
+use postrinch_commands::{ALL_CHANNELS, CommandResult, Commands, SocialItem, SocialPlaceInfo};
 use postrinch_store::social_account_key;
 
 use crate::social_stream::{Loaded, LoadedThread, StreamAsk};
@@ -19,8 +19,18 @@ pub fn answer(commands: &Commands, state: State, ask: StreamAsk) {
 }
 
 fn load(commands: &Commands, ask: &StreamAsk) -> CommandResult<Loaded> {
-    let page = commands.social_view_page(&ask.view, ask.tab.as_ref(), None, ask.limit)?;
-    let places = commands.social_view_places(&ask.view)?;
+    let (page, places) = match &ask.tab {
+        // All channels holds no messages of its own: a channel opened from
+        // it is read by itself.
+        Some(tab) if ask.view == ALL_CHANNELS => (
+            commands.social_place_page(&tab.account, &tab.id, None, ask.limit)?,
+            vec![commands.social_place(&tab.account, &tab.id)?],
+        ),
+        _ => (
+            commands.social_view_page(&ask.view, ask.tab.as_ref(), None, ask.limit)?,
+            commands.social_view_places(&ask.view)?,
+        ),
+    };
     // In "All" of a view of several places, each message says where it is.
     let named = ask.tab.is_none() && places.len() > 1;
     let mut messages = page

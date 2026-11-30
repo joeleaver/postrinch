@@ -19,6 +19,7 @@ impl State {
     /// Cancel would.
     pub fn open_social_view(self, id: &str) {
         batch(|| {
+            self.leave_joining();
             self.social.edit.set(None);
             self.social.tab.set(None);
             self.social.stream.reset();
@@ -59,13 +60,17 @@ impl State {
                 self.social.stream.reset();
                 self.social.open.set(id.to_owned());
             }
+            self.social.join.invites.close();
             self.social.edit.set(Some(SocialEdit::of(&entry)));
         });
     }
 
     /// "New view…": the panel on a view not made yet.
     pub fn new_social_view(self) {
-        self.social.edit.set(Some(SocialEdit::new_view()));
+        batch(|| {
+            self.social.join.invites.close();
+            self.social.edit.set(Some(SocialEdit::new_view()));
+        });
     }
 
     /// Change the panel's draft.
@@ -200,7 +205,7 @@ impl State {
         });
     }
 
-    fn bump_social(self) {
+    pub(crate) fn bump_social(self) {
         self.social.changed.update(|n| *n += 1);
     }
 

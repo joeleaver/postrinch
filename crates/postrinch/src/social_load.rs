@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use postrinch_commands::{CommandError, Commands};
+use postrinch_commands::{BuiltInView, CommandError, CommandResult, Commands, SocialPlaceInfo};
 
 use crate::social_shown::marking_groups;
 use crate::social_ui::Choices;
@@ -46,7 +46,15 @@ pub fn answer(commands: &Commands, state: State, ask: Ask) {
             }
             Err(e) => note(e),
         }
-        let places = match commands.social_view_places(&id) {
+        let read = if entry.built_in == Some(BuiltInView::AllChannels) {
+            if id != ask.open {
+                continue;
+            }
+            all_channels(commands, state)
+        } else {
+            commands.social_view_places(&id)
+        };
+        let places = match read {
             Ok(places) => places,
             Err(e) => {
                 note(e);
@@ -77,4 +85,17 @@ pub fn answer(commands: &Commands, state: State, ask: Ask) {
     if let Some(trouble) = trouble {
         state.error.send(Some(trouble));
     }
+}
+
+/// Load All channels: its groups, and the accounts that can join more. Its
+/// places are every channel of its groups, as any may be opened from it.
+fn all_channels(commands: &Commands, state: State) -> CommandResult<Vec<SocialPlaceInfo>> {
+    let groups = commands.social_directory()?;
+    let accounts = commands.social_accounts()?;
+    let places = groups.iter().flat_map(|g| g.channels.clone()).collect();
+    let join = state.social.join;
+    join.accounts
+        .send(accounts.into_iter().map(|a| a.actor).collect());
+    join.groups.send(Some(groups));
+    Ok(places)
 }

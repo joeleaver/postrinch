@@ -3,7 +3,7 @@
 //! rules the spec gives.
 
 use crate::common::{User, user};
-use ofscp_core::wire::{JoinPolicy, JoinRequestState};
+use ofscp_core::wire::{JoinPolicy, JoinRequestState, RoleDefinition};
 use ofscp_core::{Actor, LocalId};
 use postrinch_ofscp_fake::FakeProvider;
 use reqwest::{Method, StatusCode};
@@ -18,6 +18,15 @@ fn team(p: &FakeProvider) -> (User, User, LocalId, LocalId) {
     let channel = p.create_channel(&group, "general");
     p.add_member(&group, &bob.actor, "member");
     (alice, bob, group, channel)
+}
+
+/// A role of a group's own.
+fn role(name: &str) -> RoleDefinition {
+    RoleDefinition {
+        name: name.into(),
+        color: None,
+        label: None,
+    }
 }
 
 async fn invite(p: &FakeProvider, by: &User, group: &LocalId, body: Value) -> (StatusCode, Value) {
@@ -104,12 +113,21 @@ async fn an_invite_keeps_to_the_groups_roles_channels_and_its_makers_rights() {
         (&bob, json!({}), StatusCode::FORBIDDEN),
         // An admin may hand out admin, as the owner may.
         (&dan, json!({"role": "admin"}), StatusCode::CREATED),
-        (&alice, json!({"role": "moderator"}), StatusCode::CREATED),
+        // A role of the group's own is one only once its catalogue lists it.
+        (
+            &alice,
+            json!({"role": "moderator"}),
+            StatusCode::BAD_REQUEST,
+        ),
     ];
     for (by, body, expected) in cases {
         let (status, json) = invite(&p, by, &group, body.clone()).await;
         assert_eq!(status, expected, "{body} → {json}");
     }
+
+    p.configure_group(&group, |g| g.roles = Some(vec![role("moderator")]));
+    let (status, json) = invite(&p, &alice, &group, json!({"role": "moderator"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{json}");
 
     // The subset rule (§5.7): a manager without `moderate` cannot grant it.
     p.configure_group(&group, |g| {
@@ -127,6 +145,7 @@ async fn redeeming_admits_once_per_use_and_refuses_what_is_spent_or_gone() {
     let (alice, _, group, channel) = team(&p);
     let carol = user(&p, "carol");
     let erin = user(&p, "erin");
+    p.configure_group(&group, |g| g.roles = Some(vec![role("moderator")]));
     let (_, made) = invite(
         &p,
         &alice,

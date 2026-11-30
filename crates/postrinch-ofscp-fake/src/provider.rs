@@ -27,7 +27,7 @@ use crate::state::{DeviceKey, User};
 /// One fake OFSCP provider on a loopback port, serving HTTPS and the
 /// WebSocket with the crate's test certificate. Dropping it shuts it down.
 pub struct FakeProvider {
-    inner: Arc<Inner>,
+    pub(crate) inner: Arc<Inner>,
     task: JoinHandle<()>,
 }
 

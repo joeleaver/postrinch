@@ -33,6 +33,7 @@ mod problem;
 mod provider;
 mod random;
 mod record;
+mod seed;
 mod server;
 mod state;
 mod tls;

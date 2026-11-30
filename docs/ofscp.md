@@ -18,6 +18,8 @@ Mockups:
   dropped files, dragging files over the window, the article and memo editor, preview, the
   profile picture.
 - [ofscp-add-account.html](../design/mockups/ofscp-add-account.html): adding an account.
+- [ofscp-joining.html](../design/mockups/ofscp-joining.html): All channels, joining with a
+  link, a group's invites and requests.
 
 Spec questions: [docs/research/ofscp-spec-questions.md](research/ofscp-spec-questions.md).
 
@@ -419,6 +421,16 @@ when an account is deleted.
   group's provider and keep nothing. The invite and request lists are paged per §7.2, newest
   first (re-ofscp#43, settled 2026-11-27). A join's optional `message` goes once ofscp-core has
   its `JoinCreate` type.
+- **Joining in the window:** All channels lists every group the accounts know, with Join, Ask
+  to join, or what there is to say; a channel opens there, in place of the list, and All
+  channels in the sidebar goes back to it. "Join with a link…" shows the link's provider, and
+  the account it joins as, before anything is sent. Once in, a banner offers the channel and
+  "Add to a view…", which opens the view panel with the group in it, for Save to keep. ✎ on a
+  group the person manages or moderates opens its panel, where the view panel opens: requests
+  to join for both, invites for managers alone. The panel asks the provider each time it
+  opens, and so is the count of people asking, when All channels opens; nothing of either is
+  kept, and an invite's link is shown once. The roles an invite may give are member, admin and
+  the group's own `roles`: a provider refuses any other (§5.6).
 
 ### Agents (MCP)
 
