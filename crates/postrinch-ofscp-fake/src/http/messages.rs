@@ -16,8 +16,9 @@ use super::RequestBody;
 use super::groups::id;
 use super::respond::{Caller, Reply, body, json, no_content, ok, optional_body, page_query};
 use crate::inner::Inner;
+use crate::ops::Made;
 use crate::ops::messages::{self, check_readable};
-use crate::ops::{Made, paging};
+use crate::ops::paging::{self, Key};
 use crate::problem::Problem;
 use crate::state::timeline::{PageQuery, Stored};
 
@@ -165,9 +166,10 @@ async fn reactions(
         .ok_or_else(|| Problem::not_found("no such message"))?;
     let tag = format!("rct-{}", mid.as_str());
     ok(&paging::page(
-        &stored.reactions,
+        stored.reactions.iter().cloned(),
         &page_query(&params, 50),
         &tag,
+        |r| Key::made(&r.id),
     )?)
 }
 

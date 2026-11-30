@@ -288,6 +288,7 @@ fn group(uri: &str, name: &str, notices: Option<Notices>) -> SocialGroup {
         role: Some("member".into()),
         found: GroupFound::Member,
         notices,
+        asked_page: None,
     }
 }
 
