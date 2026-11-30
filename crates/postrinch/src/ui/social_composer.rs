@@ -201,7 +201,7 @@ pub const CSS: &str = r#"
 .scomp-link { border: none; background: none; padding: 0; color: var(--accent); font-size: 12px; cursor: pointer; }
 .scomp-box { border: 1px solid var(--field); border-radius: 10px; padding: 8px 10px 4px; background: var(--surface); }
 .scomp-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint); }
-.scomp-text .rinch-textarea__input { border: none; padding: 2px 0 6px; min-height: 24px; background: transparent; font-size: 14px; box-shadow: none; }
+.scomp-text .rinch-textarea__input { border: none; padding: 2px 0 6px; min-height: 24px; background: transparent; font-size: 14px; line-height: 1.2; box-shadow: none; }
 .scomp-marks { display: flex; gap: 2px; color: var(--muted); font-size: 13px; }
 .scomp-mark { border: none; background: none; color: var(--muted); padding: 3px 7px; border-radius: 4px; font-size: 13px; cursor: pointer; }
 .scomp-mark:hover { background: var(--hover); }
@@ -209,6 +209,6 @@ pub const CSS: &str = r#"
 .scomp-foot b { color: var(--ink-2); }
 .scomp-gap { flex: 1; }
 .scomp-error { color: var(--trouble); }
-.scomp-send { height: 28px; padding: 0 12px; border-radius: 6px; border: 0; background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }
+.scomp-send { display: flex; align-items: center; justify-content: center; height: 28px; padding: 0 12px; border-radius: 6px; border: 0; background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }
 .scomp-send[disabled] { opacity: .5; cursor: default; }
 "#;

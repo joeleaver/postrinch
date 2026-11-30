@@ -8,7 +8,7 @@ use rinch::prelude::*;
 
 use crate::social_compose::Composer;
 use crate::social_stream_shown::{
-    QUICK_REACTIONS, Shown, author_names, edited, face_color, initial, may_edit, pending_line,
+    QUICK_REACTIONS, Shown, author_names, face_color, initial, may_edit, pending_line,
     reaction_text, replies_line, time_of,
 };
 use crate::state::State;
@@ -73,12 +73,12 @@ pub fn social_message(
         let html = shown.html.clone();
         rsx! {
             div { class: "smsg-body",
-                HtmlView { html: html, onlink: move |href: String| crate::links::open(&href) }
+                // The cleaner leaves no class or style of the author's, so
+                // only our own rules reach it.
+                HtmlView { html: html, app_styles: true, onlink: move |href: String| crate::links::open(&href) }
             }
         }
     };
-    let edited_note =
-        (!m.deleted && edited(&m)).then(|| rsx! { span { class: "smsg-edited", "(edited)" } });
     let pending = pending_line(&item).map(|line| rsx! { div { class: "smsg-pending", {line} } });
     let reacts: Vec<NodeHandle> = m
         .reactions
@@ -124,7 +124,6 @@ pub fn social_message(
             div { class: "smsg-main",
                 {who}
                 {body}
-                {edited_note}
                 {pending}
                 {reacts}
                 {replies}
@@ -240,14 +239,22 @@ pub const CSS: &str = r#"
 .smsg.sending .smsg-main { opacity: .6; }
 .smsg-av { width: 34px; height: 34px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: center; }
 .smsg-main { min-width: 0; }
-.smsg-who { font-size: 13px; }
+.smsg-who { display: flex; flex-wrap: wrap; align-items: baseline; font-size: 13px; }
 .smsg-who b { font-weight: 600; }
 .smsg-h { color: var(--faint); margin-left: 4px; }
 .smsg-place { display: inline-block; font-size: 11.5px; color: var(--ink-2); background: var(--hover); border-radius: 9px; padding: 0 7px; margin-left: 6px; }
 .smsg-time { color: var(--faint); margin-left: 8px; font-size: 12px; }
 .smsg-body { font-size: 14px; line-height: 1.45; }
-.smsg-body .mention { background: var(--mark); border-radius: 3px; padding: 0 2px; }
+.smsg-body .ofscp-mention { background: var(--mark); border-radius: 3px; padding: 0 2px; }
 .smsg-body code { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12.5px; background: var(--hover); padding: 1px 4px; border-radius: 4px; }
+.smsg-body p, .smsg-body ul, .smsg-body ol, .smsg-body blockquote, .smsg-body pre, .smsg-body table { margin: 0 0 6px; }
+.smsg-body :is(p, ul, ol, blockquote, pre, table, div):last-child { margin-bottom: 0; }
+.smsg-body ul, .smsg-body ol { padding-left: 22px; }
+.smsg-body h1, .smsg-body h2, .smsg-body h3, .smsg-body h4, .smsg-body h5, .smsg-body h6 { margin: 4px 0; font-size: 15px; font-weight: 600; line-height: 1.35; }
+.smsg-body blockquote { border-left: 3px solid var(--line); padding: 0 0 0 10px; color: var(--ink-2); }
+.smsg-body pre { background: var(--hover); border-radius: 6px; padding: 8px 10px; overflow-x: auto; }
+.smsg-body pre code { background: none; padding: 0; }
+.smsg-body a { color: var(--accent); }
 .smsg-gone { font-size: 13px; color: var(--faint); font-style: italic; }
 .smsg-edited { color: var(--faint); font-size: 12px; }
 .smsg-pending { font-size: 12px; color: var(--muted); margin-top: 2px; }

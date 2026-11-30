@@ -82,6 +82,10 @@ pub struct Options {
     /// person asks, or a setting of theirs says so). A picture already in the
     /// blob store (a `data:` URL) is shown either way.
     pub pictures: bool,
+    /// Show a Markdown body's line breaks as they were written (CommonMark
+    /// leaves that to the renderer), as chat does; else a line that goes on
+    /// is joined with a space, as an article's should be.
+    pub line_breaks: bool,
 }
 
 /// A body, ready to show.
@@ -190,7 +194,7 @@ pub fn render(body: &Body, options: Options) -> Rendered {
     let html = match Format::of(body.mime) {
         Format::Plain => plain(body.text, &mut finishing),
         Format::Markdown => html::render(
-            &markdown::to_html(body.text),
+            &markdown::to_html(body.text, options.line_breaks),
             html::Source::Markdown,
             &mut finishing,
         ),

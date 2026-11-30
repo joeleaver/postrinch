@@ -221,6 +221,19 @@ pub fn edited(m: &SocialMessage) -> bool {
     m.message.get("editedAt").is_some_and(|v| !v.is_null())
 }
 
+/// A body with "(edited)" after its last words, as the mockup shows it: in
+/// the last paragraph when the body ends with one, else on its own line.
+pub fn with_edited(html: String) -> String {
+    const NOTE: &str = "<span class=\"smsg-edited\">(edited)</span>";
+    let body = html.trim_end();
+    for end in ["</p>", "</div>"] {
+        if let Some(inside) = body.strip_suffix(end) {
+            return format!("{inside} {NOTE}{end}");
+        }
+    }
+    format!("{body}<p>{NOTE}</p>")
+}
+
 /// The text a message was written in, to edit it: its content as sent.
 pub fn written_text(m: &SocialMessage) -> String {
     m.message

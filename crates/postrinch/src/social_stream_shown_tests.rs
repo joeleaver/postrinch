@@ -244,3 +244,20 @@ fn the_key_changes_with_what_shows() {
 fn edited_flag(s: &Shown) -> bool {
     edited(s.message())
 }
+
+#[test]
+fn edited_follows_the_last_words() {
+    let note = "<span class=\"smsg-edited\">(edited)</span>";
+    assert_eq!(
+        with_edited("<p>a</p>\n<p>b</p>\n".into()),
+        format!("<p>a</p>\n<p>b {note}</p>")
+    );
+    assert_eq!(
+        with_edited("<div>a</div>".into()),
+        format!("<div>a {note}</div>")
+    );
+    assert_eq!(
+        with_edited("<ul><li>a</li></ul>".into()),
+        format!("<ul><li>a</li></ul><p>{note}</p>")
+    );
+}

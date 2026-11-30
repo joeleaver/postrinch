@@ -22,13 +22,15 @@ use super::text::escape_into;
 /// The scheme of a reference to one of the message's attachments.
 const ATTACHMENT: &str = "attachment:";
 
-/// The Markdown `text` as HTML, to be cleaned.
-pub(super) fn to_html(text: &str) -> String {
+/// The Markdown `text` as HTML, to be cleaned; with `line_breaks`, a line
+/// break in a paragraph kept as one.
+pub(super) fn to_html(text: &str, line_breaks: bool) -> String {
     let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
     let mut events = Events {
         inner: Parser::new_ext(text, options),
         links: Vec::new(),
         in_html_block: false,
+        line_breaks,
     };
     let mut out = String::with_capacity(text.len() + text.len() / 4);
     push_html(&mut out, std::iter::from_fn(|| events.next_event()));
@@ -41,6 +43,8 @@ struct Events<'a> {
     links: Vec<Link>,
     /// Inside an HTML block, written as a paragraph of its lines.
     in_html_block: bool,
+    /// Write a soft line break as a break.
+    line_breaks: bool,
 }
 
 /// What a Markdown link was written as.
@@ -102,6 +106,7 @@ impl<'a> Events<'a> {
                     _ => continue,
                 },
                 Event::Start(Tag::Image { dest_url, .. }) => self.picture(&dest_url),
+                Event::SoftBreak if self.line_breaks => Event::HardBreak,
                 event => event,
             };
             return Some(event);
@@ -198,7 +203,10 @@ mod tests {
 
     #[test]
     fn raw_html_is_text() {
-        let html = to_html("<script>alert(1)</script>\n\nhi <b onclick=x>there</b>");
+        let html = to_html(
+            "<script>alert(1)</script>\n\nhi <b onclick=x>there</b>",
+            false,
+        );
         assert!(!html.contains("<script"), "{html}");
         assert!(
             html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"),
@@ -214,6 +222,7 @@ mod tests {
     fn pictures_by_address_become_links_and_attachments_are_placed() {
         let html = to_html(
             "![a *cat*](https://e.example/cat.png) ![logo](attachment:att_1) ![x](file:///etc/passwd)",
+            false,
         );
         assert!(
             html.contains(r#"<a href="https://e.example/cat.png">a cat</a>"#),
@@ -231,6 +240,7 @@ mod tests {
     fn only_allowed_schemes_link() {
         let html = to_html(
             "[a](javascript:alert(1)) [b](https://e.example/) [c](/relative) <bob@e.example> [d](attachment:att_2)",
+            false,
         );
         assert!(!html.contains("javascript"), "{html}");
         assert!(!html.contains("/relative"), "{html}");
@@ -255,7 +265,7 @@ mod tests {
 
     #[test]
     fn tables_and_strikethrough() {
-        let html = to_html("| a | b |\n|:-|-:|\n| 1 | 2 |\n\n~~gone~~");
+        let html = to_html("| a | b |\n|:-|-:|\n| 1 | 2 |\n\n~~gone~~", false);
         assert!(
             html.contains("<table>") && html.contains("<del>gone</del>"),
             "{html}"

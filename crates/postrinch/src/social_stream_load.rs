@@ -7,7 +7,7 @@ use postrinch_commands::{CommandResult, Commands, SocialItem, SocialPlaceInfo};
 use postrinch_store::social_account_key;
 
 use crate::social_stream::{Loaded, LoadedThread, StreamAsk};
-use crate::social_stream_shown::Shown;
+use crate::social_stream_shown::{Shown, edited, with_edited};
 use crate::state::State;
 
 /// Load what `ask` wants into the stream's signals, or say why it can't.
@@ -65,7 +65,12 @@ fn shown(commands: &Commands, item: SocialItem, place: Option<String>) -> Comman
     let html = if item.message.deleted {
         String::new()
     } else {
-        commands.render_social(&item.message, false)?.html
+        let html = commands.render_social(&item.message, false)?.html;
+        if edited(&item.message) {
+            with_edited(html)
+        } else {
+            html
+        }
     };
     Ok(Shown { item, html, place })
 }

@@ -156,6 +156,6 @@ pub const CSS: &str = r#"
 .sthread-head { display: flex; align-items: center; gap: 10px; padding: 14px 14px 10px; border-bottom: 1px solid var(--line); }
 .sthread-head h2 { flex: 1; margin: 0; font-size: 16px; font-weight: 600; }
 .sthread-sub { color: var(--faint); font-size: 12.5px; font-weight: 400; margin-left: 8px; }
-.sthread-close { height: 30px; border: 1px solid var(--field); border-radius: 6px; background: var(--surface); color: var(--ink-2); font-size: 12.5px; padding: 0 10px; cursor: pointer; }
+.sthread-close { display: flex; align-items: center; height: 30px; border: 1px solid var(--field); border-radius: 6px; background: var(--surface); color: var(--ink-2); font-size: 12.5px; padding: 0 10px; cursor: pointer; }
 .sthread-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 14px; }
 "#;
