@@ -234,7 +234,6 @@ async fn a_file_taken_off_the_tray_mid_upload_is_stopped_and_not_sent() {
     );
 
     // Sent without it.
-    h.provider.faults().slow_uploads(None);
     let draft = keep_draft(&h, &place, "no picture after all", Vec::new());
     send_draft(&h, &draft);
     assert_eq!(h.social.send_outbox(&h.account()).await.unwrap().sent, 1);
@@ -292,7 +291,6 @@ async fn a_draft_discarded_mid_upload_leaves_nothing() {
             .is_err()
     );
     // Nothing of it reaches the provider: a later post goes alone.
-    h.provider.faults().slow_uploads(None);
     queue(&h, "c2", &place, &chat("later", None));
     assert_eq!(h.social.send_outbox(&h.account()).await.unwrap().sent, 1);
     assert_eq!(taken(&h.provider), 0);

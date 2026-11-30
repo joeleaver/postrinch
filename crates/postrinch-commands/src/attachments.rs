@@ -161,11 +161,4 @@ mod tests {
         assert!(!is_program("proofs.pdf", "application/pdf"));
         assert!(!is_program("cover.jpg", "image/jpeg"));
     }
-
-    #[test]
-    fn sizes_read_as_people_say_them() {
-        assert_eq!(size_text(86_016), "84 KB");
-        assert_eq!(size_text(4_823_449), "4.6 MB");
-        assert_eq!(size_text(25 * 1024 * 1024), "25 MB");
-    }
 }

@@ -1,6 +1,11 @@
 //! A draft that changes while its files are uploaded: its place or account,
 //! a file taken off and added again, Send, the account removed; and a file
 //! its provider would not take.
+//!
+//! Where an upload is stopped and another made, uploads stay slow to the
+//! end: the provider takes its speed as it begins to read a request, which
+//! may be after the client stopped it, and one read at full speed then
+//! would be taken.
 
 use std::time::Duration;
 
@@ -94,7 +99,6 @@ async fn a_draft_moved_mid_upload_has_its_file_uploaded_for_the_new_place() {
             .unwrap()
             .is_empty()
     );
-    w.provider().faults().slow_uploads(None);
     w.upload().await;
     let state = draft_upload(&mut told).await;
     assert!(
@@ -122,7 +126,6 @@ async fn a_draft_given_another_account_mid_upload_has_its_file_uploaded_as_that_
 
     draft.account = bob.clone();
     store.put_social_draft(&draft).unwrap();
-    w.provider().faults().slow_uploads(None);
     w.h.social
         .upload_draft_media(&bob, "d1", &w.picture)
         .await
