@@ -190,6 +190,7 @@ impl Run<'_> {
             role,
             found: GroupFound::Member,
             notices: kept.and_then(|g| g.notices),
+            asked_page: None,
         };
         self.social
             .blocking(move |store| store.put_social_group(&record))

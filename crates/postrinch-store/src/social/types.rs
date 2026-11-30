@@ -111,6 +111,10 @@ pub struct SocialGroup {
     pub found: GroupFound,
     /// The group's notification setting; `None` for the provider's default.
     pub notices: Option<Notices>,
+    /// For a group asked to join, the cursor the next sync goes on from in
+    /// its member list, looking for the person; `None` for the start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_page: Option<String>,
 }
 
 /// What a place is.

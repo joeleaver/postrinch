@@ -27,7 +27,6 @@ mod places;
 
 pub(crate) mod message;
 
-pub(crate) use outside::Asking;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 

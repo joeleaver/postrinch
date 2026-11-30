@@ -117,8 +117,6 @@ pub struct Social {
     live: Arc<live::Registry>,
     /// Uploads running now, fetches running now, and how media is cached.
     media: Arc<media::Media>,
-    /// How far into their groups' member lists requests to join are.
-    asking: sync::Asking,
 }
 
 impl Social {
@@ -142,7 +140,6 @@ impl Social {
             passes: locks::Locks::default(),
             live: Arc::new(live::Registry::new(LiveOptions::default())),
             media: Arc::default(),
-            asking: sync::Asking::default(),
         }
     }
 

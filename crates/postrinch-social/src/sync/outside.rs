@@ -11,15 +11,16 @@
 //! dropped only when it is gone (`404`).
 //!
 //! A request can wait for long, on a group whose list is long, so a sync
-//! reads no more than one page of that list for it: the next goes on from
-//! there ([`Asking`]), so someone let in is found within as many syncs as
-//! the list has pages, or at once where `membership` is sent. A group
-//! home holds needs no list at all: home lists every member it has.
+//! reads no more than one page of that list for it, and keeps with the
+//! group where the next goes on (`SocialGroup::asked_page`). Where
+//! `membership` is sent, someone let in is found at once; where it is not,
+//! when the reading comes to their page, so within about as many syncs as
+//! the list has pages. A group home holds needs no list at all: home lists
+//! every member it has.
 
-use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::collections::HashSet;
 
-use postrinch_ofscp::http::{Client, PageRequest};
+use postrinch_ofscp::http::{Client, Direction, PageRequest};
 use postrinch_ofscp::ofscp_core::wire::{
     Group, GroupPointer, GroupPointerRequest, Membership, Tier,
 };
@@ -39,24 +40,6 @@ pub(super) struct Outside {
     pub pointers: Vec<GroupPointer>,
     /// Groups whose provider refused the signature: kept as they are.
     pub spared: HashSet<String>,
-}
-
-/// How far each request's wait has read its group's member list, by
-/// account and group: the page the next sync reads. Kept only while the
-/// app runs; without it the list is read again from its start.
-#[derive(Clone, Default)]
-pub(crate) struct Asking(Arc<Mutex<HashMap<(String, String), PageRequest>>>);
-
-impl Asking {
-    fn take(&self, key: &(String, String)) -> PageRequest {
-        let mut pages = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        pages.remove(key).unwrap_or_else(PageRequest::newest)
-    }
-
-    fn put(&self, key: (String, String), page: PageRequest) {
-        let mut pages = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        pages.insert(key, page);
-    }
 }
 
 impl Run<'_> {
@@ -142,21 +125,22 @@ impl Run<'_> {
         // Only members can read any other group (§11), so the person is
         // one, and reading the list to its end settles it.
         let by_page = asked && matches!(found.tier, Tier::Public | Tier::Discoverable);
-        let key = (self.actor(), kept.uri.clone());
-        let asking = self.social.asking.clone();
-        let mut page = if by_page {
-            asking.take(&key)
-        } else {
-            PageRequest::newest()
+        let mut page = match &kept.asked_page {
+            Some(cursor) if by_page => PageRequest::after(cursor.clone(), Direction::Backward),
+            _ => PageRequest::newest(),
         };
         loop {
             let listed = match client.members(id, &page).await {
                 // A list closed to the person says they are not in it
                 // (§5.7); nothing is left out of the sync for it.
-                Err(error) if refused::is_out_of_reach(&error) => return Ok(Reach::Gone),
+                Err(error) if refused::is_out_of_reach(&error) => {
+                    self.ask_from(kept, None).await?;
+                    return Ok(Reach::Gone);
+                }
                 // A cursor kept since an earlier sync, refused now: the
                 // next one starts over.
                 Err(error) if by_page && page.cursor.is_some() && is_bad_request(&error) => {
+                    self.ask_from(kept, None).await?;
                     return Ok(Reach::Got(None));
                 }
                 listed => self.reachable(client, listed).await?,
@@ -175,13 +159,31 @@ impl Run<'_> {
             }
             match next_page(&listed, &page) {
                 Some(after) if by_page => {
-                    asking.put(key, after);
+                    self.ask_from(kept, after.cursor).await?;
                     return Ok(Reach::Got(None));
                 }
                 Some(after) => page = after,
-                None => return Ok(Reach::Got(None)),
+                None => {
+                    self.ask_from(kept, None).await?;
+                    return Ok(Reach::Got(None));
+                }
             }
         }
+    }
+
+    /// Keep `page` as where the next sync goes on reading the member list
+    /// of `group`, for a request to join it (`None`: from the start).
+    async fn ask_from(&self, group: &SocialGroup, page: Option<String>) -> SocialResult<()> {
+        if group.asked_page == page {
+            return Ok(());
+        }
+        let group = SocialGroup {
+            asked_page: page,
+            ..group.clone()
+        };
+        self.social
+            .blocking(move |store| store.put_social_group(&group))
+            .await
     }
 
     /// The pointer to sync `group` by, the person being a member as
@@ -291,13 +293,20 @@ impl Run<'_> {
             role: None,
             found,
             notices: None,
+            asked_page: None,
         };
         self.social
             .blocking(move |store| {
-                let notices = store
-                    .social_group(&record.account, &record.uri)?
-                    .and_then(|g| g.notices);
-                store.put_social_group(&SocialGroup { notices, ..record })
+                let kept = store.social_group(&record.account, &record.uri)?;
+                let notices = kept.as_ref().and_then(|g| g.notices);
+                let asked_page = kept
+                    .filter(|_| record.found == GroupFound::Asked)
+                    .and_then(|g| g.asked_page);
+                store.put_social_group(&SocialGroup {
+                    notices,
+                    asked_page,
+                    ..record
+                })
             })
             .await
     }

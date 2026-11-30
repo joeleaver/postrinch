@@ -87,8 +87,8 @@ impl Social {
     /// Ask to join the group at `group` (its URI). One that takes members
     /// openly lets the person in; one that takes requests keeps this one
     /// for its managers (asking again is the same request); one that takes
-    /// members by invite only is refused as such, and any other refusal as
-    /// [`SocialError::JoinRefused`].
+    /// members by invite only is refused as such where it can be read, and
+    /// any other refusal is [`SocialError::JoinRefused`].
     pub async fn join_group(&self, actor: &str, group: &str) -> SocialResult<JoinAnswer> {
         let actor = parse_actor(actor)?;
         let (authority, group_id) =
@@ -215,15 +215,21 @@ impl Social {
             role: role.map(str::to_owned),
             found,
             notices: None,
+            asked_page: None,
         };
         self.blocking(move |store| {
             let kept = store.social_group(&record.account, &record.uri)?;
             let notices = kept.as_ref().and_then(|g| g.notices);
+            let asked_page = kept
+                .as_ref()
+                .filter(|_| record.found == GroupFound::Asked)
+                .and_then(|g| g.asked_page.clone());
             let group = read_group
                 .or_else(|| kept.map(|g| g.group))
                 .unwrap_or_else(|| serde_json::json!({}));
             store.put_social_group(&SocialGroup {
                 notices,
+                asked_page,
                 group,
                 ..record
             })

@@ -148,6 +148,7 @@ fn group(account: &str, uri: &str, name: &str) -> SocialGroup {
         role: Some("member".into()),
         found: GroupFound::Member,
         notices: None,
+        asked_page: None,
     }
 }
 

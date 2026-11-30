@@ -3,7 +3,9 @@
 //! ordered by a key of its items that does not change while they stay, and
 //! a cursor is an item's key, tagged with the list it belongs to. A page
 //! goes on strictly beyond that key, so items that leave between pages,
-//! the cursor's own included, make no other be skipped or repeated.
+//! the cursor's own included, make no other be skipped or repeated. The
+//! one list whose keys change is conversations, by newest activity (§7.4):
+//! one written in between pages moves to the newest end.
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
@@ -37,7 +39,7 @@ impl Key {
             .as_str()
             .trim_start_matches(|c: char| !c.is_ascii_digit());
         Self {
-            order: digits.parse().unwrap_or(0),
+            order: digits.parse().expect("an id made here ends in a number"),
             id: id.as_str().to_owned(),
         }
     }
