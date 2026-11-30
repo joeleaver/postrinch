@@ -8,7 +8,6 @@
 use postrinch_social::{Found, Social};
 use rinch::prelude::*;
 
-use crate::actions::Notice;
 use crate::social_accounts::on_engine;
 use crate::social_add_flow::{
     Failed, SocialStep, domain_of, handle_typed, look_up_failed, shown_actor, sign_in_failed,
@@ -168,6 +167,9 @@ impl SocialAddUi {
         self.skew_back.set(SocialStep::Found);
         let generation = self.generation.get();
         let actor = found.actor.to_string();
+        let attempt = state
+            .notice
+            .start("add a social account", actor.to_ascii_lowercase());
         let started = on_engine(
             move |social: Social| async move {
                 let tell = move || {
@@ -189,11 +191,9 @@ impl SocialAddUi {
                         state.social.accounts.added(state, &actor);
                         if here {
                             self.close();
+                            attempt.done();
                         } else {
-                            state.notice.set(Some(Notice {
-                                text: format!("{} was added.", shown_actor(&actor)),
-                                trouble: false,
-                            }));
+                            attempt.said(format!("{} was added.", shown_actor(&actor)));
                         }
                     }
                     Ok((Err(e), offset)) if here => self.failed(
@@ -202,7 +202,7 @@ impl SocialAddUi {
                         offset,
                     ),
                     Ok((Err(e), _)) => {
-                        away(state, format!("{} was not added: {e}", shown_actor(&actor)))
+                        attempt.failed(format!("{} was not added: {e}", shown_actor(&actor)))
                     }
                     Err(e) if here => self.failed(
                         Failed::On {
@@ -212,7 +212,7 @@ impl SocialAddUi {
                         "",
                         0,
                     ),
-                    Err(e) => away(state, format!("{} was not added: {e}", shown_actor(&actor))),
+                    Err(e) => attempt.failed(format!("{} was not added: {e}", shown_actor(&actor))),
                 }
             },
         );
@@ -240,6 +240,9 @@ impl SocialAddUi {
         self.skew_back.set(SocialStep::Again);
         let generation = self.generation.get();
         let asked = actor.clone();
+        let attempt = state
+            .notice
+            .start("sign a social account in again", actor.to_ascii_lowercase());
         let started = on_engine(
             move |social: Social| async move {
                 let done = social.sign_in_again(&asked, &password).await;
@@ -248,16 +251,17 @@ impl SocialAddUi {
             move |answer| {
                 state.social.accounts.changed(state);
                 if !self.current(generation) {
-                    if let Ok((Err(e), _)) = &answer {
-                        away(
-                            state,
-                            format!("{} was not signed in again: {e}", shown_actor(&actor)),
-                        );
-                    }
+                    let done = answer.and_then(|(done, _)| done.map_err(|e| e.to_string()));
+                    attempt.ended(done.map_err(|e| {
+                        format!("{} was not signed in again: {e}", shown_actor(&actor))
+                    }));
                     return;
                 }
                 match answer {
-                    Ok((Ok(_), _)) => self.close(),
+                    Ok((Ok(_), _)) => {
+                        self.close();
+                        attempt.done();
+                    }
                     Ok((Err(e), offset)) => self.failed(
                         sign_in_failed(SocialStep::Again, &e),
                         domain_of(&actor),
@@ -296,14 +300,6 @@ impl SocialAddUi {
             ))),
         }
     }
-}
-
-/// A failure told once the person had left the dialog.
-fn away(state: State, text: String) {
-    state.notice.set(Some(Notice {
-        text,
-        trouble: true,
-    }));
 }
 
 fn engine_off() -> String {

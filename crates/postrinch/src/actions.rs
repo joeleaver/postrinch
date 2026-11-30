@@ -17,6 +17,7 @@ use postrinch_sync::{SyncError, SyncResult};
 
 use crate::add_account::Found;
 use crate::add_account_flow::check_text;
+use crate::notice_board::Notice;
 use crate::state::State;
 use crate::sync::SyncHandle;
 
@@ -62,38 +63,39 @@ pub(crate) fn sync() -> Option<SyncHandle> {
     SERVICES.with(|s| s.get().and_then(|s| s.sync.clone()))
 }
 
-/// Something an account action wants the person to know.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Notice {
-    pub text: String,
-    pub trouble: bool,
-}
-
 impl State {
     /// Save what the person changed about a label, and show it.
     pub fn save_label_prefs(self, account: &EmailAddress, label: &str, prefs: &LabelPrefs) {
         let Some(commands) = commands() else {
             return;
         };
-        match commands.set_label_prefs(account, label, prefs) {
-            Ok(()) => self.revision.update(|n| *n += 1),
-            Err(e) => self.error.set(Some(e.to_string())),
+        let attempt = self
+            .error
+            .start("change a label's settings", format!("{account} {label}"));
+        let saved = commands.set_label_prefs(account, label, prefs);
+        if attempt.ended(saved).is_some() {
+            self.revision.update(|n| *n += 1);
         }
     }
 
     /// Start sync's next pass now.
     pub fn sync_now(self) {
+        let attempt = self.notice.start("sync now", "");
         match sync() {
-            Some(sync) => sync.wake.notify_one(),
-            None => self.notice(sync_off()),
+            Some(sync) => {
+                sync.wake.notify_one();
+                attempt.done();
+            }
+            None => attempt.failed(sync_off()),
         }
     }
 
     /// Sign an account in through the browser: a new Google account, or
     /// `again` for one that has to sign in again, whatever its provider.
     pub fn sign_in(self, again: Option<EmailAddress>) {
+        let mut attempt = self.notice.start(SIGN_IN, sign_in_object(again.as_ref()));
         let Some(sync) = sync() else {
-            return self.notice(sync_off());
+            return attempt.failed(sync_off());
         };
         let route = match sign_in_route(&sync, again.as_ref()) {
             Ok(SignInRoute::Password {
@@ -104,13 +106,10 @@ impl State {
                 return self.imap.open_sign_in_again(account, reason, &method);
             }
             Ok(route) => route,
-            Err(refused) => return self.notice(refused),
+            Err(refused) => return attempt.failed(refused),
         };
-        self.notice(Notice {
-            text: "Finish signing in in your browser.".into(),
-            trouble: false,
-        });
-        let (notice, revision) = (self.notice, self.revision);
+        attempt.under_way("Finish signing in in your browser.");
+        let revision = self.revision;
         sync.runtime.clone().spawn(async move {
             let opened = match route {
                 SignInRoute::Google(auth) => {
@@ -135,7 +134,7 @@ impl State {
                 // Answered on the window's thread above.
                 SignInRoute::Password { .. } => return,
             };
-            let text = match opened {
+            let told = match opened {
                 Ok(account) => {
                     // Gmail's filters are read again, as a new account's are.
                     if let Some(gmail) = sync.mail().gmail() {
@@ -152,19 +151,20 @@ impl State {
                     trouble: true,
                 },
             };
-            notice.send(Some(text));
+            attempt.told(told);
             revision.update_send(|n| *n += 1);
         });
     }
 
     /// Remove an account and its mail from this computer.
     pub fn remove_account(self, account: EmailAddress) {
+        let attempt = self.notice.start("remove an account", account.key());
         let Some(sync) = sync() else {
-            return self.notice(sync_off());
+            return attempt.failed(sync_off());
         };
-        let (notice, revision, status) = (self.notice, self.revision, self.sync);
+        let (revision, status) = (self.revision, self.sync);
         sync.runtime.clone().spawn(async move {
-            let text = match remove(&sync, &account).await {
+            let told = match remove(&sync, &account).await {
                 Ok(_) => {
                     sync.accounts_changed();
                     // Its last word on sync goes with it.
@@ -180,7 +180,7 @@ impl State {
                     trouble: true,
                 },
             };
-            notice.send(Some(text));
+            attempt.told(told);
             revision.update_send(|n| *n += 1);
         });
     }
@@ -200,35 +200,39 @@ impl State {
         if ids.is_empty() {
             return;
         }
-        let (revision, error, done) = (self.revision, self.error, self.downloaded);
+        let attempt = self.error.start_each(
+            "download a message",
+            ids.iter().map(|id| format!("{account} {}", id.0)),
+        );
+        let (revision, done) = (self.revision, self.downloaded);
         sync.runtime.clone().spawn(async move {
             let keys: Vec<(String, String)> =
                 ids.iter().map(|id| (account.key(), id.0.clone())).collect();
-            if let Err(e) = sync.mail().download_now(&account, ids).await {
-                error.send(Some(format!("The message did not download: {e}")));
-            }
+            let downloaded = sync.mail().download_now(&account, ids).await;
+            attempt.ended(downloaded.map_err(|e| format!("The message did not download: {e}")));
             done.send(keys);
             revision.update_send(|n| *n += 1);
         });
     }
-
-    fn notice(self, notice: Notice) {
-        self.notice.set(Some(notice));
-    }
 }
 
-fn sync_off() -> Notice {
-    Notice {
-        text: "Sync is off, so accounts cannot sign in. The sidebar says why, and the log has the detail.".into(),
-        trouble: true,
-    }
+/// Signing an account in, in the browser or by its password again: what
+/// its notices are about, with [`sign_in_object`].
+pub(crate) const SIGN_IN: &str = "sign in";
+
+/// The account signing in: `None` for a new Google account, whose address
+/// only the browser gives.
+pub(crate) fn sign_in_object(account: Option<&EmailAddress>) -> String {
+    account.map(EmailAddress::key).unwrap_or_default()
 }
 
-fn google_off() -> Notice {
-    Notice {
-        text: "Google sign-in is not set up in this copy of Postrinch, so Google accounts cannot sign in. The sidebar says why.".into(),
-        trouble: true,
-    }
+fn sync_off() -> String {
+    "Sync is off, so accounts cannot sign in. The sidebar says why, and the log has the detail."
+        .into()
+}
+
+fn google_off() -> String {
+    "Google sign-in is not set up in this copy of Postrinch, so Google accounts cannot sign in. The sidebar says why.".into()
 }
 
 /// Where an account signs in.
@@ -250,25 +254,18 @@ enum SignInRoute {
     },
 }
 
-/// Where `again` (or a new account) signs in; a notice saying why it
-/// cannot when it cannot.
-fn sign_in_route(sync: &SyncHandle, again: Option<&EmailAddress>) -> Result<SignInRoute, Notice> {
+/// Where `again` (or a new account) signs in, or why it cannot.
+fn sign_in_route(sync: &SyncHandle, again: Option<&EmailAddress>) -> Result<SignInRoute, String> {
     let stored = match again.map(|address| sync.store.account(address)).transpose() {
         Ok(stored) => stored.flatten(),
         Err(e) => {
-            return Err(Notice {
-                text: format!("The account could not be read: {e}"),
-                trouble: true,
-            });
+            return Err(format!("The account could not be read: {e}"));
         }
     };
     match stored {
         Some(account) if account.provider == Provider::Imap => {
             let Some(settings) = account.imap else {
-                return Err(Notice {
-                    text: format!("{} has no IMAP settings.", account.address),
-                    trouble: true,
-                });
+                return Err(format!("{} has no IMAP settings.", account.address));
             };
             if matches!(settings.sign_in, SignInMethod::OAuth2 { .. }) {
                 return Ok(SignInRoute::Imap {

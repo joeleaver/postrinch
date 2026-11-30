@@ -11,7 +11,7 @@ use postrinch_agents::{Agent, Agents, App, Changed, Reach, Remote, serve, wire};
 use postrinch_commands::Commands;
 use postrinch_model::EmailAddress;
 
-use crate::actions::Notice;
+use crate::notice_board::Notice;
 use crate::state::State;
 use crate::sync::SyncHandle;
 
@@ -103,9 +103,9 @@ pub fn reach_line(reach: &Reach) -> String {
 impl State {
     /// Read the agents file into Settings.
     pub fn load_agents(self) {
-        match open() {
-            Ok(agents) => self.agent_list.set(agents.list().to_vec()),
-            Err(e) => self.agent_trouble(e),
+        let read = self.notice.start_unasked("read the agents", "");
+        if let Some(agents) = read.ended(open()) {
+            self.agent_list.set(agents.list().to_vec());
         }
     }
 
@@ -142,25 +142,25 @@ impl State {
 
     /// Make an agent; connect its app, or show its key to paste.
     pub fn make_agent(self, app: Option<App>, name: &str, reach: Reach) {
+        let attempt = self
+            .notice
+            .start("make an agent", app.map_or("", App::name));
         let mut agents = match open() {
             Ok(a) => a,
-            Err(e) => return self.agent_trouble(e),
+            Err(e) => return attempt.failed(e),
         };
         let reach_text = reach_line(&reach);
         let bridge = bridge_path();
         let made = match connect::connect(&mut agents, app, name, reach, &bridge) {
             Ok(made) => made,
-            Err(e) => return self.agent_trouble(e.to_string()),
+            Err(e) => return attempt.failed(e),
         };
         let trouble = match made.outcome {
             Outcome::ByHand => None,
             Outcome::Added { changes, .. } => {
                 let app = app.expect("only an app is added to");
                 self.agent_dialog.set(None);
-                self.notice.set(Some(Notice {
-                    text: added_text(app, &changes),
-                    trouble: false,
-                }));
+                attempt.said(added_text(app, &changes));
                 self.load_agents();
                 return;
             }
@@ -177,6 +177,8 @@ impl State {
                 changes_text(&changes),
             )),
         };
+        // Made; what the app's settings did not take, the dialog says.
+        attempt.done();
         let entry = made.entry;
         self.agent_dialog.set(Some(AgentDialog::Ready(Ready {
             name: made.agent.name.clone(),
@@ -192,10 +194,13 @@ impl State {
 
     /// Change which accounts an agent sees.
     pub fn change_reach(self, agent: &Agent, reach: Reach) {
+        let attempt = self
+            .notice
+            .start("change an agent's reach", agent.id.clone());
         let result =
             open().and_then(|mut a| a.set_reach(&agent.id, reach).map_err(|e| e.to_string()));
-        if let Err(e) = result {
-            return self.agent_trouble(e);
+        if attempt.ended(result).is_none() {
+            return;
         }
         self.agent_dialog.set(None);
         self.load_agents();
@@ -203,12 +208,13 @@ impl State {
 
     /// Remove an agent, and its entries from every app's settings.
     pub fn remove_agent(self, agent: &Agent) {
+        let attempt = self.notice.start("remove an agent", agent.id.clone());
         let mut agents = match open() {
             Ok(a) => a,
-            Err(e) => return self.agent_trouble(e),
+            Err(e) => return attempt.failed(e),
         };
         if let Err(e) = agents.remove(&agent.id) {
-            return self.agent_trouble(e.to_string());
+            return attempt.failed(e);
         }
         let done = connect::disconnect(agent);
         let mut text = match (&agent.setup, done.files.is_empty()) {
@@ -230,18 +236,11 @@ impl State {
         for e in &done.trouble {
             text.push_str(&format!(" It may still be in {e}."));
         }
-        self.notice.set(Some(Notice {
+        attempt.told(Notice {
             text,
             trouble: !done.trouble.is_empty(),
-        }));
+        });
         self.load_agents();
-    }
-
-    fn agent_trouble(self, text: String) {
-        self.notice.set(Some(Notice {
-            text,
-            trouble: true,
-        }));
     }
 }
 

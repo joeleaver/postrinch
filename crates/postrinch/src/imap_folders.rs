@@ -15,7 +15,8 @@ use rinch::prelude::*;
 use rinch::{Effect, untracked};
 use tokio::runtime::Handle;
 
-use crate::actions::{Notice, sync};
+use crate::actions::sync;
+use crate::notice_board::{Attempt, NoticeBoard};
 use crate::state::State;
 use crate::sync::{PassEnd, pass_ended};
 use crate::sync_start::SyncHandle;
@@ -87,7 +88,7 @@ impl AccountFolders {
     pub fn follow(
         self,
         reader: Reader,
-        notice: Signal<Option<Notice>>,
+        notice: NoticeBoard,
         page: impl Fn() -> Option<EmailAddress> + 'static,
         ended: Signal<Option<PassEnd>>,
     ) {
@@ -115,13 +116,14 @@ impl AccountFolders {
 
     /// Reads `account`'s folders from the store off the window's thread,
     /// and shows them when they come back.
-    fn read(self, reader: &Reader, notice: Signal<Option<Notice>>, account: EmailAddress) {
+    fn read(self, reader: &Reader, notice: NoticeBoard, account: EmailAddress) {
         let asked = self.ask(account.clone());
+        let attempt = notice.start_unasked("read an account's folders", account.key());
         let (mail, post) = (reader.mail.clone(), reader.post.clone());
         reader.runtime.spawn(async move {
             let found = mail.imap().account_folders(&account).await;
             post(Box::new(move || {
-                self.answered(notice, asked, account, found)
+                self.answered(attempt, asked, account, found)
             }));
         });
     }
@@ -147,7 +149,7 @@ impl AccountFolders {
     /// nothing.
     fn answered(
         self,
-        notice: Signal<Option<Notice>>,
+        attempt: Attempt,
         asked: u64,
         account: EmailAddress,
         found: SyncResult<Vec<AccountFolder>>,
@@ -160,11 +162,11 @@ impl AccountFolders {
             return;
         }
         match found {
-            Ok(found) => self.shown.set_if_changed(Some((account, found))),
-            Err(e) => notice.set(Some(Notice {
-                text: format!("{account}'s folders could not be read: {e}"),
-                trouble: true,
-            })),
+            Ok(found) => {
+                self.shown.set_if_changed(Some((account, found)));
+                attempt.done();
+            }
+            Err(e) => attempt.failed(format!("{account}'s folders could not be read: {e}")),
         }
     }
 

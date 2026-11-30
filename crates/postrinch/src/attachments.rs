@@ -14,6 +14,7 @@ use postrinch_commands::{Commands, Part, Thread, file_name, is_program};
 use postrinch_model::{AttachmentInfo, Message, ProviderMessageId};
 
 use crate::actions::commands;
+use crate::notice_board::Attempt;
 use crate::state::State;
 
 /// Pictures larger than this show as an icon, not a thumbnail.
@@ -60,21 +61,27 @@ pub fn name_of(info: &AttachmentInfo) -> String {
     file_name(info.filename.as_deref().unwrap_or("attachment"))
 }
 
+/// Saving an attachment, alone or with a message's others: what its
+/// notices are about.
+const SAVE: &str = "save an attachment";
+
 impl State {
-    fn attachment_part(self, message: &Message, index: usize) -> Option<Part> {
-        let commands = commands()?;
-        match commands.attachment(&message.account, &message.id, index) {
-            Ok(Some(part)) => Some(part),
-            Ok(None) => {
-                self.error
-                    .set(Some("That attachment is not on this computer yet.".into()));
-                None
-            }
-            Err(e) => {
-                self.error.set(Some(e.to_string()));
-                None
-            }
-        }
+    fn attachment_part(
+        self,
+        commands: &Commands,
+        message: &Message,
+        index: usize,
+    ) -> Result<Part, String> {
+        commands
+            .attachment(&message.account, &message.id, index)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "That attachment is not on this computer yet.".to_owned())
+    }
+
+    /// The person starts `action` on one of `message`'s attachments.
+    fn start_on(self, action: &'static str, message: &Message, index: usize) -> Attempt {
+        let object = format!("{} {} {index}", message.account, message.id.0);
+        self.error.start(action, object)
     }
 
     /// Open a message's attachment in the system's app for it, from a copy
@@ -88,24 +95,22 @@ impl State {
             self.save_attachment(message, index);
             return;
         }
-        let Some(part) = self.attachment_part(message, index) else {
+        let Some(commands) = commands() else {
             return;
         };
-        let opened = (|| -> io::Result<PathBuf> {
+        let attempt = self.start_on("open an attachment", message, index);
+        let part = match self.attachment_part(&commands, message, index) {
+            Ok(part) => part,
+            Err(e) => return attempt.failed(e),
+        };
+        let opened = (|| -> io::Result<()> {
             let dir = opened_dir()?.join(folder_for(&message.id));
             fs::create_dir_all(&dir)?;
             let path = dir.join(&name);
             write_read_only(&path, &part.bytes)?;
-            Ok(path)
+            open::that_detached(&path)
         })();
-        match opened {
-            Ok(path) => {
-                if let Err(e) = open::that_detached(&path) {
-                    self.error.set(Some(format!("{name} would not open: {e}")));
-                }
-            }
-            Err(e) => self.error.set(Some(format!("{name} would not open: {e}"))),
-        }
+        attempt.ended(opened.map_err(|e| format!("{name} would not open: {e}")));
     }
 
     /// Save a message's attachment where the person picks.
@@ -117,12 +122,14 @@ impl State {
         let Some(path) = rinch::dialogs::save_file().set_file_name(&name).save() else {
             return;
         };
-        let Some(part) = self.attachment_part(message, index) else {
+        let Some(commands) = commands() else {
             return;
         };
-        if let Err(e) = fs::write(&path, &part.bytes) {
-            self.error.set(Some(format!("{name} was not saved: {e}")));
-        }
+        let attempt = self.start_on(SAVE, message, index);
+        let part = self.attachment_part(&commands, message, index);
+        attempt.ended(part.and_then(|part| {
+            fs::write(&path, &part.bytes).map_err(|e| format!("{name} was not saved: {e}"))
+        }));
     }
 
     /// Save every file a message carries into a folder the person picks,
@@ -131,17 +138,21 @@ impl State {
         let Some(folder) = rinch::dialogs::pick_folder().pick() else {
             return;
         };
+        let Some(commands) = commands() else {
+            return;
+        };
         for (index, info) in message.attachments.iter().enumerate() {
             if !info.is_file() {
                 continue;
             }
-            let Some(part) = self.attachment_part(message, index) else {
-                return;
-            };
-            let path = free_path(&folder, &name_of(info));
-            if let Err(e) = fs::write(&path, &part.bytes) {
-                self.error
-                    .set(Some(format!("{} was not saved: {e}", name_of(info))));
+            let attempt = self.start_on(SAVE, message, index);
+            let part = self.attachment_part(&commands, message, index);
+            let saved = part.and_then(|part| {
+                let path = free_path(&folder, &name_of(info));
+                fs::write(&path, &part.bytes)
+                    .map_err(|e| format!("{} was not saved: {e}", name_of(info)))
+            });
+            if attempt.ended(saved).is_none() {
                 return;
             }
         }

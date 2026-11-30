@@ -14,7 +14,6 @@ use postrinch_commands::{CommandResult, Commands};
 use postrinch_store::{AvatarChange, ProfileChange};
 use rinch::prelude::*;
 
-use crate::actions::Notice;
 use crate::social_accounts::SocialAccountRow;
 use crate::social_crop::{self, Crop, FRAME, MAX_ZOOM};
 use crate::state::State;
@@ -262,18 +261,20 @@ impl ProfileUi {
         let (Some(actor), Some(commands)) = (self.actor.get(), crate::actions::commands()) else {
             return self.error.set(Some("Postrinch is still starting.".into()));
         };
+        let attempt = state
+            .notice
+            .start("give up a refused profile", actor.to_ascii_lowercase());
         match self.put(&commands, &actor, words, png) {
             Ok(given_up) => {
                 crate::social_engine::nudge_outbox(&actor);
                 state.social.accounts.changed(state);
                 self.close();
                 // Saved all the same: the dialog must not offer it again.
-                if let Err(e) = given_up {
-                    state.notice.set(Some(Notice {
-                        text: format!("The refused profile change could not be given up: {e}"),
-                        trouble: true,
-                    }));
-                }
+                attempt.ended(
+                    given_up.map_err(|e| {
+                        format!("The refused profile change could not be given up: {e}")
+                    }),
+                );
             }
             Err(e) => self.error.set(Some(e.to_string())),
         }

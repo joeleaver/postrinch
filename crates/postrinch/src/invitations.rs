@@ -15,6 +15,7 @@ use rinch::prelude::*;
 use rinch::{Effect, untracked};
 
 use crate::actions::{commands, sync};
+use crate::notice_board::Attempt;
 use crate::state::State;
 use crate::sync::SyncHandle;
 
@@ -148,43 +149,52 @@ impl State {
         if event.answer == Some(answer) {
             return;
         }
+        let attempt = self.start_answer(account, id);
         let Some(handle) = sync() else {
-            self.error.set(Some(OFF.into()));
-            return;
+            return attempt.failed(OFF);
         };
         self.set_lookup(id, Lookup::Answering(event.clone(), answer));
-        let (events, error, revision) = (self.invitations.events, self.error, self.revision);
+        let (events, revision) = (self.invitations.events, self.revision);
         let here = commands().map(|c| (*c).clone());
         let (account, id) = (account.clone(), id.to_owned());
         std::thread::spawn(move || {
             let done = handle.on_calendar(&account, async |sync| {
                 sync.answer_invitation(&account, &invitation, answer).await
             });
-            let (lookup, trouble) = match done {
+            let lookup = match done {
                 Ok(Answered::Done(event)) => {
                     // Given: an agent's answer waiting for it is settled.
                     if let Some(here) = &here {
                         settle(here, &account, &id);
                     }
                     revision.update_send(|n| *n += 1);
-                    (Lookup::Found(*event), None)
+                    attempt.done();
+                    Lookup::Found(*event)
                 }
-                Ok(Answered::NotInCalendar) => (Lookup::NotInCalendar, None),
-                Ok(Answered::NotAGuest) => (
-                    Lookup::Found(event),
-                    Some(format!(
+                // The card says so, and offers to answer by mail.
+                Ok(Answered::NotInCalendar) => Lookup::NotInCalendar,
+                Ok(Answered::NotAGuest) => {
+                    attempt.failed(format!(
                         "{account} isn\u{2019}t among this event\u{2019}s guests, so there is nothing for it to answer."
-                    )),
-                ),
-                Err(e) => (Lookup::Found(event), Some(say(&e))),
+                    ));
+                    Lookup::Found(event)
+                }
+                Err(e) => {
+                    attempt.failed(say(&e));
+                    Lookup::Found(event)
+                }
             };
             events.update_send(move |e| {
                 e.insert(id, lookup);
             });
-            if let Some(trouble) = trouble {
-                error.send(Some(trouble));
-            }
         });
+    }
+
+    /// The person answers the invitation in message `id`, by its calendar
+    /// or by mail.
+    fn start_answer(self, account: &EmailAddress, id: &str) -> Attempt {
+        self.error
+            .start("answer an invitation", format!("{account} {id}"))
     }
 
     /// Answer by mail the invitation in message `id`, which its account's
@@ -194,18 +204,20 @@ impl State {
             return;
         };
         let message = ProviderMessageId(id.to_owned());
-        if let Err(e) = here.answer_by_mail(account, &message, answer) {
-            self.error.set(Some(e.to_string()));
-            return;
+        let attempt = self.start_answer(account, id);
+        let answered = here.answer_by_mail(account, &message, answer);
+        if let Err(e) = answered {
+            return attempt.failed(e);
         }
         settle(&here, account, id);
         self.set_lookup(id, Lookup::Mailed(answer));
         self.revision.update(|n| *n += 1);
         match sync() {
-            Some(sync) => sync.send.notify_one(),
-            None => self
-                .error
-                .set(Some("Saved here; it goes when sync is on.".to_owned())),
+            Some(sync) => {
+                sync.send.notify_one();
+                attempt.done();
+            }
+            None => attempt.said("Saved here; it goes when sync is on."),
         }
     }
 

@@ -112,22 +112,21 @@ impl State {
 
     pub fn set_mark_read(self, choice: MarkRead) {
         self.mark_read.set(choice);
-        self.save_settings(|s| s.mark_read = choice);
+        self.save_settings("mark_read", |s| s.mark_read = choice);
     }
 
     pub fn set_after_move(self, choice: AfterMove) {
         self.after_move.set(choice);
-        self.save_settings(|s| s.after_move = choice);
+        self.save_settings("after_move", |s| s.after_move = choice);
     }
 
-    /// Change and save the settings file, saying so when it cannot be
-    /// saved.
-    pub fn save_settings(self, change: impl FnOnce(&mut Settings)) {
+    /// Change `setting` and save the settings file, saying so when it
+    /// cannot be saved, until that setting is.
+    pub fn save_settings(self, setting: &str, change: impl FnOnce(&mut Settings)) {
         let mut settings = Settings::load();
         change(&mut settings);
-        if let Err(e) = settings.save() {
-            self.error
-                .set(Some(format!("The setting was not saved: {e}")));
-        }
+        let attempt = self.error.start("change a setting", setting);
+        let saved = settings.save();
+        attempt.ended(saved.map_err(|e| format!("The setting was not saved: {e}")));
     }
 }

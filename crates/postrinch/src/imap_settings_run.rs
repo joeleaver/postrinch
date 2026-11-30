@@ -10,10 +10,11 @@ use postrinch_model::{EmailAddress, FolderRole, FolderRoles, SignInMethod, Syste
 use postrinch_sync::imap::{AccountFolder, ImapSecret, SignInAgain};
 use rinch::prelude::*;
 
-use crate::actions::{Notice, sync};
+use crate::actions::{SIGN_IN, sign_in_object, sync};
 use crate::add_account::Found;
 use crate::add_account_flow::{Outcome, outcome};
 use crate::imap_folders::AccountFolders;
+use crate::notice_board::Attempt;
 use crate::state::State;
 
 /// A role the person can give one of an account's folders.
@@ -165,8 +166,12 @@ impl ImapUi {
     /// second choice does not undo the first. The folders take their
     /// roles at the next pass, which starts now.
     pub fn set_role(self, state: State, account: EmailAddress, role: Role, folder: Option<String>) {
+        let attempt = state.notice.start(
+            "choose a role's folder",
+            format!("{} {role:?}", account.key()),
+        );
         let Some(sync) = sync() else {
-            return state.notice.set(Some(sync_off()));
+            return attempt.failed(sync_off());
         };
         sync.runtime.clone().spawn(async move {
             let set = sync
@@ -176,6 +181,7 @@ impl ImapUi {
                 .await;
             match set {
                 Ok(_) => {
+                    attempt.done();
                     state.revision.update_send(|n| *n += 1);
                     // The roles move at the next pass; run it now, and
                     // the choices follow it.
@@ -183,10 +189,7 @@ impl ImapUi {
                         AccountFolders::reload_after_pass(state, account);
                     });
                 }
-                Err(e) => state.notice.send(Some(Notice {
-                    text: format!("The folder could not be set: {e}"),
-                    trouble: true,
-                })),
+                Err(e) => attempt.failed(format!("The folder could not be set: {e}")),
             }
         });
     }
@@ -194,8 +197,9 @@ impl ImapUi {
     /// "The server files sent mail in Sent itself": `Some` is the
     /// person's say, `None` hands it back to what sync learns.
     pub fn set_files_sent(self, state: State, account: EmailAddress, files: Option<bool>) {
+        let attempt = state.notice.start("say who files sent mail", account.key());
         let Some(sync) = sync() else {
-            return state.notice.set(Some(sync_off()));
+            return attempt.failed(sync_off());
         };
         sync.runtime.clone().spawn(async move {
             match sync
@@ -205,13 +209,11 @@ impl ImapUi {
                 .await
             {
                 Ok(_) => {
+                    attempt.done();
                     sync.accounts_changed();
                     state.revision.update_send(|n| *n += 1);
                 }
-                Err(e) => state.notice.send(Some(Notice {
-                    text: format!("The setting could not be kept: {e}"),
-                    trouble: true,
-                })),
+                Err(e) => attempt.failed(format!("The setting could not be kept: {e}")),
             }
         });
     }
@@ -244,7 +246,7 @@ impl ImapUi {
             return;
         };
         let Some(sync) = sync() else {
-            return self.again_error.set(Some(sync_off().text));
+            return self.again_error.set(Some(sync_off()));
         };
         let settings = match sync.store.account(&account) {
             Ok(Some(stored)) => stored.imap,
@@ -258,6 +260,7 @@ impl ImapUi {
         self.again_error.set(None);
         self.again_busy.set(true);
         let generation = self.generation.get();
+        let attempt = state.notice.start(SIGN_IN, sign_in_object(Some(&account)));
         let ui = self;
         sync.runtime.clone().spawn(async move {
             let imap = sync.mail().imap();
@@ -274,7 +277,9 @@ impl ImapUi {
             }
             rinch::run_on_main_thread(move || {
                 if ui.generation.get() == generation {
-                    ui.signed_in(state, done);
+                    ui.signed_in(state, done, attempt);
+                } else if matches!(done, Outcome::Done(_)) {
+                    attempt.done();
                 }
             });
         });
@@ -300,14 +305,14 @@ impl ImapUi {
         }
     }
 
-    fn signed_in(self, state: State, done: Outcome) {
+    fn signed_in(self, state: State, done: Outcome, attempt: Attempt) {
         match done {
             Outcome::Done(account) => {
                 self.close_sign_in_again();
-                state.notice.set(Some(Notice {
-                    text: format!("{} is signed in. Its mail is on the way.", account.address),
-                    trouble: false,
-                }));
+                attempt.said(format!(
+                    "{} is signed in. Its mail is on the way.",
+                    account.address
+                ));
                 state.revision.update(|n| *n += 1);
             }
             Outcome::Failed { error, .. } => {
@@ -335,11 +340,8 @@ pub fn again_secret(password: String, smtp_password: Option<String>) -> Result<I
     }
 }
 
-fn sync_off() -> Notice {
-    Notice {
-        text: "Sync is off, so accounts cannot be changed. The sidebar says why.".into(),
-        trouble: true,
-    }
+fn sync_off() -> String {
+    "Sync is off, so accounts cannot be changed. The sidebar says why.".into()
 }
 
 #[cfg(test)]

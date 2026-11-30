@@ -121,6 +121,11 @@ pub fn midnight(day: Date) -> Timestamp {
     Timestamp::from_millis(at)
 }
 
+/// The event `h` is, as an action's notices name it.
+pub fn event_object(h: &Happening) -> String {
+    format!("{} {} {}", h.account, h.event.calendar, h.event.id)
+}
+
 impl State {
     /// Keep the stretch shown loaded while the calendar is open, again
     /// whenever sync changes the store.
@@ -198,7 +203,7 @@ impl State {
 
     pub fn set_calendar_span(self, span: CalSpan) {
         self.calendar.span.set(span);
-        self.save_settings(|s| s.calendar_span = span);
+        self.save_settings("calendar_span", |s| s.calendar_span = span);
     }
 
     /// Show a day: the day itself, from the month.
@@ -219,7 +224,7 @@ impl State {
             }
         });
         let hidden: Vec<String> = self.calendar.hidden.get().into_iter().collect();
-        self.save_settings(|s| s.hidden_calendars = hidden);
+        self.save_settings("hidden_calendars", |s| s.hidden_calendars = hidden);
     }
 
     pub fn open_event(self, happening: Option<Happening>) {
@@ -238,12 +243,12 @@ impl State {
         if open.event.answer == Some(answer) {
             return;
         }
+        let attempt = self.error.start("answer an event", event_object(&open));
         let Some(handle) = sync() else {
-            self.error.set(Some(crate::invitations::OFF.into()));
-            return;
+            return attempt.failed(crate::invitations::OFF);
         };
         self.calendar.answering.set(Some(answer));
-        let (answering, error, revision) = (self.calendar.answering, self.error, self.revision);
+        let (answering, revision) = (self.calendar.answering, self.revision);
         let (happenings, opened) = (self.calendar.happenings, self.calendar.open);
         let here = crate::actions::commands().map(|c| (*c).clone());
         std::thread::spawn(move || {
@@ -282,8 +287,9 @@ impl State {
             };
             answering.send(None);
             revision.update_send(|n| *n += 1);
-            if let Some(trouble) = trouble {
-                error.send(Some(trouble));
+            match trouble {
+                None => attempt.done(),
+                Some(trouble) => attempt.failed(trouble),
             }
         });
     }

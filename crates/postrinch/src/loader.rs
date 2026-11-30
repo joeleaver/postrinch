@@ -82,6 +82,9 @@ pub enum Request {
     Social(crate::social_load::Ask),
 }
 
+/// Loading the views: what its notices are about, at launch too.
+pub const LOAD_VIEWS: &str = "load the views";
+
 /// How many kinds of request there are: [`Request::kind`] counts them.
 const KINDS: usize = 9;
 
@@ -170,7 +173,10 @@ fn serve(commands: &Commands, state: State, rx: &Receiver<Request>) {
 }
 
 fn answer(commands: &Commands, state: State, request: Request) {
-    let failed = |e: String| state.error.send(Some(e));
+    // Each thing loaded is an attempt of its own: it failing is said until
+    // that same thing loads.
+    let load = |what: &'static str, of: String| state.error.start_unasked(what, of);
+    let load_all = |what: &'static str| load(what, String::new());
     match request {
         Request::Lists {
             view,
@@ -181,68 +187,63 @@ fn answer(commands: &Commands, state: State, request: Request) {
             let as_of = changes::made();
             // The list first, what the person waits on; the sidebar's
             // counts after.
+            let list = load("load a list", view.key.clone());
             let page = match grouping {
                 Grouping::Conversations => commands.list_view(&view, view.order, 0, shown),
                 Grouping::Messages => commands.list_view_messages(&view, view.order, 0, shown),
             };
-            match page {
-                Ok(page) => {
-                    let key = crate::recent::ListKey { view, grouping };
-                    // Not a list the person has since left.
-                    if crate::recent::loaded(key, &page) {
-                        state.page.send(Some(page));
-                        state
-                            .pending
-                            .update_send(move |p| p.retain(|c| c.number > as_of));
-                    }
+            if let Some(page) = list.ended(page) {
+                let key = crate::recent::ListKey { view, grouping };
+                // Not a list the person has since left.
+                if crate::recent::loaded(key, &page) {
+                    state.page.send(Some(page));
+                    state
+                        .pending
+                        .update_send(move |p| p.retain(|c| c.number > as_of));
                 }
-                Err(e) => failed(e.to_string()),
             }
-            match commands.sidebar() {
-                Ok(sidebar) => state.sidebar.send(Some(sidebar)),
-                Err(e) => failed(e.to_string()),
+            if let Some(sidebar) = load_all("load the sidebar").ended(commands.sidebar()) {
+                state.sidebar.send(Some(sidebar));
             }
-            match commands.views() {
-                Ok(views) => {
-                    let saved: Vec<SavedView> = views.iter().map(|e| e.view.clone()).collect();
-                    state.views.send(views);
-                    match commands.view_counts(&saved) {
-                        Ok(counts) => state.view_counts.send(
-                            counts
-                                .into_iter()
-                                .map(|t| (t.key.clone(), t))
-                                .collect::<HashMap<_, _>>(),
-                        ),
-                        Err(e) => failed(e.to_string()),
-                    }
+            if let Some(views) = load_all(LOAD_VIEWS).ended(commands.views()) {
+                let saved: Vec<SavedView> = views.iter().map(|e| e.view.clone()).collect();
+                state.views.send(views);
+                let counts = load_all("count the views").ended(commands.view_counts(&saved));
+                if let Some(counts) = counts {
+                    state.view_counts.send(
+                        counts
+                            .into_iter()
+                            .map(|t| (t.key.clone(), t))
+                            .collect::<HashMap<_, _>>(),
+                    );
                 }
-                Err(e) => failed(e.to_string()),
             }
-            match commands.outgoing() {
-                Ok(outgoing) => state.outgoing.send(outgoing),
-                Err(e) => failed(e.to_string()),
+            if let Some(outgoing) = load_all("load the outbox").ended(commands.outgoing()) {
+                state.outgoing.send(outgoing);
             }
-            match commands.rule_proposals() {
-                Ok(proposals) => state.rules.proposals.send(proposals),
-                Err(e) => failed(e.to_string()),
+            if let Some(proposals) =
+                load_all("load proposed rules").ended(commands.rule_proposals())
+            {
+                state.rules.proposals.send(proposals);
             }
-            match commands.answer_proposals() {
-                Ok(proposals) => state.invitations.proposals.send(proposals),
-                Err(e) => failed(e.to_string()),
+            if let Some(proposals) =
+                load_all("load proposed answers").ended(commands.answer_proposals())
+            {
+                state.invitations.proposals.send(proposals);
             }
-            match commands.event_proposals() {
-                Ok(proposals) => state.calendar.proposals.send(proposals),
-                Err(e) => failed(e.to_string()),
+            if let Some(proposals) =
+                load_all("load proposed events").ended(commands.event_proposals())
+            {
+                state.calendar.proposals.send(proposals);
             }
         }
         Request::Accounts => {
-            match commands.accounts() {
-                Ok(accounts) => state.accounts.send(accounts),
-                Err(e) => failed(e.to_string()),
+            if let Some(accounts) = load_all("load the accounts").ended(commands.accounts()) {
+                state.accounts.send(accounts);
             }
-            match crate::social_accounts::rows(commands) {
-                Ok(rows) => state.social.accounts.list.send(rows),
-                Err(e) => failed(e),
+            let rows = crate::social_accounts::rows(commands);
+            if let Some(rows) = load_all("load the social accounts").ended(rows) {
+                state.social.accounts.list.send(rows);
             }
         }
         Request::Search { query: None, .. } => {
@@ -253,32 +254,41 @@ fn answer(commands: &Commands, state: State, request: Request) {
             query: Some(query),
             accounts,
             grouping,
-        } => match commands.search_grouped(&query, &accounts, SEARCH_LIMIT, grouping) {
-            Ok(results) => {
-                state.search_error.send(None);
-                state.results.send(Some(results));
+        } => {
+            let search = load_all("search");
+            match commands.search_grouped(&query, &accounts, SEARCH_LIMIT, grouping) {
+                Ok(results) => {
+                    search.done();
+                    state.search_error.send(None);
+                    state.results.send(Some(results));
+                }
+                // Said by the search itself.
+                Err(postrinch_commands::CommandError::Invalid(why)) => {
+                    search.done();
+                    state.search_error.send(Some(why));
+                    state.results.send(Some(postrinch_commands::SearchResults {
+                        query,
+                        threads: Vec::new(),
+                        more: false,
+                        remote: None,
+                    }));
+                }
+                Err(e) => search.failed(e),
             }
-            Err(postrinch_commands::CommandError::Invalid(why)) => {
-                state.search_error.send(Some(why));
-                state.results.send(Some(postrinch_commands::SearchResults {
-                    query,
-                    threads: Vec::new(),
-                    more: false,
-                    remote: None,
-                }));
+        }
+        Request::People(part) => {
+            let people = commands.people(&part, PEOPLE_LIMIT);
+            if let Some(people) = load_all("look people up").ended(people) {
+                state.people.send((part, people));
             }
-            Err(e) => failed(e.to_string()),
-        },
-        Request::People(part) => match commands.people(&part, PEOPLE_LIMIT) {
-            Ok(people) => state.people.send((part, people)),
-            Err(e) => failed(e.to_string()),
-        },
+        }
         Request::Thread { thread: None, .. } => state.thread.send(None),
         Request::Thread {
             thread: Some((account, thread)),
             pictures,
-        } => match commands.read_thread(&account, &thread) {
-            Ok(thread) => {
+        } => {
+            let opened = load("open a conversation", format!("{account} {}", thread.0));
+            if let Some(thread) = opened.ended(commands.read_thread(&account, &thread)) {
                 // Rendered before the thread is shown, so its messages are
                 // drawn once, as they look.
                 if let Some(thread) = &thread {
@@ -298,8 +308,7 @@ fn answer(commands: &Commands, state: State, request: Request) {
                 }
                 state.thread.send(thread);
             }
-            Err(e) => failed(e.to_string()),
-        },
+        }
         Request::Notices {
             watched,
             since,
@@ -349,19 +358,20 @@ fn answer(commands: &Commands, state: State, request: Request) {
             }
         }
         Request::Calendar { from, to } => {
-            match commands.calendars() {
-                Ok(calendars) => state.calendar.calendars.send(calendars),
-                Err(e) => failed(e.to_string()),
+            if let Some(calendars) = load_all("load the calendars").ended(commands.calendars()) {
+                state.calendar.calendars.send(calendars);
             }
-            match commands.events_between(&[], from, to) {
-                Ok(found) => state.calendar.happenings.send(found),
-                Err(e) => failed(e.to_string()),
+            let found = commands.events_between(&[], from, to);
+            if let Some(found) = load_all("load the events").ended(found) {
+                state.calendar.happenings.send(found);
             }
         }
         Request::Social(ask) => crate::social_load::answer(commands, state, ask),
-        Request::Labels(account) => match commands.label_choices(&account) {
-            Ok(choices) => state.label_choices.send(choices),
-            Err(e) => failed(e.to_string()),
-        },
+        Request::Labels(account) => {
+            let choices = commands.label_choices(&account);
+            if let Some(choices) = load("load the labels", account.key()).ended(choices) {
+                state.label_choices.send(choices);
+            }
+        }
     }
 }

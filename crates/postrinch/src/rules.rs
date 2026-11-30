@@ -12,7 +12,7 @@ use postrinch_agents::Agents;
 use postrinch_commands::{AgentAsk, Commands};
 use postrinch_model::EmailAddress;
 
-use crate::actions::Notice;
+use crate::notice_board::NoticeBoard;
 use crate::rules_ui::now;
 use rinch::prelude::*;
 use tokio::sync::Notify;
@@ -29,7 +29,7 @@ pub fn start(
     commands: Commands,
     send: Option<Arc<Notify>>,
     revision: Signal<u64>,
-    notice: Signal<Option<Notice>>,
+    notice: NoticeBoard,
 ) {
     let (due, waiting) = mpsc::channel::<EmailAddress>();
     let (ask, asks) = mpsc::channel::<AgentAsk>();
@@ -154,7 +154,7 @@ fn prompt(ask: &AgentAsk, tools: &str) -> String {
 }
 
 /// Start the agent a rule asked and wait for it, up to [`AGENT_TIMEOUT`].
-fn ask_agent(ask: &AgentAsk, notice: Signal<Option<Notice>>) {
+fn ask_agent(ask: &AgentAsk, notice: NoticeBoard) {
     let Some(agents) = load_agents() else {
         tracing::warn!("rule {}: the agents file does not read", ask.rule);
         return;
@@ -178,12 +178,10 @@ fn ask_agent(ask: &AgentAsk, notice: Signal<Option<Notice>>) {
     };
     let tools = format!("mcp__{entry}");
     let dir = std::env::temp_dir();
+    let starting = notice.start_unasked("start Claude Code for a rule", "");
     let Some(claude) = postrinch_agents::claude_code::find() else {
         tracing::warn!("rule {}: Claude Code is not installed", ask.rule);
-        notice.send(Some(Notice {
-            text: postrinch_agents::claude_code::NOT_FOUND.into(),
-            trouble: true,
-        }));
+        starting.failed(postrinch_agents::claude_code::NOT_FOUND);
         return;
     };
     let mut command = claude.command();
@@ -202,16 +200,16 @@ fn ask_agent(ask: &AgentAsk, notice: Signal<Option<Notice>>) {
         .stderr(Stdio::null())
         .spawn();
     let mut child = match child {
-        Ok(c) => c,
+        Ok(c) => {
+            starting.done();
+            c
+        }
         Err(e) => {
             tracing::warn!("rule {}: Claude Code did not start: {e}", ask.rule);
-            notice.send(Some(Notice {
-                text: format!(
-                    "A rule asked an agent, but Claude Code ({}) did not start: {e}",
-                    claude.program.display()
-                ),
-                trouble: true,
-            }));
+            starting.failed(format!(
+                "A rule asked an agent, but Claude Code ({}) did not start: {e}",
+                claude.program.display()
+            ));
             return;
         }
     };

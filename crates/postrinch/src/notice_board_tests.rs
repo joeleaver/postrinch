@@ -1,0 +1,246 @@
+//! How long each kind of notice stands, and whose success takes it down.
+
+use super::*;
+
+/// What `board` shows, with "!" before trouble.
+fn shown(board: NoticeBoard) -> String {
+    board.shown().map_or(String::new(), |n| {
+        format!("{}{}", if n.trouble { "!" } else { "" }, n.text)
+    })
+}
+
+#[test]
+fn an_error_goes_when_the_same_action_succeeds() {
+    let board = NoticeBoard::new();
+    board.start("join", "group a").failed("refused");
+    assert_eq!(shown(board), "!refused");
+    // Trying again takes nothing away: it has not succeeded yet.
+    let again = board.start("join", "group a");
+    assert_eq!(shown(board), "!refused");
+    again.done();
+    assert_eq!(shown(board), "");
+}
+
+#[test]
+fn a_success_clears_no_other_object_and_no_other_action() {
+    let board = NoticeBoard::new();
+    board.start("join", "group a").failed("refused");
+    board.start("join", "group b").done();
+    board.start("leave", "group a").done();
+    assert_eq!(shown(board), "!refused");
+}
+
+#[test]
+fn two_errors_stand_until_each_ones_action_succeeds() {
+    let board = NoticeBoard::new();
+    board.start("join", "a").failed("a refused");
+    board.start("send", "b").failed("b refused");
+    assert_eq!(shown(board), "!b refused");
+    board.start("send", "b").done();
+    assert_eq!(shown(board), "!a refused", "it shows again");
+    board.start("join", "a").done();
+    assert_eq!(shown(board), "");
+
+    board.start("join", "a").failed("a refused");
+    board.start("send", "b").failed("b refused");
+    board.start("join", "a").done();
+    assert_eq!(shown(board), "!b refused");
+}
+
+#[test]
+fn failing_again_replaces_its_own_error_and_shows_first() {
+    let board = NoticeBoard::new();
+    board.start("join", "a").failed("once");
+    board.start("send", "b").failed("b refused");
+    board.start("join", "a").failed("twice");
+    assert_eq!(shown(board), "!twice");
+    board.start("join", "a").done();
+    assert_eq!(shown(board), "!b refused", "nothing of the first is left");
+    board.start("send", "b").done();
+    assert_eq!(shown(board), "");
+}
+
+#[test]
+fn an_older_failure_is_not_told_after_a_newer_answer() {
+    let board = NoticeBoard::new();
+    let (older, newer) = (board.start("join", "a"), board.start("join", "a"));
+    newer.done();
+    older.failed("late");
+    assert_eq!(shown(board), "", "after a success");
+
+    let (older, newer) = (board.start("join", "a"), board.start("join", "a"));
+    newer.failed("newer");
+    older.failed("late");
+    assert_eq!(shown(board), "!newer", "after a failure");
+}
+
+#[test]
+fn an_older_success_leaves_a_newer_error() {
+    let board = NoticeBoard::new();
+    let (older, newer) = (board.start("answer", "a"), board.start("answer", "a"));
+    newer.failed("declining failed");
+    older.done();
+    assert_eq!(shown(board), "!declining failed");
+}
+
+#[test]
+fn an_attempt_ending_late_on_another_object_is_told() {
+    let board = NoticeBoard::new();
+    let a = board.start("join", "a");
+    board.start("join", "b").done();
+    a.failed("a refused");
+    assert_eq!(shown(board), "!a refused");
+}
+
+#[test]
+fn an_attempt_dropped_without_an_outcome_changes_nothing() {
+    let board = NoticeBoard::new();
+    board.start("join", "a").failed("refused");
+    drop(board.start("join", "a"));
+    assert_eq!(shown(board), "!refused");
+}
+
+#[test]
+fn what_a_success_said_goes_with_the_next_notice_or_action() {
+    let board = NoticeBoard::new();
+    board.start("sign in", "a").said("a is signed in");
+    assert_eq!(shown(board), "a is signed in");
+    board.start_unasked("read", "folders").done();
+    assert_eq!(shown(board), "a is signed in", "a load is not the person's");
+    let next = board.start("remove", "b");
+    assert_eq!(shown(board), "");
+    drop(next);
+
+    board.start("sign in", "a").said("a is signed in");
+    board.start_unasked("read", "folders").failed("unread");
+    board.start_unasked("read", "folders").done();
+    assert_eq!(shown(board), "", "it does not come back");
+
+    board.start("sign in", "a").said("a is signed in");
+    board.drop_said();
+    assert_eq!(shown(board), "");
+}
+
+#[test]
+fn a_success_said_over_an_error_leaves_it_standing() {
+    let board = NoticeBoard::new();
+    board.start("sign in", "a").failed("a refused");
+    board.start("sign in", "b").said("b is signed in");
+    assert_eq!(shown(board), "b is signed in");
+    board.drop_said();
+    assert_eq!(shown(board), "!a refused");
+}
+
+#[test]
+fn what_is_under_way_goes_when_it_ends() {
+    let board = NoticeBoard::new();
+    let start = || {
+        let mut attempt = board.start("sign in", "a");
+        attempt.under_way("finish in your browser");
+        assert_eq!(shown(board), "finish in your browser");
+        attempt
+    };
+    start().failed("refused");
+    assert_eq!(shown(board), "!refused");
+    drop(start());
+    assert_eq!(shown(board), "!refused", "it stopped without an answer");
+    start().said("a is signed in");
+    assert_eq!(shown(board), "a is signed in");
+    start().done();
+    assert_eq!(shown(board), "");
+}
+
+#[test]
+fn what_is_under_way_outlasts_another_actions_notices() {
+    let board = NoticeBoard::new();
+    let mut browser = board.start("sign in", "a");
+    browser.under_way("finish in your browser");
+    board.start("sign in", "b").said("b is signed in");
+    board.drop_said();
+    assert_eq!(shown(board), "finish in your browser");
+    browser.done();
+    assert_eq!(shown(board), "");
+}
+
+#[test]
+fn an_overtaken_attempt_takes_down_what_it_said_under_way() {
+    let board = NoticeBoard::new();
+    let mut older = board.start("sign in", "a");
+    let newer = board.start("sign in", "a");
+    newer.done();
+    older.under_way("finish in your browser");
+    older.failed("late");
+    assert_eq!(shown(board), "");
+}
+
+#[test]
+fn an_action_on_several_objects_stands_until_each_is_done() {
+    let board = NoticeBoard::new();
+    let both = || ["a".to_owned(), "b".to_owned()];
+    board.start_each("archive", both()).failed("not archived");
+    board.start("archive", "a").done();
+    assert_eq!(shown(board), "!not archived");
+    board.start("archive", "b").done();
+    assert_eq!(shown(board), "");
+
+    board.start("archive", "a").failed("not archived");
+    board.start_each("archive", both()).done();
+    assert_eq!(shown(board), "");
+}
+
+#[test]
+fn a_result_ends_its_attempt() {
+    let board = NoticeBoard::new();
+    let failed: Result<u8, String> = Err("no".into());
+    assert_eq!(board.start_unasked("load", "x").ended(failed), None);
+    assert_eq!(shown(board), "!no");
+    let loaded: Result<u8, String> = Ok(1);
+    assert_eq!(board.start_unasked("load", "x").ended(loaded), Some(1));
+    assert_eq!(shown(board), "");
+}
+
+#[test]
+fn two_boards_keep_their_own() {
+    let (one, other) = (NoticeBoard::new(), NoticeBoard::new());
+    one.start("join", "a").failed("refused");
+    other.start("join", "a").done();
+    assert_eq!(shown(one), "!refused");
+}
+
+/// Attempts are numbered where they start, so one ending on a thread of
+/// its own keeps its place. Its end reaches the board by the window's
+/// thread, which a test drains.
+#[test]
+fn an_attempt_may_end_on_another_thread() {
+    rinch::core::reactive::mark_host_thread();
+    let board = NoticeBoard::new();
+    let older = board.start("load", "x");
+    let newer = board.start("load", "x");
+    std::thread::spawn(move || newer.failed("unread"))
+        .join()
+        .unwrap();
+    rinch::core::reactive::drain_main_callbacks();
+    assert_eq!(shown(board), "!unread");
+    std::thread::spawn(move || older.done()).join().unwrap();
+    rinch::core::reactive::drain_main_callbacks();
+    assert_eq!(shown(board), "!unread");
+    let again = board.start("load", "x");
+    std::thread::spawn(move || again.done()).join().unwrap();
+    rinch::core::reactive::drain_main_callbacks();
+    assert_eq!(shown(board), "");
+}
+
+#[test]
+fn a_success_is_remembered_only_while_an_earlier_attempt_may_end() {
+    let mut ledger = Ledger::default();
+    let board = NoticeBoard::new();
+    let older = board.start("join", "a");
+    let about = vec![("join", "a".to_owned())];
+    ledger.succeeded(older.number + 1, about.clone(), None);
+    assert_eq!(ledger.succeeded.len(), 1);
+    ledger.failed(older.number, about.clone(), "late".into());
+    assert_eq!(ledger.shown(), None);
+    // Other tests' attempts are live too: the oldest there can be.
+    ledger.succeeded(0, vec![("join", "b".to_owned())], None);
+    assert!(!ledger.succeeded.contains_key(&("join", "b".to_owned())));
+}

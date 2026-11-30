@@ -11,8 +11,8 @@ use postrinch_commands::{SocialAccountFacts, SocialAccountInfo};
 use postrinch_social::{Revocation, Social};
 use rinch::prelude::*;
 
-use crate::actions::Notice;
 use crate::loader::Request;
+use crate::notice_board::Notice;
 use crate::social_add::SocialAddUi;
 use crate::social_add_flow::{domain_of, shown_actor};
 use crate::social_engine::SocialLive;
@@ -107,7 +107,13 @@ impl SocialAccountsUi {
     /// and remove" was confirmed.
     pub fn remove(self, state: State, actor: String) {
         let asked = actor.clone();
-        let started = on_engine(
+        let attempt = state
+            .notice
+            .start("remove a social account", actor.to_ascii_lowercase());
+        if crate::actions::sync().is_none() {
+            return attempt.failed("Groups and messages are off: sync is not running.");
+        }
+        on_engine(
             move |social: Social| async move { social.remove(&asked).await },
             move |answer| {
                 if self
@@ -118,15 +124,9 @@ impl SocialAccountsUi {
                     self.shown.set(None);
                 }
                 self.changed(state);
-                state.notice.set(Some(removed_notice(&actor, answer)));
+                attempt.told(removed_notice(&actor, answer));
             },
         );
-        if !started {
-            state.notice.set(Some(Notice {
-                text: "Groups and messages are off: sync is not running.".into(),
-                trouble: true,
-            }));
-        }
     }
 }
 

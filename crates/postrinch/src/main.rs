@@ -32,6 +32,7 @@ mod invitations;
 mod links;
 mod loader;
 mod menus;
+mod notice_board;
 mod notices;
 mod notify;
 mod pictures;

@@ -73,7 +73,7 @@ fn accounts(state: State) -> NodeHandle {
                 }
             }
             main { class: "settings-main",
-                for notice in state.notice.get() {
+                for notice in state.notice.shown() {
                     div {
                         key: notice.text.clone(),
                         class: if notice.trouble { "notice trouble" } else { "notice" },

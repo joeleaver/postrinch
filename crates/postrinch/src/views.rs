@@ -57,10 +57,9 @@ impl State {
             return;
         }
         view.order = order;
-        if let Err(e) = self.store_view(view) {
-            self.error
-                .set(Some(format!("The order was not saved: {e}")));
-        }
+        let attempt = self.error.start("order a view", view.key.as_str());
+        let stored = self.store_view(view);
+        attempt.ended(stored.map_err(|e| format!("The order was not saved: {e}")));
     }
 
     /// ✎ on a view's row in the sidebar: open the panel on that view, or
@@ -248,9 +247,9 @@ impl State {
             self.open_view(FIRST);
         }
         if let Some(commands) = crate::actions::commands() {
-            match commands.remove_view(&key) {
-                Ok(()) => self.revision.update(|n| *n += 1),
-                Err(e) => self.error.set(Some(e.to_string())),
+            let attempt = self.error.start("remove a view", key.as_str());
+            if attempt.ended(commands.remove_view(&key)).is_some() {
+                self.revision.update(|n| *n += 1);
             }
         }
     }

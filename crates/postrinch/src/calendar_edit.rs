@@ -222,16 +222,16 @@ impl State {
     /// calendar, on the day in view.
     pub fn new_event(self) {
         let calendars = self.calendar.calendars.get();
+        let attempt = self.error.start("write a new event", "");
         let Some((account, info)) = calendars
             .iter()
             .find(|(_, c)| c.primary)
             .or_else(|| calendars.iter().find(|(_, c)| c.writable))
         else {
-            self.error.set(Some(
-                "There is no calendar to put it in yet: sync hasn\u{2019}t brought any.".into(),
-            ));
-            return;
+            return attempt
+                .failed("There is no calendar to put it in yet: sync hasn\u{2019}t brought any.");
         };
+        attempt.done();
         let form = Form::new(account.clone(), info.id.clone(), self.calendar.day.get());
         self.calendar.open.set(None);
         self.calendar.editing.set(Some(form));
@@ -310,11 +310,13 @@ impl State {
         let Some(open) = self.calendar.open.get() else {
             return;
         };
+        let attempt = self
+            .error
+            .start("delete an event", crate::calendar_ui::event_object(&open));
         let Some(handle) = sync() else {
-            self.error.set(Some(crate::invitations::OFF.into()));
-            return;
+            return attempt.failed(crate::invitations::OFF);
         };
-        let (error, revision, opened) = (self.error, self.revision, self.calendar.open);
+        let (revision, opened) = (self.revision, self.calendar.open);
         let here = crate::actions::commands().map(|c| (*c).clone());
         // A guest taking it off its own calendar tells nobody.
         let organizes = open.event.organizer.as_ref().is_none_or(|o| {
@@ -328,13 +330,14 @@ impl State {
             });
             match done {
                 Ok(()) => {
+                    attempt.done();
                     if let Some(here) = &here {
                         crate::calendar_proposals::settle_for(here, &open.account, &open.event.id);
                     }
                     opened.send(None);
                     revision.update_send(|n| *n += 1);
                 }
-                Err(e) => error.send(Some(crate::invitations::say(&e))),
+                Err(e) => attempt.failed(crate::invitations::say(&e)),
             }
         });
     }

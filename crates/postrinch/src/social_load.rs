@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use postrinch_commands::{CommandError, Commands};
+use postrinch_commands::Commands;
 
 use crate::social_shown::marking_groups;
 use crate::social_ui::Choices;
@@ -22,36 +22,24 @@ pub struct Ask {
 
 /// Load what `ask` wants into the window's signals. What loads is shown
 /// even where some of it fails: a view whose places or count cannot be
-/// read shows without them, and the first failure is said.
+/// read shows without them, and each failure is said until that loads.
 pub fn answer(commands: &Commands, state: State, ask: Ask) {
-    let mut trouble: Option<String> = None;
-    let mut note = |e: CommandError| {
-        trouble.get_or_insert_with(|| e.to_string());
-    };
-    let views = match commands.social_views() {
-        Ok(views) => views,
-        Err(e) => {
-            state.error.send(Some(e.to_string()));
-            return;
-        }
+    let load = |what: &'static str, of: &str| state.error.start_unasked(what, of);
+    let Some(views) = load("load Social's views", "").ended(commands.social_views()) else {
+        return;
     };
     let mut tallies = HashMap::new();
     let mut groups = HashMap::new();
     let mut open_places = Vec::new();
     for entry in &views {
         let id = entry.view.id.clone();
-        match commands.social_view_tally(&id) {
-            Ok(tally) => {
-                tallies.insert(id.clone(), tally);
-            }
-            Err(e) => note(e),
+        let tally = commands.social_view_tally(&id);
+        if let Some(tally) = load("count a Social view", &id).ended(tally) {
+            tallies.insert(id.clone(), tally);
         }
-        let places = match commands.social_view_places(&id) {
-            Ok(places) => places,
-            Err(e) => {
-                note(e);
-                continue;
-            }
+        let places = commands.social_view_places(&id);
+        let Some(places) = load("load a Social view's places", &id).ended(places) else {
+            continue;
         };
         groups.insert(id.clone(), marking_groups(entry, &places));
         if id == ask.open {
@@ -64,17 +52,14 @@ pub fn answer(commands: &Commands, state: State, ask: Ask) {
     state.social.tallies.send(tallies);
     state.social.groups.send(groups);
     if ask.panel {
-        match commands.social_groups().and_then(|groups| {
+        let choices = commands.social_groups().and_then(|groups| {
             Ok(Choices {
                 groups,
                 places: commands.social_places()?,
             })
-        }) {
-            Ok(choices) => state.social.choices.send(choices),
-            Err(e) => note(e),
+        });
+        if let Some(choices) = load("load Social's groups and places", "").ended(choices) {
+            state.social.choices.send(choices);
         }
-    }
-    if let Some(trouble) = trouble {
-        state.error.send(Some(trouble));
     }
 }

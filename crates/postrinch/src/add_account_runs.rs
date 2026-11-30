@@ -11,10 +11,10 @@ use postrinch_discover::Progress;
 use postrinch_model::EmailAddress;
 use postrinch_sync::imap::SignInCanceller;
 
-use crate::actions::Notice;
 use crate::add_account::Step;
 use crate::add_account_flow::Outcome;
 use crate::add_account_run::{AddUi, note_progress};
+use crate::notice_board::Notice;
 
 thread_local! {
     /// Stops the browser sign-in an add waits on, with the dialog
@@ -33,6 +33,17 @@ pub struct Run {
     pub from: Step,
     /// It changes an account's servers rather than adding one.
     pub changing: bool,
+}
+
+impl Run {
+    /// What its notices are about, with its address.
+    pub fn action(&self) -> &'static str {
+        if self.changing {
+            "change an account's servers"
+        } else {
+            "add an account"
+        }
+    }
 }
 
 /// Where an add's answer goes.

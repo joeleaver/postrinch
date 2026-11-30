@@ -173,17 +173,17 @@ impl State {
             self.shown.set(PAGE);
             self.show_mail.set(choice);
         });
-        self.save_settings(|s| s.show_mail = choice);
+        self.save_settings("show_mail", |s| s.show_mail = choice);
     }
 
     pub fn set_order(self, choice: Order) {
         self.order.set(choice);
-        self.save_settings(|s| s.order = choice);
+        self.save_settings("order", |s| s.order = choice);
     }
 
     pub fn set_open_in_full(self, choice: OpenInFull) {
         self.open_in_full.set(choice);
-        self.save_settings(|s| s.open_in_full = choice);
+        self.save_settings("open_in_full", |s| s.open_in_full = choice);
     }
 }
 

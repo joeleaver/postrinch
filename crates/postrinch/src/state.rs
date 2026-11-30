@@ -12,11 +12,11 @@ use postrinch_model::EmailAddress;
 use rinch::prelude::*;
 use rinch::{Effect, batch};
 
-use crate::actions::Notice;
 use crate::appearance::{Appearance, Settings, is_dark, system_prefers_dark};
 use crate::changes::Change;
 use crate::conversations::{OpenInFull, Opened, Order, ShowMail};
 use crate::loader::{self, Request};
+use crate::notice_board::NoticeBoard;
 use crate::reading::{AfterMove, MarkRead};
 use crate::recent;
 use crate::sync::AccountSync;
@@ -156,7 +156,7 @@ pub struct State {
     /// The account the person asked to remove, until they confirm.
     pub removing: Signal<Option<EmailAddress>>,
     /// What an account action wants the person to know.
-    pub notice: Signal<Option<Notice>>,
+    pub notice: NoticeBoard,
     /// Why agents cannot connect, when they cannot.
     pub agents_off: Signal<Option<String>>,
     /// The agents, read while Settings › Agents is open.
@@ -183,7 +183,7 @@ pub struct State {
     /// Why sync is not running, when it is not.
     pub sync_off: Signal<Option<String>>,
     /// The last thing that went wrong loading, for the window to say.
-    pub error: Signal<Option<String>>,
+    pub error: NoticeBoard,
     /// Where keeping the installed app current stands.
     pub update: Signal<crate::update::UpdateStatus>,
     /// A newer version downloaded and verified, waiting for a restart.
@@ -261,7 +261,7 @@ impl State {
             accounts: Signal::new(Vec::new()),
             account_shown: Signal::new(None),
             removing: Signal::new(None),
-            notice: Signal::new(None),
+            notice: NoticeBoard::new(),
             agents_off: Signal::new(None),
             agent_list: Signal::new(Vec::new()),
             agent_dialog: Signal::new(None),
@@ -274,7 +274,7 @@ impl State {
             compose_error: Signal::new(None),
             outgoing: Signal::new(Vec::new()),
             sync_off: Signal::new(None),
-            error: Signal::new(None),
+            error: NoticeBoard::new(),
             update: Signal::new(crate::update::UpdateStatus::NotInstalled),
             update_ready: Signal::new(None),
             rules: crate::rules_ui::RulesUi::new(),
@@ -299,7 +299,7 @@ impl State {
         let loader = match loader::start(commands.clone(), self) {
             Ok(loader) => loader,
             Err(e) => {
-                self.error.set(Some(e));
+                self.error.start_unasked("start loading", "").failed(e);
                 return;
             }
         };
@@ -309,9 +309,9 @@ impl State {
             }
         };
         // The views at once, so the first list can load.
-        match commands.views() {
-            Ok(views) => self.views.set(views),
-            Err(e) => self.error.set(Some(e.to_string())),
+        let loading = self.error.start_unasked(loader::LOAD_VIEWS, "");
+        if let Some(views) = loading.ended(commands.views()) {
+            self.views.set(views);
         }
         // Only when what it shows changes, not whenever the views reload.
         let shown_view = Memo::new(move || self.shown_view());
@@ -476,10 +476,9 @@ impl State {
         self.appearance.set(appearance);
         let mut settings = Settings::load();
         settings.appearance = appearance;
-        if let Err(e) = settings.save() {
-            self.error
-                .set(Some(format!("The appearance was not saved: {e}")));
-        }
+        let attempt = self.error.start("choose the appearance", "");
+        let saved = settings.save();
+        attempt.ended(saved.map_err(|e| format!("The appearance was not saved: {e}")));
     }
 
     /// Keep the panes' widths for next time.
