@@ -166,6 +166,9 @@ pub enum LiveEvent {
     /// percent of it goes ([`crate::Social::uploads`] says the same of
     /// every upload running now).
     Uploading(crate::UploadProgress),
+    /// A draft's file finished going up, or failed
+    /// ([`crate::Social::upload_draft_media`]).
+    DraftUpload(crate::DraftFileUpload),
     /// A queued change was not sent: it is tried again later, or, when
     /// `refused`, its provider refused it for good and it waits for the
     /// person to give it up.

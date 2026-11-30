@@ -5,6 +5,7 @@
 
 mod account_facts;
 mod directory;
+mod draft_uploads;
 mod notices;
 mod pages;
 mod places;

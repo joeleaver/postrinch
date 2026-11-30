@@ -9,7 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{ContentKind, DraftMedia, Notices, SocialOutboxEntry, UploadedFile};
+use super::{ContentKind, DraftMedia, Notices, SocialDraft, SocialOutboxEntry, UploadedFile};
 
 /// A change on its way to a provider.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -102,10 +102,10 @@ pub enum AvatarChange {
 }
 
 impl SocialChange {
-    /// The blob store's blobs it uploads first (a pasted picture): kept
-    /// while it is queued.
-    pub fn blobs(&self) -> Vec<String> {
-        let media: Vec<&DraftMedia> = match self {
+    /// The files it carries: a post's or an edit's cover and attachments,
+    /// a profile's new avatar.
+    pub fn media(&self) -> Vec<&DraftMedia> {
+        match self {
             Self::Post(post) => post.content.media().collect(),
             Self::Edit { content, .. } => content.media().collect(),
             Self::Profile(ProfileChange {
@@ -113,8 +113,13 @@ impl SocialChange {
                 ..
             }) => vec![media],
             _ => Vec::new(),
-        };
-        media
+        }
+    }
+
+    /// The blob store's blobs it uploads first (a pasted picture): kept
+    /// while it is queued.
+    pub fn blobs(&self) -> Vec<String> {
+        self.media()
             .into_iter()
             .filter_map(|m| match m {
                 DraftMedia::Kept { blob, .. } => Some(blob.clone()),
@@ -168,6 +173,13 @@ impl SocialOutboxEntry {
             change.replace_media(&upload.media, &uploaded);
         }
         change
+    }
+}
+
+impl SocialDraft {
+    /// Its cover, then its attachments.
+    pub fn media(&self) -> impl Iterator<Item = &DraftMedia> {
+        self.cover.iter().chain(&self.attachments)
     }
 }
 
