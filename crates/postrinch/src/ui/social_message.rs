@@ -4,6 +4,9 @@
 //! hover (☺ react, ↩ reply in a thread, ✎ edit, ⋯ more). The person's own
 //! message shows faded until its provider has it.
 
+use std::cell::OnceCell;
+use std::rc::Rc;
+
 use rinch::prelude::*;
 
 use crate::social_compose::Composer;
@@ -163,7 +166,14 @@ fn tools(
                 .map(|(_, react)| react)
         })
     };
+    // The list cuts off what passes its edge, so a menu opens on the side
+    // of the toolbar with room for it.
+    let bar: Rc<OnceCell<NodeHandle>> = Rc::default();
+    let above = Signal::new(false);
+    let toggle_bar = bar.clone();
     let toggle = move |key: String, react: bool| {
+        let room = toggle_bar.get().and_then(room_around);
+        above.set(room.is_some_and(|(over, under)| opens_above(over, under)));
         state.social.stream.menu.update(|open| {
             *open = match open {
                 Some((k, r)) if *k == key && *r == react => None,
@@ -172,7 +182,7 @@ fn tools(
         });
     };
     let react_button = (posted && context.may_react).then(|| {
-        let key = key.clone();
+        let (key, toggle) = (key.clone(), toggle.clone());
         rsx! { button { class: "smsg-tool", title: "React", onclick: move || toggle(key.clone(), true), "\u{263a}" } }
     });
     let reply_button = (posted && !context.in_thread).then(|| {
@@ -190,9 +200,13 @@ fn tools(
     let give_up_item = item.clone();
     let mine = is_mine(m);
     let deletable = may_delete(&item);
-    rsx! {
+    let tools = rsx! {
         div {
-            class: {move || if open_menu.get().is_some() { "smsg-tools open" } else { "smsg-tools" }},
+            class: {move || match (open_menu.get().is_some(), above.get()) {
+                (false, _) => "smsg-tools",
+                (true, false) => "smsg-tools open",
+                (true, true) => "smsg-tools open above",
+            }},
             {react_button}
             {reply_button}
             {edit_button}
@@ -237,7 +251,36 @@ fn tools(
                 }
             }
         }
+    };
+    // Set once: a toolbar is built once.
+    let _ = bar.set(tools.clone());
+    tools
+}
+
+/// The lists messages scroll in.
+const LISTS: [&str; 2] = ["sstream-scroll", "sthread-scroll"];
+
+/// The height a menu may come to, in pixels: "Mark unread", "Give up" and
+/// "Delete…", its padding and the gap to its toolbar.
+const MENU_HEIGHT: f32 = 120.0;
+
+/// Whether a menu opens above its toolbar, for the room `over` and `under`
+/// it: below, unless it would be cut off there and above has more.
+fn opens_above(over: f32, under: f32) -> bool {
+    under < MENU_HEIGHT && over > under
+}
+
+/// The room over and under a toolbar in the list it is in.
+fn room_around(bar: &NodeHandle) -> Option<(f32, f32)> {
+    let mut list = bar.parent_node()?;
+    while !list
+        .get_attribute("class")
+        .is_some_and(|c| c.split(' ').any(|c| LISTS.contains(&c)))
+    {
+        list = list.parent_node()?;
     }
+    let (bar, list) = (bar.bounding_rect()?, list.bounding_rect()?);
+    Some((bar.y - list.y, list.y + list.height - (bar.y + bar.height)))
 }
 
 pub const CSS: &str = r#"
@@ -279,6 +322,7 @@ pub const CSS: &str = r#"
 .smsg-tools.open { z-index: 4; }
 .smsg-away { position: fixed; left: 0; top: 0; right: 0; bottom: 0; }
 .smsg-menu { position: absolute; right: 0; top: 28px; display: flex; flex-direction: column; min-width: 150px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 6px 18px rgba(0,0,0,.12); z-index: 3; }
+.smsg-tools.above .smsg-menu { top: auto; bottom: 28px; }
 .smsg-menu.picks { flex-direction: row; min-width: 0; }
 .smsg-pick { width: 30px; height: 30px; border: none; border-radius: 6px; background: none; font-size: 16px; cursor: pointer; }
 .smsg-pick:hover { background: var(--hover); }
@@ -286,3 +330,16 @@ pub const CSS: &str = r#"
 .smsg-menu-item:hover { background: var(--hover); }
 .smsg-menu-item.red { color: var(--trouble); }
 "#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_menu_opens_above_only_where_it_would_be_cut_off_below() {
+        assert!(!opens_above(500.0, 300.0));
+        assert!(opens_above(500.0, 20.0));
+        // A short list: the side with more room.
+        assert!(!opens_above(10.0, 60.0));
+    }
+}
