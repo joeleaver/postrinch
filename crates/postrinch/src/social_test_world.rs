@@ -49,6 +49,7 @@ pub fn world() -> World {
             role: Some("member".into()),
             found: GroupFound::Member,
             notices: None,
+            asked_page: None,
         })
         .unwrap();
     for (id, name) in [(GENERAL, "general"), (HELP, "help")] {
