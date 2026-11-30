@@ -51,5 +51,7 @@ debug = ["rinch/debug"]
 [dev-dependencies]
 # Paused time, for the engine events' coalescing (social_engine).
 tokio = { version = "1", features = ["rt-multi-thread", "time", "test-util"] }
+# The harness that drives the window's own fields, without a window.
+rinch = { workspace = true, features = ["testing"] }
 postrinch-mailtest = { path = "../postrinch-mailtest" }
 tempfile = { workspace = true }

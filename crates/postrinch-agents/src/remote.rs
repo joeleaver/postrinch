@@ -89,6 +89,7 @@ pub(crate) fn run(
         }
         Call::DeleteLabel { account, label } => {
             let (id, name) = user_label(commands, &account, &label)?;
+            not_guarded(commands, &account, &id)?;
             let page = commands.rules_page(&account).map_err(say)?;
             if let Some(rule) = page.rules.iter().find(|r| r.uses_label(&id)) {
                 return Err(format!(
@@ -96,7 +97,6 @@ pub(crate) fn run(
                     rule.id, rule.name
                 ));
             }
-            not_guarded(commands, &account, &id)?;
             remote.ok_or(NO_REMOTE)?.delete_label(&account, &id)?;
             Ok(json!({ "deleted": id, "name": name }))
         }
@@ -125,7 +125,7 @@ fn label_name(name: &str) -> Result<String, String> {
 /// changes rules.
 fn not_guarded(commands: &Commands, account: &EmailAddress, label: &str) -> Result<(), String> {
     if commands.rules_guard_label(account, label).map_err(say)? {
-        return Err("Nothing was changed: this account has a rule or Gmail filter that forwards mail, asks an agent or keeps mail from spam, and its rules use this label, or may (a gmail_search can name any). Only the person renames or deletes it, in Postrinch or Gmail.".into());
+        return Err("Nothing was changed: this account has a rule that forwards mail, asks an agent or keeps mail from spam, or a Gmail filter that forwards or that Postrinch can't read, and its rules use this label, or may (a gmail_search can name any). Only the person renames or deletes it, in Postrinch or Gmail.".into());
     }
     Ok(())
 }

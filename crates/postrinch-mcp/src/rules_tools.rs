@@ -110,8 +110,9 @@ impl Postrinch {
     /// that forwards: it waits for them in Postrinch with your reason, and
     /// nothing happens until they save it. Refused there, as the person
     /// could not be shown it: `not` with a condition other than from,
-    /// subject_words, words, has_attachment, unread, label or category, or
-    /// a size finer than 0.01 MB.
+    /// subject_words, words, has_attachment, unread, label or category, a
+    /// size finer than 0.01 MB, or a line break or invisible character in
+    /// any name, value or prompt.
     #[tool(name = "save_rule")]
     async fn save_rule(
         &self,

@@ -53,3 +53,24 @@ impl RuleEdit {
         changed
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rule_changed_or_gone_is_no_longer_refused() {
+        let mut settings = Settings::default();
+        for id in [1, 2, 3] {
+            settings.rules.put(Rule::new(id, "R"));
+            settings.refused.insert(id, "why".into());
+        }
+        RuleEdit::Save(Rule::new(1, "Other")).apply(&mut settings);
+        RuleEdit::Delete(2).apply(&mut settings);
+        assert!(settings.refused.keys().eq([&3]));
+        // Switched or moved, it says what it said.
+        RuleEdit::SetOn(3, false).apply(&mut settings);
+        RuleEdit::Move(3, 0).apply(&mut settings);
+        assert!(settings.refused.keys().eq([&3]));
+    }
+}

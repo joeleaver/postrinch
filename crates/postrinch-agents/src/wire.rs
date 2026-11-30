@@ -139,7 +139,9 @@ pub enum Call {
     /// Make a rule, or change the one with `rule_id`. One that forwards mail or
     /// asks an agent is proposed to the person instead. In an account
     /// with such a rule, or one that keeps mail from spam, every saved rule
-    /// is, and the calls below that change rules are refused.
+    /// is, or is refused if the rule editor can't show it; the calls below
+    /// that change rules are refused, except to switch off or delete the
+    /// only such rule.
     SaveRule {
         account: EmailAddress,
         /// The rule's id (`id` names the request).

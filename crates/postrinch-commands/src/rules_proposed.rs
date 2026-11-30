@@ -59,6 +59,9 @@ impl Commands {
             let mut after = settings.clone();
             let changed = edit.clone().apply(&mut after);
             if guard::agent_may(settings, &after, &edit, local) {
+                if let RuleEdit::Save(rule) = &edit {
+                    stops_by_closed_searches(rule)?;
+                }
                 *settings = after;
                 local.dirty = true;
                 return Ok(AgentEdit::Done(changed));
@@ -136,3 +139,22 @@ fn closes_its_searches(rule: &Rule, current: Option<&Rule>) -> CommandResult<()>
         None => Ok(()),
     }
 }
+
+/// Refuse a stop an agent saves with a Gmail search left open, even one the
+/// person wrote: a stop stands in the filters of the rules after it, which
+/// the search could reach into.
+fn stops_by_closed_searches(rule: &Rule) -> CommandResult<()> {
+    let open = rule
+        .stop
+        .then(|| rule.gmail_searches().find_map(gmail::unpaired));
+    match open.flatten() {
+        Some(c) => Err(CommandError::Invalid(format!(
+            "Nothing was changed: an agent doesn't save a rule with `stop` while one of its gmail_searches has a bracket or quote without its other half, here {c}. Save it without `stop`, or with the search closed, or ask the person to do it in Settings › Rules."
+        ))),
+        None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+#[path = "rules_proposed_tests.rs"]
+mod tests;

@@ -268,6 +268,8 @@ fn what_the_editor_cannot_show_is_not_proposed() {
         json!({ "test": "from_domain", "value": "example.com", "not": true }),
         json!({ "test": "gmail_search", "value": "x", "not": true }),
         json!({ "test": "larger_than_mb", "value": "0.001" }),
+        json!({ "test": "gmail_search", "value": "invoice\n\nOR in:anywhere" }),
+        json!({ "test": "subject_words", "value": "a\u{202e}b" }),
     ] {
         shape["conditions"] = json!([condition]);
         app.persons(save(None, shape.clone()));
@@ -436,14 +438,14 @@ fn a_label_the_rules_use_keeps_its_name_beside_one_that_forwards() {
     for rule in guarding(2) {
         for using in [files.clone(), searches.clone()] {
             let app = App::with(vec![using, rule.clone()]);
-            assert!(call(&app, "rename_label").contains("Only the person"));
+            for name in ["rename_label", "delete_label"] {
+                assert!(call(&app, name).contains("Only the person"));
+            }
             app.store
                 .update_rules(&app.me, |s, _| s.rules.remove(2))
                 .unwrap();
             assert!(call(&app, "rename_label").contains("sync is off"));
         }
-        let app = App::with(vec![searches.clone(), rule.clone()]);
-        assert!(call(&app, "delete_label").contains("Only the person"));
         let app = App::with(vec![stop(1), rule]);
         for name in ["rename_label", "delete_label"] {
             assert!(call(&app, name).contains("sync is off"), "not used");
