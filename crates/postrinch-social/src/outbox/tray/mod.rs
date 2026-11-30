@@ -88,7 +88,7 @@ impl Social {
         let actor = parse_actor(actor)?;
         let account = social_account_key(&actor.to_string());
         let tray = &self.media.tray;
-        let _changing = tray.change().await;
+        let changing = tray.change().await;
         let (key, id) = (account.clone(), draft.to_owned());
         let (kept, queued) = self
             .blocking(move |store| Ok((store.social_draft(&id)?, store.social_change(&key, &id)?)))
@@ -118,19 +118,21 @@ impl Social {
             place: queued.map_or(kept.place, |entry| entry.place),
         };
         let (running, ours) = (Arc::clone(tray), file.clone());
-        self.blocking(move |store| {
-            running.stop_unsent_where(store, |f| {
-                f.draft == ours.draft && f.media == ours.media && f.account != ours.account
+        let stopped = self
+            .blocking(move |store| {
+                running.stop_unsent_where(store, |f| {
+                    f.draft == ours.draft && f.media == ours.media && f.account != ours.account
+                })
             })
-        })
-        .await?;
-        if tray.place_of(&file.key()).as_ref() == Some(&file.place) {
-            return Ok(());
+            .await?;
+        if tray.place_of(&file.key()).as_ref() != Some(&file.place) {
+            let social = self.clone();
+            tray.start(&Handle::current(), file.clone(), move |id| async move {
+                social.run_tray_upload(&actor, file, id).await;
+            });
         }
-        let social = self.clone();
-        tray.start(&Handle::current(), file.clone(), move |id| async move {
-            social.run_tray_upload(&actor, file, id).await;
-        });
+        drop(changing);
+        all_ended(stopped).await;
         Ok(())
     }
 
