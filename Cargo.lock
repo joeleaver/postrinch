@@ -4707,6 +4707,7 @@ dependencies = [
  "dirs",
  "jiff",
  "open",
+ "png 0.18.1",
  "postrinch-agents",
  "postrinch-commands",
  "postrinch-discover",

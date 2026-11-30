@@ -30,11 +30,13 @@ fn tile(composer: Composer, item: TrayItem) -> NodeHandle {
         .clone()
         .map(|src| rsx! { img { class: "satt-img", src: src, alt: "" } });
     let n = item.n;
+    let label = item.label();
+    let title = label.clone();
     rsx! {
-        div { class: class, title: item.label(),
+        div { class: class, title: title,
             {picture}
             button { class: "satt-rm", title: "Take it out", onclick: move || composer.remove(n), "\u{2715}" }
-            span { class: "satt-lbl", {item.label()} }
+            span { class: "satt-lbl", {label} }
         }
     }
 }

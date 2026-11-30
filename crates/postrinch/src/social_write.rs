@@ -112,7 +112,7 @@ impl State {
     /// composer empties for the next. Its files upload first (Engine IV).
     pub fn send_social(self, composer: Composer, place: &PlaceRef, reply_to: Option<&str>) {
         if let Some(editing) = composer.editing.get() {
-            self.save_social_edit(composer, &editing);
+            self.save_social_message_edit(composer, &editing);
             return;
         }
         if !composer.ready() {
@@ -163,7 +163,7 @@ impl State {
 
     /// Save, editing: the message's new text, its files kept, any added
     /// uploaded first.
-    fn save_social_edit(self, composer: Composer, editing: &Editing) {
+    fn save_social_message_edit(self, composer: Composer, editing: &Editing) {
         let Some(commands) = crate::actions::commands() else {
             return;
         };
@@ -175,9 +175,9 @@ impl State {
             attachments: composer.attachments(),
         };
         if content.body.is_empty() && content.attachments.is_empty() {
-            composer
-                .error
-                .set(Some("Write something, or delete the message instead.".into()));
+            composer.error.set(Some(
+                "Write something, or delete the message instead.".into(),
+            ));
             return;
         }
         let at = &editing.at;

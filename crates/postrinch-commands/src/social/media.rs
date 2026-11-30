@@ -9,6 +9,34 @@ use super::{actor_domain, str_at};
 use crate::{CommandError, CommandResult, Commands, mime_for};
 
 impl Commands {
+    /// Keep bytes that have no file behind them (a pasted picture, a file
+    /// dropped from somewhere with no path) until the post that carries
+    /// them is sent: the draft media that names them.
+    pub fn keep_social_bytes(
+        &self,
+        name: &str,
+        mime: Option<&str>,
+        bytes: &[u8],
+    ) -> CommandResult<DraftMedia> {
+        if bytes.is_empty() {
+            return Err(CommandError::Invalid(format!("{name} is empty.")));
+        }
+        let blob = self.store.put_social_kept_bytes(bytes)?;
+        Ok(DraftMedia::Kept {
+            blob,
+            name: name.to_owned(),
+            mime: mime.map(str::to_owned),
+        })
+    }
+
+    /// An error, to say as the file joins a composer, unless `actor`'s
+    /// account can send `media`: it is there, and no larger than the home
+    /// provider takes.
+    pub fn check_social_upload(&self, actor: &str, media: &DraftMedia) -> CommandResult<()> {
+        self.check_social(actor)?;
+        self.check_upload(actor, media)
+    }
+
     /// An error unless `media` can be uploaded from `actor`'s account: a
     /// file still on this computer, a kept blob still kept, or an
     /// attachment already uploaded; no larger than the home provider takes.

@@ -26,7 +26,8 @@ pub fn posts_to<'a>(
     match tab {
         Some(tab) => open.find(|p| is_place(p, tab)),
         None => {
-            let chosen = chosen.and_then(|c| places.iter().find(|p| takes_chat(p) && is_place(p, c)));
+            let chosen =
+                chosen.and_then(|c| places.iter().find(|p| takes_chat(p) && is_place(p, c)));
             chosen.or_else(|| open.next())
         }
     }
@@ -66,7 +67,11 @@ mod tests {
             group_name: None,
             unread: 0,
             mentions: 0,
-            may_post: if chat { vec![ContentKind::Chat] } else { vec![ContentKind::Article] },
+            may_post: if chat {
+                vec![ContentKind::Chat]
+            } else {
+                vec![ContentKind::Article]
+            },
             may_react: true,
             pending: None,
         }
@@ -82,24 +87,47 @@ mod tests {
     #[test]
     fn a_tab_posts_to_its_own_place_only_when_it_takes_chat() {
         let places = [place("general", true), place("news", false)];
-        assert_eq!(posts_to(&places, Some(&r("general")), None).map(|p| p.name.as_str()), Some("general"));
+        assert_eq!(
+            posts_to(&places, Some(&r("general")), None).map(|p| p.name.as_str()),
+            Some("general")
+        );
         assert!(posts_to(&places, Some(&r("news")), Some(&r("general"))).is_none());
     }
 
     #[test]
     fn all_posts_where_the_person_chose_else_the_first_that_takes_chat() {
-        let places = [place("news", false), place("general", true), place("help", true)];
-        assert_eq!(posts_to(&places, None, None).map(|p| p.name.as_str()), Some("general"));
-        assert_eq!(posts_to(&places, None, Some(&r("help"))).map(|p| p.name.as_str()), Some("help"));
+        let places = [
+            place("news", false),
+            place("general", true),
+            place("help", true),
+        ];
+        assert_eq!(
+            posts_to(&places, None, None).map(|p| p.name.as_str()),
+            Some("general")
+        );
+        assert_eq!(
+            posts_to(&places, None, Some(&r("help"))).map(|p| p.name.as_str()),
+            Some("help")
+        );
         // A choice that no longer takes chat falls back.
-        assert_eq!(posts_to(&places, None, Some(&r("news"))).map(|p| p.name.as_str()), Some("general"));
+        assert_eq!(
+            posts_to(&places, None, Some(&r("news"))).map(|p| p.name.as_str()),
+            Some("general")
+        );
         assert!(posts_to(&[place("news", false)], None, None).is_none());
     }
 
     #[test]
     fn the_chooser_offers_the_places_that_take_chat_in_all_when_there_is_a_choice() {
-        let places = [place("news", false), place("general", true), place("help", true)];
-        let names: Vec<String> = post_choices(&places, None).into_iter().map(|p| p.name).collect();
+        let places = [
+            place("news", false),
+            place("general", true),
+            place("help", true),
+        ];
+        let names: Vec<String> = post_choices(&places, None)
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
         assert_eq!(names, ["general", "help"]);
         assert!(post_choices(&places, Some(&r("general"))).is_empty());
         assert!(post_choices(&places[..2], None).is_empty());

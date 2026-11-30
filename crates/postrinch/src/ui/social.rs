@@ -17,8 +17,8 @@ use crate::ui::{
 #[component]
 pub fn social(state: State) -> NodeHandle {
     let editing = Memo::new(move || state.social.edit.with(Option::is_some));
-    let streams = Memo::new(move || social_stream::shown_stream(state).with(Option::is_some));
-    let threads = Memo::new(move || social_thread::shown_thread(state).with(Option::is_some));
+    let streams = Memo::new(move || social_stream::shown_stream(state).get().is_some());
+    let threads = Memo::new(move || social_thread::shown_thread(state).get().is_some());
     // The stream's composer and the thread's, each kept while Social is
     // shown so a message half written survives a look elsewhere.
     let (stream_composer, thread_composer) = (Composer::new(), Composer::new());

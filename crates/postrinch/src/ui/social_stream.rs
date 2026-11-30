@@ -8,7 +8,7 @@ use std::hash::{Hash, Hasher};
 
 use postrinch_commands::SocialPlaceInfo;
 use rinch::prelude::*;
-use rinch::{Effect, ScrollEvent, untracked};
+use rinch::{Effect, untracked};
 
 use crate::social_compose::Composer;
 use crate::social_stream::Loaded;
@@ -35,11 +35,11 @@ pub fn shown_stream(state: State) -> Memo<Option<Loaded>> {
 #[component]
 pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
     let loaded = shown_stream(state);
-    let places = Memo::new(move || loaded.with(|l| l.as_ref().map(|l| l.places.clone()).unwrap_or_default()));
-    let tab = Memo::new(move || loaded.with(|l| l.as_ref().and_then(|l| l.tab.clone())));
+    let places = Memo::new(move || loaded.get().map(|l| l.places).unwrap_or_default());
+    let tab = Memo::new(move || loaded.get().and_then(|l| l.tab));
     let to = Memo::new(move || {
         let chosen = state.social.stream.posting_to.get();
-        places.with(|p| posts_to(p, tab.get().as_ref(), chosen.as_ref()).cloned())
+        posts_to(&places.get(), tab.get().as_ref(), chosen.as_ref()).cloned()
     });
     let target = Memo::new(move || {
         to.get().map(|p| Target {
@@ -48,9 +48,12 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
             placeholder: format!("Message {}", place_label(&p)),
         })
     });
-    let choices = Memo::new(move || places.with(|p| post_choices(p, tab.get().as_ref())));
+    let choices = Memo::new(move || post_choices(&places.get(), tab.get().as_ref()));
     let rows = Memo::new(move || {
-        loaded.with(|l| l.as_ref().map(|l| rows(&l.messages, &crate::dates::now())).unwrap_or_default())
+        loaded
+            .get()
+            .map(|l| rows(&l.messages, &crate::dates::now()))
+            .unwrap_or_default()
     });
     let end = rsx! { div { class: "sstream-end" } };
     let scroller = rsx! {
@@ -69,11 +72,11 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
     keep_place(loaded, scroller.clone(), end);
     rsx! {
         div { class: "sstream",
-            onfiledragenter: move || composer.dragging.set(to.with(Option::is_some)),
+            onfiledragenter: move || composer.dragging.set(to.get().is_some()),
             onfiledragleave: move || composer.dragging.set(false),
             ondropfiles: move |dropped: Vec<rinch::file::LocalFile>| {
                 composer.dragging.set(false);
-                if to.with(Option::is_some) {
+                if to.get().is_some() {
                     composer.attach(dropped);
                 }
             },
@@ -88,7 +91,7 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
                     }
                 }
             }
-            if to.with(Option::is_some) {
+            if to.get().is_some() {
                 {social_composer(__scope, state, composer, target, choices)}
             }
         }
@@ -97,18 +100,23 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
 
 /// One row: a day's heading, or a message.
 #[component]
-fn row_node(state: State, row: Row, composer: Composer, places: Memo<Vec<SocialPlaceInfo>>) -> NodeHandle {
+fn row_node(
+    state: State,
+    row: Row,
+    composer: Composer,
+    places: Memo<Vec<SocialPlaceInfo>>,
+) -> NodeHandle {
     match row {
         Row::Day(day) => rsx! { div { class: "sday", {day} } },
         Row::Message { shown, cont } => {
             let context = Context {
-                may_react: untracked(|| places.with(|p| may_react(p, &shown))),
+                may_react: untracked(|| may_react(&places.get(), &shown)),
                 in_thread: false,
             };
             let id = anchor(&shown);
             rsx! {
                 div { id: id,
-                    {social_message(__scope, state, shown.clone(), cont, None, composer, context)}
+                    {social_message(__scope, state, (*shown).clone(), cont, None, composer, context)}
                 }
             }
         }
@@ -121,10 +129,9 @@ fn row_node(state: State, row: Row, composer: Composer, places: Memo<Vec<SocialP
 fn keep_place(loaded: Memo<Option<Loaded>>, scroller: NodeHandle, end: NodeHandle) {
     let mut last: Option<(String, String)> = None;
     Effect::new(move || {
-        let ends = loaded.with(|l| {
-            let l = l.as_ref()?;
-            Some((anchor(l.messages.first()?), anchor(l.messages.last()?)))
-        });
+        let ends = loaded
+            .get()
+            .and_then(|l| Some((anchor(l.messages.first()?), anchor(l.messages.last()?))));
         match (&last, &ends) {
             // A page more above the same newest message: back to where the
             // oldest was.

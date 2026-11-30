@@ -138,7 +138,8 @@ impl Composer {
 
     /// The tray's media, in order.
     pub fn attachments(self) -> Vec<DraftMedia> {
-        self.tray.with(|t| t.iter().map(|i| i.media.clone()).collect())
+        self.tray
+            .with(|t| t.iter().map(|i| i.media.clone()).collect())
     }
 
     /// The draft Send queues, under the id `id`.
@@ -257,7 +258,9 @@ impl Composer {
                     thumb,
                 });
             }
-            Err(e) => self.error.set(Some(format!("{name} could not be kept: {e}"))),
+            Err(e) => self
+                .error
+                .set(Some(format!("{name} could not be kept: {e}"))),
         }
     }
 

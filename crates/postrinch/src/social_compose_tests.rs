@@ -47,6 +47,9 @@ fn a_file_already_sent_shows_in_the_tray_by_name_size_and_kind() {
     assert_eq!(item.label(), "rack-tour.mp4 · 48 MB");
     assert!(matches!(item.media, DraftMedia::Uploaded { .. }));
     let bare = uploaded_item(json!({ "id": "a2" }));
-    assert_eq!((bare.kind, bare.label()), (TrayKind::File, "Attachment".to_owned()));
+    assert_eq!(
+        (bare.kind, bare.label()),
+        (TrayKind::File, "Attachment".to_owned())
+    );
     assert_eq!(TrayKind::of_mime("image/png"), TrayKind::Picture);
 }

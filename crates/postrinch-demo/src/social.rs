@@ -107,9 +107,9 @@ struct MessageSpec {
     text: &'static str,
 }
 
-const MIRA: &str = "mira@forumall.example";
-const ADA: &str = "ada@ofscp.example";
-const TOMAS: &str = "tomas@sonic.example";
+pub(crate) const MIRA: &str = "mira@forumall.example";
+pub(crate) const ADA: &str = "ada@ofscp.example";
+pub(crate) const TOMAS: &str = "tomas@sonic.example";
 
 /// Places are named here by group and channel ("rust/general") or by
 /// conversation ("dm_mira"), and found by [`place_id`].
@@ -271,6 +271,7 @@ pub fn put(store: &Store, commands: &Commands, now: &Zoned) -> DemoResult<usize>
         let message = message(spec, n, now_ms);
         store.put_social_message(&message, spec.text)?;
     }
+    crate::social_general::put(store, now)?;
     let views = own_views();
     for view in &views {
         commands.save_social_view(view)?;
@@ -295,6 +296,11 @@ fn provider_of(uri: &str) -> &str {
         .split('/')
         .next()
         .unwrap_or_default()
+}
+
+/// Rust Audio's #general, whose stream social_general.rs fills.
+pub(crate) fn general_id() -> String {
+    channel_id(RUST, "general")
 }
 
 fn channel_id(group: &str, name: &str) -> String {

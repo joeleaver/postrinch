@@ -99,7 +99,10 @@ fn a_deleted_message_or_another_place_breaks_a_run() {
 fn days_and_times_read_as_the_mockup_has_them() {
     let now = now();
     assert_eq!(day_heading(now.date(), &now), "Today");
-    assert_eq!(day_heading(now.date().yesterday().unwrap(), &now), "Yesterday");
+    assert_eq!(
+        day_heading(now.date().yesterday().unwrap(), &now),
+        "Yesterday"
+    );
     assert_eq!(
         day_heading("2026-11-02".parse().unwrap(), &now),
         "Monday 2 November"
@@ -139,7 +142,10 @@ fn only_ones_own_sent_message_is_edited_and_only_until_edit_until() {
     let now_ms = at(&now(), 0);
     let mine = item(message("a", "Sam@forumall.example", now_ms));
     assert!(may_edit(&mine, now_ms));
-    assert!(!may_edit(&item(message("b", "mira@forumall.app", now_ms)), now_ms));
+    assert!(!may_edit(
+        &item(message("b", "mira@forumall.app", now_ms)),
+        now_ms
+    ));
     let mut sending = mine.clone();
     sending.posted = false;
     assert!(!may_edit(&sending, now_ms));
@@ -199,7 +205,10 @@ fn a_message_on_its_way_says_so_and_a_refused_one_says_why() {
     let pending = sending.pending.as_mut().unwrap();
     pending.refused = true;
     pending.error = Some("too long".into());
-    assert_eq!(pending_line(&sending).as_deref(), Some("Not sent: too long"));
+    assert_eq!(
+        pending_line(&sending).as_deref(),
+        Some("Not sent: too long")
+    );
     assert_eq!(pending_line(&item(message("a", "x@y.z", 0))), None);
 }
 

@@ -81,7 +81,7 @@ pub enum Request {
     /// panel offers.
     Social(crate::social_load::Ask),
     /// The open view's stream, and the thread open beside it.
-    SocialStream(crate::social_stream::StreamAsk),
+    SocialStream(Box<crate::social_stream::StreamAsk>),
 }
 
 /// How many kinds of request there are: [`Request::kind`] counts them.
@@ -122,7 +122,6 @@ impl Loader {
             | Request::Labels(_)
             | Request::People(_)
             | Request::SocialStream(_) => self.quick.send(request),
-            }
             _ => self.slow.send(request),
         }
     }
@@ -358,7 +357,7 @@ fn answer(commands: &Commands, state: State, request: Request) {
             }
         }
         Request::Social(ask) => crate::social_load::answer(commands, state, ask),
-        Request::SocialStream(ask) => crate::social_stream_load::answer(commands, state, ask),
+        Request::SocialStream(ask) => crate::social_stream_load::answer(commands, state, *ask),
         Request::Labels(account) => match commands.label_choices(&account) {
             Ok(choices) => state.label_choices.send(choices),
             Err(e) => failed(e.to_string()),

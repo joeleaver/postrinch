@@ -80,9 +80,18 @@ mod tests {
 
     #[test]
     fn inline_marks_wrap_the_selection_and_keep_it_selected() {
-        assert_eq!(apply("make it so", 5, 7, Mark::Bold), ("make **it** so".into(), 7, 9));
-        assert_eq!(apply("make it so", 5, 7, Mark::Italic), ("make _it_ so".into(), 6, 8));
-        assert_eq!(apply("run cpal", 4, 8, Mark::Code), ("run `cpal`".into(), 5, 9));
+        assert_eq!(
+            apply("make it so", 5, 7, Mark::Bold),
+            ("make **it** so".into(), 7, 9)
+        );
+        assert_eq!(
+            apply("make it so", 5, 7, Mark::Italic),
+            ("make _it_ so".into(), 6, 8)
+        );
+        assert_eq!(
+            apply("run cpal", 4, 8, Mark::Code),
+            ("run `cpal`".into(), 5, 9)
+        );
     }
 
     #[test]
@@ -92,7 +101,10 @@ mod tests {
 
     #[test]
     fn a_link_puts_the_caret_where_its_address_goes() {
-        assert_eq!(apply("see docs", 4, 8, Mark::Link), ("see [docs]()".into(), 11, 11));
+        assert_eq!(
+            apply("see docs", 4, 8, Mark::Link),
+            ("see [docs]()".into(), 11, 11)
+        );
     }
 
     #[test]
@@ -101,13 +113,19 @@ mod tests {
             apply("intro\none\ntwo", 7, 13, Mark::List),
             ("intro\n- one\n- two".into(), 9, 17)
         );
-        assert_eq!(apply("said so", 0, 0, Mark::Quote), ("> said so".into(), 2, 2));
+        assert_eq!(
+            apply("said so", 0, 0, Mark::Quote),
+            ("> said so".into(), 2, 2)
+        );
     }
 
     #[test]
     fn offsets_count_utf16_units_and_are_kept_in_range() {
         // "🔥" is two UTF-16 units.
-        assert_eq!(apply("🔥 hot", 3, 6, Mark::Bold), ("🔥 **hot**".into(), 5, 8));
+        assert_eq!(
+            apply("🔥 hot", 3, 6, Mark::Bold),
+            ("🔥 **hot**".into(), 5, 8)
+        );
         assert_eq!(apply("abc", 9, 2, Mark::Code).0, "ab``c");
     }
 }

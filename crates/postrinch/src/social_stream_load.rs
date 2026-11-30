@@ -27,9 +27,7 @@ fn load(commands: &Commands, ask: &StreamAsk) -> CommandResult<Loaded> {
         .items
         .into_iter()
         .map(|item| {
-            let place = named
-                .then(|| place_of(&places, &item))
-                .flatten();
+            let place = named.then(|| place_of(&places, &item)).flatten();
             shown(commands, item, place)
         })
         .collect::<CommandResult<Vec<_>>>()?;

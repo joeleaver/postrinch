@@ -19,24 +19,27 @@ use crate::ui::social_stream::shown_stream;
 /// The open thread, when the stream has loaded it.
 pub fn shown_thread(state: State) -> Memo<Option<LoadedThread>> {
     let loaded = shown_stream(state);
-    Memo::new(move || loaded.with(|l| l.as_ref().and_then(|l| l.thread.clone())))
+    Memo::new(move || loaded.get().and_then(|l| l.thread))
 }
 
 #[component]
 pub fn social_thread(state: State, composer: Composer) -> NodeHandle {
     let thread = shown_thread(state);
     let target = Memo::new(move || {
-        thread.get().filter(|t| takes_chat(&t.place)).map(|t| Target {
-            place: place_ref(&t.place),
-            reply_to: Some(t.at.id.clone()),
-            placeholder: "Message the thread".into(),
-        })
+        thread
+            .get()
+            .filter(|t| takes_chat(&t.place))
+            .map(|t| Target {
+                place: place_ref(&t.place),
+                reply_to: Some(t.at.id.clone()),
+                placeholder: "Message the thread".into(),
+            })
     });
-    let open = Memo::new(move || target.with(Option::is_some));
+    let open = Memo::new(move || target.get().is_some());
     // A thread's composer posts to the thread's place only.
     let choices = Memo::new(Vec::new);
     // Another thread opened: what was written for the last one goes.
-    let at = Memo::new(move || thread.with(|t| t.as_ref().map(|t| t.at.clone())));
+    let at = Memo::new(move || thread.get().map(|t| t.at));
     rinch::Effect::new(move || {
         at.get();
         rinch::untracked(|| {
@@ -63,7 +66,7 @@ pub fn social_thread(state: State, composer: Composer) -> NodeHandle {
             }
             div { class: "sthread-scroll",
                 for t in thread.get() {
-                    div { key: thread_key(&t), {messages(__scope, state, t.clone(), composer)} }
+                    div { key: thread_key(t), {messages(__scope, state, t.clone(), composer)} }
                 }
             }
             div { class: "sdrop",
@@ -89,7 +92,15 @@ fn messages(state: State, t: LoadedThread, composer: Composer) -> NodeHandle {
     };
     let now = crate::dates::now();
     let root_when = when_of(t.root.message().created, &now);
-    let root = social_message(__scope, state, t.root.clone(), false, Some(root_when), composer, context);
+    let root = social_message(
+        __scope,
+        state,
+        t.root.clone(),
+        false,
+        Some(root_when),
+        composer,
+        context,
+    );
     let count = replies_line(t.replies.len()).map(|line| rsx! { div { class: "sday", {line} } });
     let replies: Vec<NodeHandle> = t
         .replies

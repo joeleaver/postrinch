@@ -54,13 +54,6 @@ impl MessageAt {
             id: m.id.clone(),
         }
     }
-
-    pub fn place_ref(&self) -> PlaceRef {
-        PlaceRef {
-            account: self.account.clone(),
-            id: self.place.clone(),
-        }
-    }
 }
 
 /// What the stream asked the loader for.
@@ -156,7 +149,7 @@ impl State {
                 limit: self.social.stream.limit.get(),
                 thread: self.social.stream.thread.get(),
             };
-            untracked(|| ask(Request::SocialStream(ask_for)));
+            untracked(|| ask(Request::SocialStream(Box::new(ask_for))));
         });
         // Showing messages marks them read: the newest shown in each
         // place, whose marker moves there (§7.7). The counts follow.
@@ -176,9 +169,12 @@ impl State {
         let items = loaded
             .messages
             .iter()
-            .chain(loaded.thread.iter().flat_map(|t| {
-                std::iter::once(&t.root).chain(t.replies.iter())
-            }))
+            .chain(
+                loaded
+                    .thread
+                    .iter()
+                    .flat_map(|t| std::iter::once(&t.root).chain(t.replies.iter())),
+            )
             .map(|s| &s.item);
         let marks = to_mark(items);
         if marks.is_empty() {

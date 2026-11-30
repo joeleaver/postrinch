@@ -22,6 +22,7 @@ mod newsletters;
 mod pdf;
 mod people;
 mod social;
+mod social_general;
 mod threads;
 mod views_rules;
 

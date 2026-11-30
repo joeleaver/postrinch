@@ -6,6 +6,7 @@
 
 use postrinch_commands::SocialPlaceInfo;
 use postrinch_store::PlaceRef;
+use rinch::Effect;
 use rinch::prelude::*;
 
 use crate::social_compose::Composer;
@@ -30,8 +31,8 @@ pub fn social_composer(
     state: State,
     composer: Composer,
     target: Memo<Option<Target>>,
-    /// The places ▾ offers, in a view's "All"; empty where the composer
-    /// posts to one place only.
+    // The places ▾ offers, in a view's "All"; empty where the composer
+    // posts to one place only.
     choices: Memo<Vec<SocialPlaceInfo>>,
 ) -> NodeHandle {
     // Files joining the tray are checked against this account's provider.
@@ -59,21 +60,24 @@ pub fn social_composer(
         }
     };
     let text_box = field.clone();
-    let mark = move |mark: Mark| {
+    let mark = std::rc::Rc::new(move |mark: Mark| {
         let Some(area) = text_box.query_selector("textarea") else {
             return;
         };
         let text = composer.text.get();
         let len = text.encode_utf16().count();
-        let (start, end) = area.selection_range().map_or((len, len), |(s, e, _)| (s, e));
+        let (start, end) = area
+            .selection_range()
+            .map_or((len, len), |(s, e, _)| (s, e));
         let (out, from, to) = apply(&text, start, end, mark);
         composer.text.set(out);
         area.focus();
         area.set_selection_range(from, to, SelectionDirection::Forward);
-    };
+    });
     let marks: Vec<NodeHandle> = Mark::ALL
         .iter()
         .map(|&(m, shown, title)| {
+            let mark = mark.clone();
             rsx! { button { class: "scomp-mark", title: title, onclick: move || mark(m), {shown} } }
         })
         .collect();
@@ -103,7 +107,7 @@ pub fn social_composer(
                 }
                 button { class: "scomp-send",
                     disabled: {move || target.get().is_none()},
-                    onclick: move || send(),
+                    onclick: send,
                     {move || if composer.editing.get().is_some() { "Save" } else { "Send" }}
                 }
             }
@@ -150,7 +154,7 @@ fn to_line(
     });
     rsx! {
         div { class: "scomp-to",
-            style: {move || if choices.with(Vec::is_empty) { "display: none" } else { "" }},
+            style: {move || if choices.get().is_empty() { "display: none" } else { "" }},
             DropdownMenu {
                 opened_fn: move || open.get(),
                 on_close: move || open.set(false),

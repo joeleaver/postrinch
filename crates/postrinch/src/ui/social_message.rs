@@ -28,7 +28,7 @@ pub fn social_message(
     state: State,
     shown: Shown,
     cont: bool,
-    /// The time as shown; `None` for the time alone under its day.
+    // The time as shown; `None` for the time alone under its day.
     when: Option<String>,
     composer: Composer,
     context: Context,
@@ -47,13 +47,16 @@ pub fn social_message(
     if !item.posted || item.pending.as_ref().is_some_and(|p| !p.refused) {
         class.push_str(" sending");
     }
-    let face = rsx! {
-        span { class: "smsg-av", style: format!("background: {}", face_color(&m.author)),
-            {initial(&m.author)}
-        }
-    };
+    let (face_style, face_letter) = (
+        format!("background: {}", face_color(&m.author)),
+        initial(&m.author),
+    );
+    let face = rsx! { span { class: "smsg-av", style: face_style, {face_letter} } };
     let who = (!cont).then(|| {
-        let place = shown.place.clone().map(|p| rsx! { span { class: "smsg-place", {p} } });
+        let place = shown
+            .place
+            .clone()
+            .map(|p| rsx! { span { class: "smsg-place", {p} } });
         let (name, address, time) = (name.clone(), address.clone(), time.clone());
         rsx! {
             div { class: "smsg-who",
@@ -74,14 +77,19 @@ pub fn social_message(
             }
         }
     };
-    let edited_note = (!m.deleted && edited(&m)).then(|| rsx! { span { class: "smsg-edited", "(edited)" } });
+    let edited_note =
+        (!m.deleted && edited(&m)).then(|| rsx! { span { class: "smsg-edited", "(edited)" } });
     let pending = pending_line(&item).map(|line| rsx! { div { class: "smsg-pending", {line} } });
     let reacts: Vec<NodeHandle> = m
         .reactions
         .iter()
         .map(|r| {
             let (item, k) = (item.clone(), r.key.clone());
-            let class = if r.mine { "smsg-react mine" } else { "smsg-react" };
+            let class = if r.mine {
+                "smsg-react mine"
+            } else {
+                "smsg-react"
+            };
             let text = reaction_text(r);
             let on = context.may_react && item.posted;
             rsx! {
@@ -101,7 +109,15 @@ pub fn social_message(
                 button { class: "smsg-replies", onclick: move || state.open_social_thread(&item), {line} }
             }
         });
-    let tools = tools(__scope, state, shown.clone(), key.clone(), editable, composer, context);
+    let tools = tools(
+        __scope,
+        state,
+        shown.clone(),
+        key.clone(),
+        editable,
+        composer,
+        context,
+    );
     rsx! {
         div { class: class,
             {face}
@@ -179,15 +195,16 @@ fn tools(
             {edit_button}
             button { class: "smsg-tool", title: "More", onclick: move || toggle(more_key.clone(), false), "\u{22ef}" }
             if open_menu.get() == Some(true) {
-                {
-                    let picks: Vec<NodeHandle> = QUICK_REACTIONS
-                        .iter()
-                        .map(|&emoji| {
-                            let item = pick_item.clone();
-                            rsx! { button { class: "smsg-pick", onclick: move || state.react_social(&item, emoji), {emoji} } }
-                        })
-                        .collect();
-                    rsx! { div { class: "smsg-menu picks", {picks} } }
+                div { class: "smsg-menu picks",
+                    for emoji in QUICK_REACTIONS {
+                        button { key: emoji, class: "smsg-pick",
+                            onclick: {
+                                let item = pick_item.clone();
+                                move || state.react_social(&item, emoji)
+                            },
+                            {emoji}
+                        }
+                    }
                 }
             }
             if open_menu.get() == Some(false) {

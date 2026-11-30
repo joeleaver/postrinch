@@ -58,7 +58,7 @@ impl Shown {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Row {
     Day(String),
-    Message { shown: Shown, cont: bool },
+    Message { shown: Box<Shown>, cont: bool },
 }
 
 impl Row {
@@ -96,7 +96,7 @@ pub fn rows(shown: &[Shown], now: &Zoned) -> Vec<Row> {
                     && m.created.saturating_sub(prev.created) <= RUN_MS
             });
         out.push(Row::Message {
-            shown: s.clone(),
+            shown: Box::new(s.clone()),
             cont,
         });
         last = Some((m, day));
@@ -174,7 +174,9 @@ pub fn face_color(actor: &str) -> &'static str {
         "#2456b8", "#2f8a55", "#7a4fc2", "#c2621a", "#c2417a", "#1d7f8c",
     ];
     let key = social_account_key(actor);
-    let n = key.bytes().fold(0usize, |n, b| n.wrapping_mul(31).wrapping_add(b as usize));
+    let n = key
+        .bytes()
+        .fold(0usize, |n, b| n.wrapping_mul(31).wrapping_add(b as usize));
     COLORS[n % COLORS.len()]
 }
 
@@ -215,9 +217,7 @@ fn edit_until(m: &SocialMessage) -> Option<i64> {
 
 /// Whether the message was changed after it was written.
 pub fn edited(m: &SocialMessage) -> bool {
-    m.message
-        .get("editedAt")
-        .is_some_and(|v| !v.is_null())
+    m.message.get("editedAt").is_some_and(|v| !v.is_null())
 }
 
 /// The text a message was written in, to edit it: its content as sent.
