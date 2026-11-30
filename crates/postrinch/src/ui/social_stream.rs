@@ -156,7 +156,7 @@ fn keep_place(loaded: Memo<Option<Loaded>>, scrolled: Scrolled) {
                     scrolled.keep_at_top(&anchor(&last.oldest));
                 }
             }
-            Moved::Same => {}
+            Moved::Same => scrolled.stay(),
         }
     });
 }

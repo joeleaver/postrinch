@@ -75,7 +75,7 @@ pub fn social_thread(state: State, composer: Composer) -> NodeHandle {
         match moved(last.as_ref(), &now) {
             Moved::Opened => scrolled.to_end(),
             Moved::Arrived => scrolled.arrived(newest),
-            Moved::Older | Moved::Same => {}
+            Moved::Older | Moved::Same => scrolled.stay(),
         }
     });
     rsx! {

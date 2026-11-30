@@ -6,8 +6,8 @@
 
 use postrinch_commands::SocialPlaceInfo;
 use postrinch_store::PlaceRef;
-use rinch::Effect;
 use rinch::prelude::*;
+use rinch::{Effect, untracked};
 
 use crate::social_compose::Composer;
 use crate::social_marks::{Mark, apply};
@@ -59,6 +59,18 @@ pub fn social_composer(
             }
         }
     };
+    // ✎ goes on in the text box, after the message's last word.
+    let editor = field.clone();
+    Effect::new(move || {
+        if composer.editing.get().is_none() {
+            return;
+        }
+        if let Some(area) = editor.query_selector("textarea") {
+            let end = untracked(|| composer.text.with(|t| t.encode_utf16().count()));
+            area.focus();
+            area.set_selection_range(end, end, SelectionDirection::Forward);
+        }
+    });
     let text_box = field.clone();
     let mark = std::rc::Rc::new(move |mark: Mark| {
         let Some(area) = text_box.query_selector("textarea") else {
@@ -100,7 +112,7 @@ pub fn social_composer(
                 }
             }
             div { class: "scomp-foot",
-                span { "Enter sends \u{b7} Shift+Enter for a new line" }
+                span { {move || keys_line(composer.editing.get().is_some())} }
                 span { class: "scomp-gap" }
                 for error in composer.error.get() {
                     span { key: error.clone(), class: "scomp-error", {error.clone()} }
@@ -112,6 +124,15 @@ pub fn social_composer(
                 }
             }
         }
+    }
+}
+
+/// What the foot says the keys do.
+fn keys_line(editing: bool) -> &'static str {
+    if editing {
+        "Enter saves \u{b7} Shift+Enter for a new line"
+    } else {
+        "Enter sends \u{b7} Shift+Enter for a new line"
     }
 }
 

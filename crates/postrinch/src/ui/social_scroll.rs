@@ -5,6 +5,7 @@
 use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
+use rinch::Effect;
 use rinch::prelude::*;
 
 use crate::social_stream::MessageAt;
@@ -33,7 +34,18 @@ impl Scrolled {
 
     pub fn list_is(&self, list: &NodeHandle) {
         // Set once: a list is built once.
-        let _ = self.list.set(list.clone());
+        if self.list.set(list.clone()).is_err() {
+            return;
+        }
+        // The composer under it grows (the tray, a longer message, "Posting
+        // to") and shrinks: the newest stays in sight.
+        let bounds = list.bounds_signal();
+        let height = Memo::new(move || bounds.with(|b| b.height));
+        let scrolled = self.clone();
+        Effect::new(move || {
+            height.get();
+            scrolled.stay();
+        });
     }
 
     /// The list was scrolled.
@@ -41,6 +53,13 @@ impl Scrolled {
         if let Some(list) = self.list.get() {
             let left = list.scroll_height() - list.client_height() - list.scroll_top();
             self.at_end.set(left <= NEAR_END);
+        }
+    }
+
+    /// The list, or what is in it, changed size: one at its newest stays so.
+    pub fn stay(&self) {
+        if self.at_end.get() {
+            self.end.scroll_into_view();
         }
     }
 
