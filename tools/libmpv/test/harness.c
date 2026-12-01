@@ -6,6 +6,8 @@
  *   harness LIB text FILE                          subtitles change the picture
  *   harness LIB output FILE pulse|none             the sound output chosen
  *   harness LIB refuse FILE                        the file must not open
+ *   harness LIB protocols                          none of the network's
+ *   harness LIB tone FILE SKIP                     a recording has the tone
  */
 #include <dlfcn.h>
 #include <math.h>
@@ -224,8 +226,39 @@ static void picture(const char *file, int w, int h, const char *layout)
     stop(&p);
 }
 
-/* Decodes the sound to a WAV file of 16-bit samples and measures it: loud,
- * and crossing zero as often as a 440 Hz tone does. */
+/* Measures a file of 16-bit samples at 48 kHz: loud, and crossing zero as
+ * often as a 440 Hz tone does. Silence at either end is not counted, nor is
+ * the first and last quarter of the rest: coders fade in and out. */
+static void measure(const char *file, long skip)
+{
+    static int16_t samples[48000 * 30];
+    FILE *f = fopen(file, "rb");
+    if (!f || fseek(f, skip, SEEK_SET))
+        fail("cannot read %s", file);
+    size_t n = fread(samples, 2, sizeof(samples) / 2, f), first = 0;
+    fclose(f);
+    while (first < n && abs(samples[first]) < 100)
+        first++;
+    while (n > first && abs(samples[n - 1]) < 100)
+        n--;
+    size_t length = n - first;
+    if (length < 24000)
+        fail("%zu samples of sound", length);
+    double square = 0;
+    int crossings = 0;
+    size_t from = first + length / 4, to = first + length * 3 / 4;
+    for (size_t i = from; i < to; i++) {
+        square += (double)samples[i] * samples[i];
+        crossings += (samples[i] >= 0) != (samples[i + 1] >= 0);
+    }
+    double rms = sqrt(square / (to - from));
+    double hertz = crossings / 2.0 / ((to - from) / 48000.0);
+    printf("  %zu samples, rms %.0f, %.0f Hz\n", length, rms, hertz);
+    if (rms < 500 || hertz < 430 || hertz > 450)
+        fail("that is not the tone");
+}
+
+/* Decodes the sound to a WAV file and measures it. */
 static void sound(const char *file)
 {
     struct player p;
@@ -245,35 +278,12 @@ static void sound(const char *file)
     initialize(&p);
     play(&p, file);
     run(&p, 20, &error);
-    char *codec = p_mpv_get_property_string(p.mpv, "audio-codec");
     if (error)
         fail("%s: %s", file, p_mpv_error_string(error));
     stop(&p);
-
-    FILE *f = fopen(wav, "rb");
-    static int16_t samples[48000 * 10];
-    /* The header mpv writes is 44 or 68 bytes; what follows it is samples,
-     * so reading a few header bytes as samples changes nothing measurable. */
-    fseek(f, 68, SEEK_SET);
-    size_t n = fread(samples, 2, sizeof(samples) / 2, f);
-    fclose(f);
+    /* The header is 44 or 68 bytes. */
+    measure(wav, 68);
     unlink(wav);
-    if (n < 24000)
-        fail("%zu samples", n);
-    double square = 0;
-    int crossings = 0;
-    /* The middle: coders fade in and out. */
-    size_t from = n / 4, to = n * 3 / 4;
-    for (size_t i = from; i < to; i++) {
-        square += (double)samples[i] * samples[i];
-        crossings += (samples[i] >= 0) != (samples[i + 1] >= 0);
-    }
-    double rms = sqrt(square / (to - from));
-    double hertz = crossings / 2.0 / ((to - from) / 48000.0);
-    if (rms < 500 || hertz < 430 || hertz > 450)
-        fail("rms %.0f, %.0f Hz", rms, hertz);
-    printf("  %zu samples, rms %.0f, %.0f Hz, %s\n", n, rms, hertz,
-           codec ? codec : "?");
 }
 
 /* Light pixels of the last frame: red and blue have next to no green. */
@@ -341,8 +351,27 @@ static void refuse(const char *file)
     if (!error || frames)
         fail("%s opened", file);
     printf("  refused: %s\n", p_mpv_error_string(error));
-    char *protocols = p_mpv_get_property_string(p.mpv, "protocol-list");
-    printf("  protocols: %s\n", protocols ? protocols : "?");
+    stop(&p);
+}
+
+/* What ffmpeg and mpv can open. Any network needs one of these. */
+static void protocols(void)
+{
+    static const char *const network[] = {"http", "https", "tcp", "tls", "udp",
+        "rtp", "rtsp", "rtmp", "ftp", "sftp", "srt", "smb", "mms", "mmsh",
+        "gopher", "unix", "hls", "ytdl"};
+    struct player p;
+    start(&p);
+    initialize(&p);
+    char *list = p_mpv_get_property_string(p.mpv, "protocol-list");
+    printf("  protocols: %s\n", list ? list : "?");
+    if (!list || !strstr(list, "file"))
+        fail("no list of protocols");
+    for (char *name = strtok(list, ","); name; name = strtok(NULL, ","))
+        for (size_t i = 0; i < sizeof(network) / sizeof(network[0]); i++)
+            if (!strcmp(name, network[i]))
+                fail("it has the protocol %s", name);
+    p_mpv_free(list);
     stop(&p);
 }
 
@@ -370,6 +399,10 @@ int main(int argc, char **argv)
         output(argv[3], argv[4]);
     } else if (!strcmp(mode, "refuse") && argc == 4) {
         refuse(argv[3]);
+    } else if (!strcmp(mode, "protocols") && argc == 3) {
+        protocols();
+    } else if (!strcmp(mode, "tone") && argc == 5) {
+        measure(argv[3], atol(argv[4]));
     } else {
         fail("unknown mode %s", mode);
     }

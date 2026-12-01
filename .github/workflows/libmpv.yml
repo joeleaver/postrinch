@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   # The same file comes out of the same folder, so its hash names the
-  # result: a change to the tests or the README builds nothing.
+  # result. All of the folder: it is in the source bundle too.
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -25,13 +25,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: target/libmpv/out
-          key: libmpv-${{ hashFiles('tools/libmpv/*.sh', 'tools/libmpv/Dockerfile', 'tools/libmpv/sources.txt', 'tools/libmpv/pulse/**', 'tools/libmpv/test/harness.c') }}
+          key: libmpv-${{ hashFiles('tools/libmpv/**') }}
       - name: Build
         if: steps.cache.outputs.cache-hit != 'true'
         run: tools/libmpv/build.sh
       - name: Check
         run: tools/libmpv/check.sh target/libmpv/out/libmpv.so.2
       - name: Sizes
+        shell: bash
         run: tools/libmpv/sizes.sh target/libmpv/out/libmpv.so.2 | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:

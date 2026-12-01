@@ -38,7 +38,7 @@ done
 check picture /t/clips/rotated.mp4 180 320 bt
 check text /t/clips/text.mkv
 check text /t/clips/text.mp4
-check refuse http://127.0.0.1:9/a.mp4
+check protocols
 check refuse /t/clips/text.srt.missing
 
 case "$sound" in
@@ -70,13 +70,8 @@ case "$sound" in
     check output /t/clips/h264-aac.mp4 pulse
     kill "$parec"
     wait "$parec" 2> /dev/null
-    # What reached the server: not silence.
-    loud=$(tr -d '\000' < /tmp/heard | wc -c)
-    echo "- heard: $loud bytes of sound"
-    if [ "$loud" -lt 48000 ]; then
-      echo "  FAILED: the null sink heard silence"
-      failed=1
-    fi
+    # What reached the server.
+    check tone /tmp/heard 0
     pulseaudio --kill
     ;;
 esac
