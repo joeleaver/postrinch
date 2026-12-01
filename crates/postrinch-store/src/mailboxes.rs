@@ -264,6 +264,14 @@ impl Store {
         Ok(stats)
     }
 
+    /// Forget what was counted of a removed account.
+    pub(crate) fn forget_counts(&self, account_key: &str) {
+        let mut stats = self.stats.lock().unwrap_or_else(|e| e.into_inner());
+        stats.remove(account_key);
+        drop(stats);
+        *self.undownloaded.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
     fn count_label_stats(
         &self,
         account: &EmailAddress,

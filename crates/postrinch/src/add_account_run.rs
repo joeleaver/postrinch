@@ -309,6 +309,7 @@ impl AddUi {
             let done = outcome(result, &settings, &found, from);
             if matches!(done, Outcome::Done(_)) {
                 sync.accounts_changed();
+                crate::tidy::after_change(&sync.store, state);
             }
             end.end(done);
         });

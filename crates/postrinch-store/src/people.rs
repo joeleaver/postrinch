@@ -15,7 +15,7 @@ use crate::codec::{Fields, FieldsBuilder};
 use crate::messages::TYPE as MESSAGE;
 use crate::{Store, StoreResult};
 
-const TYPE: &str = "Person";
+pub(crate) const TYPE: &str = "Person";
 
 /// Someone mail was from or to, as the store knows them.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -36,6 +36,7 @@ mod oauth_mock;
 mod oauth_robust;
 mod oauth_sign_in;
 mod oauth_tokens;
+mod removal;
 mod search;
 mod search_checked;
 mod search_open;

@@ -25,6 +25,13 @@ type Account {
     // What sends have shown about whether an IMAP account's provider files
     // sent mail in Sent itself (sent_filing.rs); null until a send has.
     sent_filing: Json
+    // A random number no other account has, nor the same one added another
+    // time, by which a removal's record names it (removal_record.rs). Null
+    // in one from before they had them, until it is removed.
+    mark: u64
+    // The mark of the account it was before, when what the window kept for
+    // that one was not cleared when this was added; null once it is.
+    untidied: u64
     labels: [Label] @inverse(Label.account)
     threads: [Thread] @inverse(Thread.account)
     imap_folders: [ImapFolder] @inverse(ImapFolder.account)
@@ -110,13 +117,20 @@ type MessageContent {
     attachments: Json
 }
 
-// The store's format version, one object with key "store". See format.rs.
+// What the store knows of itself, by key: its format version is the object
+// with key "store" (format.rs), and the rest are steps done or under way
+// (upkeep.rs), among them an account's removal (removal.rs).
 type StoreInfo {
     key: String @unique
     version: u32
     // The last sequence number a social change took (social/outbox.rs);
     // null before the first.
     social_seq: u64
+    // Of an account's removal alone: the mark of the Account removed.
+    account: u64
+    // Of an account's removal alone: whom only its mail named, as
+    // [person_mark]s, for the window to clear.
+    people: Json
 }
 
 // A view the person made or changed (views.rs): `name` holds its key,
