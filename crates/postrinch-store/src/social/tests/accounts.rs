@@ -93,6 +93,20 @@ fn a_provider_record_without_the_denied_field_reads_as_not_known() {
 }
 
 #[test]
+fn a_provider_record_that_does_not_read_is_not_known_and_is_written_over() {
+    let (_dir, store) = store();
+    let fields = FieldsBuilder::new().json("record", &json!("not a record"));
+    store
+        .social_put("SocialProvider", "domain", "groups.example", fields)
+        .unwrap();
+    assert!(!store.sends_federation_denied("groups.example").unwrap());
+    store
+        .mark_sends_federation_denied("groups.example")
+        .unwrap();
+    assert!(store.sends_federation_denied("groups.example").unwrap());
+}
+
+#[test]
 fn a_provider_known_to_send_federation_denied_stays_known() {
     let (dir, store) = store();
     store

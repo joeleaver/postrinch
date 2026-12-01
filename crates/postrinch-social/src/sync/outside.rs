@@ -136,6 +136,7 @@ impl Run<'_> {
             Some(cursor) if by_page => PageRequest::after(cursor.clone(), Direction::Backward),
             _ => PageRequest::newest(),
         };
+        let mut asked_for = HashSet::new();
         loop {
             let listed = match client.members(id, &page).await {
                 // A list closed to the person does not say they are not in
@@ -175,7 +176,15 @@ impl Run<'_> {
                     self.ask_from(kept, after.cursor).await?;
                     return Ok(Reach::Got(None));
                 }
+                // Back where it was: the list has no end that could say
+                // the person is not in it.
+                Some(after) if !asked_for.insert(after.cursor.clone()) => {
+                    return Ok(Reach::Refused);
+                }
                 Some(after) => page = after,
+                None if !by_page && listed.page.next_cursor.is_some() => {
+                    return Ok(Reach::Refused);
+                }
                 None => {
                     self.ask_from(kept, None).await?;
                     return Ok(Reach::Got(None));
@@ -259,10 +268,8 @@ impl Run<'_> {
                 self.keep_outside(&uri, &authority, &found, GroupFound::Followed)
                     .await
             }
-            Reach::Gone | Reach::Refused => {
-                self.spared.insert(uri);
-                Ok(())
-            }
+            // Kept as it is, for a channel of it is followed (`seen`).
+            Reach::Gone | Reach::Refused => Ok(()),
         }
     }
 

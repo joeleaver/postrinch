@@ -51,6 +51,9 @@ pub(crate) struct FaultState {
     /// Signed requests whose path ends with this are answered with this
     /// status and `errorCode`.
     pub(crate) answer: Option<(String, u16, Option<String>)>,
+    /// Member lists never end: each page's cursor leads back to one of
+    /// this many.
+    pub(crate) endless_members: Option<usize>,
     /// The federation policy denies every other provider (§8).
     pub(crate) deny_federation: bool,
 }
@@ -227,6 +230,13 @@ impl Faults {
     /// Turn [`Faults::answer_ending`] off.
     pub fn answer_as_usual(&self) {
         self.inner.faults.lock().unwrap().answer = None;
+    }
+
+    /// Member lists come in pages that never end, with nobody on them: the
+    /// cursor of each leads round `cursors` of them, so `1` gives back the
+    /// cursor it was asked with. `None` to stop.
+    pub fn endless_members(&self, cursors: Option<usize>) {
+        self.inner.faults.lock().unwrap().endless_members = cursors;
     }
 
     /// Deny federation with every other provider (§8 *Authorization*):

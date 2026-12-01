@@ -5,7 +5,9 @@
 //! `federation_denied` ([`crate::denials`]), or when they are missing from
 //! its whole member list (`outside`). Its pointer at home is then dropped
 //! and what is kept of it forgotten. The code is the answer's own, never
-//! one inferred from the status, and no other route's answer counts.
+//! one inferred from the status, and no other route's answer counts, but
+//! to agree with home's list that a group at home is not the person's
+//! ([`Run::is_removal_unlisted`], and its member list in `outside`).
 
 use std::collections::HashSet;
 

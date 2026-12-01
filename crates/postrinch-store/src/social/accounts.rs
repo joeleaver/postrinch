@@ -121,7 +121,7 @@ impl Store {
     /// ([`Store::mark_sends_federation_denied`]), which stays.
     pub fn put_social_provider(&self, provider: &SocialProvider) -> StoreResult<()> {
         self.social_locked(|| {
-            let sends = self.record_sends_denied(&provider.domain)?;
+            let sends = self.sends_federation_denied(&provider.domain)?;
             self.write_social_provider(provider, sends)
         })
     }
@@ -130,7 +130,7 @@ impl Store {
     /// spec's §5.7 *My groups*): it was received from it. It stays so.
     pub fn mark_sends_federation_denied(&self, domain: &str) -> StoreResult<()> {
         self.social_locked(|| {
-            if self.record_sends_denied(domain)? {
+            if self.sends_federation_denied(domain)? {
                 return Ok(());
             }
             let provider = readable(self.social_provider(domain))?;
@@ -145,17 +145,12 @@ impl Store {
         })
     }
 
-    /// Whether the provider at `domain` is known to send `federation_denied`.
+    /// Whether the provider at `domain` is known to send
+    /// `federation_denied`. A record that does not read says it is not.
     pub fn sends_federation_denied(&self, domain: &str) -> StoreResult<bool> {
-        let kept: Option<SendsDenied> =
-            self.social_record(PROVIDER, DOMAIN, &domain.to_ascii_lowercase())?;
+        let domain = domain.to_ascii_lowercase();
+        let kept: Option<SendsDenied> = readable(self.social_record(PROVIDER, DOMAIN, &domain))?;
         Ok(kept.is_some_and(|k| k.sends_federation_denied))
-    }
-
-    /// The same, of a record about to be written over: one that does not
-    /// read says nothing.
-    fn record_sends_denied(&self, domain: &str) -> StoreResult<bool> {
-        Ok(readable(self.sends_federation_denied(domain).map(Some))?.unwrap_or(false))
     }
 
     fn write_social_provider(

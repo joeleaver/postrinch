@@ -2,6 +2,8 @@
 //! what says so forgets it. Any other answer keeps the group, its pointer
 //! at home, its channels and their messages.
 
+mod members;
+
 use postrinch_ofscp::Endpoint;
 use postrinch_ofscp::ofscp_core::wire::{
     FollowCreateRequest, GroupPointerRequest, JoinPolicy, Tier,
@@ -311,37 +313,48 @@ async fn a_group_home_does_not_list_is_forgotten_on_a_removal() {
 }
 
 #[tokio::test]
-async fn a_member_list_out_of_reach_is_no_removal() {
+async fn a_followed_channel_of_a_group_forgotten_is_kept_when_refused() {
     let a = Away::new().await;
+    a.follow().await;
     a.known().await;
-    a.away.faults().omit_membership(true);
-    for (status, code) in UNCLEAR
-        .into_iter()
-        .chain([(403, Some("forbidden")), (404, Some("not_found"))])
-    {
-        a.unpoint().await;
-        let path = a.path("/members");
-        a.away.faults().answer_ending(&path, status, code);
+    a.away.faults().answer_ending("", 403, Some("forbidden"));
+    for _ in 0..2 {
         a.sync().await;
-        a.assert_here(&format!("{status} {code:?}"));
+        assert_eq!(a.pointers().await, 0);
+        assert_eq!(a.h.messages(&a.place()).len(), 1);
     }
 }
 
 #[tokio::test]
-async fn the_whole_member_list_without_the_person_is_a_removal() {
+async fn a_channel_unfollowed_goes_though_its_group_is_refused() {
     let a = Away::new().await;
-    a.away.configure_group(&a.group, |g| {
-        g.tier = Tier::Public;
-        g.join_policy = JoinPolicy::Open;
-    });
-    a.away.faults().omit_membership(true);
-    a.unpoint().await;
-    a.sync().await;
-    a.assert_kept("in the list").await;
-
+    a.away.configure_group(&a.group, |g| g.tier = Tier::Public);
+    let other = a.away.create_channel(&a.group, "other");
+    for channel in [&a.channel, &other] {
+        a.away.configure_channel(channel, |c| c.tier = Tier::Public);
+    }
+    a.follow().await;
+    let other = channel_uri(&a.away, &a.group, &other);
+    let other = ObjectRef::Uri(ObjectUri::canonicalize(&other).unwrap());
+    let request = FollowCreateRequest {
+        channel: other.clone(),
+        group_id: None,
+    };
+    a.h.phone.follow(&request).await.unwrap();
     a.leave_elsewhere().await;
     a.sync().await;
-    a.assert_forgotten().await;
+    let places = || {
+        let store = a.h.social.store();
+        store.social_places(&a.h.account()).unwrap().len()
+    };
+    assert_eq!(places(), 2);
+    a.h.phone.unfollow(&other).await.unwrap();
+    a.away.faults().answer_ending(&a.path(""), 403, None);
+    a.sync().await;
+    assert_eq!(places(), 1);
+    assert_eq!(a.h.messages(&a.place()).len(), 1);
+    let groups = a.h.social.store().social_groups(&a.h.account()).unwrap();
+    assert_eq!(groups.len(), 1, "the followed channel's");
 }
 
 #[tokio::test]
