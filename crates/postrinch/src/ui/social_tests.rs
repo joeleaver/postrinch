@@ -40,7 +40,7 @@ fn the_panel_has_the_right_pane_and_the_view_the_lists_width_beside_it() {
     app.settle();
     let open = app.bounds(".social-open");
     let panel = app.bounds(".view-panel");
-    assert_eq!(open.width, state.list_width.get() as f32);
+    assert_eq!(open.width, state.list_width.get());
     assert!(panel.x >= open.x + open.width && panel.width > 300.0);
     state.finish_social_edit();
     app.settle();
