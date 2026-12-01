@@ -1,10 +1,15 @@
 //! The social view panel's draft (the "Edit a view" state of the Social
 //! mockup): a view's name, its places and groups, the kinds it shows, its
-//! filter, how it reads and its count, changed in the panel and saved by
-//! Save. A plain value, so its rules are tested without a window.
+//! filter, how it reads and its count, changed in the panel and kept as
+//! they are changed (social_keep.rs). A plain value, so its rules are
+//! tested without a window.
+
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use postrinch_commands::{BuiltInView, SocialViewEntry};
 use postrinch_store::{ContentKind, GroupRef, PlaceRef, SocialView};
+
+use crate::edit_saves::{Removal, Saves};
 
 /// The kinds the panel's Show offers, in its order.
 pub const KINDS: [ContentKind; 3] = [ContentKind::Chat, ContentKind::Memo, ContentKind::Article];
@@ -12,28 +17,31 @@ pub const KINDS: [ContentKind; 3] = [ContentKind::Chat, ContentKind::Memo, Conte
 /// A view being changed or made in the panel.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SocialEdit {
-    /// The view as it was when the panel opened (empty for a new one).
+    /// Which opening of the panel this is: the fields stay put while a new
+    /// view becomes one that is made.
+    pub turn: u64,
+    /// The view as it was when the panel opened, for Undo changes (as
+    /// first made, for a new one).
     pub before: SocialView,
+    /// The view as it was last read or kept (no id until it is made): what
+    /// differs from it in the draft is the panel's to keep.
+    pub kept: SocialView,
     /// The view as changed so far.
     pub draft: SocialView,
     /// What a built-in view shows; `None` for one of the person's own.
     pub built_in: Option<BuiltInView>,
     /// A built-in view as it first was, to put back.
     pub original: Option<SocialView>,
-    /// Why the last Save or Delete did not happen.
+    /// Why the draft could not be kept, or the view removed.
     pub error: Option<String>,
+    /// Changes made, and how many of them are kept.
+    pub saves: Saves,
 }
 
 impl SocialEdit {
     /// The panel on a view in the sidebar.
     pub fn of(entry: &SocialViewEntry) -> Self {
-        Self {
-            before: entry.view.clone(),
-            draft: entry.view.clone(),
-            built_in: entry.built_in,
-            original: entry.original.clone(),
-            error: None,
-        }
+        Self::on(entry.view.clone(), entry.built_in, entry.original.clone())
     }
 
     /// The panel on a view not made yet.
@@ -48,57 +56,131 @@ impl SocialEdit {
             read_as: Default::default(),
             count: Default::default(),
         };
+        Self::on(view, None, None)
+    }
+
+    fn on(view: SocialView, built_in: Option<BuiltInView>, original: Option<SocialView>) -> Self {
+        static TURNS: AtomicU64 = AtomicU64::new(0);
         Self {
+            turn: TURNS.fetch_add(1, Ordering::Relaxed),
             before: view.clone(),
+            kept: view.clone(),
             draft: view,
-            built_in: None,
-            original: None,
+            built_in,
+            original,
             error: None,
+            saves: Saves::default(),
         }
     }
 
     /// Whether this is a view not made yet.
     pub fn is_new(&self) -> bool {
-        self.before.id.is_empty()
+        self.kept.id.is_empty()
     }
 
     /// Whether the view is the one with `id`.
     pub fn is_of(&self, id: &str) -> bool {
-        !self.is_new() && self.before.id == id
+        !self.is_new() && self.kept.id == id
     }
 
-    /// Whether Save would change anything.
+    /// Whether the view differs from when the panel opened, which Undo
+    /// changes puts right. A view not made yet has nothing to go back to.
     pub fn changed(&self) -> bool {
-        self.draft != self.before
+        !self.is_new() && self.draft != self.before
     }
 
-    /// Whether Save may be pressed: the view has a name.
-    pub fn can_save(&self) -> bool {
-        !self.draft.name.trim().is_empty()
+    /// Whether the draft has no name, without which no view is kept.
+    pub fn unnamed(&self) -> bool {
+        self.draft.name.trim().is_empty()
     }
 
-    /// What Save does with the panel as it is: refuse a view with no
-    /// name, close a panel with nothing changed, else write the view.
-    pub fn save_step(&self) -> SaveStep {
-        if !self.can_save() {
-            SaveStep::NeedsName
-        } else if !self.changed() {
-            SaveStep::Close
-        } else {
-            SaveStep::Write
+    /// Undo changes: the draft as the view was when the panel opened.
+    pub fn undo(&mut self) {
+        self.draft = self.before.clone();
+    }
+
+    /// Take in the view as it is stored now, changed meanwhile by others
+    /// (an agent, say): what the panel did not change follows it, and what
+    /// it changed stays as the panel has it. Places and groups others
+    /// added or took out do so whatever the panel does to the rest.
+    pub fn adopt(&mut self, stored: &SocialView) {
+        fn one<T: Clone + PartialEq>(before: &mut T, kept: &T, draft: &mut T, stored: &T) {
+            if kept != stored {
+                if draft == kept {
+                    *draft = stored.clone();
+                }
+                *before = stored.clone();
+            }
         }
+        fn each<T: Clone>(list: &mut Vec<T>, kept: &[T], stored: &[T], same: fn(&T, &T) -> bool) {
+            let has = |list: &[T], one: &T| list.iter().any(|o| same(o, one));
+            list.retain(|one| has(stored, one) || !has(kept, one));
+            for added in stored.iter().filter(|one| !has(kept, one)) {
+                if !has(list, added) {
+                    list.push(added.clone());
+                }
+            }
+        }
+        let (before, kept, draft) = (&mut self.before, &self.kept, &mut self.draft);
+        one(&mut before.name, &kept.name, &mut draft.name, &stored.name);
+        one(
+            &mut before.filters.kinds,
+            &kept.filters.kinds,
+            &mut draft.filters.kinds,
+            &stored.filters.kinds,
+        );
+        one(
+            &mut before.filters.search,
+            &kept.filters.search,
+            &mut draft.filters.search,
+            &stored.filters.search,
+        );
+        one(
+            &mut before.read_as,
+            &kept.read_as,
+            &mut draft.read_as,
+            &stored.read_as,
+        );
+        one(
+            &mut before.count,
+            &kept.count,
+            &mut draft.count,
+            &stored.count,
+        );
+        for view in [before, draft] {
+            each(&mut view.places, &kept.places, &stored.places, same_place);
+            each(&mut view.groups, &kept.groups, &stored.groups, same_group);
+            view.order = stored.order;
+        }
+        self.kept = stored.clone();
+    }
+
+    /// The draft is kept, as `kept`. The name stays as it is typed: the
+    /// space at its end is the start of the next word.
+    pub fn keep(&mut self, kept: SocialView) {
+        let made = self.is_new();
+        let name = std::mem::take(&mut self.draft.name);
+        self.draft = SocialView {
+            name,
+            ..kept.clone()
+        };
+        if made {
+            // Undo changes can't take a view back to nothing.
+            self.before = self.draft.clone();
+        }
+        self.kept = kept;
+        self.error = None;
+        self.saves.all_saved();
     }
 
     /// The panel once its built-in view is put back as it first was: open
     /// on the original, nothing changed. `None` for a view of the
     /// person's own, whose panel closes once it is deleted.
     pub fn put_back(&self) -> Option<SocialEdit> {
-        let original = self.original.as_ref()?;
-        Some(SocialEdit {
-            before: original.clone(),
-            draft: original.clone(),
-            error: None,
-            ..self.clone()
+        let original = self.original.clone()?;
+        Some(Self {
+            turn: self.turn,
+            ..Self::on(original.clone(), self.built_in, Some(original))
         })
     }
 
@@ -111,7 +193,9 @@ impl SocialEdit {
         }
         match &self.original {
             None => Some(Removal::Delete),
-            Some(original) if *original != self.before => Some(Removal::PutBack),
+            Some(original) if *original != self.kept || *original != self.draft => {
+                Some(Removal::PutBack)
+            }
             Some(_) => None,
         }
     }
@@ -180,24 +264,6 @@ impl SocialEdit {
     }
 }
 
-/// What the left button of the panel's foot does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Removal {
-    /// Delete one of the person's views (asked first: it can't be undone).
-    Delete,
-    /// Put a built-in view back as it first was.
-    PutBack,
-}
-
-impl Removal {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Delete => "Delete view",
-            Self::PutBack => "Back to the original",
-        }
-    }
-}
-
 /// Accounts are keyed lower-cased; a place is one whatever the spelling.
 pub fn same_place(a: &PlaceRef, b: &PlaceRef) -> bool {
     a.id == b.id && a.account.eq_ignore_ascii_case(&b.account)
@@ -210,14 +276,3 @@ fn same_group(a: &GroupRef, b: &GroupRef) -> bool {
 #[cfg(test)]
 #[path = "social_edit_tests.rs"]
 mod tests;
-
-/// What Save does (see [`SocialEdit::save_step`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SaveStep {
-    /// The view has no name: say so, and keep the panel open.
-    NeedsName,
-    /// Nothing changed: close the panel, writing nothing.
-    Close,
-    /// Write the view.
-    Write,
-}

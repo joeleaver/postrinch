@@ -3,8 +3,9 @@
 //! account on any provider, with how it tells the person of new messages
 //! (🔔 ▾, changed at once: notices belong to the place or group, and a
 //! private conversation is heard or muted on this computer) and ✕ to take
-//! it out of the view; then "+ Add a place", which finds the groups
-//! and places known to add.
+//! it out of the view; then a box that finds the groups and places known
+//! as they are typed, each added by a click. It looks as Mail's choosers do
+//! (chooser.rs).
 
 use postrinch_commands::{SocialGroupInfo, SocialPlaceInfo};
 use postrinch_store::{GroupRef, Notices, PlaceKind, PlaceRef};
@@ -56,7 +57,7 @@ fn group_shown(info: &SocialGroupInfo) -> Shown {
         }),
         before: String::new(),
         name: info.name.clone(),
-        detail: "every channel, now and later".to_owned(),
+        detail: "every channel".to_owned(),
         bell: Some(Bell::Notices(info.group.notices)),
     }
 }
@@ -113,8 +114,9 @@ fn chips(edit_groups: &[GroupRef], edit_places: &[PlaceRef], choices: &Choices) 
     groups.chain(places).collect()
 }
 
-/// What "+ Add a place" offers: every group and place known that the view
-/// has not, matching what is typed (in its name, group or provider).
+/// What the box offers: the groups and places known that the view has not,
+/// matching what is typed (in their names, groups or providers); none
+/// until something is.
 fn offers(
     edit_groups: &[GroupRef],
     edit_places: &[PlaceRef],
@@ -122,11 +124,13 @@ fn offers(
     typed: &str,
 ) -> Vec<Shown> {
     let typed = typed.trim().to_lowercase();
+    if typed.is_empty() {
+        return Vec::new();
+    }
     let matches = |s: &Shown| {
-        typed.is_empty()
-            || [&s.before, &s.name, &s.detail]
-                .iter()
-                .any(|t| t.to_lowercase().contains(&typed))
+        [&s.before, &s.name, &s.detail]
+            .iter()
+            .any(|t| t.to_lowercase().contains(&typed))
     };
     let groups = choices
         .groups
@@ -149,9 +153,8 @@ fn offers(
     groups.chain(places).filter(matches).collect()
 }
 
-/// Places: the chips, then the finder while adding.
+/// Places: the chips, then the box that finds more.
 pub fn places_field(__scope: &mut RenderScope, state: State) -> NodeHandle {
-    let adding = Signal::new(false);
     let find = Signal::new(String::new());
     let shown = Memo::new(move || {
         let choices = state.social.choices.get();
@@ -165,40 +168,36 @@ pub fn places_field(__scope: &mut RenderScope, state: State) -> NodeHandle {
         })
     });
     rsx! {
-        div { class: "social-field",
-            span { class: "social-label", "Places" }
-            div { class: "social-chips",
-                for chip in shown.get() {
-                    span { key: format!("{chip:?}"), class: "social-chip-slot",
-                        {chip_of(__scope, state, chip.clone())}
-                    }
-                }
-                button {
-                    class: "social-chip add",
-                    aria-expanded: {move || if adding.get() { "true" } else { "false" }},
-                    onclick: move || adding.update(|a| *a = !*a),
-                    "+ Add a place"
-                }
-            }
-            div {
-                class: "social-finder",
-                style: {move || if adding.get() { "" } else { "display: none" }},
-                TextInput {
-                    spellcheck: false,
-                    size: "sm",
-                    placeholder: "Find a group or channel",
-                    value_fn: move || find.get(),
-                    oninput: move |v: String| find.set(v),
-                }
-                div { class: "social-offers",
-                    for offer in offered.get() {
-                        div { key: format!("{offer:?}"),
-                            {offer_row(__scope, state, offer.clone())}
+        div { class: "panel-field chooser",
+            span { class: "panel-name", "Places" }
+            div { class: "chooser-body",
+                div {
+                    class: "chooser-chips",
+                    style: {move || if shown.get().is_empty() { "display: none" } else { "" }},
+                    for chip in shown.get() {
+                        span { key: format!("{chip:?}"), class: "chip-slot",
+                            {chip_of(__scope, state, chip.clone())}
                         }
                     }
                 }
+                TextInput {
+                    spellcheck: false,
+                    size: "sm",
+                    placeholder: "Add a group, channel or person",
+                    value_fn: move || find.get(),
+                    oninput: move |v: String| find.set(v),
+                }
+                div {
+                    class: "chooser-list",
+                    style: {move || if offered.get().is_empty() { "display: none" } else { "" }},
+                    for offer in offered.get() {
+                        div { key: format!("{offer:?}"),
+                            {offer_row(__scope, state, offer.clone(), find)}
+                        }
+                    }
+                }
+                p { class: "splace-hint", "\u{1f514} \u{25be} is the place\u{2019}s own, the same in every view. It changes at once, and Undo changes leaves it." }
             }
-            p { class: "social-hint", "Channels and conversations from any account, on any provider. A group means all its channels, including ones made later." }
         }
     }
 }
@@ -217,19 +216,19 @@ fn chip_of(__scope: &mut RenderScope, state: State, chip: Shown) -> NodeHandle {
         chip.detail.clone()
     };
     rsx! {
-        span { class: "social-chip",
-            span { {format!("{}{}", chip.before, chip.name)} }
+        span { class: "chooser-chip has splace",
+            span { class: "splace-name", {format!("{}{}", chip.before, chip.name)} }
             small { {small} }
             {notices}
             button {
-                class: "social-chip-x",
+                class: "chooser-x",
                 title: title.clone(),
                 aria-label: label.clone(),
                 onclick: move || state.change_social_edit(|e| match &take_off {
                     Chosen::Group(g) => e.remove_group(g),
                     Chosen::Place(p) => e.remove_place(p),
                 }),
-                "\u{2715}"
+                "\u{d7}"
             }
         }
     }
@@ -238,7 +237,13 @@ fn chip_of(__scope: &mut RenderScope, state: State, chip: Shown) -> NodeHandle {
 /// 🔔 ▾ on a chip: how the channel or group tells the person of new
 /// messages, or whether the conversation is muted, changed at once.
 fn bell_menu(__scope: &mut RenderScope, state: State, chosen: Chosen, now: Bell) -> NodeHandle {
-    let open = Signal::new(false);
+    // Known by its place, so Escape is the open menu's (keys.rs).
+    let bell = state.social.bell;
+    let of = format!("{chosen:?}");
+    let open = {
+        let of = of.clone();
+        Memo::new(move || bell.with(|b| b.as_ref() == Some(&of)))
+    };
     let (said, choices): (&str, Vec<(Bell, &str)>) = match now {
         Bell::Notices(value) => {
             let of_group = matches!(chosen, Chosen::Group(_));
@@ -267,7 +272,7 @@ fn bell_menu(__scope: &mut RenderScope, state: State, chosen: Chosen, now: Bell)
                     role: "menuitemradio",
                     aria-checked: if on { "true" } else { "false" },
                     onclick: move || {
-                        open.set(false);
+                        bell.set(None);
                         match (&chosen, value) {
                             (Chosen::Group(g), Bell::Notices(v)) => state.set_group_notices(g, v),
                             (Chosen::Place(p), Bell::Notices(v)) => state.set_place_notices(p, v),
@@ -285,7 +290,7 @@ fn bell_menu(__scope: &mut RenderScope, state: State, chosen: Chosen, now: Bell)
     rsx! {
         DropdownMenu {
             opened_fn: move || open.get(),
-            on_close: move || open.set(false),
+            on_close: move || bell.set(None),
             position: "bottom-start",
             width: "220px",
             DropdownMenuTarget {
@@ -294,7 +299,7 @@ fn bell_menu(__scope: &mut RenderScope, state: State, chosen: Chosen, now: Bell)
                     title: "How it tells you of new messages",
                     aria-haspopup: "menu",
                     aria-expanded: {move || if open.get() { "true" } else { "false" }},
-                    onclick: move || open.update(|o| *o = !*o),
+                    onclick: move || bell.set((!open.get()).then(|| of.clone())),
                     {format!("\u{1f514} {said} \u{25be}")}
                 }
             }
@@ -306,16 +311,24 @@ fn bell_menu(__scope: &mut RenderScope, state: State, chosen: Chosen, now: Bell)
 }
 
 /// A group or place to add: its name, where it is, added on a click.
-fn offer_row(__scope: &mut RenderScope, state: State, offer: Shown) -> NodeHandle {
+fn offer_row(
+    __scope: &mut RenderScope,
+    state: State,
+    offer: Shown,
+    find: Signal<String>,
+) -> NodeHandle {
     let chosen = offer.chosen.clone();
     rsx! {
         div {
-            class: "chooser-row social-offer",
+            class: "chooser-row splace-offer",
             role: "button",
-            onclick: move || state.change_social_edit(|e| match &chosen {
-                Chosen::Group(g) => e.add_group(g.clone()),
-                Chosen::Place(p) => e.add_place(p.clone()),
-            }),
+            onclick: move || {
+                state.change_social_edit(|e| match &chosen {
+                    Chosen::Group(g) => e.add_group(g.clone()),
+                    Chosen::Place(p) => e.add_place(p.clone()),
+                });
+                find.set(String::new());
+            },
             span { class: "name-text",
                 span { class: "chooser-faint", {offer.before.clone()} }
                 {offer.name.clone()}
@@ -326,34 +339,22 @@ fn offer_row(__scope: &mut RenderScope, state: State, offer: Shown) -> NodeHandl
 }
 
 pub const CSS: &str = r#"
-.social-chips { display: flex; flex-wrap: wrap; gap: 6px; border: 1px solid var(--field); border-radius: 6px; padding: 6px; }
-.social-chip-slot { display: contents; }
-.social-chip {
-    display: flex; align-items: center; gap: 5px; max-width: 100%; min-width: 0;
-    padding: 2px 4px 2px 8px; border: 0; border-radius: 12px;
-    background: var(--hover); color: var(--ink); font: inherit; font-size: 12.5px;
+.splace { max-width: 100%; min-width: 0; }
+.splace-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.splace small {
+    flex-shrink: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--muted); font-size: 11px;
 }
-.social-chip > span, .social-chip-x { flex-shrink: 0; }
-.social-chip small {
-    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    color: var(--faint); font-size: 11px;
-}
-.social-chip.add { padding: 2px 8px; background: transparent; color: var(--accent); cursor: pointer; }
-.social-chip .rinch-dropdown-menu, .social-chip .rinch-dropdown-menu__target { display: flex; }
+.splace .rinch-dropdown-menu, .splace .rinch-dropdown-menu__target { display: flex; flex-shrink: 0; }
+.splace .chooser-x { flex-shrink: 0; }
 .social-notices {
     padding: 0 2px; border: 0; border-radius: 4px; background: transparent; white-space: nowrap; flex-shrink: 0;
-    color: var(--faint); font: inherit; font-size: 11px; cursor: pointer;
+    color: var(--muted); font: inherit; font-size: 11px; cursor: pointer;
 }
-.social-notices:hover { background: var(--field); color: var(--ink-2); }
-.social-chip-x {
-    width: 18px; height: 18px; padding: 0; border: 0; border-radius: 9px;
-    background: transparent; color: var(--ink-2); font: inherit; font-size: 11px; cursor: pointer;
-}
-.social-chip-x:hover { background: var(--field); }
-.social-finder { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
-.social-offers { display: flex; flex-direction: column; max-height: 200px; overflow-y: auto; padding-right: 12px; }
-.social-offer { cursor: pointer; }
-.social-offer small { flex-shrink: 0; font-size: 11.5px; }
+.social-notices:hover { background: var(--hover); color: var(--ink-2); }
+.splace-offer { cursor: pointer; padding-right: 8px; }
+.splace-offer small { flex-shrink: 0; font-size: 11.5px; }
+.splace-hint { margin: 0; color: var(--muted); font-size: 12.5px; }
 "#;
 
 #[cfg(test)]

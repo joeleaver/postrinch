@@ -1,0 +1,84 @@
+//! Social mode laid out in a window of its own, off screen.
+
+use postrinch_commands::{HOME, MESSAGES};
+use rinch::testing::TestApp;
+
+use super::*;
+use crate::social_test_world::{World, world};
+
+/// A window `width` wide showing Home.
+fn window(width: u32) -> (World, State, TestApp) {
+    let w = world();
+    let state = State::with(crate::appearance::Settings::default());
+    state.social.views.set(w.commands.social_views().unwrap());
+    state.social.open.set(HOME.into());
+    let mut app = TestApp::builder(move |__scope| {
+        rsx! {
+            div { style: "display: flex; height: 700px;",
+                style { {crate::ui::panel::CSS} {CSS} }
+                style { ".panes { flex: 1; display: flex; min-width: 0; } .sidebar { width: 200px; flex: none; }" }
+                {social(__scope, state)}
+            }
+        }
+    })
+    .size(width, 700)
+    .mount();
+    app.settle();
+    (w, state, app)
+}
+
+fn shown(app: &TestApp, selector: &str) -> bool {
+    app.query(selector)
+        .is_some_and(|node| node.bounds().width > 0.0)
+}
+
+#[test]
+fn the_panel_has_the_right_pane_and_the_view_the_lists_width_beside_it() {
+    let (_w, state, mut app) = window(1400);
+    let all = app.query(".social-open").unwrap().bounds().width;
+    assert!(!shown(&app, ".view-panel"));
+    state.toggle_social_edit(HOME);
+    app.settle();
+    let open = app.query(".social-open").unwrap().bounds();
+    let panel = app.query(".view-panel").unwrap().bounds();
+    assert_eq!(open.width, state.list_width.get() as f32);
+    assert!(panel.x >= open.x + open.width && panel.width > 300.0);
+    state.finish_social_edit();
+    app.settle();
+    assert!(!shown(&app, ".view-panel"));
+    assert_eq!(app.query(".social-open").unwrap().bounds().width, all);
+}
+
+#[test]
+fn a_narrow_window_shows_the_panel_alone() {
+    let (_w, state, mut app) = window(800);
+    assert!(state.social.messages.narrow.get());
+    state.toggle_social_edit(HOME);
+    app.settle();
+    assert!(shown(&app, ".view-panel") && !shown(&app, ".social-open"));
+    state.finish_social_edit();
+    app.settle();
+    assert!(shown(&app, ".social-open"));
+}
+
+#[test]
+fn messages_keeps_its_list_beside_the_panel() {
+    let (_w, state, mut app) = window(1400);
+    state.toggle_social_edit(MESSAGES);
+    app.settle();
+    assert!(shown(&app, ".view-panel") && shown(&app, ".sdm-list"));
+    assert!(!shown(&app, ".social-pane"));
+}
+
+#[test]
+fn a_new_view_has_nothing_to_show_until_it_is_named() {
+    let (_w, state, mut app) = window(1400);
+    state.new_social_view();
+    app.settle();
+    assert!(shown(&app, ".social-unmade"));
+    state.change_social_edit(|e| e.draft.name = "Spec".into());
+    state.keep_social_edit();
+    app.settle();
+    assert!(shown(&app, ".view-panel") && !shown(&app, ".social-unmade"));
+    assert!(shown(&app, ".social-pane"));
+}

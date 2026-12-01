@@ -230,6 +230,7 @@ impl State {
         if ui.picking.get() || !self.may_message() {
             return;
         }
+        self.close_social_panel();
         let shown = self.social.open_tab();
         let accounts = ui.accounts.get();
         let of_shown = shown.as_ref().map(|p| p.account.as_str());
@@ -455,8 +456,9 @@ impl State {
         })
     }
 
-    /// Open Profile, or close it.
+    /// Open Profile, or close it. An open panel closes, its changes kept.
     pub fn toggle_social_profile(self) {
+        self.close_social_panel();
         let open = self.social.messages.profile;
         open.update(|o| *o = !*o);
         if open.get()
