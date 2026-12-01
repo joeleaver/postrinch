@@ -163,7 +163,7 @@ pub fn show_full(state: State, all: &[Media], media: &Media, caption: String) {
 pub const CSS: &str = r#"
 .smedia { display: grid; gap: 4px; margin-top: 6px; max-width: 460px; }
 .smedia.two { grid-template-columns: 1fr 1fr; }
-.spic { display: block; position: relative; width: 100%; height: 220px; padding: 0; border: none; border-radius: 8px; overflow: hidden; background: var(--hover); color: var(--muted); font: inherit; font-size: 12.5px; cursor: zoom-in; }
+.spic { display: flex; align-items: center; justify-content: center; position: relative; width: 100%; height: 220px; padding: 0; border: none; border-radius: 8px; overflow: hidden; background: var(--hover); color: var(--muted); font: inherit; font-size: 12.5px; cursor: zoom-in; }
 .smedia.two .spic { height: 160px; }
 .spic-img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .spic-img.small { object-fit: none; }

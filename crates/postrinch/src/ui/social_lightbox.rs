@@ -60,7 +60,7 @@ fn shown(state: State, media: Media) -> NodeHandle {
         div { class: "sfull-pic",
             for (src, width, height) in ready.get() {
                 img { key: src.clone(), src: src.clone(), alt: name.clone(),
-                    style: format!("max-width: min(100%, {width}px); max-height: min(100%, {height}px)") }
+                    style: size(width, height) }
             }
             if ready.get().is_none() {
                 span { {move || match pic.get() {
@@ -75,6 +75,15 @@ fn shown(state: State, media: Media) -> NodeHandle {
         .pictures
         .shows(media, Shape::Full, node.clone());
     node
+}
+
+/// A picture's own size, or the largest of its proportions that leaves room
+/// for what is around it.
+fn size(width: u32, height: u32) -> String {
+    let ratio = f64::from(width) / f64::from(height.max(1));
+    format!(
+        "width: min({width}px, 86vw, calc((100vh - 170px) * {ratio:.4})); aspect-ratio: {width} / {height};"
+    )
 }
 
 /// Save…, Copy, and Open in browser for one that has an address.
@@ -98,11 +107,11 @@ fn acts(state: State, media: Media) -> NodeHandle {
 }
 
 pub const CSS: &str = r#"
-.sfull { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 48px 7%; background: var(--scrim); color: var(--on-scrim); }
+.sfull { position: fixed; left: 0; top: 36px; right: 0; bottom: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 48px 7vw; background: var(--scrim); color: var(--on-scrim); }
 .sfull-behind { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
 .sfull-shown { position: relative; min-height: 0; max-width: 100%; flex: 0 1 auto; display: flex; }
 .sfull-pic { display: flex; align-items: center; justify-content: center; min-height: 0; max-width: 100%; }
-.sfull-pic img { border-radius: 6px; object-fit: contain; }
+.sfull-pic img { border-radius: 6px; }
 .sfull-cap { position: relative; flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; font-size: 13px; opacity: .85; }
 .sfull-acts { display: flex; gap: 14px; }
 .sfull-act { border: none; background: none; padding: 0; font: inherit; color: var(--on-scrim); cursor: pointer; }
