@@ -97,3 +97,36 @@ fn each_message_is_told_once() {
     let ids: Vec<&str> = again.iter().map(|a| a.message.as_str()).collect();
     assert_eq!(ids, ["once-3"]);
 }
+
+#[test]
+fn a_click_opens_its_conversation_and_no_other_on_the_way() {
+    use crate::social_messages::tests::messages;
+    use crate::social_ui::place_ref;
+
+    let state = messages();
+    state.keep_conversation();
+    let listed = state.social.open_places();
+    let zoe = place_ref(&state.social.conversations.get().unwrap()[1].place);
+    let seen = Signal::new(Vec::new());
+    rinch::Effect::new(move || {
+        let shown = state.open_conversation().map(|p| p.place.id);
+        seen.update(|s| s.push(shown));
+    });
+    seen.set(Vec::new());
+    // Her conversation is new: what is listed does not have it yet.
+    let without = listed.iter().filter(|p| p.place.id != zoe.id).cloned();
+    state
+        .social
+        .places
+        .set((MESSAGES.into(), without.collect()));
+    let told = SocialArrived {
+        place: zoe.clone(),
+        view: MESSAGES.into(),
+        ..arrived("m1", true)
+    };
+    seen.set(Vec::new());
+    state.open_told(&told);
+    assert!(seen.get().iter().all(Option::is_none), "{:?}", seen.get());
+    state.social.places.set((MESSAGES.into(), listed));
+    assert_eq!(state.open_conversation().map(|p| p.place.id), Some(zoe.id));
+}

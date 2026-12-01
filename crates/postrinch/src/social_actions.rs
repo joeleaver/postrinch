@@ -22,11 +22,16 @@ impl State {
         batch(|| {
             self.leave_joining();
             self.social.edit.set(None);
-            self.social.messages.close();
-            self.social.tab.set(None);
-            self.social.stream.reset();
-            self.social.open.set(id.to_owned());
+            self.show_social_view(id);
         });
+    }
+
+    /// Have a view be the open one, on All, at its newest.
+    fn show_social_view(self, id: &str) {
+        self.social.messages.close();
+        self.social.tab.set(None);
+        self.social.stream.reset();
+        self.social.open.set(id.to_owned());
     }
 
     /// Choose a tab, a place of the open view or `None` for All: it opens
@@ -60,9 +65,7 @@ impl State {
         };
         batch(|| {
             if self.social.open.get() != id {
-                self.social.tab.set(None);
-                self.social.stream.reset();
-                self.social.open.set(id.to_owned());
+                self.show_social_view(id);
             }
             self.social.join.invites.close();
             self.social.edit.set(Some(SocialEdit::of(&entry)));
@@ -116,9 +119,7 @@ impl State {
             Ok(saved) => batch(|| {
                 self.social.edit.set(None);
                 if self.social.open.get() != saved.id {
-                    self.social.tab.set(None);
-                    self.social.stream.reset();
-                    self.social.open.set(saved.id);
+                    self.show_social_view(&saved.id);
                 }
                 self.bump_social();
             }),
@@ -147,9 +148,7 @@ impl State {
                 _ => {
                     self.social.edit.set(None);
                     if self.social.open.get() == id {
-                        self.social.tab.set(None);
-                        self.social.stream.reset();
-                        self.social.open.set(HOME.to_owned());
+                        self.show_social_view(HOME);
                     }
                 }
             }

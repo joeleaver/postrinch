@@ -7,6 +7,7 @@
 //! in, on its place's tab.
 
 use postrinch_commands::SocialArrived;
+use rinch::batch;
 use rinch::notification::Notification;
 use rinch::prelude::*;
 
@@ -105,11 +106,19 @@ impl State {
             let state = self;
             show(Notification::new(title).body(body).on_click(move || {
                 show_current_window();
-                state.view.set(View::Social);
-                state.open_social_view(&a.view);
-                state.choose_social_tab(Some(a.place.clone()));
+                state.open_told(&a);
             }));
         }
+    }
+
+    /// Open the view a message shows in, on its place. At once, so that no
+    /// other place is shown on the way there, and marked read.
+    fn open_told(self, told: &SocialArrived) {
+        batch(|| {
+            self.view.set(View::Social);
+            self.open_social_view(&told.view);
+            self.choose_social_tab(Some(told.place.clone()));
+        });
     }
 }
 

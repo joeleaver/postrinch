@@ -100,6 +100,7 @@ fn an_address_typed_whole_is_who_it_goes_to() {
     );
     // One marked that is offered no more is not.
     assert_eq!(chosen("nobody", Some(BOB), &[]), None);
+    assert_eq!(chosen("bob", Some(BOB), &offered), None);
     // Nothing typed: nobody.
     assert_eq!(chosen(" ", None, &offered), None);
 }
@@ -171,6 +172,43 @@ fn the_arrow_keys_go_through_those_offered() {
     assert_eq!(state.message_to().as_deref(), Some(BOB));
     state.type_message_to("zo".into());
     assert_eq!(state.message_to().as_deref(), Some(ZOE));
+}
+
+#[test]
+fn whom_start_writes_to_stays_when_others_come_to_be_offered() {
+    let state = with_accounts(&[ADA]);
+    let list = state.social.conversations;
+    state.start_message();
+    state.type_message_to("example".into());
+    assert_eq!(state.message_to().as_deref(), Some(BOB));
+    // Zoe writes, and is offered first.
+    list.update(|list| list.as_mut().unwrap().reverse());
+    assert_eq!(users(&state.message_offers()), [ZOE, BOB]);
+    assert_eq!(state.message_to().as_deref(), Some(BOB));
+    // Bob is offered no more: nobody is written to in his place.
+    list.update(|list| list.as_mut().unwrap().truncate(1));
+    assert_eq!(state.message_to(), None);
+    // Other words choose again, as does another account.
+    state.type_message_to("exampl".into());
+    assert_eq!(state.message_to().as_deref(), Some(ZOE));
+    state.message_from("ada@far.example".into());
+    assert_eq!(state.message_to(), None);
+    // An address typed whole is nobody else's.
+    state.message_from(ADA.into());
+    state.type_message_to("@zo@far.example".into());
+    assert_eq!(state.message_to().as_deref(), Some("zo@far.example"));
+}
+
+#[test]
+fn panel_changes_of_view_close_it() {
+    let state = with_accounts(&[ADA]);
+    let ui = state.social.messages;
+    let mut home = state.social.views.get()[0].clone();
+    home.view.id = HOME.into();
+    state.social.views.update(|views| views.push(home));
+    state.start_message();
+    state.toggle_social_edit(HOME);
+    assert!(!ui.picking.get());
 }
 
 #[test]

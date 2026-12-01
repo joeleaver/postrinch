@@ -156,6 +156,36 @@ fn when_the_one_shown_is_gone_another_is() {
 }
 
 #[test]
+fn one_chosen_before_it_is_listed_is_waited_for() {
+    let state = messages();
+    state.keep_conversation();
+    let zoe = with("dm_zoe", "zoe@far.example");
+    let bob = with("dm_bob", BOB);
+    // Zoe is new: what is listed does not have her yet.
+    state
+        .social
+        .places
+        .set((MESSAGES.into(), vec![bob.place.clone()]));
+    assert_eq!(shown(state).as_deref(), Some("dm_bob"));
+    state.choose_social_tab(Some(place_ref(&zoe.place)));
+    assert_eq!(shown(state), None, "not Bob's in its place");
+    // Nor when other news loads first.
+    state.social.conversations.set(Some(vec![bob.clone()]));
+    assert_eq!(shown(state), None);
+    state
+        .social
+        .places
+        .set((MESSAGES.into(), vec![bob.place.clone(), zoe.place]));
+    assert_eq!(shown(state).as_deref(), Some("dm_zoe"));
+    // Once it was shown, and is gone, another is.
+    state
+        .social
+        .places
+        .set((MESSAGES.into(), vec![bob.place.clone()]));
+    assert_eq!(shown(state).as_deref(), Some("dm_bob"));
+}
+
+#[test]
 fn a_composer_names_the_person() {
     let state = messages();
     let bob = with("dm_bob", BOB).place;

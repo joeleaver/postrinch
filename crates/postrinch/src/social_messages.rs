@@ -115,17 +115,26 @@ impl State {
     }
 
     /// Have Messages show a conversation: the newest, when none is chosen
-    /// or the one chosen is gone. Once shown it stays, whatever arrives in
+    /// or the one shown is gone. One chosen that is not listed yet (a
+    /// notice's, of a new conversation) is waited for, and no other is
+    /// shown in its place. Once shown it stays, whatever arrives in
     /// others, so that what is being written keeps its recipient. A new one
     /// being started keeps its place, and a narrow window shows the list.
     pub fn keep_conversation(self) {
         Effect::new(move || {
-            if !self.in_messages()
-                || self.social.open_entry().is_none()
-                || self.social.open_tab().is_some()
-                || self.social.messages.picking.get()
-                || self.social.messages.narrow.get()
-            {
+            if !self.in_messages() || self.social.open_entry().is_none() {
+                return;
+            }
+            let ui = self.social.messages;
+            if let Some(tab) = self.social.open_tab() {
+                untracked(|| ui.shown.set(Some(tab)));
+                return;
+            }
+            let awaits = self
+                .social
+                .tab
+                .with(|tab| tab.is_some() && untracked(|| ui.shown.with(|shown| shown != tab)));
+            if awaits || self.social.messages.picking.get() || self.social.messages.narrow.get() {
                 return;
             }
             let places = self.social.open_places();
@@ -134,7 +143,11 @@ impl State {
                 .conversations
                 .with(|list| newest(list.as_deref().unwrap_or_default(), &places));
             if chosen.is_some() {
-                untracked(|| self.choose_social_tab(chosen));
+                // Noted here: what an effect changes does not run it again.
+                untracked(|| {
+                    ui.shown.set(chosen.clone());
+                    self.choose_social_tab(chosen);
+                });
             }
         });
     }

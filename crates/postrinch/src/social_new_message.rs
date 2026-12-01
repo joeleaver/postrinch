@@ -38,7 +38,9 @@ pub struct MessagesUi {
     pub from: Signal<String>,
     /// What was typed for who it is to.
     pub to: Signal<String>,
-    /// Whom the arrow keys went to, of those offered.
+    /// Whom Start writes to, of those offered: the first for what was
+    /// typed, or whom the arrow keys went to. It stays who it is when
+    /// others come to be offered.
     pub marked: Signal<Option<String>>,
     /// Why it could not be started.
     pub trouble: Signal<Option<String>>,
@@ -46,6 +48,8 @@ pub struct MessagesUi {
     pub busy: Signal<bool>,
     /// The conversation started, until it is listed and can be shown.
     awaited: Signal<Option<PlaceRef>>,
+    /// The conversation last shown.
+    pub shown: Signal<Option<PlaceRef>>,
     /// The conversation that was shown before.
     before: Signal<Option<PlaceRef>>,
     /// Who each account shares groups with, as last read, by account.
@@ -68,6 +72,7 @@ impl MessagesUi {
             trouble: Signal::new(None),
             busy: Signal::new(false),
             awaited: Signal::new(None),
+            shown: Signal::new(None),
             before: Signal::new(None),
             mates: Signal::new(HashMap::new()),
             turn: Signal::new(0),
@@ -170,10 +175,11 @@ pub fn offers(
 
 /// Whom Start writes to: the address typed whole, or else the one marked
 /// of those offered. An address typed whole gives way only to the arrow
-/// keys.
+/// keys. Nobody, where the one marked is offered no more: another is not
+/// written to in their place.
 pub fn chosen(typed: &str, marked: Option<&str>, offered: &[Offer]) -> Option<String> {
-    let marked = marked.and_then(|m| offered.iter().find(|o| o.user == m));
-    if let Some(offer) = marked {
+    if let Some(marked) = marked {
+        let offer = offered.iter().find(|o| o.user == marked)?;
         return Some(offer.user.clone());
     }
     whole(typed).or_else(|| {
@@ -253,20 +259,24 @@ impl State {
     /// Start it as another account.
     pub fn message_from(self, actor: String) {
         let ui = self.social.messages;
-        ui.give_up();
-        ui.marked.set(None);
-        ui.trouble.set(None);
-        ui.from.set(actor);
+        batch(|| {
+            ui.give_up();
+            ui.marked.set(None);
+            ui.trouble.set(None);
+            ui.from.set(actor);
+        });
         self.read_mates(&ui.from.get());
     }
 
     /// Who to write to is typed.
     pub fn type_message_to(self, typed: String) {
         let ui = self.social.messages;
-        ui.give_up();
-        ui.marked.set(None);
-        ui.trouble.set(None);
-        ui.to.set(typed);
+        batch(|| {
+            ui.give_up();
+            ui.marked.set(None);
+            ui.trouble.set(None);
+            ui.to.set(typed);
+        });
     }
 
     /// The people offered now.
@@ -319,7 +329,7 @@ impl State {
         }
         let Some(to) = self.message_to() else {
             if !ui.to.get().trim().is_empty() {
-                let what = "Type an address, such as @name@provider.example.";
+                let what = "Choose someone, or type an address, such as @name@provider.example.";
                 ui.trouble.set(Some(what.to_owned()));
             }
             return;
@@ -366,10 +376,21 @@ impl State {
         }
     }
 
-    /// Show a conversation that was started once it is listed, and have
-    /// the names of the people offered read.
+    /// Show a conversation that was started once it is listed, hold on to
+    /// whom Start writes to, and have the names of the people offered read.
     pub fn watch_messages(self) {
         let ui = self.social.messages;
+        Effect::new(move || {
+            if !ui.picking.get() || ui.marked.get().is_some() {
+                return;
+            }
+            if ui.to.with(|typed| whole(typed).is_some()) {
+                return;
+            }
+            if let Some(first) = self.message_to() {
+                untracked(|| ui.marked.set(Some(first)));
+            }
+        });
         Effect::new(move || {
             let Some(place) = ui.awaited.get() else {
                 return;
