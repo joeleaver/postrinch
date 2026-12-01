@@ -101,3 +101,15 @@ async fn a_message_gone_is_looked_for_no_further_than_when_it_was_made() {
     assert_eq!(s.again("msg_gone_too", 0).await, None);
     assert_eq!(s.pages_asked(), asked + 3);
 }
+
+#[tokio::test]
+async fn a_message_newer_than_the_last_walk_is_looked_for() {
+    let s = Scroll::new(3).await;
+    s.h.add().await;
+    let first = s.h.provider.messages(&s.group, &s.channel)[0].clone();
+    let created = first.created_at.as_millisecond();
+    assert!(s.again(first.id.as_str(), created).await.is_some());
+    let (newer, _) = file_posted(&s).await;
+    let created = newer.created_at.as_millisecond();
+    assert!(s.again(newer.id.as_str(), created).await.is_some());
+}

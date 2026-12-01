@@ -129,7 +129,7 @@ impl State {
             }
         };
         let started = on_engine(
-            move |social| async move { read(&social, &media, true, &told).await },
+            move |social| async move { read(&social, &media, u64::MAX, &told).await },
             move |answer| self.got_social_file(for_done, to, attempt, answer),
         );
         if !started {
@@ -206,7 +206,7 @@ fn failed(name: &str, trouble: Trouble) -> String {
         Trouble::Bad => format!("{name} is not the file its message says: it is damaged."),
         Trouble::TooLarge => format!("{name} is too large for Postrinch to download."),
         Trouble::Unreachable => format!("{name} could not be downloaded: you are offline."),
-        Trouble::Held | Trouble::Large | Trouble::Failed => {
+        Trouble::Failed => {
             format!("{name} could not be downloaded.")
         }
     }

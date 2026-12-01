@@ -9,12 +9,7 @@ use postrinch_commands::{SocialItem, is_program, received_name, size_text};
 use postrinch_ofscp::ofscp_core::Actor;
 use postrinch_ofscp::ofscp_core::wire::Attachment;
 use postrinch_social::MediaRef;
-use postrinch_store::{DraftMedia, social_account_key};
-
-use crate::social_stream_shown::is_mine;
-
-/// The largest picture shown without the person asking for it.
-pub const UNASKED: u64 = 10 * 1024 * 1024;
+use postrinch_store::{DraftMedia, SocialMessage, social_account_key};
 
 /// The types the window draws.
 const PICTURES: [&str; 5] = [
@@ -57,9 +52,6 @@ pub struct Posted {
     pub created: i64,
     /// When the address stops being good, in milliseconds since the epoch.
     pub expires: Option<i64>,
-    /// Whom loading it tells that it was looked at, when that is another
-    /// provider than the one the message is from anyway (§5.3).
-    pub tells: Option<String>,
 }
 
 /// One picture or file of a message.
@@ -130,7 +122,7 @@ pub fn media_of(item: &SocialItem) -> Vec<Media> {
         .into_iter()
         .flatten()
         .filter_map(|a| serde_json::from_value::<Attachment>(a.clone()).ok())
-        .filter_map(|a| posted(item, &a))
+        .filter_map(|a| posted(m, &a))
         .collect();
     if let Some(pending) = &item.pending
         && let Some(content) = &pending.content
@@ -141,15 +133,14 @@ pub fn media_of(item: &SocialItem) -> Vec<Media> {
     out
 }
 
-fn posted(item: &SocialItem, a: &Attachment) -> Option<Media> {
-    let m = &item.message;
+fn posted(m: &SocialMessage, a: &Attachment) -> Option<Media> {
     let author = Actor::canonicalize(&m.author).ok()?;
     let issuer = author.domain().to_string();
-    let holder = holder(&m.place).unwrap_or_else(|| domain(&m.account));
-    let local = is_mine(m) || issuer == holder;
     let account = social_account_key(&m.account);
+    // Its provider's word alone is not what says it is the same file.
+    let hash = a.hash.as_deref().unwrap_or_default();
     Some(Media {
-        key: format!("{account}|{issuer}|{}", a.id),
+        key: format!("{account}|{issuer}|{}|{hash}", a.id),
         account,
         kind: kind(&a.mime, a.filename.as_deref()),
         name: name(a.filename.as_deref(), &a.mime),
@@ -160,25 +151,24 @@ fn posted(item: &SocialItem, a: &Attachment) -> Option<Media> {
             message: m.id.clone(),
             created: m.created,
             expires: a.expires_at.map(Timestamp::as_millisecond),
-            tells: (!local).then_some(issuer),
         })),
     })
 }
 
 fn draft(account: &str, client_id: &str, media: &DraftMedia) -> Option<Media> {
-    let (file, mime, at) = match media {
+    let (file, mime) = match media {
         // Among the message's own already.
         DraftMedia::Uploaded { .. } => return None,
         DraftMedia::File { path, mime } => {
             let file = path.file_name()?.to_string_lossy().into_owned();
-            (file, mime, path.to_string_lossy().into_owned())
+            (file, mime)
         }
-        DraftMedia::Kept { blob, name, mime } => (name.clone(), mime, blob.clone()),
+        DraftMedia::Kept { name, mime, .. } => (name.clone(), mime),
     };
     let mime = mime.as_deref().unwrap_or_default();
     let account = social_account_key(account);
     Some(Media {
-        key: format!("{account}|draft|{at}"),
+        key: draft_key(&account, client_id, media),
         account,
         name: name(Some(&file), mime),
         size: None,
@@ -190,16 +180,20 @@ fn draft(account: &str, client_id: &str, media: &DraftMedia) -> Option<Media> {
     })
 }
 
-/// The provider holding `place`'s messages; `None` for a private
-/// conversation, whose messages each side's own provider holds.
-fn holder(place: &str) -> Option<String> {
-    let rest = place.strip_prefix("https://")?;
-    Some(rest.split('/').next().unwrap_or(rest).to_ascii_lowercase())
+/// The [`Media::key`] of a file the change `client_id` of `account`
+/// uploads.
+pub fn draft_key(account: &str, client_id: &str, media: &DraftMedia) -> String {
+    let at = match media {
+        DraftMedia::File { path, .. } => path.to_string_lossy().into_owned(),
+        DraftMedia::Kept { blob, .. } => blob.clone(),
+        DraftMedia::Uploaded { .. } => String::new(),
+    };
+    format!("{}{at}", draft_keys(account, client_id))
 }
 
-fn domain(actor: &str) -> String {
-    let domain = actor.rsplit_once('@').map_or(actor, |(_, domain)| domain);
-    domain.to_ascii_lowercase()
+/// What the keys of the files that change uploads begin with.
+pub fn draft_keys(account: &str, client_id: &str) -> String {
+    format!("{}|draft|{client_id}|", social_account_key(account))
 }
 
 /// What a file that says it is `mime` and is named `name` is shown as.

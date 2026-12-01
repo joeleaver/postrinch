@@ -74,7 +74,7 @@ fn a_picture_takes_its_room_before_it_is_here() {
     pic(&w, &two.media[0], Shape::Pair, Pic::Not(Trouble::Failed));
     w.app.settle();
     assert!(w.app.query(&format!("{} .spic-img", row_at(0))).is_some());
-    let said = texts(&w.app, &format!("{} .spic-not", row_at(1)));
+    let said = texts(&w.app, &format!("{} .spic-failed", row_at(1)));
     assert_eq!(said, "Couldn't load a.png");
     let after = (bounds(&w, 0), bounds(&w, 1));
     assert_eq!(before, after);
@@ -127,9 +127,12 @@ fn a_click_shows_a_messages_pictures_full_size() {
             ("image/png", "c.png"),
         ],
     );
+    let media = shown.media[0].clone();
     let mut w = Window::open(vec![shown]);
     w.app.settle();
-    w.app.click_on(format!("{} .spic", row_at(0)).as_str());
+    pic(&w, &media, Shape::Pair, ready("test-full"));
+    w.app.settle();
+    w.app.click_on(format!("{} .spic-open", row_at(0)).as_str());
     w.app.settle();
     let full = || w.state.social.full.get();
     let open = full().expect("it shows");
@@ -148,4 +151,27 @@ fn a_click_shows_a_messages_pictures_full_size() {
     assert!(w.state.full_key("Escape"));
     assert_eq!(full(), None);
     assert!(!w.state.full_key("Escape"));
+}
+
+#[test]
+fn from_the_fifth_on_the_fourth_box_counts_the_rest() {
+    let shown = carrying(0, "", &[("image/png", "a.png"); 6]);
+    let mut w = Window::open(vec![shown]);
+    w.app.settle();
+    assert_eq!(w.app.query_all(".spic").len(), 4);
+    assert_eq!(texts(&w.app, ".spic-more"), "+2");
+}
+
+#[test]
+fn one_that_cannot_be_drawn_is_a_file_to_save() {
+    let shown = carrying(0, "", &[("image/png", "bad.png")]);
+    let media = shown.media[0].clone();
+    let mut w = Window::open(vec![shown]);
+    w.app.settle();
+    let before = w.app.bounds(".spic");
+    pic(&w, &media, Shape::Single, Pic::Not(Trouble::Bad));
+    w.app.settle();
+    let card = texts(&w.app, ".spic .sfile");
+    assert!(card.contains("Save") && !card.contains("Open"), "{card}");
+    assert_eq!(w.app.bounds(".spic"), before);
 }

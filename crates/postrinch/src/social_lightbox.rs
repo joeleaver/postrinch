@@ -47,10 +47,10 @@ impl Lightbox {
 }
 
 impl State {
-    /// Show `shown` full size. Going to a picture is asking for it.
+    /// Show `shown` full size, trying again what could not be shown.
     pub fn show_full(self, shown: Lightbox) {
         self.social.pictures.close_full();
-        self.social.pictures.ask(shown.picture());
+        self.social.pictures.again(shown.picture());
         self.social.full.set(Some(shown));
     }
 

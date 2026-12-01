@@ -8,22 +8,26 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::sync::Arc;
+use std::time::Duration;
 
 use postrinch_store::social_account_key;
 use rinch::core::reactive::{on_cleanup, unowned};
 use rinch::image::{register_rgba, unregister_rgba};
 use rinch::prelude::*;
 use rinch::{Effect, untracked};
-use tokio::sync::Semaphore;
+use tokio::sync::oneshot;
 
 use crate::social_accounts::on_engine;
 use crate::social_media::Media;
 use crate::social_media_decode::{Shape, drawn};
-use crate::social_media_fetch::{Trouble, read};
+use crate::social_media_fetch::{SHOWN, Trouble, read};
 
 /// How many pictures load at once.
 const AT_ONCE: usize = 4;
+
+/// The longest one picture may take to come: its host may be slow on
+/// purpose.
+const LONGEST: Duration = Duration::from_secs(5 * 60);
 
 /// The most bytes of pixels held for the boxes of lists.
 const BUDGET: usize = 192 * 1024 * 1024;
@@ -61,15 +65,19 @@ thread_local! {
     static NEXT: Cell<u64> = const { Cell::new(0) };
 }
 
+/// A picture on its way. Dropped, it is given up.
+struct Load {
+    id: u64,
+    _given_up: oneshot::Sender<()>,
+}
+
 /// What is loaded and loading.
 #[derive(Default)]
 struct Loader {
-    loading: HashSet<String>,
+    loading: HashMap<String, Load>,
+    loads: u64,
     /// The bytes of pixels of each registered picture.
     held: HashMap<String, usize>,
-    /// The pictures the person asked for (by [`Media::key`]), which then
-    /// load in every shape.
-    asked: HashSet<String>,
     looking: bool,
 }
 
@@ -126,10 +134,9 @@ impl PicturesUi {
         });
     }
 
-    /// The person asked for `media`: it loads wherever from, and however
-    /// large, in every box showing it.
-    pub fn ask(self, media: &Media) {
-        self.change(|l| l.asked.insert(media.key.clone()));
+    /// Try `media` again, in every box showing it, if it could not be
+    /// shown.
+    pub fn again(self, media: &Media) {
         self.forget_trouble(|key| of_media(key, media));
     }
 
@@ -148,8 +155,8 @@ impl PicturesUi {
     /// Let go of every picture of the account `actor`, which is removed.
     pub fn forget(self, actor: &str) {
         let of = format!("{}|", social_account_key(actor));
+        self.give_up(|key| key.starts_with(&of));
         self.drop_pics(|key| key.starts_with(&of));
-        self.change(|l| l.asked.retain(|key| !key.starts_with(&of)));
     }
 
     fn back_online(self) {
@@ -169,6 +176,7 @@ impl PicturesUi {
     /// Drop the full-size pictures: they are shown one at a time.
     pub fn close_full(self) {
         let full = format!("|{:?}", Shape::Full);
+        self.give_up(|key| key.ends_with(&full));
         self.drop_pics(|key| key.ends_with(&full));
     }
 
@@ -191,10 +199,33 @@ impl PicturesUi {
         self.make_room(&kept, far);
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
         for (_, frame) in near {
-            if !self.load(frame) {
+            if !self.load(&frame, &kept) {
                 break;
             }
         }
+    }
+
+    /// Give up the loads that `which` names, as if never asked for.
+    fn give_up(self, which: impl Fn(&str) -> bool) {
+        let given: HashSet<String> = self.change(|l| {
+            let given = l.loading.extract_if(|key, _| which(key));
+            given.map(|(key, _)| key).collect()
+        });
+        if !given.is_empty() {
+            self.pics
+                .update(|pics| pics.retain(|key, _| !given.contains(key)));
+        }
+    }
+
+    /// Whether one more may load: past [`AT_ONCE`] only the one shown full
+    /// size, or in place of those that are not of `near` any more.
+    fn room(self, shape: Shape, near: &HashSet<String>) -> bool {
+        let full = || self.change(|l| l.loading.len() >= AT_ONCE);
+        if shape != Shape::Full && full() {
+            self.give_up(|key| !near.contains(key));
+            return !full();
+        }
+        true
     }
 
     /// Let go of what is past the budget: the pictures no box shows, then
@@ -249,31 +280,38 @@ impl PicturesUi {
     }
 
     /// Load `frame`'s picture unless it is here or on its way; `false` when
-    /// as many are loading as may be.
-    fn load(self, frame: Frame) -> bool {
-        let Frame { media, shape, .. } = frame;
+    /// as many of `near` are loading as may be.
+    fn load(self, frame: &Frame, near: &HashSet<String>) -> bool {
+        let (media, shape) = (frame.media.clone(), frame.shape);
         let key = pic_key(&media, shape);
         if untracked(|| self.pics.with(|pics| pics.contains_key(&key))) {
             return true;
         }
-        let asked = self.change(|l| {
-            if l.loading.len() >= AT_ONCE {
-                return None;
-            }
-            l.loading.insert(key.clone());
-            Some(l.asked.contains(&media.key))
-        });
-        let Some(asked) = asked else {
+        if !self.room(shape, near) {
             return false;
-        };
+        }
+        let (given_up, mut wanted) = oneshot::channel();
+        let id = self.change(|l| {
+            l.loads += 1;
+            let load = Load {
+                id: l.loads,
+                _given_up: given_up,
+            };
+            l.loading.insert(key.clone(), load);
+            l.loads
+        });
         self.pics.update(|pics| {
             pics.insert(key.clone(), Pic::Loading);
         });
         let for_work = key.clone();
         let started = on_engine(
             move |social| async move {
-                let bytes = read(&social, &media, asked, &|_| {}).await?;
-                let _turn = decoding().acquire_owned().await;
+                let bytes = tokio::select! {
+                    read = tokio::time::timeout(LONGEST, read(&social, &media, SHOWN, &|_| {})) => {
+                        read.unwrap_or(Err(Trouble::Failed))?
+                    }
+                    _ = &mut wanted => return Err(Trouble::Failed),
+                };
                 let made = tokio::task::spawn_blocking(move || {
                     let made = drawn(&bytes, shape)?;
                     let (width, height) = made.pixels.dimensions();
@@ -293,7 +331,7 @@ impl PicturesUi {
                 made.await.ok().flatten().ok_or(Trouble::Bad)
             },
             move |answer: Result<Result<(Pic, usize), Trouble>, String>| {
-                self.loaded(key, answer.unwrap_or(Err(Trouble::Failed)));
+                self.loaded(key, id, answer.unwrap_or(Err(Trouble::Failed)));
             },
         );
         if !started {
@@ -305,7 +343,11 @@ impl PicturesUi {
         started
     }
 
-    fn loaded(self, key: String, answer: Result<(Pic, usize), Trouble>) {
+    fn loaded(self, key: String, id: u64, answer: Result<(Pic, usize), Trouble>) {
+        let current = self.change(|l| l.loading.get(&key).is_some_and(|load| load.id == id));
+        if !current && answer.is_err() {
+            return;
+        }
         let wanted = untracked(|| self.pics.with(|pics| pics.contains_key(&key)));
         let pic = match answer {
             Ok((pic, held)) => {
@@ -340,13 +382,6 @@ impl PicturesUi {
 fn of_media(key: &str, media: &Media) -> bool {
     key.strip_prefix(&media.key)
         .is_some_and(|rest| rest.starts_with('|') && !rest[1..].contains('|'))
-}
-
-/// The turns of decoding: what takes the memory, two at a time.
-fn decoding() -> Arc<Semaphore> {
-    static TURNS: std::sync::LazyLock<Arc<Semaphore>> =
-        std::sync::LazyLock::new(|| Arc::new(Semaphore::new(2)));
-    TURNS.clone()
 }
 
 /// How far `frame` is from sight, in heights of the list it is in: 0 in

@@ -203,8 +203,15 @@ provider**, not by provider or group.
       and only near the screen; the decoded ones are kept to a budget. Names are shown plainly
       and lead nowhere; a program, whatever type it claims, can only be saved; nothing opens
       without a click.
-    - Pictures another provider's author posted, and those over 10 MB, wait for a click
-      (§5.3: loading them tells that provider someone looked).
+    - A message's own pictures load as they come near the screen, whichever provider they are
+      from and whatever their size (up to 128 MB, which is as much as is read into memory). This
+      departs, by Joe's decision, from §5.3's SHOULD NOT: the provider a picture comes from sees
+      that it was loaded, and so about when the message was looked at. What §5.3 and §5.8 say
+      MUST be done still is: GETs are unsigned, and what they give is untrusted. A picture that
+      a body only names by a URL stays a link.
+    - Loads that are no longer near the screen give way to those that are, and none lasts over
+      five minutes, so a slow host holds nothing up for long. A picture that cannot be drawn is a
+      file's card in its box.
     - One whose address stopped working is asked for once more from the message; gone then, it
       says so. One nothing could be reached for is tried again once a provider answers.
     - Postrinch's own state drawings are `design/mockups/ofscp-media.html`.

@@ -7,43 +7,37 @@ use postrinch_ofscp::Error;
 use postrinch_social::{MediaRef, Social, SocialError};
 use postrinch_store::DraftMedia;
 
-use crate::social_media::{From, Media, Posted, UNASKED};
+use crate::social_media::{From, Media, Posted};
 
-/// The largest of the person's own files read to show it: no larger one
-/// is a picture the window draws.
-const OWN_SHOWN: u64 = 256 * 1024 * 1024;
+/// The largest file read to show it as a picture: what is read is in
+/// memory, several at a time.
+pub const SHOWN: u64 = 128 * 1024 * 1024;
 
 /// Why a file is not here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Trouble {
-    /// Loading it tells another provider it was looked at, and the person
-    /// did not ask to.
-    Held,
-    /// It is larger than what is loaded unasked.
-    Large,
     /// No provider could be reached.
     Unreachable,
     /// Its provider no longer has it.
     Gone,
     /// It is not what the message said, or no picture.
     Bad,
-    /// It is larger than the cache.
+    /// It is larger than what was asked for, or than the cache.
     TooLarge,
     /// Anything else.
     Failed,
 }
 
-/// `media`'s bytes. `asked` when the person asked for this very file: then
-/// it is loaded wherever from, and however large. `told` hears how many
-/// bytes have come.
+/// `media`'s bytes, if they are at most `limit`. `told` hears how many have
+/// come.
 pub async fn read(
     social: &Social,
     media: &Media,
-    asked: bool,
+    limit: u64,
     told: &(dyn Fn(u64) + Send + Sync),
 ) -> Result<Vec<u8>, Trouble> {
     match &media.from {
-        From::Posted(posted) => read_posted(social, &media.account, posted, asked, told).await,
+        From::Posted(posted) => read_posted(social, &media.account, posted, limit, told).await,
         From::Draft { media, .. } => read_draft(social, media).await,
     }
 }
@@ -52,29 +46,22 @@ async fn read_posted(
     social: &Social,
     account: &str,
     posted: &Posted,
-    asked: bool,
+    limit: u64,
     told: &(dyn Fn(u64) + Send + Sync),
 ) -> Result<Vec<u8>, Trouble> {
     let cached = social.cached_media(account, &posted.media).await;
     if let Some(cached) = cached.map_err(|e| trouble(&e))? {
         return Ok(cached.bytes);
     }
-    if !asked && posted.tells.is_some() {
-        return Err(Trouble::Held);
-    }
-    if !asked && posted.media.size.is_some_and(|size| size > UNASKED) {
-        return Err(Trouble::Large);
+    if posted.media.size.is_some_and(|size| size > limit) {
+        return Err(Trouble::TooLarge);
     }
     let fetch = async |media: &MediaRef| {
-        let limit = if asked { u64::MAX } else { UNASKED };
         social
             .fetch_media_within(account, media, limit, told)
             .await
             .map(|fetched| fetched.bytes)
-            .map_err(|e| match trouble(&e) {
-                Trouble::TooLarge if !asked => Trouble::Large,
-                trouble => trouble,
-            })
+            .map_err(|e| trouble(&e))
     };
     let now = jiff::Timestamp::now().as_millisecond();
     if posted.expires.is_none_or(|expires| now < expires) {
@@ -88,10 +75,7 @@ async fn read_posted(
     let again = social
         .attachments_again(account, &posted.place, &posted.message, posted.created)
         .await
-        .map_err(|e| match trouble(&e) {
-            Trouble::Unreachable => Trouble::Unreachable,
-            _ => Trouble::Gone,
-        })?;
+        .map_err(|e| trouble(&e))?;
     let fresh = again
         .into_iter()
         .flatten()
@@ -124,7 +108,7 @@ async fn read_draft(social: &Social, media: &DraftMedia) -> Result<Vec<u8>, Trou
 async fn read_own(path: &Path) -> Result<Vec<u8>, Trouble> {
     let about = tokio::fs::metadata(path).await;
     let about = about.map_err(|_| Trouble::Failed)?;
-    if !about.is_file() || about.len() > OWN_SHOWN {
+    if !about.is_file() || about.len() > SHOWN {
         return Err(Trouble::Failed);
     }
     tokio::fs::read(path).await.map_err(|_| Trouble::Failed)

@@ -110,3 +110,14 @@ fn crc32(bytes: &[u8]) -> u32 {
         })
     })
 }
+
+#[test]
+fn a_small_file_of_very_many_bytes_of_pixels_is_not_drawn() {
+    // 35 million pixels of one colour, eight bytes each.
+    let many = encoded(
+        DynamicImage::ImageRgba16(image::ImageBuffer::new(7000, 5000)),
+        ImageFormat::Png,
+    );
+    assert!(many.len() < 4 * 1024 * 1024);
+    assert!(drawn(&many, Shape::Single).is_none());
+}

@@ -68,6 +68,9 @@ pub struct SocialUi {
     pub pictures: crate::social_pictures::PicturesUi,
     /// Messages' files on their way here (social_files.rs).
     pub files: crate::social_files::FilesUi,
+    /// How far the files of messages being sent are up: bytes sent of all,
+    /// by [`crate::social_media::Media::key`].
+    pub sending: Signal<HashMap<String, (u64, u64)>>,
     /// The picture shown full size.
     pub full: Signal<Option<crate::social_lightbox::Lightbox>>,
 }
@@ -102,6 +105,7 @@ impl SocialUi {
             join: crate::social_join::JoinUi::new(),
             pictures: crate::social_pictures::PicturesUi::new(),
             files: crate::social_files::FilesUi::new(),
+            sending: Signal::new(HashMap::new()),
             full: Signal::new(None),
         }
     }

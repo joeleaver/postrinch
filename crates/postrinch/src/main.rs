@@ -73,6 +73,7 @@ mod social_marks;
 mod social_media;
 mod social_media_decode;
 mod social_media_fetch;
+mod social_media_sent;
 mod social_messages;
 mod social_new_message;
 mod social_notify;

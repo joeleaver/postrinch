@@ -71,6 +71,7 @@ impl SocialAccountsUi {
             accounts: self.reload,
             connected: self.connected,
             uploads: state.social.stream.uploads,
+            sending: state.social.sending,
             people: state.social.people,
         }
     }

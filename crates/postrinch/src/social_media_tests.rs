@@ -6,7 +6,6 @@ use super::*;
 use crate::social_test_world::{GENERAL, message};
 
 const BOB: &str = "bob@a.example";
-const TOMAS: &str = "tomas@sonic.example";
 
 fn attachment(id: &str, mime: &str, name: &str) -> serde_json::Value {
     json!({ "id": id, "mime": mime, "url": format!("https://cdn.example/{id}"),
@@ -42,23 +41,6 @@ fn a_types_word_picks_a_box_or_a_card_and_a_name_what_may_be_opened() {
     // Without an extension the system would look into it for what it is.
     assert_eq!(kind("text/plain", "notes"), Kind::Program);
     assert_eq!(kind("video/mp4", ".mp4"), Kind::Program);
-}
-
-#[test]
-fn only_what_another_provider_holds_waits_to_be_asked_for() {
-    let tells = |place: &str, author: &str| {
-        let item = carrying(place, author, vec![attachment("a", "image/png", "a.png")]);
-        media_of(&item)[0].posted().unwrap().tells.clone()
-    };
-    let here = holder(GENERAL).unwrap();
-    let local = format!("bob@{here}");
-    assert_eq!(tells(GENERAL, &local), None);
-    assert_eq!(tells(GENERAL, TOMAS).as_deref(), Some("sonic.example"));
-    let me = carrying(GENERAL, BOB, vec![]).message.account;
-    assert_eq!(tells(GENERAL, &me), None);
-    // A conversation's messages are held by each side's own provider.
-    assert_eq!(tells("dm_1", &format!("eve@{}", domain(&me))), None);
-    assert_eq!(tells("dm_1", TOMAS).as_deref(), Some("sonic.example"));
 }
 
 #[test]

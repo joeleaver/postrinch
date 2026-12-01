@@ -42,13 +42,18 @@ pub(crate) struct Reread {
 struct Passed {
     when: Instant,
     down_to: i64,
+    /// When the newest it passed was made.
+    up_to: i64,
+    /// It ended before it got there.
+    stopped: bool,
     messages: Arc<HashMap<String, Vec<Attachment>>>,
 }
 
 impl Passed {
     /// Whether it says what `id`, made at `created`, carries.
     fn answers(&self, id: &str, created: i64) -> bool {
-        self.when.elapsed() < FRESH && (self.messages.contains_key(id) || self.down_to < created)
+        let covers = created <= self.up_to && (self.stopped || self.down_to < created);
+        self.when.elapsed() < FRESH && (self.messages.contains_key(id) || covers)
     }
 }
 
@@ -112,19 +117,22 @@ impl Asking<'_> {
         let when = Instant::now();
         let reader = self.at.reader(self.identity.actor());
         let mut messages = HashMap::new();
-        let mut down_to = i64::MAX;
+        let (mut down_to, mut up_to) = (i64::MAX, i64::MIN);
+        let mut stopped = true;
         let mut asked = HashSet::new();
         let mut request = PageRequest::newest().limit(100);
         for _ in 0..MAX_WALK {
             let MessagesPage { items, page } = self.fetch(&request).await?;
             for item in items {
                 if let TimelineItem::Message(message) = item {
-                    down_to = down_to.min(message.created_at.as_millisecond());
+                    let made = message.created_at.as_millisecond();
+                    (down_to, up_to) = (down_to.min(made), up_to.max(made));
                     let kept = kept_id(&reader, &self.side.holder, message.id.as_str());
                     messages.insert(kept, message.attachments);
                 }
             }
             if messages.contains_key(id) || down_to < created {
+                stopped = false;
                 break;
             }
             // A cursor given before goes round in a circle.
@@ -134,7 +142,7 @@ impl Asking<'_> {
                 }
                 // Its beginning: nothing older is there.
                 None => {
-                    down_to = i64::MIN;
+                    (down_to, stopped) = (i64::MIN, false);
                     break;
                 }
             }
@@ -142,6 +150,8 @@ impl Asking<'_> {
         Ok(Passed {
             when,
             down_to,
+            up_to,
+            stopped,
             messages: Arc::new(messages),
         })
     }
