@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use postrinch_commands::{Commands, Part, Thread, file_name, is_program};
+use postrinch_commands::{Commands, Part, Thread, is_program, received_name};
 use postrinch_model::{AttachmentInfo, Message, ProviderMessageId};
 
 use crate::actions::commands;
@@ -58,7 +58,7 @@ pub fn thumbnails(commands: &Commands, thread: &Thread) -> HashMap<String, Strin
 
 /// The name an attachment is saved under.
 pub fn name_of(info: &AttachmentInfo) -> String {
-    file_name(info.filename.as_deref().unwrap_or("attachment"))
+    received_name(info.filename.as_deref().unwrap_or("attachment"))
 }
 
 /// Saving an attachment, alone or with a message's others: what its

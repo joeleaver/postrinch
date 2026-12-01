@@ -50,13 +50,7 @@ impl Social {
         side: &Side,
         tried: &mut Tried,
     ) -> SocialResult<Reached> {
-        let asking = Asking {
-            social: self,
-            identity,
-            client: self.client(identity, &side.holder),
-            at,
-            side,
-        };
+        let asking = Asking::new(self, identity, at, side);
         if let Some(cursor) = side.asked.older() {
             let request = PageRequest::after(cursor.to_owned(), Direction::Backward);
             match asking.fetch(&request).await {
@@ -106,16 +100,34 @@ impl Social {
 }
 
 /// Asking one side of a place.
-struct Asking<'a> {
+pub(super) struct Asking<'a> {
     social: &'a Social,
-    identity: &'a Identity,
+    pub(super) identity: &'a Identity,
     client: Client,
-    at: &'a At,
-    side: &'a Side,
+    pub(super) at: &'a At,
+    pub(super) side: &'a Side,
+}
+
+impl<'a> Asking<'a> {
+    /// `identity` asking `side` of `at`.
+    pub(super) fn new(
+        social: &'a Social,
+        identity: &'a Arc<Identity>,
+        at: &'a At,
+        side: &'a Side,
+    ) -> Self {
+        Self {
+            social,
+            identity,
+            client: social.client(identity, &side.holder),
+            at,
+            side,
+        }
+    }
 }
 
 impl Asking<'_> {
-    async fn fetch(&self, request: &PageRequest) -> SocialResult<MessagesPage> {
+    pub(super) async fn fetch(&self, request: &PageRequest) -> SocialResult<MessagesPage> {
         let found = match &self.at.target {
             Target::Channel(c) => self.client.messages(&c.group, &c.channel, request).await,
             Target::Conversation(dm) => self.client.dm_messages(dm, request).await,

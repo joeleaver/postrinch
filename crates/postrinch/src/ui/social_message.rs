@@ -7,15 +7,19 @@
 use std::cell::OnceCell;
 use std::rc::Rc;
 
+use postrinch_commands::SocialItem;
 use rinch::prelude::*;
+use rinch::untracked;
 
 use crate::social_compose::Composer;
+use crate::social_media::Media;
 use crate::social_stream::OpenMenu;
 use crate::social_stream_shown::{
     QUICK_REACTIONS, Shown, author_names, face_color, initial, is_mine, may_delete, may_edit,
-    pending_line, reaction_text, refused_change, replies_line, time_of,
+    pending_line, reaction_text, refused_change, replies_line, time_of, when_of,
 };
 use crate::state::State;
+use crate::ui::social_media;
 
 /// Where a message is shown, which changes what it offers.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -89,18 +93,33 @@ pub fn social_message(
             }
         }
     });
+    let full: Rc<dyn Fn(&Media)> = {
+        let (all, item, place) = (shown.media.clone(), item.clone(), shown.place.clone());
+        Rc::new(move |media| {
+            let caption = caption(state, &name.get(), place.clone(), &item);
+            social_media::show_full(state, &all, media, caption);
+        })
+    };
     let body = if m.deleted {
         rsx! { div { class: "smsg-gone", "This message was deleted." } }
+    } else if shown.html.trim().is_empty() {
+        // Only a file or picture: no text, so no bubble.
+        rsx! { span {} }
     } else {
         let html = shown.html.clone();
+        let full = full.clone();
+        let media = shown.media.clone();
+        let onlink = move |href: String| follow(&href, &media, &*full);
         rsx! {
             div { class: "smsg-body",
                 // The cleaner leaves no class or style of the author's, so
                 // only our own rules reach it.
-                HtmlView { html: html, app_styles: true, onlink: move |href: String| crate::links::open(&href) }
+                HtmlView { html: html, app_styles: true, onlink: onlink }
             }
         }
     };
+    let media = (!shown.media.is_empty())
+        .then(|| social_media::social_media(__scope, state, shown.media.clone(), full));
     let pending = pending_line(&item).map(|line| rsx! { div { class: "smsg-pending", {line} } });
     let reacts: Vec<NodeHandle> = m
         .reactions
@@ -146,6 +165,7 @@ pub fn social_message(
             div { class: "smsg-main",
                 {who}
                 {body}
+                {media}
                 {pending}
                 {reacts}
                 {replies}
@@ -153,6 +173,35 @@ pub fn social_message(
             {tools}
         }
     }
+}
+
+/// A link in a message is clicked: the web's opens in the browser, and one
+/// to a picture the message carries shows it. A file it carries is opened
+/// from its card, which says what it is, whatever the link's text does.
+fn follow(href: &str, media: &[Media], full: &dyn Fn(&Media)) {
+    let Some(id) = href.strip_prefix("attachment:") else {
+        return crate::links::open(href);
+    };
+    let named = |m: &&Media| m.posted().is_some_and(|p| p.media.id == id);
+    if let Some(media) = media.iter().find(named) {
+        full(media);
+    }
+}
+
+/// What is said under a picture of `item` shown full size: "Mira ·
+/// # general · Yesterday 16:02".
+fn caption(state: State, name: &str, place: Option<String>, item: &SocialItem) -> String {
+    let place = place.or_else(|| {
+        let places = untracked(|| state.social.places.get());
+        crate::social_stream_load::place_of(&places.1, item)
+    });
+    let when = when_of(item.message.created, &crate::dates::now());
+    [Some(name.to_owned()), place, Some(when)]
+        .into_iter()
+        .flatten()
+        .filter(|said| !said.is_empty())
+        .collect::<Vec<_>>()
+        .join(" \u{b7} ")
 }
 
 /// The toolbar shown on hover, and the menu one of its buttons opened.
@@ -271,7 +320,7 @@ fn tools(
 }
 
 /// The lists messages scroll in.
-const LISTS: [&str; 2] = ["sstream-scroll", "sthread-scroll"];
+pub const LISTS: [&str; 2] = ["sstream-scroll", "sthread-scroll"];
 
 /// The height a menu may come to, in pixels: "Mark unread", "Give up" and
 /// "Delete…", its padding and the gap to its toolbar.

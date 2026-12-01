@@ -19,6 +19,23 @@ impl Commands {
         message: &SocialMessage,
         pictures: bool,
     ) -> CommandResult<Rendered> {
+        self.render_social_with(message, pictures, |actor, attachment, mime| {
+            self.picture(actor, attachment, mime)
+        })
+    }
+
+    /// `message`'s body ready to show where its pictures and files show
+    /// beside it, each by its `attachment:<id>`: the body has none of them.
+    pub fn render_social_body(&self, message: &SocialMessage) -> CommandResult<Rendered> {
+        self.render_social_with(message, false, |_, _, _| Ok(None))
+    }
+
+    fn render_social_with(
+        &self,
+        message: &SocialMessage,
+        pictures: bool,
+        picture_of: impl Fn(&str, &Value, &str) -> CommandResult<Option<String>>,
+    ) -> CommandResult<Rendered> {
         let account = self.check_social(&message.account)?;
         let Some(place) = self.store.social_place(&account.actor, &message.place)? else {
             return Err(CommandError::Invalid(format!(
@@ -34,7 +51,7 @@ impl Commands {
                 continue;
             };
             let mime = str_at(attachment, "mime").unwrap_or_default().to_owned();
-            let picture = self.picture(&account.actor, attachment, &mime)?;
+            let picture = picture_of(&account.actor, attachment, &mime)?;
             let name = str_at(attachment, "filename").map(str::to_owned);
             kept.push((id.to_owned(), mime, name, picture));
         }

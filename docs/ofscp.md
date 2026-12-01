@@ -208,10 +208,30 @@ provider**, not by provider or group.
   pictures and videos inline, and its replies below.
 - **Media:**
   - Pictures show large, and open full size over the window.
-  - Videos play in place through `rinch-video` (libmpv).
-  - Other files show as cards.
+    - Every box has its size before its picture is here, so nothing moves: one alone is 220 px
+      high, several are two to a row and 160 px. A message that is only files has no bubble.
+    - What arrives is written by strangers (`social_media*.rs`, `received_name`). A picture is
+      one by its bytes, decoded with limits on its sides and memory, off the window's thread,
+      and only near the screen; the decoded ones are kept to a budget. Names are shown plainly
+      and lead nowhere; a program, whatever type it claims, can only be saved; nothing opens
+      without a click.
+    - A message's own pictures load as they come near the screen, whichever provider they are
+      from and whatever their size (up to 128 MB, which is as much as is read into memory). This
+      departs, by Joe's decision, from §5.3's SHOULD NOT: the provider a picture comes from sees
+      that it was loaded, and so about when the message was looked at. What §5.3 and §5.8 say
+      MUST be done still is: GETs are unsigned, and what they give is untrusted. A picture that
+      a body only names by a URL stays a link.
+    - Loads that are no longer near the screen give way to those that are, and none lasts over
+      five minutes, so a slow host holds nothing up for long. A picture that cannot be drawn is a
+      file's card in its box.
+    - One whose address stopped working is asked for once more from the message; gone then, it
+      says so. One nothing could be reached for is tried again once a provider answers.
+    - Postrinch's own state drawings are `design/mockups/ofscp-media.html`.
+  - Videos are to play in place through `rinch-video` (libmpv); until then a video is a card
+    that opens in the person's player.
+  - Other files show as cards (name, size, Save…, Open), downloaded on a click.
   - Media is fetched by its URL, unsigned (attachment URLs are unguessable capability URLs,
-    possibly on a CDN or object store, not the provider), checked against the attachment's
+    possibly on a CDN or object store, not the provider) and without a Referer, checked against the attachment's
     `hash` when it has one, and kept in the content-addressed blob store, as mail attachments
     are. A URL past its `expiresAt`, or one that stops working, is fetched again from the
     message, since providers may hand out short-lived URLs or revoke a deleted message's
