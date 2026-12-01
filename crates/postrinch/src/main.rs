@@ -193,8 +193,12 @@ fn main() -> ExitCode {
         ..Default::default()
     };
     let state = state::State::new();
-    let shown = instance::listen(&data_dir, move |token| {
-        rinch::run_on_main_thread(move || state.bring_forward_with(token));
+    let shown = instance::listen(&data_dir, move |token, shown| {
+        rinch::run_on_main_thread(move || {
+            state.bring_forward_with(token);
+            // One that stopped waiting is not told.
+            let _ = shown.send(());
+        });
     });
     if let Err(e) = shown {
         tracing::warn!("a second start cannot show this window: {e}");

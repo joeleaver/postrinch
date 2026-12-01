@@ -251,9 +251,9 @@ After `design/mockups/close-to-tray.html`. Settings › General asks what closin
 
 - **A running Postrinch can always be reached.** Closing hides the window only while the icon is up where it can be seen; with no tray it quits, and Settings › General says so. A window hidden when the tray goes away comes back after five seconds without one, saying why. The choice is kept, and holds again when there is a tray.
 - **Hiding loses nothing.** The window's document and state stay, the loop runs on, and sync, notices and sending with it. A message being written is as it was left.
-- **File › Quit quits**, and so does "Restart to update". The tray's Quit does too, unless a message, event or rule is open in the closed window: then the window comes back and asks, as what would be lost is out of sight.
+- **File › Quit quits**, and so does "Restart to update". The tray's Quit does too, unless a message, text in Social, an event or a rule is unfinished: then the window comes to the front and asks about each in turn, as what would be lost may be out of sight.
 - **The icon** is there while the choice is on, with a dot when the badges on Mail and Social count anything. A click opens the window; its menu is Open Postrinch and Quit.
-- **Starting Postrinch again shows the running window** (`instance.rs`), whatever the choice. The store takes one opener; its holder listens on loopback and keeps the port and a random key, readable by the person only, in `window.json` beside the store, so it is per store: a second start over the same store asks and ends, and one over another store is its own window. If nothing answers, it fails as before.
+- **Starting Postrinch again shows the running window** (`instance.rs`), whatever the choice. The store takes one opener; its holder listens on loopback and keeps the port and a random key, readable by the person only, in `window.json` beside the store, so it is per store: a second start over the same store asks, and ends once the window has been shown, and one over another store is its own window. If nothing answers, it fails as before.
 - **Not yet:** starting at login.
 
 ### Safety

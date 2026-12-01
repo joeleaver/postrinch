@@ -2,6 +2,7 @@
 //! closed window (design/mockups/close-to-tray.html).
 
 use rinch::prelude::*;
+use rinch::untracked;
 
 use crate::closing::Unfinished;
 use crate::state::State;
@@ -10,6 +11,7 @@ use crate::ui::compose::Form;
 fn title(what: Unfinished) -> &'static str {
     match what {
         Unfinished::Message => "Quit with a message unfinished?",
+        Unfinished::Social => "Quit with a message unfinished?",
         Unfinished::Event => "Quit with an event unfinished?",
         Unfinished::Rule => "Quit with a rule unfinished?",
     }
@@ -24,6 +26,7 @@ fn hint(what: Unfinished, subject: &str) -> String {
             "\u{201c}{}\u{201d} has not been sent or kept as a draft.",
             subject.trim()
         ),
+        Unfinished::Social => "What you wrote in Social has not been sent.".to_owned(),
         Unfinished::Event => "What you changed in the event has not been saved.".to_owned(),
         Unfinished::Rule => "What you changed in the rule has not been saved.".to_owned(),
     }
@@ -34,18 +37,31 @@ fn hint(what: Unfinished, subject: &str) -> String {
 pub fn quit_dialog(state: State, form: Signal<Option<Form>>) -> NodeHandle {
     let asking = state.closing.asking;
     let stay = move || asking.set(None);
+    // Only while the message is open: once it closes, its fields are gone.
+    let written = move || {
+        if state.composing.with(Option::is_none) {
+            return None;
+        }
+        untracked(|| form.get())
+    };
     let keep = move || {
+        let written = written().map(|f| f.current());
         asking.set(None);
         state.compose_error.set(None);
-        match form.get().map(|f| f.current()) {
+        match written {
             Some(Ok(draft)) => state.keep_composed(draft),
             Some(Err(e)) => state.compose_error.set(Some(e)),
             None => {}
         }
         // Still open: it was not kept, and the dialog under this says why.
         if state.composing.with(Option::is_none) {
-            rinch::exit();
+            state.ask_then_quit(Some(Unfinished::Message));
         }
+    };
+    let without = move || {
+        let past = asking.get();
+        asking.set(None);
+        state.ask_then_quit(past);
     };
     rsx! {
         Modal {
@@ -57,10 +73,13 @@ pub fn quit_dialog(state: State, form: Signal<Option<Form>>) -> NodeHandle {
                 div { key: format!("{what:?}"), class: "dialog",
                     h2 { class: "dialog-title", {title(what)} }
                     p { class: "dialog-hint",
-                        {move || hint(what, &form.get().map(|f| f.subject.get()).unwrap_or_default())}
+                        {move || {
+                            let form = if what == Unfinished::Message { written() } else { None };
+                            hint(what, &form.map(|f| f.subject.get()).unwrap_or_default())
+                        }}
                     }
                     div { class: "dialog-actions",
-                        Button { variant: "subtle", color: "red", size: "sm", onclick: rinch::exit, "Quit without it" }
+                        Button { variant: "subtle", color: "red", size: "sm", onclick: without, "Quit without it" }
                         span { class: "compose-footer-gap" }
                         if what == Unfinished::Message {
                             Button { variant: "default", size: "sm", onclick: stay, "Keep writing" }
@@ -95,7 +114,11 @@ mod tests {
         .theme(rinch::ThemeProviderProps::default())
         .size(1000, 700)
         .mount();
-        for (what, count) in [(Unfinished::Message, 3), (Unfinished::Event, 2)] {
+        for (what, count) in [
+            (Unfinished::Message, 3),
+            (Unfinished::Social, 2),
+            (Unfinished::Event, 2),
+        ] {
             state.closing.asking.set(Some(what));
             app.settle();
             let dialog = app.bounds(".dialog");
@@ -112,5 +135,39 @@ mod tests {
     fn the_question_names_the_message() {
         assert!(hint(Unfinished::Message, " Plans ").starts_with("\u{201c}Plans\u{201d}"));
         assert!(hint(Unfinished::Message, "").starts_with("The message"));
+    }
+
+    /// A message was written and closed, and its fields freed with it:
+    /// asking about an event after does not read them.
+    #[test]
+    fn a_message_closed_before_is_not_read() {
+        let state = State::with(Settings::default());
+        let mut app = TestApp::builder(move |__scope| {
+            let form = Signal::new(None);
+            rsx! {
+                div {
+                    {crate::ui::compose::compose_dialog(__scope, state, form)}
+                    {quit_dialog(__scope, state, form)}
+                }
+            }
+        })
+        .theme(rinch::ThemeProviderProps::default())
+        .size(1000, 700)
+        .mount();
+        let account = postrinch_model::EmailAddress::parse("ada@example.org").unwrap();
+        state.composing.set(Some(crate::writing::Compose {
+            draft: postrinch_model::Draft::new(account),
+            proposal: None,
+            title: String::new(),
+            opening: 1,
+        }));
+        app.settle();
+        state.composing.set(None);
+        app.settle();
+        for what in [Unfinished::Event, Unfinished::Message] {
+            state.closing.asking.set(Some(what));
+            app.settle();
+            assert!(app.query(".dialog-hint").is_some());
+        }
     }
 }

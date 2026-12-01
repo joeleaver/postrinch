@@ -10,6 +10,7 @@ use rinch::prelude::*;
 use rinch::{Effect, untracked};
 use serde::{Deserialize, Serialize};
 
+use crate::social_compose::Composer;
 use crate::state::State;
 
 /// How long the tray may be gone before a hidden window comes back: longer
@@ -41,11 +42,25 @@ pub fn close(choice: OnClose, tray_here: bool) -> Close {
 }
 
 /// Something open in the window that quitting would lose.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// They are asked about one by one, in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Unfinished {
     Message,
+    /// Text written, or a sent message being edited, in Social.
+    Social,
     Event,
     Rule,
+}
+
+/// Whether anything written in `composer`, for any place, has not gone.
+fn unsent(composer: Composer) -> bool {
+    composer.text.with(|t| !t.is_empty())
+        || composer.tray.with(|t| !t.is_empty())
+        || composer.editing.with(Option::is_some)
+        || composer.joining.get() > 0
+        || composer
+            .elsewhere
+            .with(|e| e.values().any(|h| !h.is_empty()))
 }
 
 /// Closing's signals. `Copy`, like the window's state.
@@ -60,6 +75,9 @@ pub struct Closing {
     pub came_back: Signal<bool>,
     /// The tray's Quit is asking about what is unfinished.
     pub asking: Signal<Option<Unfinished>>,
+    /// Which time the window was left without a tray: a wait for an
+    /// earlier time is over once there is a later one.
+    outage: Signal<u64>,
 }
 
 impl Closing {
@@ -70,6 +88,7 @@ impl Closing {
             hidden: Signal::new(false),
             came_back: Signal::new(false),
             asking: Signal::new(None),
+            outage: Signal::new(0),
         }
     }
 
@@ -134,25 +153,37 @@ impl State {
         }
     }
 
-    /// What is open that quitting would lose.
-    pub fn unfinished(self) -> Option<Unfinished> {
+    /// What is open that quitting would lose, in the order it is asked
+    /// about, after `past`.
+    pub fn unfinished(self, past: Option<Unfinished>) -> Option<Unfinished> {
         untracked(|| {
-            if self.composing.with(Option::is_some) {
-                Some(Unfinished::Message)
-            } else if self.calendar.editing.with(Option::is_some) {
-                Some(Unfinished::Event)
-            } else if self.rules.draft.with(Option::is_some) {
-                Some(Unfinished::Rule)
-            } else {
-                None
-            }
+            let stream = self.social.stream;
+            let social = [stream.composer, stream.thread_composer];
+            [
+                (Unfinished::Message, self.composing.with(Option::is_some)),
+                (Unfinished::Social, social.into_iter().any(unsent)),
+                (
+                    Unfinished::Event,
+                    self.calendar.editing.with(Option::is_some),
+                ),
+                (Unfinished::Rule, self.rules.draft.with(Option::is_some)),
+            ]
+            .into_iter()
+            .find(|(what, open)| *open && past.is_none_or(|p| *what > p))
+            .map(|(what, _)| what)
         })
     }
 
-    /// The tray's Quit: at once, unless something unfinished is out of
-    /// sight; then the window comes back and asks.
+    /// The tray's Quit: at once, unless something is unfinished; then the
+    /// window comes to the front and asks.
     pub fn quit_from_tray(self) {
-        match self.unfinished() {
+        self.ask_then_quit(None);
+    }
+
+    /// Ask about what is unfinished after `past`, and quit with nothing
+    /// left to ask about.
+    pub fn ask_then_quit(self, past: Option<Unfinished>) {
+        match self.unfinished(past) {
             None => rinch::exit(),
             some => {
                 self.closing.asking.set(some);
@@ -163,6 +194,22 @@ impl State {
 
     /// Bring the window back when it is closed to a tray that has gone.
     pub fn watch_tray(self) {
+        self.watch_tray_with(move |outage| {
+            let spawned = std::thread::Builder::new()
+                .name("tray-gone".into())
+                .spawn(move || {
+                    std::thread::sleep(TRAY_GONE);
+                    rinch::run_on_main_thread(move || self.come_back_if_stranded(outage));
+                });
+            if let Err(e) = spawned {
+                tracing::warn!("cannot wait for the tray to come back: {e}");
+                untracked(|| self.come_back_if_stranded(outage));
+            }
+        });
+    }
+
+    /// `wait` is given each time the window is left without a tray.
+    fn watch_tray_with(self, wait: impl Fn(u64) + 'static) {
         let closing = self.closing;
         Effect::new(move || {
             if closing.tray_here.get() {
@@ -171,21 +218,15 @@ impl State {
             if !closing.stranded() {
                 return;
             }
-            let spawned = std::thread::Builder::new()
-                .name("tray-gone".into())
-                .spawn(move || {
-                    std::thread::sleep(TRAY_GONE);
-                    rinch::run_on_main_thread(move || self.come_back_if_stranded());
-                });
-            if let Err(e) = spawned {
-                tracing::warn!("cannot wait for the tray to come back: {e}");
-                untracked(|| self.come_back_if_stranded());
-            }
+            let outage = untracked(|| closing.outage.get()) + 1;
+            closing.outage.set(outage);
+            wait(outage);
         });
     }
 
-    fn come_back_if_stranded(self) {
-        if untracked(|| self.closing.stranded()) {
+    fn come_back_if_stranded(self, outage: u64) {
+        let closing = self.closing;
+        if untracked(|| closing.stranded() && closing.outage.get() == outage) {
             tracing::info!("the system tray went away: opening the window");
             self.closing.came_back.set(true);
             self.bring_forward();
