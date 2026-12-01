@@ -249,7 +249,7 @@ After the notifications mockup (https://claude.ai/artifact/1oYztUGqfBh8BVrQ2Ks86
 
 After `design/mockups/close-to-tray.html`. Settings › General asks what closing the window does: quit (the default, as before there was a choice) or keep running in the system tray. `closing.rs` decides, `tray.rs` is the icon, and nothing else hides the window.
 
-- **A running Postrinch can always be reached.** Closing hides the window only while the icon is up where it can be seen; with no tray it quits, and Settings › General says so. A window hidden when the tray goes away comes back after five seconds without one, saying why. The choice is kept, and holds again when there is a tray.
+- **A running Postrinch can always be reached.** Closing hides the window only while the icon is up where it can be seen; with no tray it quits, asking first about anything unfinished as the tray's Quit does, and Settings › General says so. A window hidden when the tray goes away comes back after five seconds without one, saying why. The choice is kept, and holds again when there is a tray.
 - **Hiding loses nothing.** The window's document and state stay, the loop runs on, and sync, notices and sending with it. A message being written is as it was left.
 - **File › Quit quits**, and so does "Restart to update". The tray's Quit does too, unless a message, text in Social, an event or a rule is unfinished: then the window comes to the front and asks about each in turn, as what would be lost may be out of sight.
 - **The icon** is there while the choice is on, with a dot when the badges on Mail and Social count anything. A click opens the window; its menu is Open Postrinch and Quit.

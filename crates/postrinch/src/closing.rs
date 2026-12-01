@@ -31,13 +31,18 @@ pub enum OnClose {
 pub enum Close {
     Quit,
     Hide,
+    /// Ask about what is unfinished first: the person who chose the tray
+    /// closes the window expecting to lose nothing, and there is no tray.
+    Ask,
 }
 
 /// Hides only when it was chosen and there is an icon to come back by.
-pub fn close(choice: OnClose, tray_here: bool) -> Close {
+pub fn close(choice: OnClose, tray_here: bool, unfinished: bool) -> Close {
     match (choice, tray_here) {
+        (OnClose::Quit, _) => Close::Quit,
         (OnClose::Tray, true) => Close::Hide,
-        _ => Close::Quit,
+        (OnClose::Tray, false) if unfinished => Close::Ask,
+        (OnClose::Tray, false) => Close::Quit,
     }
 }
 
@@ -92,10 +97,6 @@ impl Closing {
         }
     }
 
-    pub fn close_now(self) -> Close {
-        close(self.choice.get(), self.tray_here.get())
-    }
-
     /// Whether the window must come back: hidden, with no icon.
     fn stranded(self) -> bool {
         self.hidden.get() && !self.tray_here.get()
@@ -108,10 +109,20 @@ impl State {
         self.save_settings("on_close", |s| s.on_close = choice);
     }
 
+    /// What closing the window does now.
+    fn close_now(self) -> Close {
+        let unfinished = self.unfinished(None).is_some();
+        untracked(|| {
+            let closing = self.closing;
+            close(closing.choice.get(), closing.tray_here.get(), unfinished)
+        })
+    }
+
     /// The window's ×.
     pub fn close_window(self) {
-        match untracked(|| self.closing.close_now()) {
+        match self.close_now() {
             Close::Hide => self.hide_to_tray(),
+            Close::Ask => self.ask_unless_asking(),
             Close::Quit => close_current_window(),
         }
     }
@@ -119,12 +130,23 @@ impl State {
     /// The desktop asks the window to close (Alt+F4, the task bar): whether
     /// it does.
     pub fn close_requested(self) -> bool {
-        match untracked(|| self.closing.close_now()) {
+        match self.close_now() {
             Close::Hide => {
                 self.hide_to_tray();
                 false
             }
+            Close::Ask => {
+                self.ask_unless_asking();
+                false
+            }
             Close::Quit => true,
+        }
+    }
+
+    /// Closing again while the question is up leaves it where it is.
+    fn ask_unless_asking(self) {
+        if untracked(|| self.closing.asking.get()).is_none() {
+            self.ask_then_quit(None);
         }
     }
 

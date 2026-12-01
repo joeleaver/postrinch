@@ -7,10 +7,35 @@ fn state() -> State {
 
 #[test]
 fn closing_quits_unless_the_tray_was_chosen_and_is_here() {
-    assert_eq!(close(OnClose::Quit, false), Close::Quit);
-    assert_eq!(close(OnClose::Quit, true), Close::Quit);
-    assert_eq!(close(OnClose::Tray, false), Close::Quit);
-    assert_eq!(close(OnClose::Tray, true), Close::Hide);
+    assert_eq!(close(OnClose::Quit, false, false), Close::Quit);
+    assert_eq!(close(OnClose::Quit, true, false), Close::Quit);
+    assert_eq!(close(OnClose::Tray, false, false), Close::Quit);
+    assert_eq!(close(OnClose::Tray, true, false), Close::Hide);
+}
+
+#[test]
+fn what_is_unfinished_is_asked_about_only_by_the_tray_choice_without_a_tray() {
+    assert_eq!(close(OnClose::Tray, false, true), Close::Ask);
+    assert_eq!(close(OnClose::Tray, true, true), Close::Hide);
+    assert_eq!(close(OnClose::Quit, false, true), Close::Quit);
+    assert_eq!(close(OnClose::Quit, true, true), Close::Quit);
+}
+
+#[test]
+fn closing_while_the_tray_is_away_asks_before_losing_a_message() {
+    let s = state();
+    s.closing.choice.set(OnClose::Tray);
+    s.social.stream.composer.text.set("half".into());
+    assert!(!s.close_requested(), "it asks instead");
+    assert_eq!(s.closing.asking.get(), Some(Unfinished::Social));
+    s.closing.asking.set(Some(Unfinished::Event));
+    assert!(!s.close_requested());
+    s.close_window();
+    assert_eq!(
+        s.closing.asking.get(),
+        Some(Unfinished::Event),
+        "the question that is up stays"
+    );
 }
 
 #[test]
