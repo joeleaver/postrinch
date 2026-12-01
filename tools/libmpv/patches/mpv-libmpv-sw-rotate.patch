@@ -1,0 +1,16 @@
+mpv's software renderer neither turns nor flips a picture (its OpenGL one
+does), but vo_libmpv says for both that it does. mpv then leaves out the
+filter that would, and an upright phone video lies on its side. This library
+has only the software renderer, so say what it does.
+
+--- a/video/out/vo_libmpv.c
++++ b/video/out/vo_libmpv.c
+@@ -744,7 +744,7 @@
+ const struct vo_driver video_out_libmpv = {
+     .description = "render API for libmpv",
+     .name = "libmpv",
+-    .caps = VO_CAP_ROTATE90 | VO_CAP_VFLIP,
++    .caps = 0,
+     .preinit = preinit,
+     .query_format = query_format,
+     .reconfig = reconfig,

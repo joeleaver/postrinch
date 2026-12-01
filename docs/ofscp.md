@@ -70,7 +70,8 @@ Spec questions: [docs/research/ofscp-spec-questions.md](research/ofscp-spec-ques
   - Presence and profiles with avatars.
 - **Forum and blog are not channel types.** They come from the message types and the
   channel's permissions: a blog is a channel where only some roles may post articles.
-- **No end-to-end encryption** in v0.1, and the spec asks clients to say so.
+- **No end-to-end encryption** in v0.1, and the spec asks clients to say so (§8.3).
+  Postrinch says it once, on the accounts list in Settings, under the social accounts.
 
 There are two other implementations. Forumall (`~/dev/forumall`) is the reference provider
 and web client, but it predates several spec changes. re-ofscp (`~/dev/re-ofscp`) is Joe's
@@ -237,9 +238,9 @@ provider**, not by provider or group.
     message, since providers may hand out short-lived URLs or revoke a deleted message's
     files.
   - A video shows its `thumbnail` as the poster until it plays.
-- **Private messages** show the encryption banner the spec asks for, and presence on each
-  avatar. Messages lists the people beside the conversation chosen, the latest first, and has no
-  "All", so what is written always goes to the person its head names.
+- **Private messages** show presence on each avatar. Messages lists the people beside the
+  conversation chosen, the latest first, and has no "All", so what is written always goes to
+  the person its head names.
   - Names come from people's profiles (the handle until theirs is read). Profile, in the head,
     also shows the address, presence, about line and the groups shared.
   - The pen starts a conversation, in the conversation's place. It offers people talked with
