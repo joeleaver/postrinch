@@ -4767,7 +4767,7 @@ dependencies = [
 
 [[package]]
 name = "postrinch"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "base64 0.22.1",
  "dark-light",
@@ -4806,7 +4806,7 @@ dependencies = [
 
 [[package]]
 name = "postrinch-agents"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "base64 0.22.1",
  "dirs 7.0.0",
@@ -4828,7 +4828,7 @@ dependencies = [
 
 [[package]]
 name = "postrinch-cli"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "clap",
  "jiff",
@@ -4853,7 +4853,7 @@ dependencies = [
 
 [[package]]
 name = "postrinch-commands"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "base64 0.22.1",
  "dirs 7.0.0",
@@ -4875,7 +4875,7 @@ dependencies = [
 
 [[package]]
 name = "postrinch-demo"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "base64 0.22.1",
  "jiff",
@@ -4891,7 +4891,7 @@ dependencies = [
 
 [[package]]
 name = "postrinch-discover"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "hickory-resolver",
  "psl",
@@ -4911,7 +4911,7 @@ dependencies = [
 
 [[package]]
 name = "postrinch-log"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "tracing",
  "tracing-subscriber",
@@ -4919,7 +4919,7 @@ dependencies = [
 
 [[package]]
 name = "postrinch-mailtest"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "async-imap",
  "base64 0.22.1",
@@ -4935,7 +4935,7 @@ dependencies = [
 
 [[package]]
 name = "postrinch-mcp"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "base64 0.22.1",
  "pdf-extract",
@@ -4954,7 +4954,7 @@ dependencies = [
 
 [[package]]
 name = "postrinch-model"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "serde",
  "serde_json",
@@ -4963,7 +4963,7 @@ dependencies = [
 
 [[package]]
 name = "postrinch-ofscp"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -4993,7 +4993,7 @@ dependencies = [
 
 [[package]]
 name = "postrinch-ofscp-fake"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -5022,7 +5022,7 @@ dependencies = [
 
 [[package]]
 name = "postrinch-render"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "base64 0.22.1",
  "html5ever",
@@ -5036,7 +5036,7 @@ dependencies = [
 
 [[package]]
 name = "postrinch-render-compare"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "clap",
  "postrinch-commands",
@@ -5050,7 +5050,7 @@ dependencies = [
 
 [[package]]
 name = "postrinch-rules"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "postrinch-model",
  "serde",
@@ -5060,7 +5060,7 @@ dependencies = [
 
 [[package]]
 name = "postrinch-social"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "base64 0.22.1",
  "gethostname",
@@ -5082,7 +5082,7 @@ dependencies = [
 
 [[package]]
 name = "postrinch-store"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "dirs 7.0.0",
  "postrinch-model",
@@ -5101,7 +5101,7 @@ dependencies = [
 
 [[package]]
 name = "postrinch-sync"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "async-imap",
  "base64 0.22.1",
@@ -5138,7 +5138,7 @@ dependencies = [
 
 [[package]]
 name = "postrinch-sync-core"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "keyring",
  "keyring-core",
@@ -5151,7 +5151,7 @@ dependencies = [
 
 [[package]]
 name = "postrinch-thunderbird"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "libc",
  "tempfile",
@@ -5160,7 +5160,7 @@ dependencies = [
 
 [[package]]
 name = "postrinch-update"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "base64 0.22.1",
  "dirs 7.0.0",
