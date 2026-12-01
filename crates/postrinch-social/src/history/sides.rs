@@ -88,6 +88,11 @@ impl At {
         }))
     }
 
+    /// The providers holding its messages.
+    pub(super) fn sides(&self) -> &[Side] {
+        &self.sides
+    }
+
     /// Whether a side of it may have older messages.
     pub(super) fn has_older(&self) -> bool {
         self.sides.iter().any(|side| !side.is_complete())

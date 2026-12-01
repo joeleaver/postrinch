@@ -46,6 +46,8 @@ pub(crate) struct FaultState {
     pub(crate) drop_answers: Option<DropAnswers>,
     /// `GET /api/groups/{groupId}` leaves out the caller's `membership`.
     pub(crate) omit_membership: bool,
+    /// `GET /media/…` is answered `302` to the same path on this origin.
+    pub(crate) redirect_media: Option<String>,
     /// Every join of someone not yet a member is answered `403`.
     pub(crate) refuse_joins: bool,
     /// Signed requests whose path ends with this are answered with this
@@ -354,6 +356,13 @@ impl Faults {
     /// body have arrived: an upload interrupted part-way.
     pub fn cut_uploads_after(&self, bytes: Option<usize>) {
         self.inner.faults.lock().unwrap().cut_uploads_after = bytes;
+    }
+
+    /// Answer every `GET` of a file with a redirect to the same path on
+    /// `origin` (`https://host:port`), as a provider that keeps its files
+    /// at another host does (§5.8).
+    pub fn redirect_media(&self, origin: Option<&str>) {
+        self.inner.faults.lock().unwrap().redirect_media = origin.map(str::to_owned);
     }
 
     /// Read `POST /api/media` bodies at most `bytes_per_sec`. The client

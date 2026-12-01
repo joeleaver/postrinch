@@ -7,7 +7,7 @@ mod groups;
 mod invites;
 mod join_body;
 mod me;
-mod media;
+pub(crate) mod media;
 mod messages;
 mod requests;
 pub(crate) mod respond;

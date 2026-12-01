@@ -27,6 +27,7 @@
 mod asks;
 mod keep;
 mod pages;
+mod reread;
 mod sides;
 mod watched;
 
@@ -73,6 +74,7 @@ pub(crate) struct History {
     /// Held while what an event or a page says is kept.
     turn: Mutex<()>,
     watched: Mutex<Watched>,
+    reread: reread::Reread,
 }
 
 impl History {
