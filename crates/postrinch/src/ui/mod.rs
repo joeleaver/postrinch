@@ -247,8 +247,8 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
     window
 }
 
-/// The title bar's own part: search in the middle of the window, and on
-/// the right an update waiting and anything that went wrong. Write is in
+/// The title bar's own part: the mode's search in the middle of the window
+/// (search.rs), and on the right an update waiting and anything that went wrong. Write is in
 /// the bar over the list (list_bar.rs).
 #[component]
 fn title_status(state: State) -> NodeHandle {
@@ -260,18 +260,7 @@ fn title_status(state: State) -> NodeHandle {
                 div { key: error.text.clone(), class: "header-error", {error.text.clone()} }
             }
         }
-        div { class: "title-center",
-            div { class: "title-search",
-                TextInput {
-                    spellcheck: false,
-                    size: "xs",
-                    placeholder: "Search all mail",
-                    value_fn: move || state.search_draft.get(),
-                    oninput: move |v: String| state.search_draft.set(v),
-                    onsubmit: move || state.run_search(),
-                }
-            }
-        }
+        {search::title_center(__scope, state)}
         }
     }
 }

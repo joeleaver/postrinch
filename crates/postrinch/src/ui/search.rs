@@ -1,12 +1,46 @@
-//! Search's own parts of the window, after the Search mockup: the lines
-//! under the results' heading about the servers' part and about a query that
-//! does not read. A search is refined in the view panel, from the pencil
-//! on its row in the sidebar.
+//! Search's own parts of the window, after the Search mockup: the box in
+//! the title bar, which is the mode's own, and mail search's lines under
+//! the results' heading about the servers' part and about a query that does
+//! not read. A search is refined in the view panel, from the pencil on its
+//! row in the sidebar.
 
 use rinch::prelude::*;
 
 use crate::remote_search::remote_line;
-use crate::state::State;
+use crate::state::{State, View};
+
+/// The middle of the title bar: the search box of the mode shown. Only
+/// Mail has a search; in the other modes it is empty and the window is
+/// dragged by it, as by the rest of the bar.
+#[component]
+pub fn title_center(state: State) -> NodeHandle {
+    rsx! {
+        div { class: "title-center",
+            match state.view.get() {
+                View::Mail => {mail_search(__scope, state)},
+                View::Calendar | View::Social | View::Settings => "",
+            }
+        }
+    }
+}
+
+/// Mail's search box. What it holds is the state's, so it is there again
+/// when the person comes back to Mail.
+#[component]
+fn mail_search(state: State) -> NodeHandle {
+    rsx! {
+        div { class: "title-search",
+            TextInput {
+                spellcheck: false,
+                size: "xs",
+                placeholder: "Search all mail",
+                value_fn: move || state.search_draft.get(),
+                oninput: move |v: String| state.search_draft.set(v),
+                onsubmit: move || state.run_search(),
+            }
+        }
+    }
+}
 
 /// The lines under the results' heading.
 #[component]
@@ -50,3 +84,7 @@ pub const CSS: &str = r#"
     font-family: 'IBM Plex Mono', monospace;
 }
 "#;
+
+#[cfg(test)]
+#[path = "search_tests.rs"]
+mod tests;
