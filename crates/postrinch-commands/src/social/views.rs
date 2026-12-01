@@ -121,7 +121,9 @@ impl Commands {
         }
         Filter::of_view(&view.filters)?;
         let saved = self.store.social_views()?;
-        let held = saved.iter().find(|v| v.id == view.id);
+        let held = saved
+            .iter()
+            .find(|v| v.id == view.id && self.may_change_social_view(v));
         view.places = self.checked_places(&view.places, held.map_or(&[], |v| &v.places))?;
         view.groups = self.checked_groups(&view.groups, held.map_or(&[], |v| &v.groups))?;
         if !self.may_change_social_view(&view) {

@@ -373,3 +373,18 @@ fn an_account_removed_meanwhile_takes_its_places_and_no_change() {
     let now = stored(&w, &view.id);
     assert_eq!((now.name.as_str(), now.places), ("Audio", vec![]));
 }
+
+#[test]
+fn a_space_after_a_kept_name_overwrites_no_one_elses_name() {
+    let (w, state, view) = opened();
+    state.toggle_social_edit(&view.id);
+    rename(state, "Audio ");
+    state.keep_social_edit();
+    let mut theirs = stored(&w, &view.id);
+    theirs.name = "Theirs".into();
+    w.commands.save_social_view(&theirs).unwrap();
+    state.change_social_edit(|e| e.draft.read_as = ReadAs::List);
+    state.finish_social_edit();
+    let now = stored(&w, &view.id);
+    assert_eq!((now.name.as_str(), now.read_as), ("Theirs", ReadAs::List));
+}

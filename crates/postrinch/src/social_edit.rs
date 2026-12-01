@@ -127,6 +127,10 @@ impl SocialEdit {
             *list = theirs.chain(ours).cloned().collect();
         }
         let (before, kept, draft) = (&mut self.before, &self.kept, &mut self.draft);
+        // The space a name is kept without is no change of the panel's.
+        if draft.name.trim() == kept.name && kept.name != stored.name {
+            draft.name = stored.name.clone();
+        }
         one(&mut before.name, &kept.name, &mut draft.name, &stored.name);
         one(
             &mut before.filters.kinds,
