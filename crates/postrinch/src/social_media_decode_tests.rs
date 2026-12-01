@@ -112,12 +112,19 @@ fn crc32(bytes: &[u8]) -> u32 {
 }
 
 #[test]
-fn a_small_file_of_very_many_bytes_of_pixels_is_not_drawn() {
-    // 35 million pixels of one colour, eight bytes each.
-    let many = encoded(
-        DynamicImage::ImageRgba16(image::ImageBuffer::new(7000, 5000)),
-        ImageFormat::Png,
-    );
-    assert!(many.len() < 4 * 1024 * 1024);
-    assert!(drawn(&many, Shape::Single).is_none());
+fn more_bits_to_a_pixel_allow_fewer_pixels() {
+    let bytes = |each: u64| 7000 * 5000 * each;
+    assert!(may_be(7000, 5000, bytes(4)));
+    assert!(!may_be(7000, 5000, bytes(8)));
+    assert!(!may_be(MAX_SIDE + 1, 1, 4) && !may_be(9000, 9000, 4) && !may_be(0, 1, 0));
+}
+
+#[test]
+fn a_turned_picture_covers_its_box_as_one_that_was_not() {
+    // Turned a quarter: what covers the box is of the turned picture.
+    let exif: &[u8] = b"\xff\xe1\x00\x22Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+    let jpeg = encoded(DynamicImage::new_rgb8(600, 1800), ImageFormat::Jpeg);
+    let turned = [&jpeg[..2], exif, &jpeg[2..]].concat();
+    let drawn = drawn(&turned, Shape::Pair).unwrap();
+    assert_eq!(drawn.pixels.dimensions(), (456, 320));
 }

@@ -197,7 +197,12 @@ impl PicturesUi {
             }
         }
         self.make_room(&kept, far);
-        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // The one shown full size is over them all.
+        let order = |f: &(f32, Frame)| (f.1.shape != Shape::Full, f.0);
+        near.sort_by(|a, b| {
+            let (a, b) = (order(a), order(b));
+            a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
+        });
         for (_, frame) in near {
             if !self.load(&frame, &kept) {
                 break;

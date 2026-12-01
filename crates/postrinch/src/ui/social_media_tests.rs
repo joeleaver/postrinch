@@ -160,6 +160,11 @@ fn from_the_fifth_on_the_fourth_box_counts_the_rest() {
     w.app.settle();
     assert_eq!(w.app.query_all(".spic").len(), 4);
     assert_eq!(texts(&w.app, ".spic-more"), "+2");
+    // It opens what it covers, from where the rest are stepped to.
+    w.app.click_on(".spic-more");
+    w.app.settle();
+    let full = w.state.social.full.get().expect("full size");
+    assert_eq!((full.pictures.len(), full.at), (6, 3));
 }
 
 #[test]

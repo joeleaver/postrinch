@@ -1,4 +1,4 @@
-use postrinch_social::UploadProgress;
+use postrinch_social::{DraftFileUpload, UploadProgress};
 use postrinch_store::DraftMedia;
 
 use super::*;
@@ -43,6 +43,18 @@ fn a_file_goes_up_until_it_is_up_or_its_message_ends() {
         refused: false,
     };
     note_sent(&mut sending, Some(&not_sent));
+    assert_eq!(sending.keys().collect::<Vec<_>>(), [&key("c2")]);
+    note_sent(&mut sending, Some(&uploading("c1", 4)));
+    let failed = LiveEvent::DraftUpload(DraftFileUpload {
+        account: "ada@a.example".into(),
+        draft: "c1".into(),
+        media: file(),
+        state: DraftUploadState::Failed {
+            error: "no".into(),
+            refused: false,
+        },
+    });
+    note_sent(&mut sending, Some(&failed));
     assert_eq!(sending.keys().collect::<Vec<_>>(), [&key("c2")]);
     note_sent(&mut sending, None);
     assert!(sending.is_empty());

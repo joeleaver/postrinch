@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use postrinch_social::LiveEvent;
+use postrinch_social::{DraftUploadState, LiveEvent};
 use rinch::prelude::*;
 
 use crate::social_media::{draft_key, draft_keys};
@@ -13,7 +13,12 @@ use crate::social_media::{draft_key, draft_keys};
 pub fn note_media(sending: Signal<HashMap<String, (u64, u64)>>, event: Option<&LiveEvent>) {
     let about = matches!(
         event,
-        None | Some(LiveEvent::Uploading(_) | LiveEvent::Sent { .. } | LiveEvent::NotSent { .. })
+        None | Some(
+            LiveEvent::Uploading(_)
+                | LiveEvent::DraftUpload(_)
+                | LiveEvent::Sent { .. }
+                | LiveEvent::NotSent { .. }
+        )
     );
     if about {
         let event = event.cloned();
@@ -44,6 +49,12 @@ fn note_sent(sending: &mut HashMap<String, (u64, u64)>, event: Option<&LiveEvent
         ) => {
             let of = draft_keys(account, client_id);
             sending.retain(|key, _| !key.starts_with(&of));
+        }
+        // Of a queued message too: it has its draft's id.
+        Some(LiveEvent::DraftUpload(upload)) => {
+            if !matches!(upload.state, DraftUploadState::Uploading { .. }) {
+                sending.remove(&draft_key(&upload.account, &upload.draft, &upload.media));
+            }
         }
         Some(_) => {}
         None => sending.clear(),

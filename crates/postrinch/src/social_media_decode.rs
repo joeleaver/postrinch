@@ -115,12 +115,7 @@ fn decoded(bytes: &[u8]) -> Option<(DynamicImage, Orientation)> {
     }
     let mut decoder = reader.into_decoder().ok()?;
     let (width, height) = decoder.dimensions();
-    let pixels = u64::from(width) * u64::from(height);
-    if pixels == 0 || width.max(height) > MAX_SIDE || pixels > MAX_PIXELS {
-        return None;
-    }
-    // More bits to a pixel, fewer pixels.
-    if decoder.total_bytes() > MAX_BYTES {
+    if !may_be(width, height, decoder.total_bytes()) {
         return None;
     }
     let mut limits = Limits::default();
@@ -131,6 +126,13 @@ fn decoded(bytes: &[u8]) -> Option<(DynamicImage, Orientation)> {
     // Damaged metadata does not make it less of a picture.
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
     Some((DynamicImage::from_decoder(decoder).ok()?, orientation))
+}
+
+/// Whether a picture of these sides, and of that many bytes of pixels, is
+/// decoded: of more bits to a pixel, only fewer pixels.
+fn may_be(width: u32, height: u32, bytes: u64) -> bool {
+    let pixels = u64::from(width) * u64::from(height);
+    pixels > 0 && width.max(height) <= MAX_SIDE && pixels <= MAX_PIXELS && bytes <= MAX_BYTES
 }
 
 fn on_its_side(orientation: Orientation) -> bool {

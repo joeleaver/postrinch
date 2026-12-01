@@ -85,8 +85,13 @@ fn picture(
         }
     });
     let (label, name, line) = (media.line(), media.name.clone(), media.line());
-    let (clicked, shown, about) = (media.clone(), media.clone(), media.clone());
-    let more = (more > 0).then(|| rsx! { div { class: "spic-more", {format!("+{more}")} } });
+    let (clicked, shown, about, going) =
+        (media.clone(), media.clone(), media.clone(), media.clone());
+    // Over whatever the box says: the rest are behind it.
+    let more = (more > 0).then(|| {
+        let (full, media) = (full.clone(), media.clone());
+        rsx! { button { class: "spic-more", onclick: move || full(&media), {format!("+{more}")} } }
+    });
     let node = rsx! {
         div { class: "spic",
             for (src, small) in ready.get() {
@@ -95,6 +100,7 @@ fn picture(
                         move || full(&media)
                     },
                     img { class: if small { "spic-img small" } else { "spic-img" }, src: src.clone(), alt: name.clone() }
+                    {sending(__scope, state, &going)}
                 }
             }
             for trouble in trouble.get() {
@@ -103,7 +109,6 @@ fn picture(
             if loading.get() && slow.get() {
                 div { class: "spic-not", {format!("Loading {line}")} }
             }
-            {sending(__scope, state, &media)}
             {more}
         }
     };
@@ -253,9 +258,9 @@ pub const CSS: &str = r#"
 .smedia.two { grid-template-columns: 1fr 1fr; }
 .spic { display: flex; align-items: center; justify-content: center; position: relative; width: 100%; height: 220px; padding: 0; border: none; border-radius: 8px; overflow: hidden; background: var(--hover); color: var(--muted); font-size: 12.5px; }
 .spic-open { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; padding: 0; border: none; background: none; cursor: zoom-in; }
-.spic-more { position: absolute; left: 0; top: 0; right: 0; bottom: 0; pointer-events: none; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 600; background: var(--scrim); color: var(--on-scrim); opacity: .8; }
+.spic-more { position: absolute; left: 0; top: 0; right: 0; bottom: 0; width: 100%; padding: 0; border: none; cursor: zoom-in; display: flex; align-items: center; justify-content: center; font: inherit; font-size: 24px; font-weight: 600; background: var(--scrim); color: var(--on-scrim); opacity: .8; }
 .spic-failed { margin-bottom: 8px; font-weight: 600; color: var(--trouble); }
-.spic-up { position: absolute; left: 0; right: 0; bottom: 0; padding: 4px 10px 10px; background: var(--scrim); color: var(--on-scrim); font-size: 12px; pointer-events: none; }
+.spic-up { position: absolute; left: 0; right: 0; bottom: 0; padding: 4px 10px 10px; background: var(--scrim); color: var(--on-scrim); font-size: 12px; text-align: left; }
 .spic-up-bar { height: 4px; margin-top: 4px; border-radius: 2px; background: var(--muted); }
 .spic-up-fill { height: 4px; border-radius: 2px; background: var(--on-scrim); }
 .smedia.two .spic { height: 160px; }
@@ -265,8 +270,8 @@ pub const CSS: &str = r#"
 .sfile { display: flex; align-items: center; gap: 10px; position: relative; overflow: hidden; width: fit-content; max-width: 100%; margin-top: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; }
 .sfile-mark { width: 28px; height: 28px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: var(--accent-tint); color: var(--accent-ink); font-size: 10px; font-weight: 700; }
 .sfile-text { min-width: 0; }
-.sfile-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sfile-line { color: var(--muted); font-size: 12px; }
+.sfile-name { color: var(--ink); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sfile-line { text-align: left; color: var(--muted); font-size: 12px; }
 .sfile-line.trouble { color: var(--trouble); }
 .sfile-fill { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); }
 "#;
