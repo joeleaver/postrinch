@@ -1,6 +1,8 @@
 use postrinch_commands::{MESSAGES, SocialArrived};
 use postrinch_store::PlaceRef;
 
+use rinch::prelude::Signal;
+
 use super::*;
 use crate::notices::Several;
 

@@ -23,12 +23,14 @@ mod calendar_proposals;
 mod calendar_shares;
 mod calendar_ui;
 mod changes;
+mod closing;
 mod conversations;
 mod dates;
 mod edit_saves;
 mod imap_folders;
 mod imap_settings_run;
 mod import_thunderbird;
+mod instance;
 mod invitations;
 mod links;
 mod loader;
@@ -101,6 +103,7 @@ mod state;
 mod sync;
 mod sync_start;
 mod tidy;
+mod tray;
 mod ui;
 mod update;
 mod view_edit;
@@ -178,6 +181,11 @@ fn main() -> ExitCode {
     let store = match Store::open(&data_dir) {
         Ok(store) => store,
         Err(e) => {
+            // Postrinch runs already, perhaps closed to the tray: it shows
+            // its window, which is what starting it is for.
+            if instance::show_running(&data_dir) {
+                return ExitCode::SUCCESS;
+            }
             eprintln!(
                 "postrinch: cannot open the store at {}: {e}",
                 data_dir.display()
@@ -194,6 +202,16 @@ fn main() -> ExitCode {
         ..Default::default()
     };
     let state = state::State::new();
+    let shown = instance::listen(&data_dir, move |token, shown| {
+        rinch::run_on_main_thread(move || {
+            state.bring_forward_with(token);
+            // One that stopped waiting is not told.
+            let _ = shown.send(());
+        });
+    });
+    if let Err(e) = shown {
+        tracing::warn!("a second start cannot show this window: {e}");
+    }
     let window = WindowProps {
         title: "Postrinch".into(),
         width: 1440,
@@ -203,6 +221,7 @@ fn main() -> ExitCode {
         transparent: true,
         menu_in_titlebar: true,
         app_id: Some("postrinch".into()),
+        on_close_requested: Some(std::sync::Arc::new(move || state.close_requested())),
         icon: Some(include_bytes!("../assets/icons/postrinch-256.png")),
         ..Default::default()
     };

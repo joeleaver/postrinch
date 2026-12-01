@@ -9,7 +9,6 @@
 use postrinch_commands::SocialArrived;
 use rinch::batch;
 use rinch::notification::Notification;
-use rinch::prelude::*;
 
 use crate::notices::{NoticePrefs, Shows};
 use crate::notify::{show, told};
@@ -96,7 +95,7 @@ impl State {
             let (title, body) = all(&found, prefs.shows);
             let state = self;
             show(Notification::new(title).body(body).on_click(move || {
-                show_current_window();
+                state.bring_forward();
                 state.view.set(View::Social);
             }));
             return;
@@ -105,7 +104,7 @@ impl State {
             let (title, body) = one(&a, prefs.shows);
             let state = self;
             show(Notification::new(title).body(body).on_click(move || {
-                show_current_window();
+                state.bring_forward();
                 state.open_told(&a);
             }));
         }

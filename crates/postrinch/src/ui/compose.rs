@@ -16,20 +16,20 @@ use crate::writing::Compose;
 /// The open form's fields, for the buttons in the dialog's footer, which
 /// stays put under the fields as they scroll.
 #[derive(Clone)]
-struct Form {
+pub struct Form {
     draft: Draft,
     from: Signal<String>,
     to: Signal<String>,
     cc: Signal<String>,
     bcc: Signal<String>,
-    subject: Signal<String>,
+    pub(super) subject: Signal<String>,
     body: Signal<String>,
     files: Signal<Vec<DraftAttachment>>,
 }
 
 impl Form {
     /// The draft as the form now has it, or why it does not read.
-    fn current(&self) -> Result<Draft, String> {
+    pub(super) fn current(&self) -> Result<Draft, String> {
         let mut out = self.draft.clone();
         out.account = EmailAddress::parse(&self.from.get())
             .map_err(|_| "Choose an account to send from.".to_owned())?;
@@ -44,8 +44,7 @@ impl Form {
 }
 
 #[component]
-pub fn compose_dialog(state: State) -> NodeHandle {
-    let open: Signal<Option<Form>> = Signal::new(None);
+pub fn compose_dialog(state: State, open: Signal<Option<Form>>) -> NodeHandle {
     let act = move |send: bool| {
         let Some(form) = open.get() else {
             return;

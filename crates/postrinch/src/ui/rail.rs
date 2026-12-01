@@ -50,6 +50,17 @@ fn unread(counts: &HashMap<String, ViewTally>, social: usize, mode: View) -> usi
     }
 }
 
+/// What is unread in all, as the badges count it: the tray icon's.
+pub fn unread_total(state: State) -> usize {
+    let social = state.social.noticed.get();
+    state.view_counts.with(|c| {
+        [View::Mail, View::Social]
+            .into_iter()
+            .map(|mode| unread(c, social, mode))
+            .sum()
+    })
+}
+
 /// The button's name for a screen reader: the mode, and its unread count.
 fn spoken(mode: View, unread: usize) -> String {
     match unread {

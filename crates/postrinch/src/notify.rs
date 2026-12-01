@@ -198,7 +198,7 @@ impl State {
             };
             let state = self;
             show(Notification::new(title).body(body).on_click(move || {
-                show_current_window();
+                state.bring_forward();
                 state.view.set(View::Mail);
             }));
             return;
@@ -218,7 +218,7 @@ impl State {
             };
             let (state, row) = (self, (a.account.clone(), a.thread.clone(), None));
             show(Notification::new(title).body(body).on_click(move || {
-                show_current_window();
+                state.bring_forward();
                 state.view.set(View::Mail);
                 state.open_row(row.clone());
             }));
@@ -258,7 +258,7 @@ impl State {
         }
         let (state, happening) = (self, h.clone());
         show(Notification::new(title).body(body).on_click(move || {
-            show_current_window();
+            state.bring_forward();
             state.view.set(View::Calendar);
             if let Some(day) =
                 crate::calendar_layout::span_day(&happening.event.when, &TimeZone::system())
@@ -370,7 +370,7 @@ impl State {
                 };
                 if on {
                     show(Notification::new(title).on_click(move || {
-                        show_current_window();
+                        self.bring_forward();
                         open();
                     }));
                 }

@@ -60,6 +60,9 @@ pub struct Settings {
     /// What desktop notices tell, and how.
     #[serde(default)]
     pub notices: crate::notices::NoticePrefs,
+    /// What closing the window does.
+    #[serde(default)]
+    pub on_close: crate::closing::OnClose,
 }
 
 impl Settings {
