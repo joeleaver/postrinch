@@ -106,6 +106,7 @@ async fn next_event(events: &mut Events) -> Event {
 fn acks_are_not_news() {
     assert!(is_ack(&Event::Pong(Empty {})));
     assert!(!is_ack(&custom()));
+    assert!(!is_ack(&subscribed()), "where its replay begins");
 }
 
 #[tokio::test]
@@ -136,10 +137,23 @@ async fn a_reply_is_matched_and_a_timeline_reply_is_forwarded_too() {
         .await
     });
     let sent = command(&mut peer).await;
-    say(&mut peer, "s3", Some(&sent.id), subscribed()).await;
+    // What was sent before the subscription's answer, the answer, and what
+    // was sent after it come in that order.
+    say(&mut peer, "s3", None, custom()).await;
+    say(&mut peer, "s4", Some(&sent.id), subscribed()).await;
     ask.await.unwrap().unwrap();
-    // An ack goes to the waiter only.
-    say(&mut peer, "s4", None, custom()).await;
+    say(&mut peer, "s5", None, custom()).await;
+    assert_eq!(next_event(&mut events).await.kind(), "x.custom");
+    assert_eq!(next_event(&mut events).await.kind(), "subscribed");
+
+    // Any other ack goes to the waiter only.
+    let held = connection.clone();
+    let ask = tokio::spawn(async move { held.request(Command::Ping(Empty {})).await });
+    let sent = command(&mut peer).await;
+    say(&mut peer, "s6", Some(&sent.id), Event::Pong(Empty {})).await;
+    ask.await.unwrap().unwrap();
+    say(&mut peer, "s7", None, custom()).await;
+    assert_eq!(next_event(&mut events).await.kind(), "x.custom");
     assert_eq!(next_event(&mut events).await.kind(), "x.custom");
 }
 

@@ -101,6 +101,12 @@ async fn gate(State(inner): State<Arc<Inner>>, request: Request, next: Next) -> 
         }
     };
     let mut response = response;
+    if matches!(authentication, Authentication::Verified { .. }) {
+        let held = inner.faults.lock().unwrap().hold_answers.clone();
+        if let Some(held) = held {
+            held.pass(&method, &path).await;
+        }
+    }
     // Carried out, but never answered: the connection goes instead.
     let drop = matches!(authentication, Authentication::Verified { .. })
         && inner
@@ -162,7 +168,7 @@ async fn authenticate(
             None => (Authentication::Unsigned, Ok(Caller::Anonymous)),
         };
     }
-    if let Some(problem) = take_fault(inner, &parts.method, parts.uri.path()) {
+    if let Some(problem) = take_fault(inner, &parts.method, &parts.uri) {
         let status = problem.status();
         return (
             Authentication::Faulted { status },
@@ -196,9 +202,18 @@ async fn authenticate(
 
 /// The faults that answer a signed request before it is checked:
 /// `refuse_signatures` (a 401 while on, for the paths it names),
-/// `fail_reads` (a 500 for the reads it names), then `fail_next` (one 503
-/// per signed request while it lasts).
-fn take_fault(inner: &Inner, method: &axum::http::Method, path: &str) -> Option<Problem> {
+/// `fail_reads` and `fail_next_pages` (a 500 for the reads they name),
+/// `hide_reads` (a 404 for them), then
+/// `fail_next` (one 503 per signed request while it lasts).
+fn take_fault(
+    inner: &Inner,
+    method: &axum::http::Method,
+    uri: &axum::http::Uri,
+) -> Option<Problem> {
+    let path = uri.path();
+    let goes_on = uri
+        .query()
+        .is_some_and(|q| q.split('&').any(|p| p.starts_with("cursor=")));
     let mut faults = inner.faults.lock().unwrap();
     if faults
         .refuse_signatures
@@ -216,6 +231,27 @@ fn take_fault(inner: &Inner, method: &axum::http::Method, path: &str) -> Option<
             .is_some_and(|suffix| path.ends_with(suffix))
     {
         return Some(Problem::internal("fault: reading this fails (fail_reads)"));
+    }
+    if method == axum::http::Method::GET
+        && goes_on
+        && faults
+            .fail_next_pages
+            .as_deref()
+            .is_some_and(|suffix| path.ends_with(suffix))
+    {
+        return Some(Problem::internal(
+            "fault: reading this page fails (fail_next_pages)",
+        ));
+    }
+    if method == axum::http::Method::GET
+        && faults
+            .hide_reads
+            .as_ref()
+            .is_some_and(|(suffix, next)| path.ends_with(suffix) && (goes_on || !next))
+    {
+        return Some(Problem::not_found(
+            "fault: this is not there (hide_reads, hide_next_pages)",
+        ));
     }
     if faults.fail_next == 0 {
         return None;

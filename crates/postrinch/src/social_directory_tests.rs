@@ -28,6 +28,8 @@ fn channel(group: &str, name: &str) -> SocialPlaceInfo {
         unread: 0,
         mentions: 0,
         may_post: Vec::new(),
+        may_reply: Vec::new(),
+        may_reply_to: None,
         may_react: true,
         pending: None,
     }

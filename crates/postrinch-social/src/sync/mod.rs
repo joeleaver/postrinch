@@ -22,7 +22,7 @@
 
 mod gone;
 mod outside;
-mod pages;
+pub(crate) mod pages;
 mod places;
 
 pub(crate) mod message;

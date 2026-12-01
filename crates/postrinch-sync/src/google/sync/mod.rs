@@ -15,6 +15,7 @@ mod calendar_events;
 mod calendar_share;
 mod calendar_sync;
 mod cursor;
+mod filters;
 mod full;
 mod incremental;
 mod keep;
@@ -80,11 +81,29 @@ impl GmailSync {
         self
     }
 
+    /// This engine, for work on the account as it is now: once the account
+    /// is removed nothing it does is written, even if the account has been
+    /// added again since ([`Store::bound_to`]).
+    pub(crate) fn bound_to(&self, account: &EmailAddress) -> SyncResult<Self> {
+        Ok(Self {
+            store: self.store.bound_to(account)?,
+            ..self.clone()
+        })
+    }
+
     /// Bring the store up to date with the account. When Gmail no longer
     /// accepts the account's credential, the account is marked as needing
     /// to sign in and [`SyncError::NeedsSignIn`] is returned. Changes sent
     /// from the outbox before it began are forgotten once it succeeds.
     pub async fn sync(
+        &self,
+        account: &EmailAddress,
+        progress: ProgressFn,
+    ) -> SyncResult<SyncReport> {
+        self.bound_to(account)?.sync_bound(account, progress).await
+    }
+
+    async fn sync_bound(
         &self,
         account: &EmailAddress,
         progress: ProgressFn,
@@ -187,7 +206,7 @@ impl GmailSync {
         self.settings_labels
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(account.key(), id.to_owned());
+            .insert(self.store.name_as_added(account), id.to_owned());
     }
 
     /// Whether a message with these Gmail label ids is a settings message.
@@ -197,7 +216,7 @@ impl GmailSync {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         known
-            .get(&account.key())
+            .get(&self.store.name_as_added(account))
             .is_some_and(|id| label_ids.contains(id))
     }
 

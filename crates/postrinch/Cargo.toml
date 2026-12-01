@@ -52,5 +52,7 @@ debug = ["rinch/debug"]
 [dev-dependencies]
 # Paused time, for the engine events' coalescing (social_engine).
 tokio = { version = "1", features = ["rt-multi-thread", "time", "test-util"] }
+# The stream's scrolling, laid out without a window (ui/social_scroll_tests.rs).
+rinch = { workspace = true, features = ["testing"] }
 postrinch-mailtest = { path = "../postrinch-mailtest" }
 tempfile = { workspace = true }

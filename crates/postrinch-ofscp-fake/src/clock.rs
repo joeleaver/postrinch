@@ -1,15 +1,18 @@
 //! The provider's clock: the real clock plus an offset a test can change,
 //! so clock skew (§4.5 step 3) can be exercised from either side.
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use jiff::{SignedDuration, Timestamp};
 
-/// The real time shifted by a settable number of milliseconds.
+/// The real time shifted by a settable number of milliseconds, or stopped.
 #[derive(Debug, Default)]
 pub(crate) struct Clock {
     offset_ms: AtomicI64,
+    /// The real time it stopped at, while it is stopped.
+    stopped_at: Mutex<Option<Timestamp>>,
 }
 
 impl Clock {
@@ -20,13 +23,23 @@ impl Clock {
         self.offset_ms.store(ms, Ordering::SeqCst);
     }
 
+    /// Stop at the real clock's now, or (`false`) run again.
+    pub(crate) fn stop(&self, stop: bool) {
+        *self.stopped_at.lock().unwrap() = stop.then(Timestamp::now);
+    }
+
+    fn stopped(&self) -> Option<Timestamp> {
+        *self.stopped_at.lock().unwrap()
+    }
+
     pub(crate) fn offset(&self) -> SignedDuration {
         SignedDuration::from_millis(self.offset_ms.load(Ordering::SeqCst))
     }
 
     /// Now, on this provider's clock.
     pub(crate) fn now(&self) -> Timestamp {
-        Timestamp::now()
+        self.stopped()
+            .unwrap_or_else(Timestamp::now)
             .checked_add(self.offset())
             .expect("a test clock offset stays within jiff's range")
     }

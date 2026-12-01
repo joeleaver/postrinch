@@ -215,7 +215,7 @@ fn removing_an_account_removes_its_mail_and_garbage_collects_raw() {
     store.put_message(&m, Some(b"raw bytes")).unwrap();
 
     assert_eq!(store.collect_garbage(Duration::ZERO).unwrap(), 0);
-    store.remove_account(&me).unwrap();
+    assert_eq!(store.remove_account(&me).unwrap(), 1, "its raw message");
     assert_eq!(store.account(&me).unwrap(), None);
     assert!(
         store
@@ -226,7 +226,7 @@ fn removing_an_account_removes_its_mail_and_garbage_collects_raw() {
             .unwrap()
             .is_empty()
     );
-    assert_eq!(store.collect_garbage(Duration::ZERO).unwrap(), 1);
+    assert_eq!(store.collect_garbage(Duration::ZERO).unwrap(), 0);
 }
 
 #[test]

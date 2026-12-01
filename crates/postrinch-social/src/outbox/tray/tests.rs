@@ -105,7 +105,8 @@ impl World {
 
     /// Ask for the picture, saved with the draft for [`A`], and then for
     /// `change`, made before its upload finds where it goes up for; return
-    /// as it has found that, and not gone on from it.
+    /// as it has found that, and (unless the store's thread was so quick
+    /// that the upload went on in the last yield) not gone on from it.
     async fn ask_then(&self, change: impl FnOnce()) {
         self.save_with_picture(A);
         let key = file_key(ADA, "d1", &self.picture);
@@ -195,6 +196,29 @@ fn a_file_added_again_as_its_upload_finds_nothing_to_do_is_uploaded() {
         w.ask_at_once().await;
         w.all_done().await;
         assert_eq!(w.kept_for(), [Some(A.to_owned())]);
+    });
+}
+
+#[test]
+fn an_upload_finding_where_it_goes_up_for_lets_nothing_in_before_that_is_recorded() {
+    run(async {
+        let w = World::new();
+        w.save_with_picture(A);
+        let key = file_key(ADA, "d1", &w.picture);
+        let held = w.social.media.files.hold(key).await;
+        w.ask().await;
+        tokio::task::yield_now().await;
+        // The store's thread is busy, so the upload's look is under way.
+        let (free, busy) = mpsc::channel::<()>();
+        tokio::task::spawn_blocking(move || busy.recv());
+        drop(held);
+        tokio::task::yield_now().await;
+        let mut changing = pin!(w.social.media.tray.change());
+        let let_in = poll_once(changing.as_mut()).await;
+        free.send(()).unwrap();
+        assert!(!let_in, "the upload is still finding its place");
+        let _changing = changing.await;
+        assert_eq!(w.running(), 1);
     });
 }
 

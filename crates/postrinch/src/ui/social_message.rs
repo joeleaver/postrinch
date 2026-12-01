@@ -4,12 +4,16 @@
 //! hover (☺ react, ↩ reply in a thread, ✎ edit, ⋯ more). The person's own
 //! message shows faded until its provider has it.
 
+use std::cell::OnceCell;
+use std::rc::Rc;
+
 use rinch::prelude::*;
 
 use crate::social_compose::Composer;
+use crate::social_stream::OpenMenu;
 use crate::social_stream_shown::{
-    QUICK_REACTIONS, Shown, author_names, face_color, initial, may_edit, pending_line,
-    reaction_text, replies_line, time_of,
+    QUICK_REACTIONS, Shown, author_names, face_color, initial, is_mine, may_delete, may_edit,
+    pending_line, reaction_text, refused_change, replies_line, time_of,
 };
 use crate::state::State;
 
@@ -35,7 +39,8 @@ pub fn social_message(
 ) -> NodeHandle {
     let item = shown.item.clone();
     let m = item.message.clone();
-    let key = format!("{}|{}", m.place, m.id);
+    // Its menus are its own in each pane it shows in.
+    let key = format!("{}|{}|{}|{}", m.account, m.place, m.id, context.in_thread);
     let now_ms = jiff::Timestamp::now().as_millisecond();
     let editable = may_edit(&item, now_ms);
     let (name, address) = author_names(&m.author);
@@ -145,32 +150,35 @@ fn tools(
 ) -> NodeHandle {
     let item = shown.item.clone();
     let m = &item.message;
-    if m.deleted {
+    let refused = refused_change(&item).is_some();
+    if m.deleted && !refused {
         return rsx! { span {} };
     }
-    let posted = item.posted;
+    let posted = item.posted && !m.deleted;
     let open_menu = {
         let key = key.clone();
-        Memo::new(move || {
-            state
-                .social
-                .stream
-                .menu
-                .get()
-                .filter(|(k, _)| *k == key)
-                .map(|(_, react)| react)
-        })
+        Memo::new(move || state.social.stream.menu.get().filter(|menu| menu.of == key))
     };
+    // The list cuts off what passes its edge, so a menu opens on the side
+    // of the toolbar with room for it.
+    let bar: Rc<OnceCell<NodeHandle>> = Rc::default();
+    let toggle_bar = bar.clone();
     let toggle = move |key: String, react: bool| {
+        let room = toggle_bar.get().and_then(room_around);
+        let above = room.is_some_and(|(over, under)| opens_above(over, under));
         state.social.stream.menu.update(|open| {
             *open = match open {
-                Some((k, r)) if *k == key && *r == react => None,
-                _ => Some((key, react)),
+                Some(menu) if menu.of == key && menu.react == react => None,
+                _ => Some(OpenMenu {
+                    of: key,
+                    react,
+                    above,
+                }),
             };
         });
     };
     let react_button = (posted && context.may_react).then(|| {
-        let key = key.clone();
+        let (key, toggle) = (key.clone(), toggle.clone());
         rsx! { button { class: "smsg-tool", title: "React", onclick: move || toggle(key.clone(), true), "\u{263a}" } }
     });
     let reply_button = (posted && !context.in_thread).then(|| {
@@ -185,10 +193,16 @@ fn tools(
     let pick_item = item.clone();
     let unread_item = item.clone();
     let delete_item = item.clone();
-    let mine = crate::social_stream_shown::is_mine(m);
-    rsx! {
+    let give_up_item = item.clone();
+    let mine = is_mine(m);
+    let deletable = may_delete(&item);
+    let tools = rsx! {
         div {
-            class: {move || if open_menu.get().is_some() { "smsg-tools open" } else { "smsg-tools" }},
+            class: {move || match open_menu.get() {
+                None => "smsg-tools",
+                Some(menu) if menu.above => "smsg-tools open above",
+                Some(_) => "smsg-tools open",
+            }},
             {react_button}
             {reply_button}
             {edit_button}
@@ -197,7 +211,7 @@ fn tools(
             if open_menu.get().is_some() {
                 div { class: "smsg-away", onclick: move || state.social.stream.menu.set(None) }
             }
-            if open_menu.get() == Some(true) {
+            if open_menu.get().is_some_and(|menu| menu.react) {
                 div { class: "smsg-menu picks",
                     for emoji in QUICK_REACTIONS {
                         button { key: emoji, class: "smsg-pick",
@@ -210,7 +224,7 @@ fn tools(
                     }
                 }
             }
-            if open_menu.get() == Some(false) {
+            if open_menu.get().is_some_and(|menu| !menu.react) {
                 div { class: "smsg-menu",
                     if posted && !mine {
                         button { class: "smsg-menu-item", onclick: {
@@ -218,7 +232,13 @@ fn tools(
                             move || state.mark_social_unread(&item)
                         }, "Mark unread" }
                     }
-                    if mine {
+                    if refused {
+                        button { class: "smsg-menu-item", onclick: {
+                            let item = give_up_item.clone();
+                            move || state.give_up_social(&item)
+                        }, "Give up" }
+                    }
+                    if deletable {
                         button { class: "smsg-menu-item red", onclick: {
                             let item = delete_item.clone();
                             move || state.ask_delete_social(&item)
@@ -227,7 +247,36 @@ fn tools(
                 }
             }
         }
+    };
+    // Set once: a toolbar is built once.
+    let _ = bar.set(tools.clone());
+    tools
+}
+
+/// The lists messages scroll in.
+const LISTS: [&str; 2] = ["sstream-scroll", "sthread-scroll"];
+
+/// The height a menu may come to, in pixels: "Mark unread", "Give up" and
+/// "Delete…", its padding and the gap to its toolbar.
+const MENU_HEIGHT: f32 = 120.0;
+
+/// Whether a menu opens above its toolbar, for the room `over` and `under`
+/// it: below, unless it would be cut off there and above has more.
+fn opens_above(over: f32, under: f32) -> bool {
+    under < MENU_HEIGHT && over > under
+}
+
+/// The room over and under a toolbar in the list it is in.
+fn room_around(bar: &NodeHandle) -> Option<(f32, f32)> {
+    let mut list = bar.parent_node()?;
+    while !list
+        .get_attribute("class")
+        .is_some_and(|c| c.split(' ').any(|c| LISTS.contains(&c)))
+    {
+        list = list.parent_node()?;
     }
+    let (bar, list) = (bar.bounding_rect()?, list.bounding_rect()?);
+    Some((bar.y - list.y, list.y + list.height - (bar.y + bar.height)))
 }
 
 pub const CSS: &str = r#"
@@ -269,6 +318,7 @@ pub const CSS: &str = r#"
 .smsg-tools.open { z-index: 4; }
 .smsg-away { position: fixed; left: 0; top: 0; right: 0; bottom: 0; }
 .smsg-menu { position: absolute; right: 0; top: 28px; display: flex; flex-direction: column; min-width: 150px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 6px 18px rgba(0,0,0,.12); z-index: 3; }
+.smsg-tools.above .smsg-menu { top: auto; bottom: 28px; }
 .smsg-menu.picks { flex-direction: row; min-width: 0; }
 .smsg-pick { width: 30px; height: 30px; border: none; border-radius: 6px; background: none; font-size: 16px; cursor: pointer; }
 .smsg-pick:hover { background: var(--hover); }
@@ -276,3 +326,7 @@ pub const CSS: &str = r#"
 .smsg-menu-item:hover { background: var(--hover); }
 .smsg-menu-item.red { color: var(--trouble); }
 "#;
+
+#[cfg(test)]
+#[path = "social_message_tests.rs"]
+mod tests;

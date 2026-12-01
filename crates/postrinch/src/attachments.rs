@@ -5,7 +5,6 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 
 use base64::Engine;
@@ -78,7 +77,7 @@ impl State {
     }
 
     /// Open a message's attachment in the system's app for it, from a copy
-    /// in Postrinch's cache. Programs are saved instead.
+    /// in Postrinch's cache ([`postrinch_commands::Opened`]). Programs are saved instead.
     pub fn open_attachment(self, message: &Message, index: usize) {
         let Some(info) = message.attachments.get(index) else {
             return;
@@ -91,13 +90,12 @@ impl State {
         let Some(part) = self.attachment_part(message, index) else {
             return;
         };
-        let opened = (|| -> io::Result<PathBuf> {
-            let dir = opened_dir()?.join(folder_for(&message.id));
-            fs::create_dir_all(&dir)?;
-            let path = dir.join(&name);
-            write_read_only(&path, &part.bytes)?;
-            Ok(path)
-        })();
+        let Some(commands) = commands() else {
+            return;
+        };
+        let opened = commands
+            .opened()
+            .and_then(|o| o.keep(&message.account, &message.id, &name, &part.bytes));
         match opened {
             Ok(path) => {
                 if let Err(e) = open::that_detached(&path) {
@@ -148,44 +146,6 @@ impl State {
     }
 }
 
-/// Where opened attachments are copied: the cache, which the system may
-/// clear.
-fn opened_dir() -> io::Result<PathBuf> {
-    dirs::cache_dir()
-        .map(|d| d.join("postrinch").join("opened"))
-        .ok_or_else(|| io::Error::other("this system has no cache folder"))
-}
-
-/// A folder name for a message's id: its letters and digits.
-fn folder_for(message: &ProviderMessageId) -> String {
-    let name: String = message
-        .0
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .take(64)
-        .collect();
-    if name.is_empty() {
-        "message".into()
-    } else {
-        name
-    }
-}
-
-/// Write a copy the opening app cannot change: edits there would be lost
-/// with the cache.
-fn write_read_only(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    if path.exists() {
-        let mut perms = fs::metadata(path)?.permissions();
-        #[allow(clippy::permissions_set_readonly_false)]
-        perms.set_readonly(false);
-        fs::set_permissions(path, perms)?;
-    }
-    fs::write(path, bytes)?;
-    let mut perms = fs::metadata(path)?.permissions();
-    perms.set_readonly(true);
-    fs::set_permissions(path, perms)
-}
-
 /// `name` in `folder`, numbered (`a (2).pdf`) when that is taken.
 fn free_path(folder: &Path, name: &str) -> PathBuf {
     let first = folder.join(name);
@@ -214,14 +174,5 @@ mod tests {
         assert_eq!(free_path(dir.path(), "a.pdf"), dir.path().join("a (2).pdf"));
         fs::write(dir.path().join("notes"), b"x").unwrap();
         assert_eq!(free_path(dir.path(), "notes"), dir.path().join("notes (2)"));
-    }
-
-    #[test]
-    fn a_message_id_makes_a_plain_folder() {
-        assert_eq!(
-            folder_for(&ProviderMessageId("../18f3:ab".into())),
-            "18f3ab"
-        );
-        assert_eq!(folder_for(&ProviderMessageId("..".into())), "message");
     }
 }

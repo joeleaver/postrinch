@@ -20,6 +20,24 @@ fn pasted_bytes_are_kept_until_sent_and_empty_ones_refused() {
         world.store.social_kept_bytes(blob).unwrap().unwrap(),
         b"\x89PNG"
     );
+    let read = |media: &DraftMedia| world.commands.social_kept_bytes(media).unwrap();
+    assert_eq!(read(&kept).as_deref(), Some(&b"\x89PNG"[..]));
+    // Nothing is kept for a file on disk, or bytes since swept away.
+    assert_eq!(
+        read(&DraftMedia::File {
+            path: "/tmp/x.png".into(),
+            mime: None
+        }),
+        None
+    );
+    assert_eq!(
+        read(&DraftMedia::Kept {
+            blob: "0".repeat(64),
+            name: "x.png".into(),
+            mime: None
+        }),
+        None
+    );
     assert!(refused(world.commands.keep_social_bytes("x.png", None, b"")).contains("is empty"));
 }
 

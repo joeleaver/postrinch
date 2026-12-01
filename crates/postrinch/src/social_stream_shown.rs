@@ -32,24 +32,19 @@ impl Shown {
     /// A key that changes whenever what the message shows does, so a
     /// keyed list draws it again then and only then.
     pub fn key(&self) -> String {
-        let m = self.message();
-        let reactions: Vec<String> = m
-            .reactions
-            .iter()
-            .map(|r| format!("{}:{}:{}", r.key, r.count, r.mine))
-            .collect();
+        // Nothing shows whether it is read, which showing it changes.
+        let mut item = self.item.clone();
+        item.message.unread = false;
+        let m = &item.message;
+        let all = serde_json::to_string(&item).unwrap_or_else(|_| format!("{item:?}"));
+        let place = self.place.as_deref().unwrap_or_default();
         format!(
-            "{}|{}|{}|{}|{}|{}|{}|{}|{:?}|{}",
+            "{}|{}|{}|{}|{}|{place}",
             m.account,
             m.place,
             m.id,
-            self.item.posted,
-            self.item.replies,
-            m.deleted,
-            edited(m),
-            reactions.join(","),
-            self.item.pending.as_ref().map(|p| (p.attempts, p.refused)),
-            hash(&self.html),
+            hash(&all),
+            hash(&self.html)
         )
     }
 }
@@ -260,6 +255,34 @@ pub fn pending_line(item: &SocialItem) -> Option<String> {
         });
     }
     None
+}
+
+/// The change that its provider refused, to give it up.
+pub fn refused_change(item: &SocialItem) -> Option<&str> {
+    item.pending
+        .as_ref()
+        .filter(|p| p.refused)
+        .map(|p| p.client_id.as_str())
+}
+
+/// Whether Delete… is offered: the person's own message, unless it is gone
+/// or a post its provider refused, which is given up instead.
+pub fn may_delete(item: &SocialItem) -> bool {
+    let m = &item.message;
+    is_mine(m) && !m.deleted && (item.posted || refused_change(item).is_none())
+}
+
+/// A message by what stays the same from its sending on: the person's own
+/// by the id it was queued with, as its provider gives it another.
+pub fn lasting(item: &SocialItem) -> MessageAt {
+    let m = &item.message;
+    let mut at = MessageAt::of(item);
+    if is_mine(m)
+        && let Some(id) = m.message.get("clientMessageId").and_then(|v| v.as_str())
+    {
+        at.id = id.to_owned();
+    }
+    at
 }
 
 /// The newest message shown in each place that is still unread: what

@@ -5,19 +5,19 @@
 
 use std::cell::RefCell;
 
+use postrinch_store::ContentKind;
 use rinch::prelude::*;
 use rinch::{Effect, untracked};
 
-use crate::social_compose::Composer;
+use crate::social_compose::{Composer, WriteTo};
 use crate::social_stream::{LoadedThread, MessageAt};
 use crate::social_stream_load::place_label;
-use crate::social_stream_post::takes_chat;
 use crate::social_stream_shown::{Shown, replies_line, when_of};
 use crate::social_ui::place_ref;
 use crate::state::State;
-use crate::ui::social_composer::{Target, social_composer};
+use crate::ui::social_composer::{Target, Targets, social_composer};
 use crate::ui::social_message::{Context, social_message};
-use crate::ui::social_scroll::{Ends, Moved, Scrolled, moved};
+use crate::ui::social_scroll::{Moved, Scrolled, Seen, moved};
 use crate::ui::social_stream::shown_stream;
 
 /// The open thread, when the stream has loaded it.
@@ -29,30 +29,25 @@ pub fn shown_thread(state: State) -> Memo<Option<LoadedThread>> {
 #[component]
 pub fn social_thread(state: State, composer: Composer) -> NodeHandle {
     let thread = shown_thread(state);
-    let target = Memo::new(move || {
-        thread
-            .get()
-            .filter(|t| takes_chat(&t.place))
-            .map(|t| Target {
-                place: place_ref(&t.place),
-                reply_to: Some(t.at.id.clone()),
-                placeholder: "Message the thread".into(),
-            })
+    let default = Memo::new(move || {
+        let t = thread.get()?;
+        t.place
+            .takes_reply(ContentKind::Chat, &t.root.message().kind)
+            .then(|| target_of(&t))
     });
-    let open = Memo::new(move || target.get().is_some());
+    // A thread's messages go to its place only, so one it took before is
+    // named as the thread is.
+    let targets = Targets::new(composer, default, |to| named(to.clone(), String::new()));
+    let Targets {
+        target, mounted, ..
+    } = targets;
     // A thread's composer posts to the thread's place only.
     let choices = Memo::new(Vec::new);
-    let at = Memo::new(move || thread.get().map(|t| t.at));
+    let key = Memo::new(move || thread.get().map(|t| written_for(&t)));
     Effect::new(move || {
-        if let Some(at) = at.get() {
-            let key = format!("{}|{}|{}", at.account, at.place, at.id);
-            untracked(|| composer.write_for(&key));
-            if let Some(t) = target.get()
-                && t.reply_to.as_deref() == Some(at.id.as_str())
-                && t.place.id == at.place
-            {
-                untracked(|| composer.resume(&t.write_to()));
-            }
+        if let Some(key) = key.get() {
+            let to = default.get().map(|t| t.to);
+            untracked(|| composer.writes(&key, to));
         }
     });
     let end = rsx! { div { class: "sstream-end" } };
@@ -68,14 +63,13 @@ pub fn social_thread(state: State, composer: Composer) -> NodeHandle {
         }
     };
     scrolled.list_is(&scroller);
-    let last: RefCell<Option<Ends>> = RefCell::new(None);
+    let last: RefCell<Option<Seen>> = RefCell::new(None);
     Effect::new(move || {
         let Some(t) = thread.get() else { return };
         let newest = t.replies.last().unwrap_or(&t.root);
-        let now = Ends {
-            of: t.at.id.clone(),
-            oldest: MessageAt::of(&t.root.item),
-            newest: MessageAt::of(&newest.item),
+        let shown = std::iter::once(&t.root).chain(&t.replies);
+        let Some(now) = Seen::of(written_for(&t), shown) else {
+            return;
         };
         let last = last.replace(Some(now.clone()));
         match moved(last.as_ref(), &now) {
@@ -86,11 +80,11 @@ pub fn social_thread(state: State, composer: Composer) -> NodeHandle {
     });
     rsx! {
         div { class: "sthread",
-            onfiledragenter: move || composer.dragging.set(open.get()),
+            onfiledragenter: move || composer.dragging.set(mounted.get()),
             onfiledragleave: move || composer.dragging.set(false),
             ondropfiles: move |dropped: Vec<rinch::file::LocalFile>| {
                 composer.dragging.set(false);
-                if open.get() {
+                if mounted.get() {
                     composer.attach(dropped);
                 }
             },
@@ -105,14 +99,43 @@ pub fn social_thread(state: State, composer: Composer) -> NodeHandle {
                 style: {move || if composer.dragging.get() { "" } else { "display: none" }},
                 div { class: "sdrop-card",
                     div { class: "sdrop-arrow", "\u{21e9}" }
-                    b { "Drop to attach to a reply" }
+                    b { {move || if composer.editing.get().is_some() {
+                        "Drop to attach to the message you are editing"
+                    } else {
+                        "Drop to attach to a reply"
+                    }} }
                 }
             }
-            if open.get() {
+            if mounted.get() {
                 {social_composer(__scope, state, composer, target, choices)}
             }
         }
     }
+}
+
+/// Where a reply in the thread goes: to the message it answers, whichever
+/// of its messages it was opened from.
+fn target_of(t: &LoadedThread) -> Target {
+    let to = WriteTo {
+        place: place_ref(&t.place),
+        reply_to: Some(t.root.message().id.clone()),
+    };
+    named(to, place_label(&t.place))
+}
+
+fn named(to: WriteTo, label: String) -> Target {
+    Target {
+        to,
+        label,
+        placeholder: "Message the thread".into(),
+    }
+}
+
+/// What the thread is of, which its composer writes for: the message it
+/// answers.
+fn written_for(t: &LoadedThread) -> String {
+    let root = MessageAt::of(&t.root.item);
+    format!("{}|{}|{}", root.account, root.place, root.id)
 }
 
 /// The message answered, "N replies", and the replies.
@@ -150,9 +173,12 @@ fn messages(state: State, t: LoadedThread, composer: Composer) -> NodeHandle {
 
 /// Changes whenever anything shown in the thread does.
 fn thread_key(t: &LoadedThread) -> String {
-    std::iter::once(&t.root)
-        .chain(t.replies.iter())
-        .map(Shown::key)
+    std::iter::once(t.place.may_react.to_string())
+        .chain(
+            std::iter::once(&t.root)
+                .chain(t.replies.iter())
+                .map(Shown::key),
+        )
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -165,3 +191,7 @@ pub const CSS: &str = r#"
 .sthread-close { display: flex; align-items: center; height: 30px; border: 1px solid var(--field); border-radius: 6px; background: var(--surface); color: var(--ink-2); font-size: 12.5px; padding: 0 10px; cursor: pointer; }
 .sthread-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 14px; }
 "#;
+
+#[cfg(test)]
+#[path = "social_thread_tests.rs"]
+mod tests;

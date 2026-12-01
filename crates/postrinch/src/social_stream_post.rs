@@ -72,6 +72,8 @@ mod tests {
             } else {
                 vec![ContentKind::Article]
             },
+            may_reply: Vec::new(),
+            may_reply_to: None,
             may_react: true,
             pending: None,
         }

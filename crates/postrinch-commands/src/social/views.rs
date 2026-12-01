@@ -43,6 +43,19 @@ pub struct SocialViewTally {
     pub called: usize,
 }
 
+impl SocialViewEntry {
+    /// Whether it shows its places whole, every message that answers none,
+    /// so that showing it is reading them: not Mentions, nor a view that
+    /// filters what it shows.
+    pub fn shows_places_whole(&self) -> bool {
+        let filters = &self.view.filters;
+        self.built_in
+            .is_none_or(|b| b.shows_messages() && b != BuiltInView::Mentions)
+            && filters.kinds.is_empty()
+            && filters.search.trim().is_empty()
+    }
+}
+
 impl SocialViewTally {
     /// What the sidebar shows beside the view, as it asks.
     pub fn shown(&self, count: SocialCount) -> Option<usize> {

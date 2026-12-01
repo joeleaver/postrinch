@@ -236,6 +236,8 @@ pub fn told_by(event: &LiveEvent) -> Told {
         | LiveEvent::Read { .. }
         | LiveEvent::Notification { .. }
         | LiveEvent::Place { .. }
+        // No news, but the open stream may show it.
+        | LiveEvent::Older { .. }
         | LiveEvent::NotSent { place: Some(_), .. }
         | LiveEvent::Sent { place: Some(_), .. } => social,
         // A change of no place: the profile, or a group's notices.

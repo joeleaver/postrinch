@@ -5,34 +5,56 @@
 //! the clipboard attaches it; Escape stops editing.
 
 use postrinch_commands::SocialPlaceInfo;
-use postrinch_store::PlaceRef;
 use rinch::prelude::*;
 use rinch::{Effect, untracked};
 
-use crate::social_compose::Composer;
-use crate::social_compose_upload::WriteTo;
+use crate::social_compose::{Composer, WriteTo};
 use crate::social_marks::{Mark, apply};
 use crate::social_stream_load::place_label;
-use crate::social_ui::{is_place, place_ref};
+use crate::social_ui::place_ref;
 use crate::state::State;
 use crate::ui::social_tray::social_tray;
 
 /// Where a composer posts.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Target {
-    pub place: PlaceRef,
-    /// The message a thread's composer answers.
-    pub reply_to: Option<String>,
+    pub to: WriteTo,
+    /// The place, as "Posting to" names it: "Rust Audio › # general".
+    pub label: String,
     /// What the text box says while empty: "Message # general".
     pub placeholder: String,
 }
 
-impl Target {
-    pub fn write_to(&self) -> WriteTo {
-        WriteTo {
-            place: self.place.clone(),
-            reply_to: self.reply_to.clone(),
-        }
+/// Where a composer posts, and whether it shows.
+#[derive(Clone, Copy)]
+pub struct Targets {
+    /// Where what is being written goes: where it was begun for, else the
+    /// default.
+    pub target: Memo<Option<Target>>,
+    /// Whether the composer shows: there is somewhere to post, or a message
+    /// being edited, which needs nowhere.
+    pub mounted: Memo<bool>,
+}
+
+impl Targets {
+    /// `default` is where the next message would go, and `named` names a
+    /// place something was begun for.
+    pub fn new(
+        composer: Composer,
+        default: Memo<Option<Target>>,
+        named: impl Fn(&WriteTo) -> Target + 'static,
+    ) -> Self {
+        let target = Memo::new(move || match composer.place.get() {
+            Some(to) => Some(
+                default
+                    .get()
+                    .filter(|t| t.to == to)
+                    .unwrap_or_else(|| named(&to)),
+            ),
+            None => default.get(),
+        });
+        let mounted = Memo::new(move || target.get().is_some() || composer.editing.get().is_some());
+        Self { target, mounted }
     }
 }
 
@@ -45,19 +67,10 @@ pub fn social_composer(
     // posts to one place only.
     choices: Memo<Vec<SocialPlaceInfo>>,
 ) -> NodeHandle {
-    // Files joining the tray go to this place, checked against its
-    // account's provider.
-    Effect::new(move || {
-        let to = target.get().map(|t| t.write_to());
-        composer.to.set(to);
-    });
-    let send = move || {
-        if let Some(t) = target.get() {
-            state.send_social(composer, &t.place, t.reply_to.as_deref());
-        }
-    };
+    let send = move || state.send_social(composer);
     let field = rsx! {
         div { class: "scomp-text",
+            onkeydown: move |k: &KeyEventData| text_keys(composer, k, send),
             Textarea {
                 spellcheck: true,
                 autosize: true,
@@ -105,7 +118,7 @@ pub fn social_composer(
         .collect();
     rsx! {
         div { class: "scomp",
-            onkeydown: move |k: &KeyEventData| keys(composer, k, send),
+            onkeydown: move |k: &KeyEventData| keys(composer, k),
             {to_line(__scope, state, composer, target, choices)}
             if composer.editing.get().is_some() {
                 div { class: "scomp-editing",
@@ -124,6 +137,13 @@ pub fn social_composer(
             div { class: "scomp-foot",
                 span { {move || keys_line(composer.editing.get().is_some())} }
                 span { class: "scomp-gap" }
+                if composer.joining.get() > 0 {
+                    span { class: "scomp-up",
+                        "Attaching\u{2026} "
+                        b { "Send" }
+                        " waits for it"
+                    }
+                }
                 for (at, of) in composer.uploading() {
                     span { key: format!("{at} of {of}"), class: "scomp-up",
                         {format!("Uploading {at} of {of}\u{2026} ")}
@@ -135,7 +155,7 @@ pub fn social_composer(
                     span { key: error.clone(), class: "scomp-error", {error.clone()} }
                 }
                 button { class: "scomp-send",
-                    disabled: {move || target.get().is_none()},
+                    disabled: {move || target.get().is_none() && composer.editing.get().is_none()},
                     onclick: send,
                     {move || if composer.editing.get().is_some() { "Save" } else { "Send" }}
                 }
@@ -153,9 +173,9 @@ fn keys_line(editing: bool) -> &'static str {
     }
 }
 
-/// The composer's own keys: Enter sends, Ctrl+V pastes a picture, Escape
-/// stops editing. Others go on to the text box.
-fn keys(composer: Composer, k: &KeyEventData, send: impl Fn()) -> bool {
+/// The text box's own keys: Enter sends, and Ctrl+V also pastes a picture
+/// (with Shift, text alone). Others go on to the text box.
+fn text_keys(composer: Composer, k: &KeyEventData, send: impl Fn()) -> bool {
     if !k.is_down() {
         return false;
     }
@@ -164,13 +184,22 @@ fn keys(composer: Composer, k: &KeyEventData, send: impl Fn()) -> bool {
             send();
             true
         }
-        "v" | "V" if (k.ctrl || k.meta) && !k.alt => composer.paste_picture(),
-        "Escape" if composer.editing.get().is_some() => {
-            composer.clear();
-            true
+        "v" | "V" if (k.ctrl || k.meta) && !k.alt && !k.shift => {
+            composer.paste_picture();
+            // The text box pastes any text itself.
+            false
         }
         _ => false,
     }
+}
+
+/// The whole composer's: Escape stops editing.
+fn keys(composer: Composer, k: &KeyEventData) -> bool {
+    let cancels = k.is_down() && k.key == "Escape" && composer.editing.get().is_some();
+    if cancels {
+        composer.clear();
+    }
+    cancels
 }
 
 /// "Posting to <place> ▾" in a view's "All": the place it posts to, and
@@ -183,14 +212,7 @@ fn to_line(
     choices: Memo<Vec<SocialPlaceInfo>>,
 ) -> NodeHandle {
     let open = Signal::new(false);
-    let to = Memo::new(move || {
-        let place = target.get()?.place;
-        choices
-            .get()
-            .into_iter()
-            .find(|p| is_place(p, &place))
-            .map(|p| place_label(&p))
-    });
+    let to = Memo::new(move || target.get().map(|t| t.label));
     rsx! {
         div { class: "scomp-to",
             style: {move || if choices.get().is_empty() || composer.editing.get().is_some() { "display: none" } else { "" }},
@@ -218,7 +240,7 @@ fn to_line(
                                     let r = place_ref(&place);
                                     move || {
                                         composer.move_to(&r);
-                                        state.social.stream.posting_to.set(Some(r.clone()));
+                                        state.post_social_to(composer.key.get(), r.clone());
                                         open.set(false);
                                     }
                                 },

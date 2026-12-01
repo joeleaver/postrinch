@@ -18,6 +18,9 @@ pub(crate) async fn run(cli: Cli) -> Result<()> {
         None => Store::default_root().ok_or("no data directory; pass --data-dir")?,
     };
     let store = Store::open(&data_dir)?;
+    if let Err(e) = finish_removals(&store) {
+        eprintln!("an account is not all removed yet: {e}");
+    }
     let cx = Context {
         store,
         client: cli.client,
@@ -262,5 +265,13 @@ fn show(cx: &Context, account: &EmailAddress, id: String) -> Result<()> {
         );
     }
     println!("\n{}", m.body_text);
+    Ok(())
+}
+
+/// Finish the removals of accounts that stopped half way.
+fn finish_removals(store: &Store) -> Result<()> {
+    if store.finish_removals()? > 0 {
+        postrinch_commands::Opened::of(store)?.sweep()?;
+    }
     Ok(())
 }

@@ -30,9 +30,13 @@ pub async fn check_address_free(
 ) -> SyncResult<()> {
     let store = store.clone();
     let key = address.clone();
-    let existing = tokio::task::spawn_blocking(move || store.account(&key))
-        .await
-        .map_err(|e| SyncError::Io(std::io::Error::other(e)))??;
+    let existing = tokio::task::spawn_blocking(move || {
+        // A removal that stopped half way is finished first.
+        store.finish_removal(&key)?;
+        store.account(&key)
+    })
+    .await
+    .map_err(|e| SyncError::Io(std::io::Error::other(e)))??;
     match existing {
         Some(account) if account.provider != provider => Err(SyncError::AlreadyAdded {
             address: account.address,

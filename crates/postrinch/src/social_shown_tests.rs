@@ -32,6 +32,8 @@ fn channel(group: &str, group_name: &str, name: &str, object: Value) -> SocialPl
         unread: 0,
         mentions: 0,
         may_post: vec![ContentKind::Chat],
+        may_reply: Vec::new(),
+        may_reply_to: None,
         may_react: true,
         pending: None,
     }

@@ -68,6 +68,8 @@ mod social_profile;
 mod social_scroll;
 mod social_sidebar;
 mod social_stream;
+#[cfg(test)]
+mod social_test_window;
 mod social_thread;
 mod social_tray;
 mod splitter;
@@ -102,6 +104,7 @@ pub fn account_color(index: usize) -> &'static str {
 /// The whole window, over one store.
 pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle {
     let commands = Rc::new(Commands::new(store.clone()));
+    crate::tidy::start(&store, state);
     let sync = match sync::start(
         store,
         state.sync,

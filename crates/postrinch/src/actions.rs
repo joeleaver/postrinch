@@ -142,6 +142,7 @@ impl State {
                         gmail.recheck_rules(&account.address);
                     }
                     sync.accounts_changed();
+                    crate::tidy::after_change(&sync.store, self);
                     Notice {
                         text: format!("{} is signed in. Its mail is on the way.", account.address),
                         trouble: false,
@@ -157,7 +158,8 @@ impl State {
         });
     }
 
-    /// Remove an account and its mail from this computer.
+    /// Remove an account, and all Postrinch keeps for it, from this
+    /// computer.
     pub fn remove_account(self, account: EmailAddress) {
         let Some(sync) = sync() else {
             return self.notice(sync_off());
@@ -176,10 +178,19 @@ impl State {
                     }
                 }
                 Err(e) => Notice {
-                    text: format!("{account} could not be removed: {e}"),
+                    text: if sync.store.being_removed(&account) {
+                        sync.accounts_changed();
+                        format!(
+                            "{account} is not all removed yet: {e}. \
+                             Postrinch finishes that when it next starts."
+                        )
+                    } else {
+                        format!("{account} could not be removed: {e}")
+                    },
                     trouble: true,
                 },
             };
+            crate::tidy::after_change(&sync.store, self);
             notice.send(Some(text));
             revision.update_send(|n| *n += 1);
         });

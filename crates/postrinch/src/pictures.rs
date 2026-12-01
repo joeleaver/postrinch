@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use postrinch_commands::{Commands, Rendered, Thread};
 use postrinch_model::Message;
 
+use crate::actions::commands;
 use crate::appearance::Settings;
 use crate::state::State;
 
@@ -97,15 +98,20 @@ impl State {
         };
         if let Some(message) = chosen
             && let Some(drawn) = rendered.get(&message.id.0)
+            && let Some(commands) = commands()
         {
-            open_in_browser(message, drawn);
+            open_in_browser(&commands, message, drawn);
         }
     }
 }
 
+/// The name of a message's page, in the message's folder of copies: not
+/// one an attachment of its own is likely to have.
+const PAGE: &str = "postrinch-message.html";
+
 /// Open a message, as Postrinch drew it, in the system's browser: from a
-/// file of its own in the temporary folder.
-pub fn open_in_browser(message: &Message, rendered: &Rendered) {
+/// page in Postrinch's cache ([`postrinch_commands::Opened`]).
+fn open_in_browser(commands: &Commands, message: &Message, rendered: &Rendered) {
     let subject = message.headers.subject.clone().unwrap_or_default();
     let title = subject.replace('&', "&amp;").replace('<', "&lt;");
     let page = format!(
@@ -114,14 +120,11 @@ pub fn open_in_browser(message: &Message, rendered: &Rendered) {
         rendered.body_style.replace('"', "&quot;"),
         rendered.html
     );
-    let name: String = message
-        .id
-        .0
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .collect();
-    let path = std::env::temp_dir().join(format!("postrinch-{name}.html"));
-    if let Err(e) = std::fs::write(&path, page).and_then(|()| open::that(&path)) {
+    let opened = commands.opened().and_then(|o| {
+        let page = o.keep(&message.account, &message.id, PAGE, page.as_bytes())?;
+        open::that(page)
+    });
+    if let Err(e) = opened {
         tracing::warn!("opening the message in a browser failed: {e}");
     }
 }

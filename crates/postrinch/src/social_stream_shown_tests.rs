@@ -261,3 +261,58 @@ fn edited_follows_the_last_words() {
         format!("<ul><li>a</li></ul><p>{note}</p>")
     );
 }
+
+#[test]
+fn a_row_is_drawn_again_when_its_text_or_files_change_and_not_once_read() {
+    let m = message("m1", "bob@far.example", 0);
+    let key = shown(m.clone()).key();
+    let mut unread = m.clone();
+    unread.unread = true;
+    assert_eq!(shown(unread).key(), key);
+    let mut files = m.clone();
+    files.message["attachments"] = json!([{ "id": "a" }]);
+    assert_ne!(shown(files).key(), key);
+    let mut text = m.clone();
+    text.message["content"]["text"] = json!("hi ");
+    assert_ne!(shown(text).key(), key, "the same when shown");
+    let mut place = shown(m);
+    place.place = Some("# general".into());
+    assert_ne!(place.key(), key);
+}
+
+#[test]
+fn what_was_refused_can_be_given_up_and_a_refused_post_not_deleted() {
+    let mine = "sam@forumall.example";
+    let mut i = item(message("m1", mine, 0));
+    assert_eq!(refused_change(&i), None);
+    assert!(may_delete(&i));
+    i.pending = Some(SocialPending {
+        client_id: "c1".into(),
+        attempts: 1,
+        error: Some("too long".into()),
+        content: None,
+        refused: false,
+    });
+    assert_eq!(refused_change(&i), None, "on its way");
+    i.posted = false;
+    assert!(may_delete(&i), "taken back");
+    i.pending.as_mut().unwrap().refused = true;
+    assert_eq!(refused_change(&i), Some("c1"));
+    assert!(!may_delete(&i));
+    i.posted = true;
+    assert!(may_delete(&i));
+    i.message.deleted = true;
+    assert!(!may_delete(&i));
+    assert!(!may_delete(&item(message("m2", "bob@far.example", 0))));
+}
+
+#[test]
+fn a_message_is_the_same_before_and_after_its_provider_has_it() {
+    let mut sent = message("c1", "sam@forumall.example", 0);
+    sent.message["clientMessageId"] = json!("c1");
+    let mut confirmed = message("m1", "sam@forumall.example", 0);
+    confirmed.message["clientMessageId"] = json!("c1");
+    assert_eq!(lasting(&item(sent)), lasting(&item(confirmed.clone())));
+    confirmed.author = "bob@far.example".into();
+    assert_eq!(lasting(&item(confirmed)).id, "m1", "not ours to know");
+}

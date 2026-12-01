@@ -29,7 +29,7 @@ fn tile(composer: Composer, item: TrayItem) -> NodeHandle {
     let picture = item
         .thumb
         .clone()
-        .map(|src| rsx! { img { class: "satt-img", src: src, alt: "" } });
+        .map(|src| rsx! { img { class: "satt-img", src: src.to_string(), alt: "" } });
     let n = item.n;
     let label = item.label();
     let media = item.media.clone();
