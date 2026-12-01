@@ -4,7 +4,7 @@
 //! conversation or search left for another.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rinch::{Effect, untracked};
 
@@ -12,6 +12,7 @@ use postrinch_model::{EmailAddress, ProviderThreadId};
 
 use crate::notice_board::{Attempt, NoticeBoard};
 use crate::notice_object::{Object, Thing};
+use crate::social_directory::GroupAt;
 use crate::state::State;
 
 /// Tell `boards` each thing `here` had and no longer has, and each it now
@@ -95,6 +96,16 @@ impl State {
             })
         }));
         watch(Box::new(move || Some(self.social.here.get())));
+        watch(Box::new(move || Some(self.social.groups_here.get())));
+        watch(Box::new(move || {
+            let of_groups = |lists: &HashMap<GroupAt, HashSet<Thing>>| {
+                lists.values().flatten().cloned().collect::<HashSet<_>>()
+            };
+            let invites = self.social.join.invites;
+            let mut here = invites.requests_here.with(of_groups);
+            here.extend(invites.invites_here.with(of_groups));
+            Some(here)
+        }));
         // What is on screen: the list, Social's stream, and the
         // search and conversation open.
         watch(Box::new(move || {

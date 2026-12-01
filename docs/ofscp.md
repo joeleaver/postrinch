@@ -528,7 +528,9 @@ when an account is deleted.
   "Add to a view…", which opens the view panel with the group in it, for Save to keep. Ask to
   join opens an optional note to the managers in the group's row (`social_ask.rs`), kept with
   the provider's reason when it is refused. While a request (or a link) is on its way, Cancel is
-  Close: it cannot be taken back, and a refusal after that shows in the title bar. ✎ on a
+  Close: it cannot be taken back, and a refusal after that shows in the title bar until it is
+  settled (DESIGN.md, "What the window says of an action"); a link's is kept by its account
+  alone, and never with the link. ✎ on a
   group the person manages or moderates opens its panel, where the view panel opens: requests
   to join for both, invites for managers alone. The panel asks the provider each time it
   opens, and so is the count of people asking, when All channels opens; nothing of either is

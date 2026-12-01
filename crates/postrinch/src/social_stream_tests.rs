@@ -94,3 +94,30 @@ fn a_streams_failed_load_is_told_while_it_is_open() {
     state.open_social_view("nowhere");
     assert!(!told(), "another view is open");
 }
+
+#[test]
+fn all_channels_streams_only_the_channel_opened_from_it() {
+    let w = world();
+    let views = w.commands.social_views().unwrap();
+    let all = views
+        .iter()
+        .find(|e| e.built_in == Some(BuiltInView::AllChannels));
+    let general = to(GENERAL).place;
+    assert!(!streams(all.unwrap(), None));
+    assert!(streams(all.unwrap(), Some(&general)));
+
+    let state = State::with(crate::appearance::Settings::default());
+    state.watch_gone();
+    state.social.views.set(views);
+    state.view.set(View::Social);
+    let ask = crate::social_load::Ask {
+        open: postrinch_commands::ALL_CHANNELS.into(),
+        panel: false,
+    };
+    crate::social_load::answer(&w.commands, state, ask);
+    state.open_social_view(postrinch_commands::ALL_CHANNELS);
+    assert_eq!(state.shown_stream(), None);
+    state.open_directory_channel(general.clone());
+    let shown = Thing::stream(postrinch_commands::ALL_CHANNELS, Some(&general));
+    assert_eq!(state.shown_stream(), Some(shown));
+}

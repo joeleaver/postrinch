@@ -95,3 +95,99 @@ fn closing_the_panel_forgets_the_link() {
     assert_eq!(ui.link.get(), None);
     assert_ne!(ui.turn.get(), turn);
 }
+
+fn panel() -> (State, GroupAt) {
+    let state = State::with(crate::appearance::Settings::default());
+    state.watch_gone();
+    let at = GroupAt {
+        account: "sam@forumall.example".into(),
+        uri: "https://forumall.example/api/groups/g".into(),
+    };
+    state.social.join.invites.show(Some(at.clone()));
+    (state, at)
+}
+
+/// Each of the panel's actions, as the notice board names it.
+type Act = fn(State, &GroupAt, &str) -> Attempt;
+const ACTS: [Act; 3] = [
+    |s, at, id| s.answering(at, id),
+    |s, at, _| s.making_invite(at),
+    |s, at, id| s.revoking(at, id),
+];
+
+#[test]
+fn what_fails_once_the_panel_is_gone_is_told_until_it_works() {
+    for act in ACTS {
+        let (state, at) = panel();
+        let ui = state.social.join.invites;
+        let told = || state.error.shown().is_some();
+        let end = |answer| ui.acted(ui.turn.get(), act(state, &at, "a"), answer);
+        assert_eq!(end(Err("no".into())), None);
+        assert_eq!(ui.trouble.get().as_deref(), Some("no"));
+        assert!(!told(), "the panel says it");
+
+        let (turn, late) = (ui.turn.get(), act(state, &at, "a"));
+        ui.close();
+        assert_eq!(ui.acted::<()>(turn, late, Err("late".into())), None);
+        assert_eq!(ui.trouble.get(), None);
+        assert!(told());
+        let other = GroupAt {
+            uri: "https://forumall.example/api/groups/other".into(),
+            ..at.clone()
+        };
+        act(state, &other, "a").done();
+        assert!(told(), "it worked in another group");
+        assert_eq!(end(Ok(())), Some(((), true)));
+        assert!(!told());
+    }
+}
+
+#[test]
+fn the_panels_errors_go_once_the_account_leaves_the_group() {
+    for act in ACTS {
+        let (state, at) = panel();
+        let here = [Thing::group(&at.account, &at.uri)];
+        state.social.groups_here.set(here.into());
+        act(state, &at, "a").failed("no");
+        state.social.groups_here.set(HashSet::new());
+        assert_eq!(state.error.shown(), None);
+    }
+}
+
+#[test]
+fn an_error_goes_once_its_request_or_invite_is_no_longer_listed() {
+    let (state, at) = panel();
+    let ui = state.social.join.invites;
+    let other = GroupAt {
+        uri: "https://forumall.example/api/groups/other".into(),
+        ..at.clone()
+    };
+    let told = || state.error.shown().is_some();
+    let request = |id: &str| PendingRequest {
+        id: id.into(),
+        user: "lin@far.example".into(),
+        message: None,
+        requested_at: NOW,
+    };
+    state.asking_is(&at, &[request("a"), request("b")]);
+    state.answering(&at, "a").failed("no");
+    ui.close();
+    state.asking_is(&other, &[]);
+    assert!(told(), "the panel closed, and another group's were read");
+    state.asking_is(&at, &[request("a")]);
+    assert!(told());
+    state.asking_is(&at, &[request("b")]);
+    assert!(!told(), "another manager answered it");
+
+    let list = |group: &GroupAt, ids: &[&str]| {
+        let invites = ids.iter().map(|id| listed(id)).collect();
+        ui.invites.set(Some(invites));
+        ui.invites_are_here(group);
+    };
+    list(&at, &["a", "b"]);
+    state.revoking(&at, "a").failed("no");
+    list(&other, &[]);
+    assert!(told());
+    list(&at, &["b"]);
+    assert!(!told(), "it was revoked elsewhere");
+}

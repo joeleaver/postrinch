@@ -43,6 +43,8 @@ pub struct SocialUi {
     pub choices: Signal<Choices>,
     /// Every place there is, for the notices about one that is gone.
     pub here: Signal<HashSet<Thing>>,
+    /// Every group there is, joined and not, for the same.
+    pub groups_here: Signal<HashSet<Thing>>,
     /// Bumped by each change made here, so what is shown loads again.
     pub changed: Signal<u64>,
     /// Unread messages that get through their places' notices, for the
@@ -76,6 +78,7 @@ impl SocialUi {
             edit: Signal::new(None),
             choices: Signal::new(Choices::default()),
             here: Signal::new(HashSet::new()),
+            groups_here: Signal::new(HashSet::new()),
             changed: Signal::new(0),
             noticed: Signal::new(0),
             stream: crate::social_stream::StreamUi::new(),

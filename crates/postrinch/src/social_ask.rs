@@ -73,18 +73,14 @@ impl State {
                 note.trouble = None;
             }
         });
-        let asked = at.clone();
-        let failed = move |why: String| self.ask_failed(&asked, why);
-        self.join_saying(at, note.message(), failed);
+        self.join_social_group(at, note.message());
     }
 
-    /// Asking to join did not work: said in the note where it can be seen,
-    /// and by the window when it was closed or is out of sight.
-    fn ask_failed(self, at: &GroupAt, why: String) {
-        let listed = self.social.join.note_refused(at, &why);
-        if !listed || self.view.get() != View::Social || !browsing(self) {
-            self.say_trouble(why);
-        }
+    /// Asking to join did not work: whether the note says why where the
+    /// person can see it, so neither closed nor out of sight.
+    pub(crate) fn ask_refused(self, at: &GroupAt, why: &str) -> bool {
+        let listed = self.social.join.note_refused(at, why);
+        listed && self.view.get() == View::Social && browsing(self)
     }
 }
 

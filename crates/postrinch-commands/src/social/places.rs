@@ -3,8 +3,8 @@
 //! messages (§10.2).
 
 use postrinch_store::{
-    ContentKind, GroupFound, Notices, PlaceKind, PlaceRef, SocialChange, SocialGroup, SocialPlace,
-    social_account_key,
+    ContentKind, GroupFound, GroupRef, Notices, PlaceKind, PlaceRef, SocialChange, SocialGroup,
+    SocialPlace, social_account_key,
 };
 use serde::{Deserialize, Serialize};
 
@@ -84,6 +84,26 @@ impl Commands {
             out.extend(places.into_iter().map(|p| PlaceRef {
                 account: p.account,
                 id: p.id,
+            }));
+        }
+        Ok(out)
+    }
+
+    /// Every group of every account this caller sees, joined or not: its
+    /// account and URI, and how it was found.
+    pub fn social_group_refs(&self) -> CommandResult<Vec<(GroupRef, GroupFound)>> {
+        let mut out = Vec::new();
+        for account in self.store.social_accounts()? {
+            if !self.sees_social(&account.actor) {
+                continue;
+            }
+            let groups = self.store.social_groups(&account.actor)?;
+            out.extend(groups.into_iter().map(|g| {
+                let at = GroupRef {
+                    account: g.account,
+                    uri: g.uri,
+                };
+                (at, g.found)
             }));
         }
         Ok(out)

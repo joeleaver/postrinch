@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use postrinch_commands::{BuiltInView, CommandResult, Commands, SocialPlaceInfo};
+use postrinch_store::GroupFound;
 
 use crate::notice_object::{Object, Thing};
 use crate::social_shown::marking_groups;
@@ -65,6 +66,17 @@ pub fn answer(commands: &Commands, state: State, ask: Ask) {
     if let Some(places) = places {
         let here = places.iter().map(|p| Thing::place(&p.account, &p.id));
         state.social.here.send(here.collect());
+    }
+    let known = load("list Social's groups", "").ended(commands.social_group_refs());
+    if let Some(known) = known {
+        let here = known.iter().filter_map(|(at, found)| match found {
+            GroupFound::Member => Some(Thing::group(&at.account, &at.uri)),
+            GroupFound::Asked => None,
+            GroupFound::Invite | GroupFound::Directory | GroupFound::Followed => {
+                Some(Thing::unjoined(&at.account, &at.uri))
+            }
+        });
+        state.social.groups_here.send(here.collect());
     }
     state.social.views.send(views);
     state.social.tallies.send(tallies);

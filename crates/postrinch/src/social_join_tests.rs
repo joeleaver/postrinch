@@ -1,0 +1,204 @@
+use postrinch_commands::SocialGroupStanding;
+use postrinch_store::GroupFound;
+
+use super::*;
+use crate::social_test_world::{ADA, world};
+
+#[test]
+fn a_refused_invite_says_what_to_do() {
+    assert_eq!(
+        trouble(&SocialError::InviteUsedUp),
+        "This invite has been used up. Ask whoever sent it for a new one."
+    );
+    assert!(trouble(&SocialError::InviteNotValid).contains("expired or was revoked"));
+}
+
+#[test]
+fn a_refused_join_does_not_show_the_groups_uri() {
+    let group = "https://far.example/api/groups/g1".to_owned();
+    let refused = SocialError::JoinRefused {
+        group: group.clone(),
+        detail: Some("banned".into()),
+    };
+    assert_eq!(
+        trouble(&refused),
+        "This group does not let you join: banned"
+    );
+    assert!(!trouble(&SocialError::InviteOnly { group }).contains("https"));
+}
+
+#[test]
+fn closing_the_dialog_forgets_the_link() {
+    let link = JoinUi::new().link;
+    link.open.set(true);
+    link.typed("https://sonic.example/invite/tok".into());
+    assert_eq!(link.invite().unwrap().provider(), "sonic.example");
+    let turn = link.turn.get();
+    link.close();
+    assert!(!link.open.get());
+    assert_eq!(link.text.get(), "");
+    assert_ne!(
+        link.turn.get(),
+        turn,
+        "an answer on its way is not this dialog's"
+    );
+}
+
+const TAPE: &str = "https://far.example/api/groups/tape";
+
+fn at(uri: &str) -> GroupAt {
+    GroupAt {
+        account: ADA.into(),
+        uri: uri.into(),
+    }
+}
+
+fn joined(uri: &str) -> Joined {
+    Joined {
+        account: ADA.into(),
+        group: uri.into(),
+        channel: None,
+        role: "member".into(),
+    }
+}
+
+/// The window's state, and its own watchers.
+fn state() -> State {
+    let state = State::with(crate::appearance::Settings::default());
+    state.watch_gone();
+    state
+}
+
+fn told(state: State) -> Option<String> {
+    state.error.shown().map(|notice| notice.text)
+}
+
+#[test]
+fn a_groups_error_goes_once_it_is_joined() {
+    let state = state();
+    let fail = |uri: &str, why: &str| {
+        state.join_answered(&at(uri), state.joining(&at(uri)), Err(why.into()));
+    };
+    fail(TAPE, "no");
+    fail("other", "not either");
+    let join =
+        |uri: &str, answer| state.join_answered(&at(uri), state.joining(&at(uri)), Ok(answer));
+    join("other", JoinAnswer::Joined(joined("other")));
+    assert_eq!(told(state).as_deref(), Some("no"), "another was joined");
+    fail("other", "not either");
+    let asked = JoinAnswer::Asked {
+        account: ADA.into(),
+        group: TAPE.into(),
+    };
+    join(TAPE, asked);
+    assert_eq!(told(state).as_deref(), Some("not either"));
+    let late = state.joining(&at("other"));
+    join("other", JoinAnswer::Joined(joined("other")));
+    late.failed("late");
+    assert_eq!(told(state), None);
+}
+
+#[test]
+fn joining_while_sync_is_off_says_so_and_can_be_tried_again() {
+    let state = state();
+    state.join_social_group(&at(TAPE), None);
+    assert_eq!(told(state).as_deref(), Some(OFF));
+    assert!(state.social.join.busy.with(HashSet::is_empty));
+}
+
+/// Joined by link, or let in: whatever put the account in the group.
+#[test]
+fn a_groups_error_goes_however_it_was_joined() {
+    let w = world();
+    let state = state();
+    let found = |found| {
+        let groups = w.store.social_groups(ADA).unwrap();
+        let mut group = groups.into_iter().next().unwrap();
+        group.found = found;
+        w.store.put_social_group(&group).unwrap();
+        let ask = crate::social_load::Ask {
+            open: ALL_CHANNELS.into(),
+            panel: false,
+        };
+        crate::social_load::answer(&w.commands, state, ask);
+        at(&group.uri)
+    };
+    for settled in [GroupFound::Member, GroupFound::Asked] {
+        let group = found(GroupFound::Directory);
+        state.joining(&group).failed("no");
+        found(GroupFound::Followed);
+        assert!(told(state).is_some(), "it can still be joined");
+        found(settled);
+        assert_eq!(told(state), None);
+    }
+}
+
+#[test]
+fn a_refusal_the_note_says_is_not_the_windows_too() {
+    let state = state();
+    state.view.set(View::Social);
+    state.social.open.set(ALL_CHANNELS.into());
+    state
+        .social
+        .join
+        .groups
+        .set(Some(vec![SocialDirectoryGroup {
+            account: ADA.into(),
+            uri: TAPE.into(),
+            name: "Tape Loops".into(),
+            standing: SocialGroupStanding::Outside {
+                policy: Some("request".into()),
+            },
+            group: None,
+            channels: Vec::new(),
+        }]));
+    let tape = at(TAPE);
+    let refuse = || state.join_answered(&tape, state.joining(&tape), Err("no".into()));
+    state.open_ask(&tape);
+    refuse();
+    assert_eq!(told(state), None, "the note says it");
+    state.view.set(View::Mail);
+    refuse();
+    assert_eq!(told(state).as_deref(), Some("no"), "out of sight");
+}
+
+#[test]
+fn a_link_refused_once_its_dialog_is_closed_is_told_until_one_joins() {
+    let state = state();
+    let link = state.social.join.link;
+    let attempt = || {
+        let of = Object::social_account(ADA);
+        (link.turn.get(), state.error.start(JOIN_BY_LINK, of))
+    };
+    let (turn, shown) = attempt();
+    state.redeemed(turn, shown, Err("used up".into()));
+    assert_eq!(link.trouble.get().as_deref(), Some("used up"));
+    assert_eq!(told(state), None, "the dialog says it");
+
+    let (turn, late) = attempt();
+    link.close();
+    state.redeemed(turn, late, Err("used up".into()));
+    assert_eq!(link.trouble.get(), None, "another dialog's");
+    assert_eq!(told(state).as_deref(), Some("used up"));
+
+    let (turn, again) = attempt();
+    state.redeemed(turn, again, Ok(joined(TAPE)));
+    assert_eq!(told(state), None);
+}
+
+/// Neither its words nor what they are about, even where the provider's
+/// words quote it.
+#[test]
+fn a_links_notice_does_not_keep_the_link() {
+    let state = state();
+    let link = InviteLink::parse("https://far.example/invite/s3cret").unwrap();
+    let attempt = state.error.start(JOIN_BY_LINK, Object::social_account(ADA));
+    assert!(!format!("{attempt:?}").contains("s3cret"));
+    let words = SocialError::JoinRefused {
+        group: TAPE.into(),
+        detail: Some(format!("no {}", link.url())),
+    };
+    let answer = redeem_answer(Ok(Err(words)), &link);
+    state.redeemed(u64::MAX, attempt, answer);
+    assert!(!told(state).expect("it is told").contains("s3cret"));
+}

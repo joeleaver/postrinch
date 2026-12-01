@@ -3,12 +3,15 @@
 //! invites, made and revoked. What the provider holds is the truth, so
 //! opening the panel asks it, and nothing is kept.
 
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
 use postrinch_social::{GroupInvite, MakeInvite, PendingRequest, Social, SocialResult};
 use rinch::batch;
 use rinch::prelude::*;
 
+use crate::notice_board::Attempt;
+use crate::notice_object::{Object, Thing};
 use crate::social_accounts::on_engine;
 use crate::social_directory::{GroupAt, may_answer, may_manage};
 use crate::social_join::{OFF, flat};
@@ -92,6 +95,10 @@ pub struct InvitesUi {
     /// An invite is being made, or a request or invite acted on.
     pub busy: Signal<bool>,
     pub trouble: Signal<Option<String>>,
+    /// Each group's requests and invites, as last read or made, for the
+    /// notices about one that is gone.
+    pub requests_here: Signal<HashMap<GroupAt, HashSet<Thing>>>,
+    pub invites_here: Signal<HashMap<GroupAt, HashSet<Thing>>>,
     /// Counts the panel's openings, so an answer to an earlier one is not
     /// shown in this one.
     turn: Signal<u64>,
@@ -108,6 +115,8 @@ impl InvitesUi {
             copied: Signal::new(false),
             busy: Signal::new(false),
             trouble: Signal::new(None),
+            requests_here: Signal::new(HashMap::new()),
+            invites_here: Signal::new(HashMap::new()),
             turn: Signal::new(0),
         }
     }
@@ -175,10 +184,11 @@ impl InvitesUi {
 
     /// Do what the person asked for, and hand the answer to `done` with
     /// whether the panel it was asked in is still the one shown. What
-    /// fails is said in that panel, or by the window once it is gone.
+    /// fails is said in that panel, or as what `attempt` came to once the
+    /// panel is gone.
     fn act<T, F>(
         self,
-        state: State,
+        attempt: Attempt,
         work: impl FnOnce(Social) -> F,
         done: impl FnOnce(T, bool) + Send + 'static,
     ) where
@@ -187,20 +197,50 @@ impl InvitesUi {
     {
         let turn = self.turn.get();
         let started = on_engine(work, move |answer| {
-            let ours = self.turn.get() == turn;
-            if ours {
-                self.busy.set(false);
-            }
-            match flat(answer) {
-                Ok(answer) => done(answer, ours),
-                Err(why) if ours => self.trouble.set(Some(why)),
-                Err(why) => state.say_trouble(why),
+            if let Some((answer, ours)) = self.acted(turn, attempt, flat(answer)) {
+                done(answer, ours);
             }
         });
         if !started {
             self.busy.set(false);
             self.trouble.set(Some(OFF.to_owned()));
         }
+    }
+
+    /// What something asked for in the panel's `turn`th opening came to:
+    /// its answer, and whether that panel is the one shown.
+    fn acted<T>(self, turn: u64, attempt: Attempt, answer: Result<T, String>) -> Option<(T, bool)> {
+        let ours = self.turn.get() == turn;
+        if ours {
+            self.busy.set(false);
+        }
+        match answer {
+            Ok(answer) => {
+                attempt.done();
+                Some((answer, ours))
+            }
+            Err(why) if ours => {
+                self.trouble.set(Some(why));
+                None
+            }
+            Err(why) => {
+                attempt.failed(why);
+                None
+            }
+        }
+    }
+
+    /// The invites listed now, as `group`'s.
+    fn invites_are_here(self, group: &GroupAt) {
+        let here = self.invites.with(|invites| {
+            let listed = invites.iter().flatten();
+            listed
+                .map(|i| Thing::invite(&group.account, &group.uri, &i.id))
+                .collect()
+        });
+        self.invites_here.update(|lists| {
+            lists.insert(group.clone(), here);
+        });
     }
 
     /// Start something the person asked for; `None` while another runs or
@@ -215,7 +255,31 @@ impl InvitesUi {
     }
 }
 
+/// The panel's group, as its attempts' object.
+fn object(group: &GroupAt) -> Object {
+    Object::group(&group.account, &group.uri).of(Thing::group(&group.account, &group.uri))
+}
+
 impl State {
+    /// An attempt at answering a request to join, either way.
+    fn answering(self, group: &GroupAt, request: &str) -> Attempt {
+        let thing = Thing::join_request(&group.account, &group.uri, request);
+        let of = object(group).part(request).of(thing);
+        self.error.start("answer a request to join", of)
+    }
+
+    /// An attempt at making an invite.
+    fn making_invite(self, group: &GroupAt) -> Attempt {
+        self.error.start("make an invite", object(group))
+    }
+
+    /// An attempt at revoking an invite, by its id: the link is a secret.
+    fn revoking(self, group: &GroupAt, invite: &str) -> Attempt {
+        let thing = Thing::invite(&group.account, &group.uri, invite);
+        let of = object(group).part(invite).of(thing);
+        self.error.start("revoke an invite", of)
+    }
+
     /// ✎ on a group's row: open its panel, or close it when it is open.
     pub fn toggle_group_panel(self, group: &GroupAt) {
         let ui = self.social.join.invites;
@@ -235,13 +299,13 @@ impl State {
             ui.read(
                 move |social| async move { social.join_requests(&asked.account, &asked.uri).await },
                 move |requests| {
-                    self.asking_is(&at, requests.len());
+                    self.asking_is(&at, &requests);
                     ui.requests.set(Some(requests));
                 },
             );
         }
         if may_manage(&listed) {
-            let asked = group.clone();
+            let (asked, at) = (group.clone(), group.clone());
             ui.read(
                 move |social| async move { social.group_invites(&asked.account, &asked.uri).await },
                 // One made while the list was read is in it already or is
@@ -250,7 +314,8 @@ impl State {
                     ui.invites.update(|invites| {
                         let made = invites.take().unwrap_or_default();
                         *invites = Some(with_made(made, read));
-                    })
+                    });
+                    ui.invites_are_here(&at);
                 },
             );
         }
@@ -262,7 +327,7 @@ impl State {
         let Some(group) = ui.start() else { return };
         let (id, at) = (request.to_owned(), group.clone());
         ui.act(
-            self,
+            self.answering(&group, request),
             move |social| async move {
                 if approve {
                     social
@@ -295,8 +360,9 @@ impl State {
         let invite = ui
             .form
             .with(|form| form.make(crate::dates::now().timestamp().as_millisecond()));
+        let at = group.clone();
         ui.act(
-            self,
+            self.making_invite(&group),
             move |social| async move { social.make_invite(&group.account, &group.uri, invite).await },
             move |made, ours| {
                 if !ours {
@@ -309,6 +375,7 @@ impl State {
                         let listed = invites.take().unwrap_or_default();
                         *invites = Some(with_made(vec![made.invite], listed));
                     });
+                    ui.invites_are_here(&at);
                 });
             },
         );
@@ -321,7 +388,7 @@ impl State {
         let Some(group) = ui.start() else { return };
         let id = invite.to_owned();
         ui.act(
-            self,
+            self.revoking(&group, invite),
             move |social| async move {
                 social
                     .revoke_invite(&group.account, &group.uri, &id)

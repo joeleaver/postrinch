@@ -7,11 +7,13 @@
 use std::collections::{HashMap, HashSet};
 
 use postrinch_commands::{ALL_CHANNELS, SocialDirectoryGroup};
-use postrinch_social::{InviteLink, JoinAnswer, Joined, SocialError, SocialResult};
+use postrinch_social::{InviteLink, JoinAnswer, Joined, PendingRequest, SocialError, SocialResult};
 use postrinch_store::{GroupRef, PlaceRef};
 use rinch::prelude::*;
 use rinch::{Effect, batch, untracked};
 
+use crate::notice_board::Attempt;
+use crate::notice_object::{Object, Thing};
 use crate::social_accounts::on_engine;
 use crate::social_ask::AskNote;
 use crate::social_directory::{GroupAt, Landed, may_answer};
@@ -21,6 +23,9 @@ use crate::state::{State, View};
 
 /// Said when the engine is not running.
 pub(crate) const OFF: &str = "Groups and messages are off: sync is not running.";
+
+/// Joining by link, as its notices name it.
+const JOIN_BY_LINK: &str = "join by link";
 
 /// Joining's signals. `Copy`, like the window's state.
 #[derive(Clone, Copy)]
@@ -113,6 +118,14 @@ impl LinkUi {
         });
     }
 
+    /// Joining did not work, and the dialog says why.
+    fn refused(self, why: String) {
+        batch(|| {
+            self.busy.set(false);
+            self.trouble.set(Some(why));
+        });
+    }
+
     /// Close the dialog. The link in it is a secret, so it is not kept.
     pub fn close(self) {
         batch(|| {
@@ -157,85 +170,95 @@ impl State {
             return;
         }
         let turn = link.turn.get();
+        // Named by the account alone: the link is a secret.
+        let attempt = self
+            .error
+            .start(JOIN_BY_LINK, Object::social_account(&account));
         batch(|| {
             link.trouble.set(None);
             link.busy.set(true);
         });
+        let redeemed = invite.clone();
         let started = on_engine(
-            move |social| async move { social.redeem_invite(&account, &invite).await },
+            move |social| async move { social.redeem_invite(&account, &redeemed).await },
             move |answer| {
-                let ours = link.turn.get() == turn;
-                match flat(answer) {
-                    Ok(joined) => {
-                        if ours {
-                            link.close();
-                        }
-                        self.joined(joined);
-                    }
-                    Err(why) if ours => batch(|| {
-                        link.busy.set(false);
-                        link.trouble.set(Some(why));
-                    }),
-                    Err(why) => self.say_trouble(why),
-                }
+                self.redeemed(turn, attempt, redeem_answer(answer, &invite));
             },
         );
         if !started {
-            batch(|| {
-                link.busy.set(false);
-                link.trouble.set(Some(OFF.to_owned()));
-            });
+            link.refused(OFF.to_owned());
         }
     }
 
-    /// Join, on the row of a group open to anyone.
-    pub fn join_social_group(self, at: &GroupAt) {
-        self.join_saying(at, None, move |why| self.say_trouble(why));
+    /// The invite of the dialog's `turn`th opening was redeemed, or why
+    /// not: said in the dialog, or by the window once that was closed.
+    fn redeemed(self, turn: u64, attempt: Attempt, answer: Result<Joined, String>) {
+        let link = self.social.join.link;
+        let ours = link.turn.get() == turn;
+        match answer {
+            Ok(joined) => {
+                attempt.done();
+                if ours {
+                    link.close();
+                }
+                self.joined(joined);
+            }
+            Err(why) if ours => link.refused(why),
+            Err(why) => attempt.failed(why),
+        }
     }
 
-    /// Join `at`, or ask to with `message`; `failed` is told what the
-    /// person is to hear when that does not work.
-    pub(crate) fn join_saying(
-        self,
-        at: &GroupAt,
-        message: Option<String>,
-        failed: impl Fn(String) + Clone + Send + 'static,
-    ) {
+    /// Join `at`, or ask to with `message`. Why that does not work is said
+    /// in the group's note where it can be seen, and otherwise by the
+    /// window, until the account is in the group or has asked.
+    pub fn join_social_group(self, at: &GroupAt, message: Option<String>) {
         let ui = self.social.join;
         if ui.busy.with(|b| b.contains(at)) {
             return;
         }
+        let attempt = self.joining(at);
         ui.busy.update(|b| {
             b.insert(at.clone());
         });
-        let (asked, done, told) = (at.clone(), at.clone(), failed.clone());
-        let started = on_engine(
+        if crate::actions::sync().is_none() {
+            return self.join_answered(at, attempt, Err(OFF.to_owned()));
+        }
+        let (asked, at) = (at.clone(), at.clone());
+        on_engine(
             move |social| async move {
                 social
                     .join_group(&asked.account, &asked.uri, message.as_deref())
                     .await
             },
-            move |answer| {
-                ui.busy.update(|b| {
-                    b.remove(&done);
-                });
-                match flat(answer) {
-                    Ok(answer) => {
-                        self.close_ask(&done);
-                        match answer {
-                            JoinAnswer::Joined(joined) => self.joined(joined),
-                            JoinAnswer::Asked { .. } => self.bump_social(),
-                        }
-                    }
-                    Err(why) => told(why),
-                }
-            },
+            move |answer| self.join_answered(&at, attempt, flat(answer)),
         );
-        if !started {
-            ui.busy.update(|b| {
-                b.remove(at);
-            });
-            failed(OFF.to_owned());
+    }
+
+    /// An attempt at joining `at`, or asking to.
+    fn joining(self, at: &GroupAt) -> Attempt {
+        let group = Object::group(&at.account, &at.uri).of(Thing::unjoined(&at.account, &at.uri));
+        self.error.start("join a group", group)
+    }
+
+    /// What joining `at`, or asking to, came to.
+    fn join_answered(self, at: &GroupAt, attempt: Attempt, answer: Result<JoinAnswer, String>) {
+        self.social.join.busy.update(|b| {
+            b.remove(at);
+        });
+        match answer {
+            Ok(answer) => {
+                attempt.done();
+                self.close_ask(at);
+                match answer {
+                    JoinAnswer::Joined(joined) => self.joined(joined),
+                    JoinAnswer::Asked { .. } => self.bump_social(),
+                }
+            }
+            Err(why) => {
+                if !self.ask_refused(at, &why) {
+                    attempt.failed(why);
+                }
+            }
         }
     }
 
@@ -309,11 +332,6 @@ impl State {
         });
     }
 
-    /// Something asked of the engine failed, outside any dialog.
-    pub(crate) fn say_trouble(self, why: String) {
-        self.error.start("join", "").failed(why);
-    }
-
     /// Keep how many ask to join each group whose requests the person
     /// answers, while All channels is open: asked of the groups' providers
     /// when it opens and whenever its groups load again with others to ask.
@@ -353,7 +371,7 @@ impl State {
         on_engine(
             move |social| async move { social.join_requests(&asked.account, &asked.uri).await },
             move |answer| match flat(answer) {
-                Ok(requests) => self.asking_is(&at, requests.len()),
+                Ok(requests) => self.asking_is(&at, &requests),
                 Err(why) => tracing::debug!(group = %at.uri, why, "join requests not counted"),
             },
         );
@@ -368,10 +386,20 @@ impl State {
         });
     }
 
-    /// `n` people ask to join `at`.
-    pub(crate) fn asking_is(self, at: &GroupAt, n: usize) {
-        self.social.join.asking.update(|asking| {
-            asking.insert(at.clone(), n);
+    /// `requests` to join `at` wait for an answer.
+    pub(crate) fn asking_is(self, at: &GroupAt, requests: &[PendingRequest]) {
+        let ui = self.social.join;
+        let here = requests
+            .iter()
+            .map(|r| Thing::join_request(&at.account, &at.uri, &r.id))
+            .collect();
+        batch(|| {
+            ui.asking.update(|asking| {
+                asking.insert(at.clone(), requests.len());
+            });
+            ui.invites.requests_here.update(|lists| {
+                lists.insert(at.clone(), here);
+            });
         });
     }
 }
@@ -379,6 +407,14 @@ impl State {
 /// The engine's answer, or what the person is told of why there is none.
 pub(crate) fn flat<T>(answer: Result<SocialResult<T>, String>) -> Result<T, String> {
     answer.and_then(|r| r.map_err(|e| trouble(&e)))
+}
+
+/// [`flat`] of redeeming `invite`, whose link is a secret: no words keep it.
+fn redeem_answer<T>(
+    answer: Result<SocialResult<T>, String>,
+    invite: &InviteLink,
+) -> Result<T, String> {
+    flat(answer).map_err(|why| invite.kept_out_of(&why))
 }
 
 /// What the person is told of `error`.
@@ -400,46 +436,5 @@ pub fn trouble(error: &SocialError) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_refused_invite_says_what_to_do() {
-        assert_eq!(
-            trouble(&SocialError::InviteUsedUp),
-            "This invite has been used up. Ask whoever sent it for a new one."
-        );
-        assert!(trouble(&SocialError::InviteNotValid).contains("expired or was revoked"));
-    }
-
-    #[test]
-    fn a_refused_join_does_not_show_the_groups_uri() {
-        let group = "https://far.example/api/groups/g1".to_owned();
-        let refused = SocialError::JoinRefused {
-            group: group.clone(),
-            detail: Some("banned".into()),
-        };
-        assert_eq!(
-            trouble(&refused),
-            "This group does not let you join: banned"
-        );
-        assert!(!trouble(&SocialError::InviteOnly { group }).contains("https"));
-    }
-
-    #[test]
-    fn closing_the_dialog_forgets_the_link() {
-        let link = JoinUi::new().link;
-        link.open.set(true);
-        link.typed("https://sonic.example/invite/tok".into());
-        assert_eq!(link.invite().unwrap().provider(), "sonic.example");
-        let turn = link.turn.get();
-        link.close();
-        assert!(!link.open.get());
-        assert_eq!(link.text.get(), "");
-        assert_ne!(
-            link.turn.get(),
-            turn,
-            "an answer on its way is not this dialog's"
-        );
-    }
-}
+#[path = "social_join_tests.rs"]
+mod tests;

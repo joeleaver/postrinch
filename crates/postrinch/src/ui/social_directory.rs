@@ -170,7 +170,7 @@ fn join_button(__scope: &mut RenderScope, state: State, at: &GroupAt) -> NodeHan
         button {
             class: "social-btn filled",
             disabled: {move || busy.get()},
-            onclick: move || state.join_social_group(&joins),
+            onclick: move || state.join_social_group(&joins, None),
             "Join"
         }
     }
