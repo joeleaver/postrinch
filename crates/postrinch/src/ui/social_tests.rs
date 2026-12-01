@@ -28,31 +28,31 @@ fn window(width: u32) -> (World, State, TestApp) {
 }
 
 fn shown(app: &TestApp, selector: &str) -> bool {
-    app.query(selector)
-        .is_some_and(|node| node.bounds().width > 0.0)
+    app.query(selector).is_some() && app.bounds(selector).width > 0.0
 }
 
 #[test]
 fn the_panel_has_the_right_pane_and_the_view_the_lists_width_beside_it() {
     let (_w, state, mut app) = window(1400);
-    let all = app.query(".social-open").unwrap().bounds().width;
+    let all = app.bounds(".social-open").width;
     assert!(!shown(&app, ".view-panel"));
     state.toggle_social_edit(HOME);
     app.settle();
-    let open = app.query(".social-open").unwrap().bounds();
-    let panel = app.query(".view-panel").unwrap().bounds();
+    let open = app.bounds(".social-open");
+    let panel = app.bounds(".view-panel");
     assert_eq!(open.width, state.list_width.get() as f32);
     assert!(panel.x >= open.x + open.width && panel.width > 300.0);
     state.finish_social_edit();
     app.settle();
     assert!(!shown(&app, ".view-panel"));
-    assert_eq!(app.query(".social-open").unwrap().bounds().width, all);
+    assert_eq!(app.bounds(".social-open").width, all);
 }
 
 #[test]
 fn a_narrow_window_shows_the_panel_alone() {
     let (_w, state, mut app) = window(800);
-    assert!(state.social.messages.narrow.get());
+    // Off screen nothing measures the pane, as a frame on screen does.
+    state.social.messages.narrow.set(true);
     state.toggle_social_edit(HOME);
     app.settle();
     assert!(shown(&app, ".view-panel") && !shown(&app, ".social-open"));

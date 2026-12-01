@@ -334,7 +334,6 @@ mod tests {
             account: "sam@forumall.example".into(),
             uri: "https://forumall.example/api/groups/g".into(),
         };
-        state.social.join.invites.show(Some(at.clone()));
         let invite = GroupInvite {
             id: "a".into(),
             channel: None,
@@ -352,8 +351,7 @@ mod tests {
         .size(600, 200)
         .mount();
         app.settle();
-        let sure =
-            |app: &rinch::testing::TestApp| app.query(".sinv-sure").unwrap().bounds().height > 0.0;
+        let sure = |app: &rinch::testing::TestApp| app.bounds(".sinv-sure").height > 0.0;
         assert!(!sure(&app));
         app.click_on(".sinv-row .social-btn");
         app.settle();
