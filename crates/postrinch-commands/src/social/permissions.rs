@@ -76,10 +76,21 @@ impl Standing {
         if self.reply_only().is_some() {
             return Vec::new();
         }
+        self.reply_kinds()
+    }
+
+    /// The kinds the account may answer a message with here.
+    pub fn reply_kinds(&self) -> Vec<ContentKind> {
         [ContentKind::Chat, ContentKind::Memo, ContentKind::Article]
             .into_iter()
             .filter(|&kind| self.may_post(kind))
             .collect()
+    }
+
+    /// The types of the messages the account may answer here: `None` for
+    /// any.
+    pub fn answerable(&self) -> Option<Vec<String>> {
+        self.reply_only().flatten()
     }
 
     /// An error unless the account may post a `kind` here, answering

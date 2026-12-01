@@ -28,6 +28,7 @@ dirs = "7"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 jiff = "0.2"
 open = "5"
+png = "0.18"
 reqwest = { version = "0.13", features = ["blocking"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -51,5 +52,7 @@ debug = ["rinch/debug"]
 [dev-dependencies]
 # Paused time, for the engine events' coalescing (social_engine).
 tokio = { version = "1", features = ["rt-multi-thread", "time", "test-util"] }
+# The stream's scrolling, laid out without a window (ui/social_scroll_tests.rs).
+rinch = { workspace = true, features = ["testing"] }
 postrinch-mailtest = { path = "../postrinch-mailtest" }
 tempfile = { workspace = true }

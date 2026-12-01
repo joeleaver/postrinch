@@ -171,6 +171,25 @@ provider**, not by provider or group.
     more;
   - "N replies" opens the thread beside the stream;
   - your own message shows faded until the provider confirms it.
+  - scrolled near its top, a stream shows more of what the store holds. Once that runs out
+    it asks the provider for the next older page (*Scrolling back*, below). So does one too
+    short to scroll. A page of replies alone is followed by the next.
+    - **Only a view that shows its places whole asks** (a tab, or "All" of a view without
+      filters). Mentions, and a view with "Only" filters or kinds, show what is held: to find
+      their rare matches, the whole history of every place would have to be fetched.
+    - **"All" shows no gaps.** The place that goes back the least far is asked first, and
+      nothing older than where it goes back to shows until it has answered, or a busy
+      channel's missing days would look like silence. A place nothing is kept of is asked
+      first but hides nothing, and what is being read isn't hidden again.
+    - One ask at a time. While it runs, a line at the top says "Getting older messages…". If it
+      fails, "Couldn't get older messages." with "Try again", and nothing is asked until that
+      is pressed. A place that can't be asked at all (gone, refused) hides nothing and isn't
+      asked again until a view or tab is opened.
+    - What is being read stays where it is, whatever comes above it or below, and new
+      messages push nothing out while the person reads back. Only the person's own new
+      message goes to the end. Opening a view or choosing a tab shows its newest, also when it
+      is the one open already.
+    - An account that isn't signed in, and the demo, have nobody to ask.
 - **Lists and a reader** (posts) read like mail. An article has its cover, its title,
   pictures and videos inline, and its replies below.
 - **Media:**
@@ -204,7 +223,14 @@ provider**, not by provider or group.
     one edited on disk afterwards, at the same path, is sent as it was when attached. To
     send the edited file, take it off the tray and add it again. A video's poster frame, when Postrinch can
     take one, goes up with it as the `thumbnail` part.
-  - Enter sends; Shift+Enter starts a new line.
+  - Files are read, and a pasted picture encoded, off the window's thread. Each joins the
+    message it was meant for, or none if that is gone; Send waits for those being read too.
+    Ctrl+V with text on the clipboard pastes the text, and Ctrl+Shift+V pastes text only.
+  - What is being written goes to the place it was begun for, whatever is opened or sent
+    since; only "Posting to ▾" on that composer changes it.
+  - What a provider refused can be given up from the message's ⋯: a post goes, and an edit
+    or a delete leaves the message as it was.
+  - Enter in the text sends; Shift+Enter starts a new line.
 - **The article and memo editor** opens in the main pane:
   - Article or Memo, and where it goes (▾ lists the places that allow that kind).
   - Article: a cover, a title, tags, and the body in rinch's rich-text editor
@@ -396,7 +422,8 @@ when an account is deleted.
   - What the provider answers is kept as live events are: the sent or edited message, the
     tombstone, the message's reactions read again in full. A change the provider has is
     done even when reading back fails: the next live event or sync reads it again.
-  - A read marker is sent only for a place home keeps markers for: a home channel, or a
+  - What moves a read marker is under Reading, Unread; moving one asks the outbox to send
+    it at once. It is sent only for a place home keeps markers for: a home channel, or a
     conversation up to a message home holds. A follow names a home channel by local id and
     any other by URI; an unfollow names the ref exactly as home lists it.
   - Media is uploaded before the message that carries it (PR 11), to the home provider,
@@ -457,6 +484,10 @@ when an account is deleted.
   provider. What the spec lacks (question 8) is a notification for a remote mention that
   reaches the person's other clients.
 - **Unread:** the provider's read markers at home; local markers elsewhere.
+  Showing a place's messages whole marks them read: a tab, or "All" of a view without
+  filters. Mentions, and a view with "Only" filters or kinds, mark nothing, since a marker
+  is per place and up to a time, and would take the messages they don't show with it. A
+  thread open beside a stream marks only where its view does.
 - **Groups on other providers** are kept as pointers at home (`/api/me/groups`, updated live
   by `groups.updated`), so a new computer finds them. Postrinch drops a pointer only on a
   group-level signal: a 403 or 404 from `GET /api/groups/{id}`, or no longer being listed as
@@ -523,7 +554,7 @@ CI. Rows marked *spec* depend on the spec changes above, all merged on 2026-11-2
 | 13 | Commands: `social/` (views, places, pages, threads, search, drafts, changes, profile) | 6, 7 |
 | 14 | Window: add account, settings page, profile and avatar | 8, 11, 13 |
 | 15 | Window: Social mode, views in the sidebar, the view panel, tabs | 1, 13 |
-| 16 | Window: streams, threads, the composer (paste, drop, tray, uploads) (uploads: *spec*, question 16) | 10, 11, 15 |
+| 16 | Window: streams (older pages on scroll), threads, the composer (paste, drop, tray, uploads) (uploads: *spec*, question 16) | 10, 11, 15 |
 | 17 | Window: pictures and video (inline, full size, rinch-video), file cards | 11, 16 |
 | 18 | Window: lists and the reader, Home | 15, 17 |
 | 19 | Window: private messages | 12, 16 |
@@ -583,6 +614,7 @@ CI. Rows marked *spec* depend on the spec changes above, all merged on 2026-11-2
 6. **Agents: everything**, with anything that speaks for the person to others as a
    proposal the person sends, as mail does.
 7. **Forumall is a start, not the interop target;** the spec is pushed as Postrinch is built.
-8. **History:** the newest page, then live, with older pages on scroll.
+8. **History:** the newest page, then live, with older pages on scroll (a stream's window:
+   *Reading*; the engine: *Scrolling back*).
 
 Slack and Discord are the inspiration for the window, not something to copy.

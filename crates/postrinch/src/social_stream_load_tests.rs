@@ -1,0 +1,237 @@
+use postrinch_commands::MENTIONS;
+
+use super::*;
+use crate::social_stream_older::{Older, Wants};
+use crate::social_stream_shown::to_mark;
+use crate::social_test_world::{ADA, GENERAL, HELP, World, to, world};
+
+const BOB: &str = "bob@far.example";
+
+fn ask(limit: usize) -> StreamAsk {
+    StreamAsk {
+        view: "both".into(),
+        tab: None,
+        limit,
+        thread: None,
+        keep: None,
+        older: Wants::default(),
+        reaches: None,
+    }
+}
+
+fn reach(id: &str, below: i64) -> Reach {
+    Reach {
+        place: to(id).place,
+        below,
+    }
+}
+
+fn ids(l: &Loaded) -> Vec<String> {
+    l.messages.iter().map(|s| s.message().id.clone()).collect()
+}
+
+fn load_with(w: &World, ask: &StreamAsk, reaches: &[Reach]) -> Loaded {
+    w.view();
+    load(&w.commands, ask, |places| {
+        reaches
+            .iter()
+            .filter(|r| places.iter().any(|p| is_place(p, &r.place)))
+            .cloned()
+            .collect()
+    })
+    .unwrap()
+}
+
+/// #general back to 1, #help back to 5.
+fn two_places() -> World {
+    let w = world();
+    for at in 1..=8 {
+        let place = if at >= 5 && at % 2 == 1 {
+            HELP
+        } else {
+            GENERAL
+        };
+        w.put_in(place, &format!("m{at}"), BOB, at);
+    }
+    w
+}
+
+#[test]
+fn all_shows_nothing_below_where_a_place_may_have_gaps() {
+    let w = two_places();
+    let l = load_with(&w, &ask(50), &[reach(GENERAL, 1), reach(HELP, 5)]);
+    assert_eq!(ids(&l), ["m5", "m6", "m7", "m8"]);
+    assert!(!l.older);
+    assert_eq!(l.ask, Some(to(HELP).place));
+}
+
+#[test]
+fn what_the_floor_lets_show_and_the_limit_does_not_waits_in_the_store() {
+    let w = two_places();
+    let l = load_with(&w, &ask(2), &[reach(HELP, 5)]);
+    assert_eq!(ids(&l), ["m7", "m8"]);
+    assert!(l.older);
+}
+
+#[test]
+fn what_the_floor_hides_is_not_offered_from_the_store() {
+    let w = two_places();
+    // The limit leaves more in the store, but all of it is below the floor.
+    let l = load_with(&w, &ask(4), &[reach(HELP, 7)]);
+    assert_eq!(ids(&l), ["m7", "m8"]);
+    assert!(!l.older);
+}
+
+#[test]
+fn a_tab_shows_all_that_is_kept_of_its_place() {
+    let w = two_places();
+    let ask = StreamAsk {
+        tab: Some(to(GENERAL).place),
+        ..ask(50)
+    };
+    // A conversation's sides may go back unevenly: nothing of it is hidden.
+    let l = load_with(&w, &ask, &[reach(GENERAL, 6), reach(HELP, 7)]);
+    assert_eq!(ids(&l), ["m1", "m2", "m3", "m4", "m6", "m8"]);
+    assert_eq!(l.ask, Some(to(GENERAL).place), "its own place alone");
+}
+
+#[test]
+fn a_filtered_view_shows_what_is_held_and_asks_nobody() {
+    let w = world();
+    let mut m = crate::social_test_world::message(GENERAL, "m1", BOB, 1);
+    m.mentions_me = true;
+    w.store.put_social_message(&m, "hi").unwrap();
+    let ask = StreamAsk {
+        view: MENTIONS.into(),
+        ..ask(50)
+    };
+    let l = load_with(&w, &ask, &[reach(GENERAL, 1), reach(HELP, 5)]);
+    assert_eq!(ids(&l), ["m1"]);
+    assert_eq!(l.ask, None);
+}
+
+#[test]
+fn a_place_nothing_is_kept_of_is_asked_and_hides_nothing() {
+    let w = two_places();
+    let l = load_with(&w, &ask(50), &[reach(GENERAL, 1), reach(HELP, i64::MAX)]);
+    assert_eq!(l.messages.len(), 8);
+    assert_eq!(l.ask, Some(to(HELP).place));
+}
+
+#[test]
+fn without_an_engine_there_is_no_floor_and_nobody_to_ask() {
+    let w = two_places();
+    let l = load_with(&w, &ask(50), &[]);
+    assert_eq!((l.messages.len(), l.ask), (8, None));
+}
+
+#[test]
+fn new_messages_push_none_out_while_the_person_reads_back() {
+    let w = world();
+    let oldest = w.put("m0", BOB, 100);
+    for at in 1..200 {
+        w.put(&format!("m{at}"), BOB, 100 + at);
+    }
+    let keep = Some(Keep {
+        at: oldest,
+        created: 100,
+    });
+    let held = StreamAsk { keep, ..ask(50) };
+    let l = load_with(&w, &held, &[]);
+    assert_eq!(l.messages.first().unwrap().message().id, "m0");
+    assert!(!l.older);
+    assert_eq!(l.limit, 50, "the limit itself is as it was");
+    assert_eq!(load_with(&w, &ask(50), &[]).messages.len(), 50);
+}
+
+#[test]
+fn one_kept_that_is_gone_stops_where_it_was() {
+    let w = world();
+    for at in 0..200 {
+        w.put(&format!("m{at}"), BOB, 100 + at);
+    }
+    let keep = Some(Keep {
+        at: MessageAt {
+            account: ADA.into(),
+            place: GENERAL.into(),
+            id: "gone".into(),
+        },
+        created: 200,
+    });
+    let l = load_with(&w, &StreamAsk { keep, ..ask(50) }, &[]);
+    assert!((100..=150).contains(&l.messages.len()));
+    assert!(l.older);
+}
+
+#[test]
+fn one_made_at_the_same_time_is_not_taken_for_the_one_kept() {
+    let w = world();
+    let first = w.put("a", BOB, 100);
+    w.put("b", BOB, 100);
+    let keep = Some(Keep {
+        at: first,
+        created: 100,
+    });
+    let l = load_with(&w, &StreamAsk { keep, ..ask(1) }, &[]);
+    assert_eq!(ids(&l), ["a", "b"]);
+}
+
+#[test]
+fn what_the_person_reads_is_not_hidden_by_a_floor_that_rises() {
+    let w = two_places();
+    let keep = Some(Keep {
+        at: MessageAt {
+            account: ADA.into(),
+            place: GENERAL.into(),
+            id: "m2".into(),
+        },
+        created: 2,
+    });
+    let l = load_with(&w, &StreamAsk { keep, ..ask(50) }, &[reach(HELP, 5)]);
+    assert_eq!(l.messages.first().unwrap().message().id, "m2");
+}
+
+#[test]
+fn a_page_newer_than_the_oldest_shown_takes_its_place_among_them() {
+    let w = two_places();
+    let both = [reach(GENERAL, 1), reach(HELP, i64::MAX)];
+    assert_eq!(ids(&load_with(&w, &ask(50), &both)).len(), 8);
+    // #help's page holds messages made among #general's.
+    w.put_in(HELP, "h1", BOB, 2);
+    w.put_in(HELP, "h2", BOB, 4);
+    let l = load_with(&w, &ask(50), &[reach(GENERAL, 1), reach(HELP, 1)]);
+    let expected = ["m1", "m2", "h1", "m3", "m4", "h2", "m5", "m6", "m7", "m8"];
+    let mut sorted = ids(&l);
+    let in_time: Vec<i64> = l.messages.iter().map(|s| s.message().created).collect();
+    assert!(in_time.is_sorted());
+    sorted.sort();
+    let mut all = expected.map(str::to_owned).to_vec();
+    all.sort();
+    assert_eq!(sorted, all, "each once");
+}
+
+#[test]
+fn older_messages_mark_nothing_read_but_the_newest_shown() {
+    let w = world();
+    let mut old = crate::social_test_world::message(HELP, "old", BOB, 1);
+    old.unread = false;
+    w.store.put_social_message(&old, "hi").unwrap();
+    w.put("new", BOB, 9);
+    let before = ask(50);
+    let l = load_with(&w, &before, &[]);
+    let marks = to_mark(l.messages.iter().map(|s| &s.item), &[]);
+    assert_eq!(marks, [(ADA.into(), GENERAL.into(), "new".into())]);
+}
+
+#[test]
+fn what_is_loaded_says_what_it_was_loaded_for() {
+    let w = world();
+    let mut older = Older::default();
+    older.reset();
+    let ask = StreamAsk {
+        older: older.wants(),
+        ..ask(70)
+    };
+    let l = load_with(&w, &ask, &[]);
+    assert_eq!((l.limit, l.at), (70, older.wants().at));
+}

@@ -259,7 +259,13 @@ fn attachments_are_placed_where_the_body_names_them() {
         assert_eq!(held.placed, ["att_1", "att_2", "att_3"], "{mime}");
         assert_eq!(held.pictures_held, 1, "{mime}");
 
-        let loaded = render(&body(mime, text, &attachments), Options { pictures: true });
+        let loaded = render(
+            &body(mime, text, &attachments),
+            Options {
+                pictures: true,
+                ..Options::default()
+            },
+        );
         assert!(
             loaded
                 .html
@@ -443,4 +449,21 @@ fn many_attachments_named_many_times() {
         Options::default(),
     );
     assert_eq!(out.placed.len(), 2_000);
+}
+
+#[test]
+fn a_chat_messages_line_breaks_are_kept_and_an_articles_lines_joined() {
+    let text = "one\ntwo\n\n```\na\nb\n```";
+    let chat = Options {
+        line_breaks: true,
+        ..Options::default()
+    };
+    assert_eq!(
+        render(&body("text/markdown", text, &[]), chat)
+            .html
+            .replace('\n', ""),
+        "<p>one<br>two</p><pre><code>ab</code></pre>"
+    );
+    let article = shown("text/markdown", text).html;
+    assert!(article.contains("<p>one\ntwo</p>"), "{article}");
 }

@@ -80,10 +80,12 @@ pub enum Request {
     /// Social mode's views, the open view's places, and what the view
     /// panel offers.
     Social(crate::social_load::Ask),
+    /// The open view's stream, and the thread open beside it.
+    SocialStream(Box<crate::social_stream::StreamAsk>),
 }
 
 /// How many kinds of request there are: [`Request::kind`] counts them.
-const KINDS: usize = 9;
+const KINDS: usize = 10;
 
 impl Request {
     /// Requests of the same kind replace each other; each is below
@@ -99,6 +101,7 @@ impl Request {
             Request::Calendar { .. } => 6,
             Request::Notices { .. } => 7,
             Request::Social(_) => 8,
+            Request::SocialStream(_) => 9,
         }
     }
 }
@@ -115,9 +118,10 @@ pub struct Loader {
 impl Loader {
     pub fn send(&self, request: Request) -> Result<(), mpsc::SendError<Request>> {
         match request {
-            Request::Thread { .. } | Request::Labels(_) | Request::People(_) => {
-                self.quick.send(request)
-            }
+            Request::Thread { .. }
+            | Request::Labels(_)
+            | Request::People(_)
+            | Request::SocialStream(_) => self.quick.send(request),
             _ => self.slow.send(request),
         }
     }
@@ -359,6 +363,7 @@ fn answer(commands: &Commands, state: State, request: Request) {
             }
         }
         Request::Social(ask) => crate::social_load::answer(commands, state, ask),
+        Request::SocialStream(ask) => crate::social_stream_load::answer(commands, state, *ask),
         Request::Labels(account) => match commands.label_choices(&account) {
             Ok(choices) => state.label_choices.send(choices),
             Err(e) => failed(e.to_string()),

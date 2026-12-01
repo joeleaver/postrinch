@@ -69,6 +69,7 @@ impl SocialAccountsUi {
             changed: state.social.changed,
             accounts: self.reload,
             connected: self.connected,
+            uploads: state.social.stream.uploads,
         }
     }
 

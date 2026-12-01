@@ -46,6 +46,8 @@ pub struct SocialUi {
     /// rail's badge: loaded with the notices (notify.rs), Social shown or
     /// not.
     pub noticed: Signal<usize>,
+    /// The open view's stream and thread (social_stream.rs).
+    pub stream: crate::social_stream::StreamUi,
     /// The social accounts in Settings: adding them, their profiles.
     pub accounts: crate::social_accounts::SocialAccountsUi,
 }
@@ -70,6 +72,7 @@ impl SocialUi {
             choices: Signal::new(Choices::default()),
             changed: Signal::new(0),
             noticed: Signal::new(0),
+            stream: crate::social_stream::StreamUi::new(),
             accounts: crate::social_accounts::SocialAccountsUi::new(),
         }
     }
@@ -173,6 +176,8 @@ mod tests {
             unread: 0,
             mentions: 0,
             may_post: Vec::new(),
+            may_reply: Vec::new(),
+            may_reply_to: None,
             may_react: true,
             pending: None,
         }
