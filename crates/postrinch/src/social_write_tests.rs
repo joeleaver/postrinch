@@ -111,3 +111,41 @@ fn opening_another_view_or_tab_starts_afresh() {
     assert!(!state.social.stream.reading_back.get());
     assert_eq!(state.social.stream.older.get().line(), None);
 }
+
+/// Each action's error on a message goes once the same succeeds on it, and
+/// no other action's does.
+#[test]
+fn a_messages_error_goes_once_its_action_succeeds() {
+    type Act = fn(State, &SocialItem);
+    let acts: [Act; 3] = [
+        |s, i| s.react_social(i, "heart"),
+        |s, i| s.mark_social_unread(i),
+        |s, i| {
+            s.ask_delete_social(i);
+            s.delete_social();
+        },
+    ];
+    let w = world();
+    for (n, act) in acts.into_iter().enumerate() {
+        let state = State::with(crate::appearance::Settings::default());
+        let told = || state.error.shown().is_some();
+        let put = |place: &str, id: &str| {
+            let at = w.put_in(place, id, "ada@groups.example", 1);
+            let t = w.commands.social_thread(&at.account, place, id);
+            t.unwrap().expect("it is kept").root
+        };
+        let id = format!("m{n}");
+        let (kept, other) = (put(GENERAL, &id), put(GENERAL, &format!("other{n}")));
+        let mut lost = kept.clone();
+        lost.message.place = HELP.into();
+        act(state, &lost);
+        assert!(told(), "there is no such message there");
+        act(state, &other);
+        assert!(told(), "it succeeded on another message");
+        act(state, &kept);
+        assert!(told(), "nor is this the one that failed");
+        put(HELP, &id);
+        act(state, &lost);
+        assert!(!told(), "it succeeded");
+    }
+}

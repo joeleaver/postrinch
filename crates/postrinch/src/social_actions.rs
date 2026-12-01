@@ -8,6 +8,7 @@ use postrinch_commands::{HOME, SocialPlaceInfo};
 use postrinch_store::{GroupRef, Notices, PlaceRef};
 use rinch::batch;
 
+use crate::notice_object::Object;
 use crate::social_edit::{Removal, SaveStep, SocialEdit};
 use crate::state::State;
 
@@ -155,9 +156,13 @@ impl State {
             return;
         };
         let on = !place.place.followed;
-        match commands.follow_social_place(&place.place.account, &place.place.id, on) {
-            Ok(_) => self.queued(&place.place.account),
-            Err(e) => self.error.set(Some(e.to_string())),
+        let (account, id) = (&place.place.account, &place.place.id);
+        let attempt = self
+            .error
+            .start("follow a channel", Object::place(account, id));
+        let followed = commands.follow_social_place(account, id, on);
+        if attempt.ended(followed).is_some() {
+            self.queued(account);
         }
     }
 

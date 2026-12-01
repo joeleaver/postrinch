@@ -11,8 +11,9 @@ use postrinch_commands::{SocialAccountFacts, SocialAccountInfo};
 use postrinch_social::{Revocation, Social};
 use rinch::prelude::*;
 
-use crate::actions::Notice;
 use crate::loader::Request;
+use crate::notice_board::Notice;
+use crate::notice_object::Object;
 use crate::social_add::SocialAddUi;
 use crate::social_add_flow::{domain_of, shown_actor};
 use crate::social_engine::SocialLive;
@@ -108,7 +109,13 @@ impl SocialAccountsUi {
     /// and remove" was confirmed.
     pub fn remove(self, state: State, actor: String) {
         let asked = actor.clone();
-        let started = on_engine(
+        let attempt = state
+            .notice
+            .start("remove a social account", Object::social_account(&actor));
+        if crate::actions::sync().is_none() {
+            return attempt.failed("Groups and messages are off: sync is not running.");
+        }
+        on_engine(
             move |social: Social| async move { social.remove(&asked).await },
             move |answer| {
                 if self
@@ -119,15 +126,17 @@ impl SocialAccountsUi {
                     self.shown.set(None);
                 }
                 self.changed(state);
-                state.notice.set(Some(removed_notice(&actor, answer)));
+                // A removal that fails part way can leave no account to
+                // try again with.
+                let gone = crate::actions::sync()
+                    .is_some_and(|sync| matches!(sync.store.social_account(&actor), Ok(None)));
+                match removed_notice(&actor, answer, gone) {
+                    Err(why) => attempt.failed(why),
+                    Ok(removed) if removed.trouble => attempt.done_but(removed.text),
+                    Ok(removed) => attempt.said(removed.text),
+                }
             },
         );
-        if !started {
-            state.notice.set(Some(Notice {
-                text: "Groups and messages are off: sync is not running.".into(),
-                trouble: true,
-            }));
-        }
     }
 }
 
@@ -166,18 +175,22 @@ pub fn rows(commands: &postrinch_commands::Commands) -> Result<Vec<SocialAccount
 fn removed_notice(
     actor: &str,
     answer: Result<postrinch_social::SocialResult<postrinch_social::Removed>, String>,
-) -> Notice {
+    gone: bool,
+) -> Result<Notice, String> {
     let who = shown_actor(actor);
     let removed = match answer.and_then(|r| r.map_err(|e| e.to_string())) {
         Ok(removed) => removed,
-        Err(e) => {
-            return Notice {
-                text: format!("{who} could not be removed: {e}"),
+        Err(e) if gone => {
+            return Ok(Notice {
+                text: format!(
+                    "{who} is no longer on this computer, but removing it did not finish: {e}"
+                ),
                 trouble: true,
-            };
+            });
         }
+        Err(e) => return Err(format!("{who} could not be removed: {e}")),
     };
-    match removed.revocation {
+    Ok(match removed.revocation {
         Revocation::Revoked | Revocation::AlreadyGone => Notice {
             text: format!("{who} was signed out and removed from this computer."),
             trouble: false,
@@ -189,7 +202,7 @@ fn removed_notice(
             ),
             trouble: true,
         },
-    }
+    })
 }
 
 /// Run `work` with the engine on sync's runtime and hand its answer to
@@ -228,7 +241,9 @@ mod tests {
             Ok(Ok(Removed {
                 revocation: Revocation::Revoked,
             })),
+            false,
         );
+        let revoked = revoked.unwrap();
         assert!(!revoked.trouble);
         assert!(revoked.text.starts_with("@joe@forumall.app was signed out"));
         let kept = removed_notice(
@@ -236,13 +251,19 @@ mod tests {
             Ok(Ok(Removed {
                 revocation: Revocation::Failed("offline".into()),
             })),
+            false,
         );
+        let kept = kept.unwrap();
         assert!(kept.trouble);
         assert!(kept.text.contains("forumall.app could not be told"));
         let failed = removed_notice(
             "joe@forumall.app",
             Ok(Err(SocialError::NoAccount("joe@forumall.app".into()))),
+            false,
         );
-        assert!(failed.trouble);
+        assert!(failed.is_err());
+        let part_way = removed_notice("joe@forumall.app", Err("no keyring".into()), true);
+        let part_way = part_way.unwrap();
+        assert!(part_way.trouble && part_way.text.contains("is no longer"));
     }
 }
