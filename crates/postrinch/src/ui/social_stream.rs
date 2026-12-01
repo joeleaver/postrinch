@@ -9,13 +9,13 @@
 use std::cell::{Cell, RefCell};
 use std::hash::{Hash, Hasher};
 
-use postrinch_commands::SocialPlaceInfo;
+use postrinch_commands::{MESSAGES, SocialPlaceInfo};
+use postrinch_store::PlaceKind;
 use rinch::prelude::*;
 use rinch::{Effect, untracked};
 
 use crate::social_compose::{Composer, WriteTo};
 use crate::social_stream::{Loaded, MessageAt};
-use crate::social_stream_load::place_label;
 use crate::social_stream_older::Line;
 use crate::social_stream_post::{post_choices, posts_to};
 use crate::social_stream_shown::{Row, Shown, lasting, rows};
@@ -33,7 +33,17 @@ const NEAR_TOP: f64 = 120.0;
 pub fn shown_stream(state: State) -> Memo<Option<Loaded>> {
     Memo::new(move || {
         let open = state.social.open.get();
-        state.social.stream.loaded.get().filter(|l| l.view == open)
+        let loaded = state
+            .social
+            .stream
+            .loaded
+            .get()
+            .filter(|l| l.view == open)?;
+        // In Messages only the conversation the head names, so that what is
+        // written goes to the person it names.
+        let shown = state.social.open_tab();
+        let other = shown.is_none() || loaded.tab != shown;
+        (open != MESSAGES || !other).then_some(loaded)
     })
 }
 
@@ -49,14 +59,14 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
             .stream
             .posting_to
             .with(|to| to.get(&written_for(&l)).cloned());
-        posts_to(&l.places, l.tab.as_ref(), chosen.as_ref()).map(target_of)
+        posts_to(&l.places, l.tab.as_ref(), chosen.as_ref()).map(|p| target_of(state, p))
     });
     let targets = Targets::new(composer, default, move |to| {
         let name = places
             .get()
             .iter()
             .find(|p| is_place(p, &to.place))
-            .map(place_label);
+            .map(|p| state.social_place_label(p));
         named(
             to.clone(),
             name.unwrap_or_else(|| "a place not in this view".into()),
@@ -153,6 +163,7 @@ fn row_node(
         Row::Message { shown, cont } => {
             let context = Context {
                 may_react: untracked(|| may_react(&places.get(), &shown)),
+                private: untracked(|| is_private(&places.get(), &shown)),
                 in_thread: false,
             };
             social_message(
@@ -256,12 +267,12 @@ fn seen(l: &Loaded) -> Option<Seen> {
 }
 
 /// A place the composer posts to.
-fn target_of(p: &SocialPlaceInfo) -> Target {
+fn target_of(state: State, p: &SocialPlaceInfo) -> Target {
     let to = WriteTo {
         place: place_ref(p),
         reply_to: None,
     };
-    named(to, place_label(p))
+    named(to, state.social_place_label(p))
 }
 
 fn named(to: WriteTo, label: String) -> Target {
@@ -301,11 +312,19 @@ fn written_for(l: &Loaded) -> String {
 
 /// Whether `shown`'s place takes reactions.
 pub fn may_react(places: &[SocialPlaceInfo], shown: &Shown) -> bool {
+    place_of(places, shown).is_some_and(|p| p.may_react)
+}
+
+/// Whether `shown` is in a private conversation.
+fn is_private(places: &[SocialPlaceInfo], shown: &Shown) -> bool {
+    place_of(places, shown).is_some_and(|p| p.place.kind == PlaceKind::Conversation)
+}
+
+fn place_of<'a>(places: &'a [SocialPlaceInfo], shown: &Shown) -> Option<&'a SocialPlaceInfo> {
     let m = shown.message();
     places
         .iter()
         .find(|p| p.place.id == m.place && p.place.account.eq_ignore_ascii_case(&m.account))
-        .is_some_and(|p| p.may_react)
 }
 
 /// A message's row's element id; a day's has none.

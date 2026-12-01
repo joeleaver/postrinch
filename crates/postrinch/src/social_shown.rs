@@ -203,15 +203,19 @@ pub fn shows_tabs(entry: &SocialViewEntry, places: &[SocialPlaceInfo]) -> bool {
 }
 
 /// The tab chosen, while it still is one: the view shows tabs and the
-/// place is still among its places. Else "All". All channels has no tabs,
-/// but its tab is the channel opened from it.
+/// place is still among its places. Else "All". All channels and Messages
+/// have no tabs, but their tab is the channel opened, or the conversation.
 pub fn chosen_tab(
     entry: &SocialViewEntry,
     places: &[SocialPlaceInfo],
     tab: Option<&PlaceRef>,
 ) -> Option<PlaceRef> {
     let tab = tab?;
-    let may_choose = shows_tabs(entry, places) || entry.built_in == Some(BuiltInView::AllChannels);
+    let may_choose = shows_tabs(entry, places)
+        || matches!(
+            entry.built_in,
+            Some(BuiltInView::AllChannels | BuiltInView::Messages)
+        );
     (may_choose && places.iter().any(|p| crate::social_ui::is_place(p, tab))).then(|| tab.clone())
 }
 

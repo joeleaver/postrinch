@@ -177,7 +177,7 @@ impl Commands {
 
     /// How `message`'s body starts, as plain text on one line, cut at
     /// [`SNIPPET`] characters.
-    fn snippet(&self, message: &SocialMessage) -> CommandResult<String> {
+    pub(crate) fn snippet(&self, message: &SocialMessage) -> CommandResult<String> {
         let rendered = self.render_social(message, false)?;
         let text = rinch_html::text(&rendered.html).visible;
         Ok(cut(&text.split_whitespace().collect::<Vec<_>>().join(" ")))

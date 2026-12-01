@@ -209,7 +209,8 @@ impl State {
     /// when sync or a change made here changes the store, another view or
     /// tab is chosen, the person scrolls back for more, or a thread opens.
     /// A view read as a list, or one listing drafts, has no stream; nor
-    /// has All channels until one of its channels is opened.
+    /// has All channels until one of its channels is opened, or Messages
+    /// until a conversation is.
     pub fn load_social_stream(self, ask: impl Fn(Request) + 'static) {
         let shown = Memo::new(move || self.view.get() == View::Social);
         let older = Memo::new(move || self.social.stream.older.with(Older::wants));
@@ -350,10 +351,11 @@ fn marks(loaded: &Loaded, open: &str, tab: Option<&PlaceRef>) -> bool {
 }
 
 /// Whether an open view shows a stream: All channels does once one of its
-/// channels, `tab`, is opened (social_join.rs).
+/// channels, `tab`, is opened (social_join.rs), and Messages once it has a
+/// conversation to show (social_messages.rs), however it is read.
 fn streams(entry: &SocialViewEntry, tab: Option<&PlaceRef>) -> bool {
     match entry.built_in {
-        Some(BuiltInView::AllChannels) => tab.is_some(),
+        Some(BuiltInView::AllChannels | BuiltInView::Messages) => tab.is_some(),
         Some(built_in) if !built_in.shows_messages() => false,
         _ => entry.view.read_as == ReadAs::Stream,
     }

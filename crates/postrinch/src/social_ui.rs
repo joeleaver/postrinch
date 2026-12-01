@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 
 use postrinch_commands::{
-    HOME, SocialGroupInfo, SocialPlaceInfo, SocialViewEntry, SocialViewTally,
+    HOME, SocialConversation, SocialGroupInfo, SocialPlaceInfo, SocialViewEntry, SocialViewTally,
 };
 use postrinch_store::PlaceRef;
 use rinch::prelude::*;
@@ -35,6 +35,11 @@ pub struct SocialUi {
     /// The open view's places, its tabs, with the id of the view they are
     /// of (the view open when they were loaded).
     pub places: Signal<(String, Vec<SocialPlaceInfo>)>,
+    /// The private conversations, as Messages lists them; `None` until they
+    /// are loaded.
+    pub conversations: Signal<Option<Vec<SocialConversation>>>,
+    /// What is known of the people of the conversations (social_people.rs).
+    pub people: Signal<crate::social_people::People>,
     /// The tab chosen: a place, or `None` for All.
     pub tab: Signal<Option<PlaceRef>>,
     /// The view being changed or made in the panel.
@@ -74,6 +79,8 @@ impl SocialUi {
             groups: Signal::new(HashMap::new()),
             open: Signal::new(HOME.to_owned()),
             places: Signal::new((String::new(), Vec::new())),
+            conversations: Signal::new(None),
+            people: Signal::new(HashMap::new()),
             tab: Signal::new(None),
             edit: Signal::new(None),
             choices: Signal::new(Choices::default()),

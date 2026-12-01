@@ -10,12 +10,13 @@ use rinch::prelude::*;
 
 use crate::state::State;
 use crate::ui::{
-    social_delete, social_directory, social_head, social_invites, social_panel, social_sidebar,
-    social_stream, social_thread, splitter,
+    social_delete, social_directory, social_head, social_invites, social_messages, social_panel,
+    social_sidebar, social_stream, social_thread, splitter,
 };
 
 #[component]
 pub fn social(state: State) -> NodeHandle {
+    let in_messages = Memo::new(move || state.in_messages());
     let browsing = Memo::new(move || crate::social_join::browsing(state));
     let grouped = Memo::new(move || {
         state
@@ -39,8 +40,15 @@ pub fn social(state: State) -> NodeHandle {
             {splitter::splitter(__scope, state, splitter::Pane::Sidebar)}
             {social_delete::social_delete_dialog(__scope, state)}
             section { class: "social-main", aria-label: "View",
+                if in_messages.get() {
+                    {social_messages::messages_list(__scope, state)}
+                }
                 div { class: "social-pane",
-                    {social_head::social_head(__scope, state)}
+                    if in_messages.get() {
+                        {social_messages::conversation_head(__scope, state)}
+                    } else {
+                        {social_head::social_head(__scope, state)}
+                    }
                     if browsing.get() {
                         {social_directory::social_directory(__scope, state)}
                     } else if streams.get() {

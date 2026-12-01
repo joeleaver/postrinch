@@ -14,6 +14,8 @@
 //! It reads one command a line:
 //!
 //! - `post <text>`: Bob posts it in the group
+//! - `dm <text>`: Bob sends it to Ada privately
+//! - `zoe <text>`: so does Zoe, of the second provider
 //! - `skew <seconds>`: the provider's clock is that far from this one's
 //! - `refuse on|off`: it refuses every signature, and drops its sockets
 //! - `fail <n>`: it answers the next `n` requests with a failure
@@ -37,12 +39,16 @@ async fn main() -> std::io::Result<()> {
     let provider = FakeProvider::start().await?;
     let ada = provider.add_user("ada", PASSWORD);
     let bob = provider.add_user("bob", PASSWORD);
+    provider.name_user(&ada, "Ada Lovelace");
+    provider.name_user(&bob, "Bob Tanaka");
     let group = provider.create_group(&bob, "Bob's group");
     let channel = provider.create_channel(&group, "general");
     provider.add_member(&group, &ada, "member");
     provider.post_as(&bob, &group, &channel, "Welcome, Ada.");
     administered(&provider, &ada, &bob);
     let other = FakeProvider::start().await?;
+    let zoe = other.add_user("zoe", PASSWORD);
+    other.name_user(&zoe, "Zoë Marsh");
     let links = elsewhere(&other, &provider, &ada);
     std::fs::create_dir_all(&dir)?;
     std::fs::write(dir.join("root.pem"), root_certificate_pem())?;
@@ -57,6 +63,12 @@ async fn main() -> std::io::Result<()> {
         match (command, rest.parse::<i64>().ok()) {
             ("post", _) => {
                 provider.post_as(&bob, &group, &channel, rest);
+            }
+            ("dm", _) => {
+                provider.send_private(&bob, &ada, rest);
+            }
+            ("zoe", _) => {
+                provider.send_private(&zoe, &ada, rest);
             }
             ("skew", Some(seconds)) => faults.set_clock_offset(seconds),
             ("refuse", _) => {

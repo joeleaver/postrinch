@@ -1,0 +1,129 @@
+//! Messages, the private conversations (docs/ofscp.md row 19, the Social
+//! mockup's "Messages" states): the list of people beside the conversation
+//! chosen. What each row and the conversation's head say is worked out
+//! here, plainly, so it is tested without a window. There is no "All":
+//! what is written always goes to the one conversation shown.
+
+use postrinch_commands::{MESSAGES, SocialConversation, SocialLast, SocialPlaceInfo};
+use postrinch_ofscp::ofscp_core::wire::Availability;
+use postrinch_store::{PlaceKind, PlaceRef};
+use rinch::{Effect, untracked};
+
+use crate::social_shown::account_domain;
+use crate::social_stream_load::place_label;
+use crate::social_ui::place_ref;
+use crate::state::State;
+
+/// The line under a row's name: the last thing said, "You:" before the
+/// person's own.
+pub fn last_line(last: Option<&SocialLast>) -> String {
+    let Some(last) = last else {
+        return String::new();
+    };
+    let said = match (last.deleted, last.text.is_empty(), last.files) {
+        (true, ..) => "Deleted message".to_owned(),
+        (false, true, 1) => "1 file".to_owned(),
+        (false, true, n) if n > 1 => format!("{n} files"),
+        _ => last.text.clone(),
+    };
+    if last.mine {
+        format!("You: {said}")
+    } else {
+        said
+    }
+}
+
+/// What presence is called in the conversation's head; nothing while it is
+/// not known.
+pub fn presence_word(presence: Option<Availability>) -> &'static str {
+    match presence {
+        Some(Availability::Online) => "online",
+        Some(Availability::Away) => "away",
+        Some(Availability::Dnd) => "do not disturb",
+        Some(Availability::Offline) => "offline",
+        _ => "",
+    }
+}
+
+/// The class of a face's presence dot: none is shown for someone offline,
+/// or whose presence is not known.
+pub fn presence_class(presence: Option<Availability>) -> &'static str {
+    match presence {
+        Some(Availability::Online) => "sdm-dot",
+        Some(Availability::Away) => "sdm-dot away",
+        Some(Availability::Dnd) => "sdm-dot dnd",
+        _ => "sdm-dot none",
+    }
+}
+
+/// Who can read a conversation of `account`'s with `with` besides the two
+/// (§7.4, §13): the providers hosting them.
+pub fn banner(account: &str, with: &str) -> String {
+    let (mine, theirs) = (account_domain(account), account_domain(with));
+    if mine == theirs {
+        format!("Not end-to-end encrypted: {mine}, which hosts you both, can read these messages.")
+    } else {
+        format!(
+            "Not end-to-end encrypted: {mine} and {theirs}, which host the two of you, can read these messages."
+        )
+    }
+}
+
+/// The conversation Messages opens at: the one something was last said in,
+/// of those that are among the view's `places`.
+pub fn newest(list: &[SocialConversation], places: &[SocialPlaceInfo]) -> Option<PlaceRef> {
+    list.iter()
+        .map(|c| place_ref(&c.place))
+        .find(|r| places.iter().any(|p| crate::social_ui::is_place(p, r)))
+}
+
+impl State {
+    /// Whether Messages is open.
+    pub fn in_messages(self) -> bool {
+        self.social.open.get() == MESSAGES
+    }
+
+    /// The conversation Messages shows.
+    pub fn open_conversation(self) -> Option<SocialPlaceInfo> {
+        let tab = self.in_messages().then(|| self.social.open_tab())??;
+        self.social
+            .open_places()
+            .into_iter()
+            .find(|p| crate::social_ui::is_place(p, &tab))
+    }
+
+    /// Have Messages show a conversation: the newest, when none is chosen
+    /// or the one chosen is gone. Once shown it stays, whatever arrives in
+    /// others, so that what is being written keeps its recipient.
+    pub fn keep_conversation(self) {
+        Effect::new(move || {
+            if !self.in_messages()
+                || self.social.open_entry().is_none()
+                || self.social.open_tab().is_some()
+            {
+                return;
+            }
+            let places = self.social.open_places();
+            let chosen = self
+                .social
+                .conversations
+                .with(|list| newest(list.as_deref().unwrap_or_default(), &places));
+            if chosen.is_some() {
+                untracked(|| self.choose_social_tab(chosen));
+            }
+        });
+    }
+
+    /// A place as a composer or a thread names it: the other person of a
+    /// conversation by name, a channel with its group.
+    pub fn social_place_label(self, info: &SocialPlaceInfo) -> String {
+        match info.place.kind {
+            PlaceKind::Conversation => self.person_name(&info.place.account, &info.name),
+            PlaceKind::Channel => place_label(info),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "social_messages_tests.rs"]
+mod tests;

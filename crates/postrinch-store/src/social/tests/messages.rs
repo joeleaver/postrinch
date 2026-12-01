@@ -260,3 +260,20 @@ fn an_edit_arriving_never_makes_a_read_message_unread() {
     // Unchanged but for `unread`: nothing to write.
     assert!(!store.put_social_message(&kept, "m1").unwrap().changed);
 }
+
+#[test]
+fn a_places_last_message_is_its_newest_replies_and_all() {
+    let (_dir, store) = ada_with_general();
+    let last = || store.social_last_message(ADA, GENERAL).unwrap();
+    assert_eq!(last(), None);
+    // Kept in another order than they were written in.
+    for kept in [
+        message(ADA, GENERAL, "m1", 10),
+        reply("m3", "m1", 30),
+        message(ADA, GENERAL, "m2", 20),
+        message(ADA, "elsewhere", "m9", 90),
+    ] {
+        store.put_social_message(&kept, "hi").unwrap();
+    }
+    assert_eq!(last().unwrap().id, "m3");
+}

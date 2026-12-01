@@ -1,0 +1,171 @@
+use postrinch_store::{PlaceCursors, SocialPlace};
+
+use super::*;
+use crate::social_people::{Known, key, name_of};
+
+const ADA: &str = "ada@groups.example";
+const BOB: &str = "bob@far.example";
+
+fn last(text: &str, mine: bool) -> SocialLast {
+    SocialLast {
+        text: text.into(),
+        mine,
+        at: 1,
+        deleted: false,
+        files: 0,
+    }
+}
+
+fn with(id: &str, who: &str) -> SocialConversation {
+    let place = SocialPlace {
+        account: ADA.into(),
+        id: id.into(),
+        kind: PlaceKind::Conversation,
+        group: None,
+        followed: true,
+        last_activity: None,
+        object: serde_json::json!({}),
+        cursors: PlaceCursors::default(),
+        read_marker: None,
+        notices: None,
+        muted: false,
+    };
+    SocialConversation {
+        place: SocialPlaceInfo {
+            place,
+            name: who.into(),
+            group_name: None,
+            unread: 0,
+            mentions: 0,
+            may_post: Vec::new(),
+            may_reply: Vec::new(),
+            may_reply_to: None,
+            may_react: true,
+            pending: None,
+        },
+        last: None,
+    }
+}
+
+#[test]
+fn the_last_line_says_whose_it_is_and_what_is_not_text() {
+    assert_eq!(last_line(None), "");
+    assert_eq!(last_line(Some(&last("hi", false))), "hi");
+    assert_eq!(last_line(Some(&last("hi", true))), "You: hi");
+    let files = |n| SocialLast {
+        files: n,
+        ..last("", true)
+    };
+    assert_eq!(last_line(Some(&files(1))), "You: 1 file");
+    assert_eq!(last_line(Some(&files(3))), "You: 3 files");
+    let gone = SocialLast {
+        deleted: true,
+        ..last("", false)
+    };
+    assert_eq!(last_line(Some(&gone)), "Deleted message");
+}
+
+#[test]
+fn the_banner_names_every_provider_that_can_read() {
+    assert_eq!(
+        banner(ADA, "zoe@groups.example"),
+        "Not end-to-end encrypted: groups.example, which hosts you both, can read these messages."
+    );
+    assert_eq!(
+        banner(ADA, BOB),
+        "Not end-to-end encrypted: groups.example and far.example, which host the two of you, can read these messages."
+    );
+}
+
+#[test]
+fn presence_that_is_not_known_shows_nothing() {
+    assert_eq!(presence_word(None), "");
+    assert_eq!(presence_class(None), "sdm-dot none");
+    assert_eq!(presence_class(Some(Availability::Offline)), "sdm-dot none");
+    assert_eq!(presence_class(Some(Availability::Away)), "sdm-dot away");
+}
+
+#[test]
+fn a_person_is_called_by_their_profile_or_else_their_handle() {
+    let mut people = crate::social_people::People::new();
+    assert_eq!(name_of(&people, ADA, BOB), "bob");
+    let known = Known {
+        name: Some("Bob Tanaka".into()),
+        presence: None,
+    };
+    people.insert(key("Ada@Groups.example", BOB), known);
+    assert_eq!(name_of(&people, ADA, BOB), "Bob Tanaka");
+    // Another account sees for itself.
+    assert_eq!(name_of(&people, "ada@far.example", BOB), "bob");
+}
+
+/// Messages open on Bob's and Zoe's conversations, Bob's the newest.
+fn messages() -> State {
+    let world = crate::social_test_world::world();
+    let state = State::new();
+    let (bob, zoe) = (with("dm_bob", BOB), with("dm_zoe", "zoe@far.example"));
+    state
+        .social
+        .views
+        .set(world.commands.social_views().unwrap());
+    state.social.open.set(MESSAGES.into());
+    let places = vec![zoe.place.clone(), bob.place.clone()];
+    state.social.places.set((MESSAGES.into(), places));
+    state.social.conversations.set(Some(vec![bob, zoe]));
+    state
+}
+
+fn shown(state: State) -> Option<String> {
+    state.open_conversation().map(|p| p.place.id)
+}
+
+#[test]
+fn it_opens_at_the_newest_and_stays_there() {
+    let state = messages();
+    state.keep_conversation();
+    assert_eq!(shown(state).as_deref(), Some("dm_bob"));
+    // Zoe writes: she comes first, and what is open stays open.
+    state
+        .social
+        .conversations
+        .update(|list| list.as_mut().unwrap().reverse());
+    assert_eq!(shown(state).as_deref(), Some("dm_bob"));
+}
+
+#[test]
+fn a_conversation_chosen_before_is_kept() {
+    let state = messages();
+    let zoe = place_ref(&with("dm_zoe", "zoe@far.example").place);
+    state.social.tab.set(Some(zoe));
+    state.keep_conversation();
+    assert_eq!(shown(state).as_deref(), Some("dm_zoe"));
+}
+
+#[test]
+fn when_the_one_shown_is_gone_another_is() {
+    let state = messages();
+    state.keep_conversation();
+    let zoe = with("dm_zoe", "zoe@far.example");
+    state
+        .social
+        .places
+        .set((MESSAGES.into(), vec![zoe.place.clone()]));
+    state.social.conversations.set(Some(vec![zoe]));
+    assert_eq!(shown(state).as_deref(), Some("dm_zoe"));
+}
+
+#[test]
+fn a_composer_names_the_person() {
+    let state = messages();
+    let bob = with("dm_bob", BOB).place;
+    assert_eq!(state.social_place_label(&bob), "bob");
+    let known = Known {
+        name: Some("Bob Tanaka".into()),
+        presence: None,
+    };
+    state
+        .social
+        .people
+        .update(|p| drop(p.insert(key(ADA, BOB), known)));
+    assert_eq!(state.social_place_label(&bob), "Bob Tanaka");
+}
