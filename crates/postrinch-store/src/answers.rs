@@ -119,17 +119,6 @@ impl Store {
         }
         Ok(())
     }
-
-    /// Drop every answer and calendar change waiting in the account.
-    pub(crate) fn remove_proposed_answers(&self, account: &EmailAddress) -> StoreResult<()> {
-        for p in self.proposed_answers(account)? {
-            self.remove_proposed_answer(account, &p.message)?;
-        }
-        for p in self.event_proposals(account)? {
-            self.remove_event_proposal(account, p.id)?;
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]
@@ -143,6 +132,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path()).unwrap();
         let me = EmailAddress::parse("me@example.com").unwrap();
+        store
+            .put_account(&postrinch_model::Account::new(
+                me.clone(),
+                postrinch_model::Provider::Google,
+            ))
+            .unwrap();
         let mut p = ProposedAnswer {
             message: ProviderMessageId("m1".into()),
             thread: ProviderThreadId("t1".into()),

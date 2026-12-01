@@ -54,11 +54,20 @@ mod sign_in_again;
 mod social;
 mod social_account;
 mod social_add;
+mod social_composer;
+mod social_delete;
 mod social_head;
+mod social_message;
 mod social_panel;
 mod social_panel_places;
 mod social_profile;
+mod social_scroll;
 mod social_sidebar;
+mod social_stream;
+#[cfg(test)]
+mod social_test_window;
+mod social_thread;
+mod social_tray;
 mod splitter;
 mod status_line;
 mod style;
@@ -91,6 +100,7 @@ pub fn account_color(index: usize) -> &'static str {
 /// The whole window, over one store.
 pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle {
     let commands = Rc::new(Commands::new(store.clone()));
+    crate::tidy::start(&store, state);
     let sync = match sync::start(
         store,
         state.sync,
@@ -180,6 +190,7 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
                 style { {list_head::CSS} {attachment_cards::CSS} {invitation_card::CSS} {share_card::CSS} {compose_files::CSS} {label_new::CSS} }
                 style { {rail::CSS} {status_line::CSS} }
                 style { {social::CSS} {social_sidebar::CSS} {social_head::CSS} {social_panel::CSS} {social_panel_places::CSS} }
+                style { {social_stream::CSS} {social_message::CSS} {social_thread::CSS} {social_composer::CSS} {social_tray::CSS} {social_delete::CSS} }
                 style { {social_add::CSS} {social_account::CSS} {social_profile::CSS} }
                 style { {list_bar::CSS} {list_order::CSS} {view_panel::CSS} {chooser::CSS} {category_picker::CSS} }
                 style { {calendar_side::CSS} {calendar_view::CSS} {calendar_month::CSS} {event_pane::CSS} {event_notes::CSS} {calendar_pane::CSS} {event_editor::CSS} {notices_settings::CSS} }

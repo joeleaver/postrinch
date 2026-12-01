@@ -325,9 +325,10 @@ impl Store {
         })
     }
 
-    /// Forget every queued change to the place whose key is `place`.
+    /// Forget every queued change to the place whose key is `place`. The
+    /// social lock is the caller's to hold.
     pub(super) fn remove_social_outbox_of_place(&self, place: &str) -> StoreResult<usize> {
-        self.social_locked(|| self.social_remove_where(OUTBOX, "place", place))
+        self.social_remove_where(OUTBOX, "place", place)
     }
 }
 

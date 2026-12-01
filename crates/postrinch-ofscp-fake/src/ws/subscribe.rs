@@ -32,7 +32,10 @@ pub(super) fn subscribe(conn: &Conn, corr: String, cmd: Subscribe) {
         conn.error(p, Some(corr));
         return;
     }
-    let replay_limit = inner.faults.lock().unwrap().replay_limit;
+    let (replay_limit, withhold) = {
+        let faults = inner.faults.lock().unwrap();
+        (faults.replay_limit, faults.withhold_replays)
+    };
     // Everything under the state lock, which is not held across an await.
     let checked = {
         let state = inner.state.lock().unwrap();
@@ -81,6 +84,7 @@ pub(super) fn subscribe(conn: &Conn, corr: String, cmd: Subscribe) {
                     continue;
                 };
                 match replay(&state, id, target, since, replay_limit) {
+                    Some(_) if withhold => {}
                     Some(events) => out.extend(events),
                     None => truncated.push(id.clone()),
                 }

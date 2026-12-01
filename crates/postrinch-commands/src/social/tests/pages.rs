@@ -3,7 +3,7 @@
 use postrinch_store::{ContentKind, PlaceRef};
 
 use super::*;
-use crate::{HOME, MENTIONS};
+use crate::{HOME, MENTIONS, SocialCursor};
 
 /// A reply from Bob to `parent`.
 fn reply(world: &World, place: &str, id: &str, parent: &str, created: i64) {
@@ -67,6 +67,29 @@ fn messages_made_at_one_time_page_without_loss() {
         }
     }
     assert_eq!(seen, ["d", "c", "b", "a"]);
+}
+
+#[test]
+fn older_messages_fetched_are_read_from_the_newest_of_them() {
+    let world = world();
+    // Shown to its end: c, made at 10. Then b, a and one made at 10 too,
+    // which comes above c, are fetched.
+    world.bob(GENERAL, "c", 10, "c");
+    for (id, at) in [("z", 10), ("b", 9), ("a", 8)] {
+        world.bob(GENERAL, id, at, id);
+    }
+    let from = SocialCursor::through(10);
+    let page = world
+        .commands
+        .social_place_page(ADA, GENERAL, Some(&from), 10)
+        .unwrap();
+    assert_eq!(ids(&page.items), ["z", "c", "b", "a"]);
+    let from = SocialCursor::through(9);
+    let page = world
+        .commands
+        .social_place_page(ADA, GENERAL, Some(&from), 10)
+        .unwrap();
+    assert_eq!(ids(&page.items), ["b", "a"]);
 }
 
 #[test]

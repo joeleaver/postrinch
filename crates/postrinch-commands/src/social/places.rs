@@ -27,9 +27,25 @@ pub struct SocialPlaceInfo {
     /// The kinds the account may start a thread with here (§5.2.1); empty
     /// where it may only reply, or not post at all.
     pub may_post: Vec<ContentKind>,
+    /// The kinds the account may answer a message with here (§5.2.1).
+    pub may_reply: Vec<ContentKind>,
+    /// The types of the messages it may answer: `None` for any.
+    pub may_reply_to: Option<Vec<String>>,
     pub may_react: bool,
     /// The last change to the place still on its way, if any.
     pub pending: Option<SocialPending>,
+}
+
+impl SocialPlaceInfo {
+    /// Whether the account may answer a message of type `of` here with a
+    /// `kind`.
+    pub fn takes_reply(&self, kind: ContentKind, of: &str) -> bool {
+        self.may_reply.contains(&kind)
+            && self
+                .may_reply_to
+                .as_ref()
+                .is_none_or(|types| types.iter().any(|t| t == of))
+    }
 }
 
 /// A group as the view panel shows it.
@@ -248,6 +264,8 @@ impl Commands {
             unread: unread.len(),
             mentions: unread.iter().filter(|m| m.mentions_me).count(),
             may_post: standing.kinds(),
+            may_reply: standing.reply_kinds(),
+            may_reply_to: standing.answerable(),
             may_react: standing.may_react(),
             pending,
             place,

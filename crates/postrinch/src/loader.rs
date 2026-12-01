@@ -84,13 +84,15 @@ pub enum Request {
     /// Social mode's views, the open view's places, and what the view
     /// panel offers.
     Social(crate::social_load::Ask),
+    /// The open view's stream, and the thread open beside it.
+    SocialStream(Box<crate::social_stream::StreamAsk>, Attempt),
 }
 
 /// Loading the views: what its notices are about, at launch too.
 pub const LOAD_VIEWS: &str = "load the views";
 
 /// How many kinds of request there are: [`Request::kind`] counts them.
-const KINDS: usize = 9;
+const KINDS: usize = 10;
 
 impl Request {
     /// Requests of the same kind replace each other; each is below
@@ -106,6 +108,7 @@ impl Request {
             Request::Calendar { .. } => 6,
             Request::Notices { .. } => 7,
             Request::Social(_) => 8,
+            Request::SocialStream(..) => 9,
         }
     }
 }
@@ -123,9 +126,10 @@ impl Loader {
     /// Ask for something; an error when the loader has stopped.
     pub fn send(&self, request: Request) -> Result<(), &'static str> {
         let sent = match request {
-            Request::Thread { .. } | Request::Labels(..) | Request::People(_) => {
-                self.quick.send(request)
-            }
+            Request::Thread { .. }
+            | Request::Labels(..)
+            | Request::People(_)
+            | Request::SocialStream(..) => self.quick.send(request),
             _ => self.slow.send(request),
         };
         sent.map_err(|_| "the loader has stopped")
@@ -370,6 +374,9 @@ fn answer(commands: &Commands, state: State, request: Request) {
             }
         }
         Request::Social(ask) => crate::social_load::answer(commands, state, ask),
+        Request::SocialStream(ask, loading) => {
+            crate::social_stream_load::answer(commands, state, *ask, loading);
+        }
         Request::Labels(account, loading) => {
             let choices = commands.label_choices(&account);
             if let Some(choices) = loading.ended(choices) {

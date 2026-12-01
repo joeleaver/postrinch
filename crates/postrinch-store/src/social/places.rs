@@ -34,7 +34,7 @@ impl Store {
         })
     }
 
-    fn write_social_place(&self, place: &SocialPlace) -> StoreResult<()> {
+    pub(super) fn write_social_place(&self, place: &SocialPlace) -> StoreResult<()> {
         let fields = FieldsBuilder::new()
             .str("account", social_account_key(&place.account))
             .opt_str("group", place.group.clone())
@@ -116,11 +116,15 @@ impl Store {
     /// person to send elsewhere or delete.
     pub fn remove_social_place(&self, account: &str, id: &str) -> StoreResult<()> {
         let key = scoped(account, id);
-        self.remove_social_outbox_of_place(&key)?;
-        self.unplace_social_drafts(&key)?;
-        self.remove_social_messages_of_place(&key)?;
-        self.social_remove(PLACE, KEY, &key)?;
-        Ok(())
+        // In one step, so a page of older messages is kept either before,
+        // and goes with it, or not at all.
+        self.social_locked(|| {
+            self.remove_social_outbox_of_place(&key)?;
+            self.unplace_social_drafts(&key)?;
+            self.remove_social_messages_of_place(&key)?;
+            self.social_remove(PLACE, KEY, &key)?;
+            Ok(())
+        })
     }
 }
 

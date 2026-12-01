@@ -10,10 +10,12 @@
 //! so a reader never sees a partial blob and a crash leaves at most a stray
 //! temporary file, which the next open removes.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
 
 use sha2::{Digest, Sha256};
@@ -28,12 +30,37 @@ static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
 #[derive(Clone)]
 pub(crate) struct Blobs {
     dir: PathBuf,
+    /// While a collection runs: the blobs stored since it began.
+    stored: Arc<Mutex<Option<HashSet<String>>>>,
+}
+
+/// A collection under way: what is stored after it began, even a blob that
+/// was already there, is not deleted by it.
+pub(crate) struct Collecting<'a>(&'a Blobs);
+
+impl Collecting<'_> {
+    /// Delete every blob whose hash `keep` rejects, except blobs modified
+    /// within `grace`: a writer stores the blob before the message that
+    /// refers to it, and must not lose it in between. Returns how many were
+    /// deleted.
+    pub(crate) fn retain(&self, keep: impl Fn(&str) -> bool, grace: Duration) -> io::Result<usize> {
+        self.0.retain(keep, grace)
+    }
+}
+
+impl Drop for Collecting<'_> {
+    fn drop(&mut self) {
+        *self.0.stored() = None;
+    }
 }
 
 impl Blobs {
     pub(crate) fn open(dir: PathBuf) -> io::Result<Self> {
         fs::create_dir_all(&dir)?;
-        let blobs = Self { dir };
+        let blobs = Self {
+            dir,
+            stored: Arc::default(),
+        };
         blobs.remove_stray_temporaries()?;
         Ok(blobs)
     }
@@ -42,6 +69,11 @@ impl Blobs {
     /// twice writes them once.
     pub(crate) fn put(&self, bytes: &[u8]) -> io::Result<String> {
         let hash = hex(&Sha256::digest(bytes));
+        // Before looking whether it is there: a collection that has not
+        // deleted it yet now leaves it.
+        if let Some(stored) = self.stored().as_mut() {
+            stored.insert(hash.clone());
+        }
         let path = self.path_of(&hash);
         if path.exists() {
             return Ok(hash);
@@ -115,11 +147,18 @@ impl Blobs {
         }
     }
 
-    /// Delete every blob whose hash `keep` rejects, except blobs modified
-    /// within `grace`: a writer stores the blob before the message that
-    /// refers to it, and must not lose it in between. Returns how many were
-    /// deleted.
-    pub(crate) fn retain(&self, keep: impl Fn(&str) -> bool, grace: Duration) -> io::Result<usize> {
+    /// Begin a collection, before reading what refers to the blobs. One at
+    /// a time.
+    pub(crate) fn collecting(&self) -> Collecting<'_> {
+        *self.stored() = Some(HashSet::new());
+        Collecting(self)
+    }
+
+    fn stored(&self) -> MutexGuard<'_, Option<HashSet<String>>> {
+        self.stored.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn retain(&self, keep: impl Fn(&str) -> bool, grace: Duration) -> io::Result<usize> {
         let now = SystemTime::now();
         let mut deleted = 0;
         for shard in fs::read_dir(&self.dir)? {
@@ -146,6 +185,10 @@ impl Blobs {
                 }
                 let modified = entry.metadata()?.modified()?;
                 if now.duration_since(modified).unwrap_or_default() < grace {
+                    continue;
+                }
+                let stored = self.stored();
+                if stored.as_ref().is_some_and(|s| s.contains(&hash)) {
                     continue;
                 }
                 fs::remove_file(entry.path())?;
@@ -258,11 +301,21 @@ mod tests {
 
         assert_eq!(
             blobs
+                .collecting()
                 .retain(|h| h == kept, Duration::from_secs(3600))
                 .unwrap(),
             0
         );
-        assert_eq!(blobs.retain(|h| h == kept, Duration::ZERO).unwrap(), 1);
+        let collecting = blobs.collecting();
+        blobs.put(b"dropped").unwrap();
+        assert_eq!(
+            collecting.retain(|h| h == kept, Duration::ZERO).unwrap(),
+            0,
+            "stored again since the collection began"
+        );
+        drop(collecting);
+        let collecting = blobs.collecting();
+        assert_eq!(collecting.retain(|h| h == kept, Duration::ZERO).unwrap(), 1);
         assert!(blobs.get(&kept).unwrap().is_some());
         assert!(blobs.get(&dropped).unwrap().is_none());
     }

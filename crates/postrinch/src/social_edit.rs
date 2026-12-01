@@ -199,7 +199,7 @@ impl Removal {
 }
 
 /// Accounts are keyed lower-cased; a place is one whatever the spelling.
-fn same_place(a: &PlaceRef, b: &PlaceRef) -> bool {
+pub fn same_place(a: &PlaceRef, b: &PlaceRef) -> bool {
     a.id == b.id && a.account.eq_ignore_ascii_case(&b.account)
 }
 

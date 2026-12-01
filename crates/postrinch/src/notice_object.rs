@@ -2,6 +2,7 @@
 //! things that object goes with (notice_board.rs).
 
 use postrinch_model::{EmailAddress, ProviderThreadId};
+use postrinch_store::{PlaceRef, SocialMessage};
 
 /// Something a notice can be about that can be gone: removed, or left for
 /// something else on screen. An error about it goes then, as nothing the
@@ -22,6 +23,8 @@ pub enum Thing {
     Event(String),
     /// The list on screen, by its view.
     List(String),
+    /// Social's stream on screen, by its view and tab.
+    Stream(String),
     /// The conversation on screen.
     Thread(String),
     /// The search on screen, by its words.
@@ -39,6 +42,13 @@ impl Thing {
 
     pub fn place(actor: &str, id: &str) -> Self {
         Self::Place(format!("{} {id}", actor.to_ascii_lowercase()))
+    }
+
+    pub fn stream(view: &str, tab: Option<&PlaceRef>) -> Self {
+        Self::Stream(match tab {
+            Some(tab) => format!("{view} {} {}", tab.account, tab.id),
+            None => view.to_owned(),
+        })
     }
 
     pub fn thread(account: &EmailAddress, thread: &ProviderThreadId) -> Self {
@@ -70,6 +80,26 @@ impl Object {
     /// A social account.
     pub fn social_account(actor: &str) -> Self {
         Self::new(actor.to_ascii_lowercase()).of(Thing::social_account(actor))
+    }
+
+    /// A channel or conversation of a social account.
+    pub fn place(actor: &str, id: &str) -> Self {
+        Self::new(format!("{} {id}", actor.to_ascii_lowercase()))
+            .of(Thing::social_account(actor))
+            .of(Thing::place(actor, id))
+    }
+
+    /// A message in a channel or conversation.
+    pub fn social_message(message: &SocialMessage) -> Self {
+        let mut object = Self::place(&message.account, &message.place);
+        object.name = format!("{} {}", object.name, message.id);
+        object
+    }
+
+    /// One part of the object, by its name there: a reaction of a message.
+    pub fn part(mut self, name: &str) -> Self {
+        self.name = format!("{} {name}", self.name);
+        self
     }
 
     /// Errors about the object go once `thing` is gone.

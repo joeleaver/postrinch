@@ -54,14 +54,6 @@ impl Store {
         Ok(())
     }
 
-    /// Forget every calendar of the account, and their events.
-    pub fn remove_calendars(&self, account: &EmailAddress) -> StoreResult<()> {
-        for info in self.calendars(account)? {
-            self.remove_calendar(account, &info.id)?;
-        }
-        Ok(())
-    }
-
     /// Where the sync of a calendar's events got to.
     pub fn calendar_sync_token(
         &self,

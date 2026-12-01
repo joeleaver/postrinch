@@ -71,7 +71,8 @@ impl Connection {
     /// id: an acknowledgement, the event it caused (such as the
     /// `message.created` for a `message.create`), or an `error`, which
     /// comes back as [`RequestError::Rejected`]. An event that is also a
-    /// timeline change is delivered to [`Events`] too.
+    /// timeline change is delivered to [`Events`] too, and so is
+    /// `subscribed`, which says where what was subscribed begins there.
     pub async fn request(&self, command: Command) -> Result<Envelope<Event>, RequestError> {
         let (tx, rx) = oneshot::channel();
         self.ops

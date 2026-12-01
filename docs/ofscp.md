@@ -171,6 +171,25 @@ provider**, not by provider or group.
     more;
   - "N replies" opens the thread beside the stream;
   - your own message shows faded until the provider confirms it.
+  - scrolled near its top, a stream shows more of what the store holds. Once that runs out
+    it asks the provider for the next older page (*Scrolling back*, below). So does one too
+    short to scroll. A page of replies alone is followed by the next.
+    - **Only a view that shows its places whole asks** (a tab, or "All" of a view without
+      filters). Mentions, and a view with "Only" filters or kinds, show what is held: to find
+      their rare matches, the whole history of every place would have to be fetched.
+    - **"All" shows no gaps.** The place that goes back the least far is asked first, and
+      nothing older than where it goes back to shows until it has answered, or a busy
+      channel's missing days would look like silence. A place nothing is kept of is asked
+      first but hides nothing, and what is being read isn't hidden again.
+    - One ask at a time. While it runs, a line at the top says "Getting older messages…". If it
+      fails, "Couldn't get older messages." with "Try again", and nothing is asked until that
+      is pressed. A place that can't be asked at all (gone, refused) hides nothing and isn't
+      asked again until a view or tab is opened.
+    - What is being read stays where it is, whatever comes above it or below, and new
+      messages push nothing out while the person reads back. Only the person's own new
+      message goes to the end. Opening a view or choosing a tab shows its newest, also when it
+      is the one open already.
+    - An account that isn't signed in, and the demo, have nobody to ask.
 - **Lists and a reader** (posts) read like mail. An article has its cover, its title,
   pictures and videos inline, and its replies below.
 - **Media:**
@@ -204,7 +223,14 @@ provider**, not by provider or group.
     one edited on disk afterwards, at the same path, is sent as it was when attached. To
     send the edited file, take it off the tray and add it again. A video's poster frame, when Postrinch can
     take one, goes up with it as the `thumbnail` part.
-  - Enter sends; Shift+Enter starts a new line.
+  - Files are read, and a pasted picture encoded, off the window's thread. Each joins the
+    message it was meant for, or none if that is gone; Send waits for those being read too.
+    Ctrl+V with text on the clipboard pastes the text, and Ctrl+Shift+V pastes text only.
+  - What is being written goes to the place it was begun for, whatever is opened or sent
+    since; only "Posting to ▾" on that composer changes it.
+  - What a provider refused can be given up from the message's ⋯: a post goes, and an edit
+    or a delete leaves the message as it was.
+  - Enter in the text sends; Shift+Enter starts a new line.
 - **The article and memo editor** opens in the main pane:
   - Article or Memo, and where it goes (▾ lists the places that allow that kind).
   - Article: a cover, a title, tags, and the body in rinch's rich-text editor
@@ -226,7 +252,7 @@ provider**, not by provider or group.
 | `ofscp-core` (re-ofscp repo) | The protocol with no I/O, shared with the re-ofscp server: identifiers and dmId, the canonical string and Ed25519 signing (client side too), the WS-auth string, serde wire types, and the WebSocket frames. A pinned git dependency; see *Shared with re-ofscp*. | dependency |
 | `postrinch-ofscp` | The transport on top of `ofscp-core`, with no store and no Postrinch types. `http/`: a signed reqwest client per provider (discovery, sign-in and device keys, endpoints, media upload with progress, problem-details errors, 503 retry, clock offset); `ws/`: the socket (challenge auth, ping, close codes, subscribe/resume, correlation). | new |
 | `postrinch-ofscp-fake` | A fake provider on loopback for tests, like `postrinch-mailtest`: several providers at once, signatures checked as the spec says, switchable faults. | new, tests only |
-| `postrinch-social` | The sync engine: accounts and sign-in, a session per (account, provider), first sync, live events, resume and backfill, the outbox, media upload and fetch, private-message merging, mention scanning. | new |
+| `postrinch-social` | The sync engine: accounts and sign-in, a session per (account, provider), first sync, live events, resume and backfill, scrolling back, the outbox, media upload and fetch, private-message merging, mention scanning. | new |
 | `postrinch-store` | New types (below), a format bump, and the reads and writes. | changed |
 | `postrinch-render` | `social.rs`: plain text linkified; Markdown through `pulldown-cmark`; HTML through `rinch_html::clean` and the picture policy, as mail is; mentions marked. | changed |
 | `postrinch-commands` | `social/`: views, places, pages, threads, search, drafts, posting and changes (into the outbox), read markers, follows, the profile. | changed |
@@ -283,7 +309,10 @@ when an account is deleted.
 - Messages stay small (mail's rule, and the same guard test). Media bytes live in the blob
   store.
 - **History:** a place keeps the newest page when first seen, everything live after that, and
-  older pages when you scroll (decided).
+  older pages when you scroll (decided; see *Scrolling back*). Its cursors say where the next
+  older page starts (`older`), or that the beginning is here (`complete`), for each provider
+  that holds messages of it. Both go with the place when it is left, and with the last of its
+  messages when they are forgotten.
 - Presence and typing indicators are kept in memory only.
 - The pending outbox is laid over every read, so a message being sent shows up, and sync never
   undoes a pending change.
@@ -298,14 +327,77 @@ when an account is deleted.
 - **After every reconnect:** subscribe each place with its stored cursor. A `truncated`
   answer means a REST backfill. The home session also reads private conversations,
   notifications, read markers and follows again.
+  - **A place's run:** what ids are here doesn't say where a gap is. A post of the person's own
+    is kept from its answer, whatever was missed before it; a newest page may be above a gap;
+    an edit may be of a message never read. So each provider's side of a place keeps the
+    newest and oldest message of its *run* (`PlaceCursors::reach`), what is here with none
+    missing between. An event that came with a cursor, from a place subscribed and whole,
+    raises its top (a private message comes subscribed or not, so one from before its place's
+    `subscribed` doesn't: the replay may have yet to close a gap before it); pages scrolled back to lower its bottom; a newest page or a backfill that
+    meets it joins it. Any other message is a stray: shown, and passed over. A side whose run
+    isn't known (nothing read yet, or a development build's store from before runs) begins
+    again from its newest page; what was here is fetched again on scrolling.
+    A page read before events came to a side with no run begins none, and a newest page or a
+    walk has to have a message in common with the run to join it (but for a walk to the run it
+    started from): the run may have been begun meanwhile, or the place left and joined again. A
+    side whose pages had no messages has an empty run, which the first new message or the first
+    page with messages below begins.
   - A place with no cursor is backfilled too. A backfill walks pages newest first until it
-    reaches a message already kept, so nothing missed is left out.
+    reaches the run, so nothing missed is left out (but see *Known gaps*). It keeps them once it got there. One that
+    failed part-way, or went out of reach there, keeps nothing and is tried again; the place's
+    cursor doesn't move meanwhile. A place out of reach from the first page isn't tried
+    again by itself: the next refresh or connection does, and until then its cursor waits too,
+    as does a place known to be empty. A conversation nothing is kept of that answers `404` is
+    taken for one nothing was written in, and has all from its first message on; as it may also
+    have been out of reach, only a page says that nothing is below that message.
+  - **Known gaps**, closed when a side's run, cursor and end are kept in one place (next): where
+    a provider wrongly answers `404` or `403` to a backfill, a conversation known to be empty
+    still counts as whole when only an edit or a delete of a message it missed comes after, and
+    a channel nothing was read of loses a message posted while its first page is being read. A
+    sync in place of that read, or an event of another side in place of that edit, probably
+    does the same. A later new message (or a sync) recovers the first; the second stays.
+  - A newest page read above a gap sets no cursor, so that the gap is backfilled.
   - Pages are read again only for places with no cursor. The rest resume from it.
   - A 4003 from a provider other than home is checked with home, the only judge of the key.
     While home still accepts the key, the session retries.
 - **Duplicates:** delivery is at least once (§7.1). An event that changes nothing that is kept
   is neither written nor reported. A reaction event refetches the message's reactions in
   full, so a repeated one changes nothing.
+- **Scrolling back** (`history/`): `Social::fetch_older(actor, place)` fetches the page older
+  than what is kept of a channel or a private conversation and keeps it, and says how many
+  messages were new, how many of them aren't replies, when the newest was made, and whether
+  more may exist. `LiveEvent::Older` tells the same to every window. `has_older` says from the
+  store whether to ask at all, and `older_below` the time below which a place's messages may
+  be missing, which a list of several places asks for first.
+  - **What older means:** below the run, at the cursor kept with it. The page's messages, the next
+    cursor and the run's new bottom are written in one step, and nothing is written if the
+    place is gone, or its cursor or the run's bottom is no longer what was asked with. The cursor
+    events resume from isn't touched, so a gap a backfill has yet to fill is never taken for
+    older messages.
+  - **No news:** messages scrolled back to are read, move no last activity, and are told only
+    by `LiveEvent::Older`. Old mentions are marked but not counted. (A place nothing is kept
+    of gets its newest page, unread after its read marker if it has one.)
+  - **One ask for a place at a time.** One made meanwhile gives the same answer; if the one it
+    waits for fails or is given up, it goes itself. A failed page leaves the store as it was,
+    and `SocialError::worth_retrying` says whether to offer it again. Going offline doesn't
+    stop an ask; signing out or leaving the place means its page isn't kept.
+  - **Events for messages not here** are dropped, as the page will have the change; so is a
+    `dm.message` that is an edit or a delete of one older than the run. While a
+    page is on its way they are noted, and written with it, in the same step. A page (older, newest or
+    a backfill's) never undoes a newer edit, a delete or the reactions kept.
+  - **The end is remembered.** A page without a next cursor, or whose next cursor was asked
+    with already, is the last. So is a conversation's side that answers `404`, where nothing
+    was sent yet, until its first message comes: below that is asked once more. A page with no
+    messages but a next cursor is gone past.
+  - **A lost cursor** (none kept, or one the provider answers `400` to) is found again by
+    walking back from the newest page to the run's bottom (by `createdAt` alone, if the
+    provider no longer has that message). What is in a gap on the way isn't kept.
+  - **Replies** are in their place's timeline after what they answer (§7.2), so a thread is
+    whole once what it answers is here, and has no paging of its own.
+  - **A private conversation across providers** has two histories (§7.4). Each ask goes to the one
+    that goes back the least far.
+  - **Reactions** of messages scrolled back to aren't fetched, as pages carry messages alone
+    (§7.2) and each message's are a request of their own. The same is true of newest pages.
 - **Presence** is kept in memory only. It covers the people the account has private
   conversations with and anyone the window asks for. It is watched on the providers the
   account has sessions with, and forgotten when a session ends.
@@ -330,7 +422,8 @@ when an account is deleted.
   - What the provider answers is kept as live events are: the sent or edited message, the
     tombstone, the message's reactions read again in full. A change the provider has is
     done even when reading back fails: the next live event or sync reads it again.
-  - A read marker is sent only for a place home keeps markers for: a home channel, or a
+  - What moves a read marker is under Reading, Unread; moving one asks the outbox to send
+    it at once. It is sent only for a place home keeps markers for: a home channel, or a
     conversation up to a message home holds. A follow names a home channel by local id and
     any other by URI; an unfollow names the ref exactly as home lists it.
   - Media is uploaded before the message that carries it (PR 11), to the home provider,
@@ -391,6 +484,10 @@ when an account is deleted.
   provider. What the spec lacks (question 8) is a notification for a remote mention that
   reaches the person's other clients.
 - **Unread:** the provider's read markers at home; local markers elsewhere.
+  Showing a place's messages whole marks them read: a tab, or "All" of a view without
+  filters. Mentions, and a view with "Only" filters or kinds, mark nothing, since a marker
+  is per place and up to a time, and would take the messages they don't show with it. A
+  thread open beside a stream marks only where its view does.
 - **Groups on other providers** are kept as pointers at home (`/api/me/groups`, updated live
   by `groups.updated`), so a new computer finds them. Postrinch drops a pointer only on a
   group-level signal: a 403 or 404 from `GET /api/groups/{id}`, or no longer being listed as
@@ -457,7 +554,7 @@ CI. Rows marked *spec* depend on the spec changes above, all merged on 2026-11-2
 | 13 | Commands: `social/` (views, places, pages, threads, search, drafts, changes, profile) | 6, 7 |
 | 14 | Window: add account, settings page, profile and avatar | 8, 11, 13 |
 | 15 | Window: Social mode, views in the sidebar, the view panel, tabs | 1, 13 |
-| 16 | Window: streams, threads, the composer (paste, drop, tray, uploads) (uploads: *spec*, question 16) | 10, 11, 15 |
+| 16 | Window: streams (older pages on scroll), threads, the composer (paste, drop, tray, uploads) (uploads: *spec*, question 16) | 10, 11, 15 |
 | 17 | Window: pictures and video (inline, full size, rinch-video), file cards | 11, 16 |
 | 18 | Window: lists and the reader, Home | 15, 17 |
 | 19 | Window: private messages | 12, 16 |
@@ -517,6 +614,7 @@ CI. Rows marked *spec* depend on the spec changes above, all merged on 2026-11-2
 6. **Agents: everything**, with anything that speaks for the person to others as a
    proposal the person sends, as mail does.
 7. **Forumall is a start, not the interop target;** the spec is pushed as Postrinch is built.
-8. **History:** the newest page, then live, with older pages on scroll.
+8. **History:** the newest page, then live, with older pages on scroll (a stream's window:
+   *Reading*; the engine: *Scrolling back*).
 
 Slack and Discord are the inspiration for the window, not something to copy.

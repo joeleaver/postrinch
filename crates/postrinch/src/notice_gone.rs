@@ -95,10 +95,14 @@ impl State {
             })
         }));
         watch(Box::new(move || Some(self.social.here.get())));
-        // What is on screen: the list and the search and conversation open.
+        // What is on screen: the list, Social's stream, and the
+        // search and conversation open.
         watch(Box::new(move || {
             let list = self.shown_view().map(|v| Thing::List(v.key));
             Some(list.into_iter().collect())
+        }));
+        watch(Box::new(move || {
+            Some(self.shown_stream().into_iter().collect())
         }));
         watch(Box::new(move || {
             let search = self.search.get().map(Thing::Search);

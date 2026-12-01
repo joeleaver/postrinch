@@ -351,6 +351,7 @@ impl State {
         });
         self.load_calendar(ask.clone());
         self.load_social(ask.clone());
+        self.load_social_stream(ask.clone());
         self.watch_calendar_panel();
         self.watch_notices(ask.clone());
         self.load_accounts(ask.clone());

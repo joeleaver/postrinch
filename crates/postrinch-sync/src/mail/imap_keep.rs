@@ -88,9 +88,19 @@ impl ImapKeeper {
             if running.contains_key(&key) {
                 continue;
             }
+            // Added again, it is another account: this one's task ends.
+            let (Ok(sync), Ok(store)) =
+                (self.sync.bound_to(&account), self.store.bound_to(&account))
+            else {
+                continue;
+            };
             let wake = Arc::new(Notify::new());
             running.insert(key.clone(), wake.clone());
-            let keeper = self.clone();
+            let keeper = Self {
+                sync,
+                store,
+                ..self.clone()
+            };
             tasks.spawn(async move {
                 match duty {
                     Duty::Sync => keeper.keep_account_in_sync(&account, wake).await,

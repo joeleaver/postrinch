@@ -202,3 +202,31 @@ fn a_tally_counts_unread_messages_as_the_view_filters_them() {
     let drafts = world.commands.social_view_tally(DRAFTS).unwrap();
     assert_eq!(drafts.unread, 0);
 }
+
+#[test]
+fn a_view_shows_its_places_whole_unless_it_filters_them_or_is_mentions() {
+    let world = world();
+    let whole = |id: &str| {
+        world
+            .commands
+            .social_views()
+            .unwrap()
+            .into_iter()
+            .find(|e| e.view.id == id)
+            .unwrap()
+            .shows_places_whole()
+    };
+    assert!(whole(MESSAGES));
+    for id in [MENTIONS, DRAFTS, ALL_CHANNELS, HOME] {
+        assert!(!whole(id), "{id}");
+    }
+    let saved = |change: &dyn Fn(&mut SocialView)| {
+        let mut v = view("Rust", &[(ADA, GENERAL)], &[]);
+        change(&mut v);
+        let id = world.commands.save_social_view(&v).unwrap().id;
+        whole(&id)
+    };
+    assert!(saved(&|v| v.filters.search = "  ".into()));
+    assert!(!saved(&|v| v.filters.search = "from:bob".into()));
+    assert!(!saved(&|v| v.filters.kinds = vec![ContentKind::Chat]));
+}

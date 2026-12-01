@@ -13,6 +13,10 @@ pub enum StoreError {
     Io(#[from] std::io::Error),
     #[error("no account {0} in the store")]
     UnknownAccount(EmailAddress),
+    /// The account is being removed, and cannot be added again before that
+    /// is done.
+    #[error("{0} is still being removed from this computer")]
+    BeingRemoved(EmailAddress),
     #[error("no message {id} in account {account}")]
     UnknownMessage { account: EmailAddress, id: String },
     /// A message carries a label the store does not have: put labels before

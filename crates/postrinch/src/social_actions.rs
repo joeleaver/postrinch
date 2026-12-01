@@ -8,7 +8,7 @@ use postrinch_commands::{HOME, SocialPlaceInfo};
 use postrinch_store::{GroupRef, Notices, PlaceRef};
 use rinch::batch;
 
-use crate::notice_object::{Object, Thing};
+use crate::notice_object::Object;
 use crate::social_edit::{Removal, SaveStep, SocialEdit};
 use crate::state::State;
 
@@ -16,19 +16,24 @@ use crate::state::State;
 const NEEDS_NAME: &str = "Give the view a name to save it.";
 
 impl State {
-    /// Open a view, on All. An open panel closes without saving, as
-    /// Cancel would.
+    /// Open a view, on All, at its newest, also when it is open already.
+    /// An open panel closes without saving, as Cancel would.
     pub fn open_social_view(self, id: &str) {
         batch(|| {
             self.social.edit.set(None);
             self.social.tab.set(None);
+            self.social.stream.reset();
             self.social.open.set(id.to_owned());
         });
     }
 
-    /// Choose a tab: a place of the open view, or `None` for All.
+    /// Choose a tab, a place of the open view or `None` for All: it opens
+    /// at its newest, also when it is chosen already.
     pub fn choose_social_tab(self, tab: Option<PlaceRef>) {
-        self.social.tab.set(tab);
+        batch(|| {
+            self.social.stream.reset();
+            self.social.tab.set(tab);
+        });
     }
 
     /// ✎ on a view's row: open the panel on it, or close it when it is
@@ -53,6 +58,7 @@ impl State {
         batch(|| {
             if self.social.open.get() != id {
                 self.social.tab.set(None);
+                self.social.stream.reset();
                 self.social.open.set(id.to_owned());
             }
             self.social.edit.set(Some(SocialEdit::of(&entry)));
@@ -104,6 +110,7 @@ impl State {
                 self.social.edit.set(None);
                 if self.social.open.get() != saved.id {
                     self.social.tab.set(None);
+                    self.social.stream.reset();
                     self.social.open.set(saved.id);
                 }
                 self.bump_social();
@@ -134,6 +141,7 @@ impl State {
                     self.social.edit.set(None);
                     if self.social.open.get() == id {
                         self.social.tab.set(None);
+                        self.social.stream.reset();
                         self.social.open.set(HOME.to_owned());
                     }
                 }
@@ -149,12 +157,9 @@ impl State {
         };
         let on = !place.place.followed;
         let (account, id) = (&place.place.account, &place.place.id);
-        let attempt = self.error.start(
-            "follow a channel",
-            Object::new(format!("{account} {id}"))
-                .of(Thing::social_account(account))
-                .of(Thing::place(account, id)),
-        );
+        let attempt = self
+            .error
+            .start("follow a channel", Object::place(account, id));
         let followed = commands.follow_social_place(account, id, on);
         if attempt.ended(followed).is_some() {
             self.queued(account);

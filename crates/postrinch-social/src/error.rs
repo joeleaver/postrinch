@@ -30,6 +30,9 @@ pub enum SocialError {
     /// No such account on this computer.
     #[error("no account {0}")]
     NoAccount(String),
+    /// The account keeps no such place: it was left meanwhile, perhaps.
+    #[error("{actor} has no place {place}")]
+    NoPlace { actor: String, place: String },
     /// The account has no such draft.
     #[error("{actor} has no draft {draft}")]
     NoDraft { actor: String, draft: String },
@@ -104,6 +107,20 @@ pub enum SocialError {
     /// A blocking task (the keychain, the store) did not finish.
     #[error("a background task failed: {0}")]
     Task(String),
+}
+
+impl SocialError {
+    /// Whether trying the same again may work: a provider could not be
+    /// reached or failed for now, or this computer did. Not when it
+    /// refused what was asked, when the person must see to the account
+    /// first, or when what was named is not there.
+    pub fn worth_retrying(&self) -> bool {
+        match self {
+            Self::Transport(error) => !crate::outbox::outcome::is_refusal(error),
+            Self::Socket(_) | Self::Store(_) | Self::Keychain(_) | Self::Task(_) => true,
+            _ => false,
+        }
+    }
 }
 
 /// How an account that cannot be used reads.

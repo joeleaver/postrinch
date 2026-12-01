@@ -39,7 +39,7 @@ mod tls;
 mod verify;
 mod ws;
 
-pub use faults::Faults;
+pub use faults::{Faults, Hold};
 pub use provider::FakeProvider;
 pub use record::{Authentication, RecordedRequest};
 pub use tls::{root_certificate_der, root_certificate_pem};
