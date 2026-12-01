@@ -19,8 +19,10 @@ use crate::social_stream_shown::refused_change;
 use crate::state::State;
 
 impl State {
-    /// "N replies" or ↩: open the thread `item` is in beside the stream.
+    /// "N replies" or ↩: open the thread `item` is in beside the stream,
+    /// where an open panel stands, which closes, its changes kept.
     pub fn open_social_thread(self, item: &SocialItem) {
+        self.close_social_panel();
         batch(|| {
             self.social.stream.menu.set(None);
             self.social.stream.thread.set(Some(MessageAt::of(item)));

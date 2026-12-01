@@ -155,7 +155,19 @@ provider**, not by provider or group.
 - **Built-in views:** Home (posts from followed channels), Mentions, Messages (private
   conversations), Drafts, and, at the foot, All channels (every place Postrinch knows, to
   browse, join and follow from). Built-in views can be edited like any other.
-- **Your views** come next, in your order. ✎ on a row opens the view's one panel, as in Mail.
+- **Your views** come next, in your order. ✎ on a row opens the view's one panel, as in Mail
+  (`design/mockups/`, "Social's editing panels"): in the right pane, with what it changes beside
+  it at the list's width, as changed. It takes the place of a thread, a profile or, in
+  Messages, the conversation, and of everything in a narrow window; what it hides isn't marked
+  read. Opening any of them, another view, Done, ✎ again and Escape close it.
+- **Changes keep themselves**, as Mail's do (`social_keep.rs`, `edit_saves.rs`): a moment after
+  the last one, and at once when the panel or the window closes. Each time, the view is read
+  again first and only what the panel changed is written (places and groups one by one, in the
+  order the view has them, and never the views' order), so nothing an agent changed meanwhile
+  is overwritten, and a view deleted elsewhere isn't made again. A place or group that is gone
+  keeps no change from being kept: it stays if the view has it, and isn't put in one that
+  hasn't. Undo changes takes back what the panel changed, and no one else's changes. A new view
+  is made, and opens, once it has a name. Notices are set at once, being the places', and Undo leaves them.
 - **Joining a group offers a view for it.** The person can keep it, or add the group to a view
   they already have.
 - **A view with several places** shows them as tabs in its header, with "All" merging them.
@@ -576,14 +588,14 @@ when an account is deleted.
   to join, or what there is to say; a channel opens there, in place of the list, and All
   channels in the sidebar goes back to it. "Join with a link…" shows the link's provider, and
   the account it joins as, before anything is sent. Once in, a banner offers the channel and
-  "Add to a view…", which opens the view panel with the group in it, for Save to keep. Ask to
+  "Add to a view…", which opens the view panel with the group in it, kept at once. Ask to
   join opens an optional note to the managers in the group's row (`social_ask.rs`), kept with
   the provider's reason when it is refused. While a request (or a link) is on its way, Cancel is
   Close: it cannot be taken back, and a refusal after that shows in the title bar until it is
   settled (DESIGN.md, "What the window says of an action"); a link's is kept by its account
   alone, and never with the link. ✎ on a
-  group the person manages or moderates opens its panel, where the view panel opens: requests
-  to join for both, invites for managers alone. The panel asks the provider each time it
+  group the person manages or moderates opens its panel, in the right pane where the view panel opens: requests
+  to join for both, invites for managers alone, and Revoke asks first. The panel asks the provider each time it
   opens, and so is the count of people asking, when All channels opens; nothing of either is
   kept, and an invite's link is shown once. The roles an invite may give are member, admin and
   the group's own `roles`: a provider refuses any other (§5.6).

@@ -121,3 +121,72 @@ fn all_channels_streams_only_the_channel_opened_from_it() {
     let shown = Thing::stream(postrinch_commands::ALL_CHANNELS, Some(&general));
     assert_eq!(state.shown_stream(), Some(shown));
 }
+
+/// Ada's message with Bob's reply to it, its thread loaded in the view of
+/// both channels, which is open.
+fn with_thread() -> (crate::social_test_world::World, State, MessageAt) {
+    let w = world();
+    let view = w.view();
+    let root = w.put("m1", ADA, 1);
+    let mut reply = crate::social_test_world::message(GENERAL, "r1", "bob@far.example", 2);
+    reply.parent = Some("m1".into());
+    w.store.put_social_message(&reply, "hi").unwrap();
+    let state = State::with(crate::appearance::Settings::default());
+    state.social.views.set(w.commands.social_views().unwrap());
+    state.view.set(View::Social);
+    state.social.open.set(view.clone());
+    state.social.stream.thread.set(Some(root.clone()));
+    let thread = w.commands.social_thread(ADA, GENERAL, "m1").unwrap();
+    let thread = thread.unwrap();
+    let shown = |item| Shown {
+        item,
+        html: String::new(),
+        place: None,
+        media: Vec::new(),
+    };
+    let loaded = Loaded {
+        view,
+        tab: None,
+        whole: true,
+        messages: Vec::new(),
+        older: false,
+        ask: None,
+        limit: PAGE,
+        at: Stamp::default(),
+        places: Vec::new(),
+        thread: Some(LoadedThread {
+            at: root.clone(),
+            place: w.commands.social_place(ADA, GENERAL).unwrap(),
+            root: shown(thread.root),
+            replies: thread.replies.into_iter().map(shown).collect(),
+        }),
+    };
+    state.social.stream.loaded.set(Some(loaded));
+    (w, state, root)
+}
+
+#[test]
+fn a_reply_is_marked_read_only_while_its_thread_is_shown() {
+    let (w, state, root) = with_thread();
+    let unread = || {
+        let thread = w.commands.social_thread(ADA, GENERAL, "m1").unwrap();
+        thread.unwrap().replies[0].message.unread
+    };
+    let mark = || state.mark_shown_read(&state.social.stream.loaded.get().unwrap());
+    // The panel has its place.
+    state.toggle_social_edit("both");
+    mark();
+    assert!(unread());
+    // Another thread opens as the panel closes, before it is loaded.
+    state.finish_social_edit();
+    state.social.stream.thread.set(Some(w.put("m2", ADA, 3)));
+    mark();
+    assert!(unread());
+    // Or the view opens again, with no thread.
+    state.social.stream.thread.set(None);
+    mark();
+    assert!(unread());
+    state.social.stream.thread.set(Some(root));
+    mark();
+    assert!(!unread());
+}

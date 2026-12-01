@@ -290,10 +290,8 @@ impl State {
         let Some(listed) = self.social.join.group(group) else {
             return;
         };
-        batch(|| {
-            self.social.edit.set(None);
-            ui.show(Some(group.clone()));
-        });
+        self.close_social_panel();
+        ui.show(Some(group.clone()));
         if may_answer(&listed) {
             let (asked, at) = (group.clone(), group.clone());
             ui.read(

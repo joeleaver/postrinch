@@ -46,6 +46,10 @@ pub struct SocialUi {
     pub tab: Signal<Option<PlaceRef>>,
     /// The view being changed or made in the panel.
     pub edit: Signal<Option<SocialEdit>>,
+    /// The panel's change whose moment to be saved has come.
+    pub edit_due: Signal<u64>,
+    /// Whose 🔔 ▾ is open in the panel, if any's is.
+    pub bell: Signal<Option<String>>,
     /// Every group and place known, for the panel's chips and to add.
     pub choices: Signal<Choices>,
     /// Every place there is, for the notices about one that is gone.
@@ -95,6 +99,8 @@ impl SocialUi {
             messages: crate::social_new_message::MessagesUi::new(),
             tab: Signal::new(None),
             edit: Signal::new(None),
+            edit_due: Signal::new(0),
+            bell: Signal::new(None),
             choices: Signal::new(Choices::default()),
             here: Signal::new(HashSet::new()),
             groups_here: Signal::new(HashSet::new()),

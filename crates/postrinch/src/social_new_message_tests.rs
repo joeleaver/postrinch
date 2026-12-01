@@ -201,13 +201,13 @@ fn whom_start_writes_to_stays_when_others_come_to_be_offered() {
 
 #[test]
 fn panel_changes_of_view_close_it() {
+    let w = crate::social_test_world::world();
     let state = with_accounts(&[ADA]);
     let ui = state.social.messages;
-    let mut home = state.social.views.get()[0].clone();
-    home.view.id = HOME.into();
-    state.social.views.update(|views| views.push(home));
+    state.social.views.set(w.commands.social_views().unwrap());
     state.start_message();
     state.toggle_social_edit(HOME);
+    assert!(state.social.edit.with(Option::is_some));
     assert!(!ui.picking.get());
 }
 
@@ -301,4 +301,14 @@ fn the_groups_shared_with_someone_are_named() {
     state.social.messages.mates.set(by_account);
     assert_eq!(state.groups_shared(ADA, BOB), ["Synths"]);
     assert!(state.groups_shared("ada@far.example", BOB).is_empty());
+}
+
+#[test]
+fn the_pen_closes_the_panel_a_started_message_is_behind() {
+    let state = with_accounts(&[ADA]);
+    state.start_message();
+    state.new_social_view();
+    state.start_message();
+    assert!(!state.social_panel_open());
+    assert!(state.social.messages.picking.get());
 }
