@@ -20,6 +20,7 @@ mod compose_files;
 mod event_editor;
 mod event_notes;
 mod event_pane;
+mod general_settings;
 mod icons;
 mod imap_account;
 mod invitation_card;
@@ -37,6 +38,7 @@ mod notices_settings;
 mod outgoing;
 mod palette;
 mod people_picker;
+mod quit_dialog;
 mod rail;
 mod reader;
 mod reading_settings;
@@ -99,6 +101,7 @@ const ACCOUNT_COLORS: [&str; 5] = ["#7a4fc2", "#c2621a", "#2f8a55", "#c2417a", "
 
 pub use label_edit::LabelEdit;
 pub use label_new::NewLabel;
+pub use rail::unread_total;
 
 pub fn account_color(index: usize) -> &'static str {
     ACCOUNT_COLORS[index % ACCOUNT_COLORS.len()]
@@ -160,6 +163,8 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
     crate::pictures::fetch_web_pictures();
     appearance::watch_system(state.system_dark);
     state.load(&commands);
+    crate::tray::start(state);
+    let composed = Signal::new(None);
     let brand: SectionRenderer = Rc::new(|__scope| {
         rsx! {
             div { class: "brand",
@@ -179,7 +184,7 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
             right_section: Some(status),
             on_minimize: minimize_current_window,
             on_maximize: toggle_maximize_current_window,
-            on_close: close_current_window,
+            on_close: move || state.close_window(),
             div { class: "app",
                 style { {palette::LIGHT} }
                 if state.dark() {
@@ -201,7 +206,7 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
                 style { {social_directory::CSS} {social_ask::CSS} {social_join::CSS} {social_invites::CSS} }
                 style { {social_add::CSS} {social_account::CSS} {social_profile::CSS} }
                 style { {list_bar::CSS} {list_order::CSS} {view_panel::CSS} {chooser::CSS} {category_picker::CSS} }
-                style { {calendar_side::CSS} {calendar_view::CSS} {calendar_month::CSS} {event_pane::CSS} {event_notes::CSS} {calendar_pane::CSS} {event_editor::CSS} {notices_settings::CSS} }
+                style { {calendar_side::CSS} {calendar_view::CSS} {calendar_month::CSS} {event_pane::CSS} {event_notes::CSS} {calendar_pane::CSS} {event_editor::CSS} {notices_settings::CSS} {general_settings::CSS} }
                 {label_edit::label_dialog(__scope, state)}
                 {label_new::new_label_dialog(__scope, state)}
                 {add_account::add_account_dialog(__scope, state)}
@@ -209,7 +214,9 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
                 {social_add::social_add_dialog(__scope, state)}
                 {social_profile::social_profile_dialog(__scope, state)}
                 {social_join::social_join_dialog(__scope, state)}
-                {compose::compose_dialog(__scope, state)}
+                {compose::compose_dialog(__scope, state, composed)}
+                {quit_dialog::quit_dialog(__scope, state, composed)}
+                {general_settings::came_back(__scope, state)}
                 div { class: "window-body",
                     {rail::rail(__scope, state)}
                     if state.view.get() == View::Mail {

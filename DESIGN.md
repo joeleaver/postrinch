@@ -245,6 +245,17 @@ After the notifications mockup (https://claude.ai/artifact/1oYztUGqfBh8BVrQ2Ks86
 - **How:** quiet hours (from, to, which days; hours past midnight count from the day they start), with reminders let through or not; no mail notices while the window is in front, by default. Mail in quiet hours is not told later.
 - **Checked live on 2026-11-22:** the test notice, a reminder ("In 9 minutes, 17:53–18:22") for an event made in Postrinch with its calendar's default, and a new-mail notice for mail sent between the two accounts, each seen on D-Bus.
 
+### Closing to the system tray
+
+After `design/mockups/close-to-tray.html`. Settings › General asks what closing the window does: quit (the default, as before there was a choice) or keep running in the system tray. `closing.rs` decides, `tray.rs` is the icon, and nothing else hides the window.
+
+- **A running Postrinch can always be reached.** Closing hides the window only while the icon is up where it can be seen; with no tray it quits, and Settings › General says so. A window hidden when the tray goes away comes back after five seconds without one, saying why. The choice is kept, and holds again when there is a tray.
+- **Hiding loses nothing.** The window's document and state stay, the loop runs on, and sync, notices and sending with it. A message being written is as it was left.
+- **File › Quit quits**, and so does "Restart to update". The tray's Quit does too, unless a message, event or rule is open in the closed window: then the window comes back and asks, as what would be lost is out of sight.
+- **The icon** is there while the choice is on, with a dot when the badges on Mail and Social count anything. A click opens the window; its menu is Open Postrinch and Quit.
+- **Starting Postrinch again shows the running window** (`instance.rs`), whatever the choice. The store takes one opener; its holder listens on loopback and keeps the port and a random key, readable by the person only, in `window.json` beside the store, so it is per store: a second start over the same store asks and ends, and one over another store is its own window. If nothing answers, it fails as before.
+- **Not yet:** starting at login.
+
 ### Safety
 
 Mail is hostile input, for the renderer and for the agent.

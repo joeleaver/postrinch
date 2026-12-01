@@ -44,6 +44,7 @@ pub enum View {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsSection {
     Accounts,
+    General,
     Reading,
     Notifications,
     Labels,
@@ -194,6 +195,8 @@ pub struct State {
     pub rules: crate::rules_ui::RulesUi,
     /// The add-account dialog.
     pub adding: crate::add_account_run::AddUi,
+    /// What closing the window does, and the tray.
+    pub closing: crate::closing::Closing,
     /// An IMAP account's settings: its folders, signing in again.
     pub imap: crate::imap_settings_run::ImapUi,
     /// The invitations the reader shows.
@@ -291,6 +294,7 @@ impl State {
             calendar: crate::calendar_ui::CalendarUi::new(&settings),
             panel: crate::calendar_panel::Panel::new(),
             social: crate::social_ui::SocialUi::new(),
+            closing: crate::closing::Closing::new(settings.on_close),
             notices: crate::notify::Notices::new(settings.notices.clone()),
         }
     }
