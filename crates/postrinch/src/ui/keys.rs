@@ -25,6 +25,11 @@ pub fn listen(root: NodeHandle, state: State) {
             state.filter_list(String::new());
             return true;
         }
+        // The question about quitting has the window: nothing under it
+        // steps back or acts on a thread, and Escape answers it.
+        if state.closing.asking.get().is_some() {
+            return false;
+        }
         // An open menu's keys are its own: rinch's menus listen for keys
         // as this does, but were registered after it (rinch#3090).
         if state.ordering.get() {

@@ -78,7 +78,7 @@ pub struct Closing {
     pub hidden: Signal<bool>,
     /// The window came back because the tray went away.
     pub came_back: Signal<bool>,
-    /// The tray's Quit is asking about what is unfinished.
+    /// What quitting is asking about, as it is unfinished.
     pub asking: Signal<Option<Unfinished>>,
     /// Which time the window was left without a tray: a wait for an
     /// earlier time is over once there is a later one.

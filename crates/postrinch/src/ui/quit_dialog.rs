@@ -1,5 +1,6 @@
-//! What the tray's Quit asks when something unfinished is open in the
-//! closed window (design/mockups/close-to-tray.html).
+//! What quitting asks when something unfinished is open: the tray's Quit,
+//! and closing the window while the tray that was chosen is away
+//! (design/mockups/close-to-tray.html).
 
 use rinch::prelude::*;
 use rinch::untracked;
@@ -32,7 +33,12 @@ fn hint(what: Unfinished, subject: &str) -> String {
     }
 }
 
-/// `form` is what the compose dialog holds.
+/// Over every other dialog: what it asks about may be open in one.
+const ABOVE: i32 = 300;
+
+/// `form` is what the compose dialog holds. The dialog is mounted only
+/// while it asks: Escape goes to the dialog mounted last, which a dialog
+/// of a page opened since the window did would otherwise be.
 #[component]
 pub fn quit_dialog(state: State, form: Signal<Option<Form>>) -> NodeHandle {
     let asking = state.closing.asking;
@@ -64,8 +70,11 @@ pub fn quit_dialog(state: State, form: Signal<Option<Form>>) -> NodeHandle {
         state.ask_then_quit(past);
     };
     rsx! {
+        div { class: "quit-question",
+        if asking.get().is_some() {
         Modal {
-            opened_fn: move || asking.get().is_some(),
+            opened: true,
+            z_index: ABOVE,
             onclose: stay,
             title: "",
             size: "lg",
@@ -90,6 +99,8 @@ pub fn quit_dialog(state: State, form: Signal<Option<Form>>) -> NodeHandle {
                     }
                 }
             }
+        }
+        }
         }
     }
 }
@@ -129,6 +140,51 @@ mod tests {
                 assert!(b.x >= dialog.x && b.x + b.width <= dialog.x + dialog.width);
             }
         }
+    }
+
+    /// The rule editor opened after the window did, as Settings does: the
+    /// question is over it, and Escape answers the question alone.
+    #[test]
+    fn the_question_is_over_a_rule_being_edited() {
+        let state = State::with(Settings::default());
+        let page = Signal::new(false);
+        let mut app = TestApp::builder(move |__scope| {
+            let form = Signal::new(None);
+            rsx! {
+                div {
+                    style { {crate::ui::style::CSS} }
+                    div {
+                        if page.get() {
+                            {crate::ui::rule_editor::rule_editor(__scope, state)}
+                        }
+                    }
+                    {quit_dialog(__scope, state, form)}
+                }
+            }
+        })
+        .theme(rinch::ThemeProviderProps::default())
+        .size(1000, 700)
+        .mount();
+        page.set(true);
+        state
+            .rules
+            .draft
+            .set(Some(crate::rule_draft::Draft::default()));
+        app.settle();
+        state.closing.asking.set(Some(Unfinished::Rule));
+        app.settle();
+        app.press_key("Escape");
+        app.settle();
+        assert_eq!(state.closing.asking.get(), None);
+        assert!(state.rules.draft.with(Option::is_some), "the rule is kept");
+
+        // Asked again, its buttons are what a press reaches.
+        state.closing.asking.set(Some(Unfinished::Rule));
+        app.settle();
+        app.click_on(".quit-question .dialog-actions button:last-child");
+        app.settle();
+        assert_eq!(state.closing.asking.get(), None);
+        assert!(state.rules.draft.with(Option::is_some));
     }
 
     #[test]

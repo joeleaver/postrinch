@@ -217,7 +217,6 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
                 {social_profile::social_profile_dialog(__scope, state)}
                 {social_join::social_join_dialog(__scope, state)}
                 {compose::compose_dialog(__scope, state, composed)}
-                {quit_dialog::quit_dialog(__scope, state, composed)}
                 {general_settings::came_back(__scope, state)}
                 div { class: "window-body",
                     {rail::rail(__scope, state)}
@@ -248,6 +247,7 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
                         {settings::settings(__scope, state)}
                     }
                 }
+                {quit_dialog::quit_dialog(__scope, state, composed)}
             }
         }
         }
