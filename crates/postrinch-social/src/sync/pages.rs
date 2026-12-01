@@ -2,12 +2,16 @@
 //! a place keeps the newest page when first seen, everything live after
 //! that, and older pages on scrolling).
 
+use std::collections::HashSet;
+use std::sync::Arc;
+
 use postrinch_ofscp::http::PageRequest;
 use postrinch_ofscp::ofscp_core::Authority;
 use postrinch_ofscp::ofscp_core::wire::MessagesPage;
+use postrinch_store::NewestPage;
 
 use super::Run;
-use super::message::{Held, Reader, held_by, in_order, keep};
+use super::message::{Held, Reader, held_by, in_order, keep, marks};
 use super::places::{Marker, Source, Target};
 use crate::SocialResult;
 use crate::live::apply;
@@ -15,13 +19,18 @@ use crate::live::apply;
 impl Run<'_> {
     /// Fetch and keep `target`'s newest page.
     pub(super) async fn page(&mut self, target: &Target) -> SocialResult<()> {
+        // As it was before anything was asked.
+        let (account, place) = (self.actor(), target.place.clone());
+        let asked = self
+            .social
+            .blocking(move |store| store.social_place(&account, &place))
+            .await?
+            .map(|place| place.cursors)
+            .unwrap_or_default();
         let Some(Newest {
             mut held,
-            live,
-            sent: sent_cursor,
-            older,
-            complete,
-            sent_older,
+            page,
+            sent: sent_page,
         }) = self.newest(target).await?
         else {
             return Ok(());
@@ -57,15 +66,23 @@ impl Run<'_> {
             .map(|h| h.message.id.to_string());
         let count = kept.len();
         let (account, place) = (self.actor(), target.place.clone());
+        let history = Arc::clone(&self.social.history);
         let sent = self
             .social
             .blocking(move |store| {
+                let keeping = history.keeping();
+                // What was here before.
+                let here: HashSet<String> = store
+                    .social_place_message_ids(&account, &place)?
+                    .into_iter()
+                    .map(|(_, id)| id)
+                    .collect();
                 let mut sent = Vec::new();
                 for k in &kept {
-                    let put = store.put_social_message(&k.message, &k.search_text)?;
+                    let put = apply::put_paged(store, k, &keeping)?;
                     sent.extend(apply::sent(&k.message, &put));
                 }
-                store.change_social_place(&account, &place, |p| {
+                store.change_social_place_by_messages(&account, &place, |p, now| {
                     p.last_activity = p.last_activity.max(last_activity);
                     match marker {
                         Marker::Provider(read) => p.read_marker = read.or(p.read_marker.take()),
@@ -75,29 +92,25 @@ impl Run<'_> {
                             }
                         }
                     }
-                    // Live events resume from the newest message here, until
-                    // one of them says where they are.
-                    if p.cursors.live.is_none() {
-                        p.cursors.live = live;
-                    }
-                    if p.cursors.sent.is_none() {
-                        p.cursors.sent = sent_cursor;
-                    }
-                    // The first page sets where scrolling back starts; later
-                    // syncs leave it to the scrolling.
-                    if p.cursors.older.is_none() && !p.cursors.complete {
-                        p.cursors.complete = complete;
-                        p.cursors.older = older;
-                    }
-                    // Each provider holds its own half of a conversation's
-                    // history (§7.4), so each has its own place to go back
-                    // from.
-                    if let Some(sent_older) = sent_older
-                        && p.cursors.older_sent.is_none()
-                        && !p.cursors.sent_complete
-                    {
-                        p.cursors.sent_complete = sent_older.is_none();
-                        p.cursors.older_sent = sent_older;
+                    // Where the page meets what is here it joins it, and
+                    // events resume from its newest if nothing says from
+                    // where. Each provider holds its own half of a
+                    // conversation's history (§7.4), so each has its own
+                    // place to go back from.
+                    for (sent, page) in [(false, Some(page)), (true, sent_page)] {
+                        // Not a page that is gone again, with its place,
+                        // which was kept again since.
+                        let Some(page) = page.filter(|page| page.is_here(now)) else {
+                            continue;
+                        };
+                        // Where events came meanwhile to a side with no
+                        // run, what was missed before them may be above
+                        // the page: it begins none.
+                        let unmoved = p.cursors.resume_of(sent) == asked.resume_of(sent);
+                        let mut side = p.cursors.side(sent);
+                        if unmoved || side.has_run() {
+                            side.newest(page, |id| here.contains(id));
+                        }
                     }
                 })?;
                 Ok(sent)
@@ -113,6 +126,12 @@ impl Run<'_> {
     /// The newest page of `target`, or `None` when it is out of reach.
     async fn newest(&mut self, target: &Target) -> SocialResult<Option<Newest>> {
         let request = PageRequest::newest();
+        let me = self.identity.actor().clone();
+        let reader = Reader {
+            account: &me,
+            place: &target.place,
+            host: &target.host,
+        };
         match &target.source {
             Source::Channel {
                 client,
@@ -121,7 +140,7 @@ impl Run<'_> {
             } => {
                 let found = client.messages(group, channel, &request).await;
                 let page = self.reachable(client, found).await?.got();
-                Ok(page.map(|page| Newest::new(&target.host, page)))
+                Ok(page.map(|page| Newest::new(&reader, page)))
             }
             Source::Conversation { dm, other } => {
                 let home = self.home.clone();
@@ -129,11 +148,11 @@ impl Run<'_> {
                 let Some(page) = self.reachable(&home, found).await?.got() else {
                     return Ok(None);
                 };
-                let mut newest = Newest::new(&target.host, page);
+                let mut newest = Newest::new(&reader, page);
                 if let Some(other) = other {
                     let found = other.dm_messages(dm, &request).await;
                     if let Some(theirs) = self.reachable(other, found).await?.got() {
-                        newest.add_theirs(other.provider().endpoint().authority(), theirs);
+                        newest.add_theirs(&reader, other.provider().endpoint().authority(), theirs);
                     }
                 }
                 Ok(Some(newest))
@@ -142,47 +161,45 @@ impl Run<'_> {
     }
 }
 
-/// A place's newest messages, and where scrolling back starts.
+/// A place's newest messages.
 struct Newest {
     held: Vec<Held>,
-    /// The cursor of the newest message at the place's host: where live
-    /// events resume from (§7.1: event cursors and page cursors share one
-    /// space, and a page's `prevCursor` marks its first item, §7.2).
-    live: Option<String>,
-    /// In a conversation with someone on another provider, the cursor of
-    /// the newest message there: where its `dmId` subscription there
-    /// resumes from (§7.4).
-    sent: Option<String>,
-    /// The cursor of the next older page, at the place's host (home, for
-    /// a conversation).
-    older: Option<String>,
-    /// Whether nothing is older at the place's host.
-    complete: bool,
-    /// When the other provider's page was read: the cursor of its next
-    /// older page there, `None` inside when nothing is older.
-    sent_older: Option<Option<String>>,
+    /// The page as the place's host gave it. Its newest message's cursor is
+    /// where live events resume from (§7.1: event cursors and page cursors
+    /// share one space, and a page's `prevCursor` marks its first item,
+    /// §7.2).
+    page: NewestPage,
+    /// In a conversation with someone on another provider, the page of the
+    /// messages the person sent, if it was read: its cursors are that
+    /// provider's, as is its `dmId` subscription (§7.4).
+    sent: Option<NewestPage>,
 }
 
 impl Newest {
-    /// The newest page `host` gave.
-    fn new(host: &Authority, page: MessagesPage) -> Self {
+    /// The newest page `reader`'s host gave.
+    fn new(reader: &Reader, page: MessagesPage) -> Self {
         Self {
-            held: held_by(host, page.items),
-            complete: page.page.next_cursor.is_none(),
-            live: page.page.prev_cursor,
+            page: newest_page(reader, reader.host, &page),
+            held: held_by(reader.host, page.items),
             sent: None,
-            older: page.page.next_cursor,
-            sent_older: None,
         }
     }
 
     /// Add the other provider's newest page of a conversation (§7.4: it
     /// holds the messages the person sent). Each provider's older pages
     /// have their own cursor, as each holds its own half of the history.
-    fn add_theirs(&mut self, holder: &Authority, theirs: MessagesPage) {
-        self.sent = theirs.page.prev_cursor;
-        self.sent_older = Some(theirs.page.next_cursor);
+    fn add_theirs(&mut self, reader: &Reader, holder: &Authority, theirs: MessagesPage) {
+        self.sent = Some(newest_page(reader, holder, &theirs));
         self.held.extend(held_by(holder, theirs.items));
+    }
+}
+
+/// `page`, the newest of `holder`'s, as the place's cursors take it.
+pub(crate) fn newest_page(reader: &Reader, holder: &Authority, page: &MessagesPage) -> NewestPage {
+    NewestPage {
+        marks: marks(reader, holder, &page.items),
+        resume: page.page.prev_cursor.clone(),
+        next: page.page.next_cursor.clone(),
     }
 }
 

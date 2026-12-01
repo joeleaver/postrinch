@@ -1,0 +1,140 @@
+//! Keeping an older page.
+
+use postrinch_ofscp::ofscp_core::Actor;
+use postrinch_store::{NewestPage, OlderMessage, Store, StoreResult, social_account_key};
+
+use super::OlderPage;
+use super::asks::Ask;
+use super::pages::Found;
+use super::sides::At;
+use crate::Social;
+use crate::live::apply;
+use crate::live::{LiveEvent, Walk};
+use crate::sync::message;
+
+/// What keeping a page came to.
+pub(super) enum Kept {
+    /// What the ask came to: told, and said to those waiting.
+    Page(OlderPage),
+    /// The ask goes on: nothing of the page was new here, and more may be
+    /// there; or the place changed meanwhile, and is looked at again.
+    GoOn,
+}
+
+/// Keep `found`, the page of `at` asked for, with what happened to its
+/// messages while it was on its way. It is told from here, so that an ask
+/// no one waits for any more tells what it kept.
+pub(super) fn keep(
+    social: &Social,
+    store: &Store,
+    me: &Actor,
+    at: At,
+    found: Found,
+    ask: &mut Ask,
+) -> StoreResult<Kept> {
+    let Found {
+        side,
+        held,
+        next,
+        first,
+        ends,
+    } = found;
+    let (account, place) = (me.to_string(), at.place.id.as_str());
+    let reader = at.reader(me);
+    // Messages scrolled back to are read, but for those of a place seen
+    // for the first time that are after where the person read it up to.
+    let unread = match (&first, &at.place.read_marker) {
+        (Some(_), Some(marker)) => {
+            let mut walk = Walk {
+                marker: Some(marker.clone()),
+                passed_marker: false,
+            };
+            walk.unread(&held, &social_account_key(&account))
+        }
+        _ => vec![false; held.len()],
+    };
+    let newest = held.last().map(|h| h.message.created_at.as_millisecond());
+    let history = ask.history();
+    let keeping = history.keeping();
+    // What was noted of them is written with them.
+    let page: Vec<OlderMessage> = held
+        .into_iter()
+        .zip(unread)
+        // Newest first: interrupted, what is here of the page joins what
+        // was here before.
+        .rev()
+        .map(|(held, unread)| {
+            let id = message::kept_id(&reader, &held.holder, held.message.id.as_str());
+            let held = keeping.with_noted(ask.key(), &id, held);
+            let kept = message::keep(&reader, &held, unread);
+            OlderMessage {
+                message: kept.message,
+                search_text: kept.search_text,
+            }
+        })
+        .collect();
+    let kept = store.keep_older_social_messages(
+        &account,
+        place,
+        page,
+        |here, paged| {
+            Some(OlderMessage {
+                message: apply::newer(here, paged.message)?,
+                search_text: paged.search_text,
+            })
+        },
+        |p| {
+            if !side.is_as_asked(&mut p.cursors) {
+                return false;
+            }
+            let mut now = p.cursors.side(side.sent);
+            if let Some(resume) = first {
+                now.begin(NewestPage {
+                    marks: ends.map_or_else(Vec::new, |(top, bottom)| vec![top, bottom]),
+                    resume,
+                    next,
+                });
+                p.last_activity = p.last_activity.max(newest);
+            } else {
+                now.older(ends, next);
+            }
+            true
+        },
+    )?;
+    let Some(kept) = kept else {
+        return Ok(Kept::GoOn);
+    };
+    drop(keeping);
+    let mut told: Vec<LiveEvent> = kept
+        .put
+        .iter()
+        .filter_map(|put| apply::sent(&put.message, &put.put))
+        .collect();
+
+    let new = || kept.put.iter().filter(|p| p.new).map(|p| &p.message);
+    let page = OlderPage {
+        kept: new().count(),
+        shown: new().filter(|m| m.parent.is_none()).count(),
+        newest: new().map(|m| m.created).max(),
+        more: At::read(store, me, place)?.is_some_and(|at| at.has_older()),
+    };
+    let goes_on = page.kept == 0 && page.more;
+    if !goes_on || kept.put.iter().any(|p| p.put.changed) {
+        told.push(LiveEvent::Older {
+            account: kept.place.account.clone(),
+            place: place.to_owned(),
+            page,
+        });
+    }
+    if !goes_on {
+        ask.finish(page);
+    }
+    for event in told {
+        social.live.tell(event);
+    }
+    Ok(if goes_on {
+        Kept::GoOn
+    } else {
+        Kept::Page(page)
+    })
+}

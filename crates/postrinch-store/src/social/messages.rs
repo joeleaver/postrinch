@@ -74,7 +74,7 @@ impl Store {
     /// of, if it is one, returning its client id. The client id is matched
     /// only on the account's own messages: others choose theirs, and may
     /// choose the same.
-    fn settle_own_post(&self, message: &SocialMessage) -> StoreResult<Option<String>> {
+    pub(super) fn settle_own_post(&self, message: &SocialMessage) -> StoreResult<Option<String>> {
         let account = social_account_key(&message.account);
         if social_account_key(&message.author) != account {
             return Ok(None);
@@ -90,7 +90,7 @@ impl Store {
         Ok(settled.then(|| client_id.to_owned()))
     }
 
-    fn write_social_message(
+    pub(super) fn write_social_message(
         &self,
         message: &SocialMessage,
         search_text: &str,
@@ -349,10 +349,24 @@ impl Store {
     }
 
     /// Forget a message for good (its content goes with it). A message its
-    /// provider deleted is kept, marked [`SocialMessage::deleted`].
+    /// provider deleted is kept, marked [`SocialMessage::deleted`]. A place
+    /// left with none forgets how far back its history was read: it is
+    /// read again from the newest.
     pub fn remove_social_message(&self, account: &str, place: &str, id: &str) -> StoreResult<()> {
-        self.social_remove(MESSAGE, KEY, &message_key(account, place, id))?;
-        Ok(())
+        self.social_locked(|| {
+            let gone = self.social_remove(MESSAGE, KEY, &message_key(account, place, id))?;
+            let empty = self
+                .social_where(MESSAGE, "place", &scoped(account, place))?
+                .is_empty();
+            if gone
+                && empty
+                && let Some(mut kept) = self.social_place(account, place)?
+            {
+                kept.cursors.forget_history();
+                self.write_social_place(&kept)?;
+            }
+            Ok(())
+        })
     }
 
     /// Forget every message of `account`, whether or not its place is

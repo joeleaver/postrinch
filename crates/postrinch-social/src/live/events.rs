@@ -100,6 +100,7 @@ impl Live<'_> {
                 notices::created(self.cx, n.notification).await?;
             }
             Event::ReadUpdated(r) if home => markers::read_updated(self.cx, r.markers).await?,
+            Event::Subscribed(ack) => self.reached(&ack),
             Event::Unsubscribed(u) => self.unsubscribed(u),
             Event::Error(error) => {
                 tracing::warn!(provider = %self.cx.authority, code = %error.code, %error.message, "the provider reported an error");
@@ -177,10 +178,13 @@ impl Live<'_> {
         cursor: Option<Resume>,
     ) -> (Arrival, Option<Resume>) {
         if self.unfilled.contains(place) {
-            (Arrival::IfKept, None)
-        } else {
-            (arrival, cursor)
+            return (Arrival::IfKept, None);
         }
+        // Private messages come subscribed or not (§7.4). Where the place is
+        // not (subscribing was refused, or it was out of reach), or was not
+        // yet, something before this one may be missing: it is kept, and is
+        // no place to resume from.
+        (arrival, cursor.filter(|_| self.follows(place)))
     }
 
     /// Make sure the conversation `dm` is kept, reading it from home if it

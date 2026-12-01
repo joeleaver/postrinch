@@ -4,7 +4,10 @@ use rhypedb_engine::database::Database;
 
 use super::{CURRENT, INFO, INFO_KEY};
 use crate::codec::{Fields, FieldsBuilder};
-use crate::{ProfileChange, SocialAccount, SocialAccountState, SocialChange, Store};
+use crate::{
+    Mark, NewestPage, PlaceCursors, PlaceKind, ProfileChange, SocialAccount, SocialAccountState,
+    SocialChange, SocialPlace, Store,
+};
 
 /// The schema the last release (Postrinch 0.1.38, format 3) wrote. Kept as
 /// it was: a store it wrote is what an upgrade starts from.
@@ -98,8 +101,17 @@ fn a_store_of_the_last_release_is_upgraded_and_keeps_its_mail() {
         .queue_social_change(&account.actor, "c1", None, change, 1)
         .unwrap();
     assert_eq!(queued.seq, 1);
+    let mut place = ran_place(&account.actor);
+    store.put_social_place(&place).unwrap();
     drop(store);
     let store = Store::open(dir.path()).expect("the upgraded store opens again");
+    let kept = store.social_place(&account.actor, &place.id).unwrap();
+    assert_eq!(kept.as_ref(), Some(&place));
+    // A place with nothing read, as one is first kept.
+    place.cursors = PlaceCursors::default();
+    store.put_social_place(&place).unwrap();
+    let kept = store.social_place(&account.actor, &place.id).unwrap();
+    assert!(!kept.unwrap().cursors.side(false).has_run());
     assert_eq!(recorded_format(&store), CURRENT);
     assert_eq!(store.social_accounts().unwrap(), [account]);
     assert_eq!(store.accounts().unwrap().len(), 1);
@@ -125,6 +137,60 @@ fn a_store_of_this_format_from_before_draft_uploads_gains_them() {
     let store = Store::open(dir.path()).expect("it opens");
     assert_eq!(recorded_format(&store), CURRENT);
     assert!(store.social_draft_uploads("d1").unwrap().is_empty());
+}
+
+/// A place of `account`'s whose newest page was read.
+fn ran_place(account: &str) -> SocialPlace {
+    let mut place = SocialPlace {
+        account: account.to_owned(),
+        id: "https://groups.example/api/groups/g1/channels/c1".into(),
+        kind: PlaceKind::Channel,
+        group: None,
+        followed: false,
+        last_activity: None,
+        object: serde_json::json!({}),
+        cursors: PlaceCursors::default(),
+        read_marker: None,
+        notices: None,
+        muted: false,
+    };
+    let mark = |at, id: &str| Mark { at, id: id.into() };
+    place.cursors.side(false).begin(NewestPage {
+        marks: vec![mark(2, "m2"), mark(1, "m1")],
+        resume: Some("live".into()),
+        next: Some("older".into()),
+    });
+    place
+}
+
+#[test]
+fn a_place_of_this_format_from_before_runs_says_nothing_of_one() {
+    // Runs joined format 4 before any release wrote that format, so
+    // development builds' places lack them: in the record a place is kept
+    // as, there is no such field.
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    let place = ran_place("ada@groups.example");
+    store.put_social_place(&place).unwrap();
+    let key = format!("{}\u{1f}{}", place.account, place.id);
+    let kept = store.find("SocialPlace", "key", &key).unwrap().unwrap();
+    let mut record: serde_json::Value = kept.json("record").unwrap();
+    let cursors = record["cursors"].as_object_mut().unwrap();
+    assert!(cursors.remove("reach").is_some());
+    assert!(cursors.remove("reach_sent").is_some());
+    let fields = FieldsBuilder::new().json("record", &record).build();
+    store.db.update("SocialPlace", kept.id(), fields).unwrap();
+    drop(store);
+
+    let store = Store::open(dir.path()).expect("it opens");
+    let mut kept = store
+        .social_place(&place.account, &place.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(kept.cursors.older.as_deref(), Some("older"));
+    assert_eq!(kept.cursors.live.as_deref(), Some("live"));
+    assert!(!kept.cursors.side(false).has_run());
+    assert!(!kept.cursors.is_below(false, 0));
 }
 
 #[test]

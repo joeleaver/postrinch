@@ -19,7 +19,10 @@
 //! Resuming is per channel (§7.1 "Resuming after a disconnect"): the
 //! caller keeps each channel's last `cursor` and passes them to
 //! [`Connection::subscribe`] after reconnecting; the answer lists the
-//! channels whose gap was `truncated`, to backfill over REST. Delivery is
+//! channels whose gap was `truncated`, to backfill over REST. The answer is
+//! in [`Events`] too, between what came before it and after: a private
+//! message comes subscribed or not (§7.4), and one from before the answer
+//! may be past a gap that the replay is yet to close. Delivery is
 //! at least once, so the caller also de-duplicates by message id.
 //! Reconnecting, and what to resubscribe, are the caller's: this is one
 //! connection.
@@ -77,8 +80,9 @@ impl Default for WsOptions {
 /// What the reader of a connection gets.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Incoming {
-    /// An event: a timeline change, a private message, presence, an
-    /// unsolicited `unsubscribed` or `error`, and so on.
+    /// An event: a timeline change, a private message, presence, what
+    /// answered a `subscribe`, an unsolicited `unsubscribed` or `error`,
+    /// and so on.
     Event(Box<Envelope<Event>>),
     /// The connection ended. Nothing follows.
     Closed(CloseReason),

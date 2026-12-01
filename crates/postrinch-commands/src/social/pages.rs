@@ -37,6 +37,21 @@ pub struct SocialCursor {
 }
 
 impl SocialCursor {
+    /// From the messages made at `created` on back, those made at that
+    /// very time among them: where a list reads a place again once older
+    /// messages of it are fetched, the newest of them made at `created`.
+    /// Some may belong above the oldest message the list shows (one made
+    /// in the same instant, or in another of a view's places), so going
+    /// on from that one would leave them out.
+    pub fn through(created: i64) -> Self {
+        Self {
+            created: created.saturating_add(1),
+            account: String::new(),
+            place: String::new(),
+            id: String::new(),
+        }
+    }
+
     fn of(message: &SocialMessage) -> Self {
         Self {
             created: message.created,
