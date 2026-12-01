@@ -8,6 +8,7 @@ mod held;
 mod losses;
 mod pages;
 mod races;
+mod removed;
 mod resume;
 mod strays;
 

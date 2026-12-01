@@ -343,7 +343,11 @@ when an account is deleted.
     backfill that meets the run joins it. Any other message is a stray: shown, and passed over.
     A side of which nothing is known begins again from its newest page; what was here is
     fetched again on scrolling. (Store format 5. From format 4 every run is kept; a side with
-    none begins again.)
+    none begins again, as does a place whose cursors don't read. A place whose whole record
+    doesn't read is left untouched with its messages: passed over by lists, syncs and events,
+    never written over, and gone only when it or its account is removed.) Removing messages
+    forgets how far the place was read before the first of them goes, and the place's record
+    goes last, so an interrupted removal leaves nothing that claims what is gone.
     A page read before events came to a side with no run begins none, and a newest page or a
     walk has to have a message in common with the run to join it (but for a walk to the run it
     started from): the run may have been begun meanwhile, or the place left and joined again. A

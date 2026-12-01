@@ -6,12 +6,12 @@ use std::collections::HashSet;
 use postrinch_ofscp::http::{Client, PageRequest};
 use postrinch_ofscp::ofscp_core::wire::{Channel, DmConversation, Group, GroupPointer};
 use postrinch_ofscp::ofscp_core::{Authority, DmId, LocalId};
-use postrinch_store::{GroupFound, PlaceKind, SocialGroup, SocialPlace};
+use postrinch_store::{GroupFound, PlaceKind, SocialGroup, SocialPlace, StoreError};
 use serde_json::Value;
 
 use super::{Reach, Run};
-use crate::SocialResult;
 use crate::uris::{channel_uri, group_uri, parse_channel, parse_group};
+use crate::{SocialError, SocialResult};
 
 /// A place whose newest page a sync fetches.
 pub(crate) struct Target {
@@ -94,7 +94,8 @@ impl Run<'_> {
                     let group = group_uri(&at.authority, &at.group);
                     self.followed_group(&client, &at.group, &mut followed_groups)
                         .await?;
-                    targets.push(self.channel(client, &group, &channel, true).await?);
+                    let kept = self.channel(client, &group, &channel, true).await;
+                    targets.extend(self.readable(kept)?);
                 }
                 Reach::Refused => {
                     // Kept as it is, and so is the group it is kept under.
@@ -114,7 +115,8 @@ impl Run<'_> {
             )
             .await?;
         for conversation in &conversations.items {
-            targets.push(self.conversation(conversation).await?);
+            let kept = self.conversation(conversation).await;
+            targets.extend(self.readable(kept)?);
         }
         Ok(targets)
     }
@@ -164,10 +166,10 @@ impl Run<'_> {
         for channel in &channels {
             let place = channel_uri(&authority, &channel.group_id, &channel.id);
             let is_followed = followed.contains(&place);
-            targets.push(
-                self.channel(client.clone(), &uri, channel, is_followed)
-                    .await?,
-            );
+            let kept = self
+                .channel(client.clone(), &uri, channel, is_followed)
+                .await;
+            targets.extend(self.readable(kept)?);
         }
         Ok(Some(uri))
     }
@@ -204,6 +206,19 @@ impl Run<'_> {
             .await?;
         self.synced.groups += 1;
         Ok(())
+    }
+
+    /// What was `kept` to fetch, unless what is here of the place does not
+    /// read: that is left as it is, and the sync goes on without it.
+    fn readable(&mut self, kept: SocialResult<Target>) -> SocialResult<Option<Target>> {
+        match kept {
+            Err(SocialError::Store(error @ StoreError::Corrupt { .. })) => {
+                tracing::warn!(%error, "a place that does not read is left out of the sync");
+                self.synced.skipped += 1;
+                Ok(None)
+            }
+            kept => kept.map(Some),
+        }
     }
 
     /// Keep a channel as a place, and give it to fetch.

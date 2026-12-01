@@ -387,19 +387,29 @@ impl World {
         };
         let follows = session.follows;
         let message = self.provider.events[at].message;
-        if let Some((number, _)) = message {
+        // An edit of one that is not here may be left for scrolling back.
+        let left = message.is_some_and(|(number, changed)| {
+            changed && !self.here.contains(&id(number)) && self.rng.one_in(2)
+        });
+        if let Some((number, _)) = message.filter(|_| !left) {
             self.here.insert(id(number));
         }
         let event = SideEvent {
             follows,
             cursor: Some(at.to_string()),
-            of: message.map_or(EventOf::Other, |(number, changed)| EventOf::Message {
-                mark: mark(number),
-                changed,
-            }),
+            of: match message {
+                None => EventOf::Other,
+                Some(_) if left => EventOf::Missing,
+                Some((number, changed)) => EventOf::Message {
+                    mark: mark(number),
+                    changed,
+                },
+            },
         };
         let fresh = self.fresh();
         self.side.event(event, fresh);
+        let there = self.side.state != State::NotThere;
+        assert!(there || !left, "one of it is missing");
     }
 
     /// Of the messages numbered `numbers`, those that are missing.

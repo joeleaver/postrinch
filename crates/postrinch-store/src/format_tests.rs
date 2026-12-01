@@ -1,5 +1,8 @@
 //! Opening a store written by a release of an older format.
 
+#[path = "format_unread_tests.rs"]
+mod unread;
+
 use std::sync::Arc;
 
 use rhypedb_engine::database::Database;
@@ -207,6 +210,21 @@ fn put_record(db: &Database, kind: PlaceKind, id: &str, record: &serde_json::Val
     db.create("SocialPlace", fields).unwrap();
 }
 
+/// A message in the place `place`.
+fn put_message(db: &Database, place: &str) {
+    let fields = FieldsBuilder::new()
+        .str("key", format!("{ADA}\u{1f}{}\u{1f}m2", place))
+        .str("author", ADA)
+        .str("kind", "message")
+        .bool("deleted", false)
+        .bool("mentions_me", false)
+        .str("place", format!("{ADA}\u{1f}{}", place))
+        .datetime("created", 20_000)
+        .bool("unread", true)
+        .build();
+    db.create("SocialMessage", fields).unwrap();
+}
+
 /// What a side's cursors said in format 4, as its JSON has the host's
 /// `live`, `older`, `complete` and `reach`; and what that is kept as: its
 /// run, where events resume from, where the page below starts, and whether
@@ -310,17 +328,7 @@ fn the_places_of_the_last_release_keep_how_far_they_were_read() {
         for said in all_said() {
             let record = format_4_place(said.id, said.kind, &cursors_json(&said, sent));
             put_record(&db, said.kind, said.id, &record);
-            let fields = FieldsBuilder::new()
-                .str("key", format!("{ADA}\u{1f}{}\u{1f}m2", said.id))
-                .str("author", ADA)
-                .str("kind", "message")
-                .bool("deleted", false)
-                .bool("mentions_me", false)
-                .str("place", format!("{ADA}\u{1f}{}", said.id))
-                .datetime("created", 20_000)
-                .bool("unread", true)
-                .build();
-            db.create("SocialMessage", fields).unwrap();
+            put_message(&db, said.id);
         }
         drop(db);
 
@@ -377,22 +385,6 @@ fn a_development_place_of_format_4_from_before_runs_is_read_again() {
     let kept = store.social_place(ADA, "dm1").unwrap().unwrap();
     assert!(!kept.cursors.side(false).is_known());
     assert!(!kept.cursors.side(true).is_known());
-}
-
-#[test]
-fn a_place_that_does_not_read_is_not_written_over() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = database(dir.path(), RELEASED[1].0, RELEASED[1].1);
-    let record = format_4_place("dm1", PlaceKind::Conversation, r#"{"live":7}"#);
-    put_record(&db, PlaceKind::Conversation, "dm1", &record);
-    drop(db);
-    for _ in 0..2 {
-        let err = Store::open(dir.path()).err().expect("refused");
-        assert!(
-            matches!(err, crate::StoreError::Upgrade { from: 4, .. }),
-            "{err}"
-        );
-    }
 }
 
 #[test]

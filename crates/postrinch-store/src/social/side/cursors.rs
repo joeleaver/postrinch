@@ -34,6 +34,13 @@ impl PlaceCursors {
         }
     }
 
+    /// Nothing is known of either side, though messages may be here.
+    pub(crate) fn unread() -> Self {
+        let mut cursors = Self::default();
+        cursors.forgotten();
+        cursors
+    }
+
     pub(super) fn of(host: Side, sent: Side) -> Self {
         Self { host, sent }
     }

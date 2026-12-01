@@ -480,3 +480,7 @@ pub(crate) fn collect(all: &mut Vec<Reaction>, page: Paged<Reaction>) -> Option<
         .next_cursor
         .map(|next| PageRequest::after(next, Direction::Backward))
 }
+
+#[cfg(test)]
+#[path = "apply_tests.rs"]
+mod tests;

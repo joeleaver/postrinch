@@ -82,8 +82,8 @@ impl Store {
         self.remove_social_drafts(&account)?;
         self.remove_social_notifications(&account)?;
         self.remove_social_media_of(&account)?;
-        for place in self.social_places(&account)? {
-            self.remove_social_place(&account, &place.id)?;
+        for place in self.all_social_place_ids(&account)? {
+            self.remove_social_place(&account, &place)?;
         }
         for group in self.social_groups(&account)? {
             self.remove_social_group(&account, &group.uri)?;
