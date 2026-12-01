@@ -37,9 +37,13 @@ pub fn social_thread(state: State, composer: Composer) -> NodeHandle {
     // A thread's messages go to its place only, so one it took before is
     // named as the thread is.
     let targets = Targets::new(composer, default, |to| named(to.clone(), String::new()));
-    let Targets {
-        target, mounted, ..
-    } = targets;
+    let target = targets.target;
+    let off = Memo::new(move || {
+        thread
+            .get()
+            .is_some_and(|t| state.message_off(&t.place.place.account).is_some())
+    });
+    let mounted = Memo::new(move || targets.mounted.get() && !off.get());
     // A thread's composer posts to the thread's place only.
     let choices = Memo::new(Vec::new);
     let key = Memo::new(move || thread.get().map(|t| written_for(&t)));

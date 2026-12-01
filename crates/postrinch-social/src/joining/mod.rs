@@ -13,6 +13,7 @@
 
 mod link;
 mod manage;
+mod members;
 
 use std::sync::Arc;
 
@@ -29,6 +30,7 @@ use crate::{Social, SocialError, SocialResult, parse_actor, refused};
 
 pub use link::InviteLink;
 pub use manage::{GroupInvite, MadeInvite, MakeInvite, PendingRequest};
+pub use members::Groupmate;
 
 /// A group joined.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -22,6 +22,7 @@ impl State {
         batch(|| {
             self.leave_joining();
             self.social.edit.set(None);
+            self.social.messages.close();
             self.social.tab.set(None);
             self.social.stream.reset();
             self.social.open.set(id.to_owned());
@@ -32,6 +33,7 @@ impl State {
     /// at its newest, also when it is chosen already.
     pub fn choose_social_tab(self, tab: Option<PlaceRef>) {
         batch(|| {
+            self.social.messages.close();
             self.social.stream.reset();
             self.social.tab.set(tab);
         });

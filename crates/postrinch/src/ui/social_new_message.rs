@@ -1,0 +1,154 @@
+//! Starting a private conversation, in the conversation's place, after the
+//! Social mockup's "Messages: new": From where there are several accounts,
+//! To, the people offered, and Cancel and Start.
+
+use rinch::prelude::*;
+
+use crate::social_add_flow::shown_actor;
+use crate::social_new_message::Offer;
+use crate::social_stream_shown::{face_color, initial};
+use crate::state::State;
+
+#[component]
+pub fn social_new_message(state: State) -> NodeHandle {
+    let ui = state.social.messages;
+    let several = Memo::new(move || ui.accounts.with(|a| a.len() > 1));
+    let offered = Memo::new(move || state.message_offers());
+    let to = Memo::new(move || state.message_to());
+    let field = rsx! {
+        div { class: "snew-to",
+            onkeydown: move |k: &KeyEventData| keys(state, k),
+            TextInput {
+                size: "sm",
+                placeholder: "Name or address",
+                spellcheck: false,
+                disabled: {|| ui.busy.get()},
+                value_fn: move || ui.to.get(),
+                oninput: move |v: String| state.type_message_to(v),
+                onsubmit: move || state.begin_message(),
+            }
+        }
+    };
+    if let Some(input) = field.query_selector("input") {
+        input.focus();
+    }
+    rsx! {
+        div { class: "snew",
+            div { class: "social-head",
+                div { class: "social-head-row", h2 { class: "social-title", span { class: "social-name", "New message" } } }
+            }
+            div { class: "snew-form",
+                if several.get() {
+                    div { class: "social-field", span { class: "social-label", "From" } {from(__scope, state)} }
+                }
+                div { class: "social-field", span { class: "social-label", "To" } {field.clone()} }
+                for why in ui.trouble.get() {
+                    div { key: why.clone(), class: "snew-trouble", role: "alert", {why.clone()} }
+                }
+                if !offered.get().is_empty() {
+                    div { class: "snew-found", role: "listbox",
+                        for offer in offered.get() {
+                            div { key: format!("{}|{}|{:?}", offer.user, offer.name, offer.group),
+                                {row(__scope, state, offer.clone(), to)}
+                            }
+                        }
+                    }
+                }
+                div { class: "snew-hint", "Or type an address, such as @name@provider.example." }
+                div { class: "snew-foot",
+                    button { class: "social-btn", onclick: move || state.cancel_message(), "Cancel" }
+                    button {
+                        class: "social-btn filled",
+                        disabled: {move || ui.busy.get() || to.get().is_none()},
+                        onclick: move || state.begin_message(),
+                        {move || if ui.busy.get() { "Starting\u{2026}" } else { "Start" }}
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The arrows go through those offered; Escape cancels. Enter is the
+/// input's own.
+fn keys(state: State, k: &KeyEventData) -> bool {
+    if !k.is_down() {
+        return false;
+    }
+    match k.key.as_str() {
+        "ArrowDown" => state.mark_message_to(1),
+        "ArrowUp" => state.mark_message_to(-1),
+        "Escape" => state.cancel_message(),
+        _ => return false,
+    }
+    true
+}
+
+/// Which account it is from.
+#[component]
+fn from(state: State) -> NodeHandle {
+    let ui = state.social.messages;
+    let data: Vec<SelectOption> = untracked_accounts(state)
+        .into_iter()
+        .map(|actor| SelectOption::new(actor.clone(), shown_actor(&actor)))
+        .collect();
+    rsx! {
+        Select {
+            data: data,
+            value_fn: move || ui.from.get(),
+            onchange: move |v: String| state.message_from(v),
+        }
+    }
+}
+
+fn untracked_accounts(state: State) -> Vec<String> {
+    rinch::untracked(|| {
+        let accounts = state.social.messages.accounts;
+        accounts.with(|a| a.iter().map(|a| a.actor.clone()).collect())
+    })
+}
+
+/// Someone offered. A click puts their address in To.
+#[component]
+fn row(state: State, offer: Offer, to: Memo<Option<String>>) -> NodeHandle {
+    let Offer { user, name, group } = offer;
+    let style = format!("background: {}", face_color(&user));
+    let letter = initial(&name);
+    let address = shown_actor(&user);
+    let title = user.clone();
+    let mut under = address.clone();
+    if let Some(group) = group {
+        under += &format!(" \u{b7} in {group}");
+    }
+    let on = {
+        let user = user.clone();
+        Memo::new(move || to.get().is_some_and(|to| to.eq_ignore_ascii_case(&user)))
+    };
+    rsx! {
+        div {
+            class: {move || if on.get() { "snew-row on" } else { "snew-row" }},
+            role: "option",
+            aria-selected: {move || if on.get() { "true" } else { "false" }},
+            title: title,
+            onclick: move || state.type_message_to(address.clone()),
+            span { class: "smsg-av", style: style, {letter} }
+            b { {name} }
+            span { class: "snew-address", {under} }
+        }
+    }
+}
+
+pub const CSS: &str = r#"
+.snew { flex: 1; min-height: 0; overflow-y: auto; }
+.snew-form { max-width: 560px; padding: 22px 24px; display: flex; flex-direction: column; gap: 12px; }
+.snew-to { display: block; }
+.snew-trouble { color: var(--trouble); font-size: 13px; }
+.snew-found { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.snew-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; cursor: pointer; }
+.snew-row b { flex: none; max-width: 50%; font-size: 13px; white-space: nowrap; overflow: hidden; }
+.snew-row:hover { background: var(--row-hover); }
+.snew-row.on { background: var(--accent-tint); }
+.snew-address { flex: 1; min-width: 0; color: var(--faint); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.snew-hint { font-size: 12.5px; color: var(--muted); }
+.snew-foot { display: flex; justify-content: flex-end; gap: 8px; }
+"#;

@@ -40,6 +40,8 @@ pub struct SocialUi {
     pub conversations: Signal<Option<Vec<SocialConversation>>>,
     /// What is known of the people of the conversations (social_people.rs).
     pub people: Signal<crate::social_people::People>,
+    /// What else Messages shows (social_new_message.rs).
+    pub messages: crate::social_new_message::MessagesUi,
     /// The tab chosen: a place, or `None` for All.
     pub tab: Signal<Option<PlaceRef>>,
     /// The view being changed or made in the panel.
@@ -81,6 +83,7 @@ impl SocialUi {
             places: Signal::new((String::new(), Vec::new())),
             conversations: Signal::new(None),
             people: Signal::new(HashMap::new()),
+            messages: crate::social_new_message::MessagesUi::new(),
             tab: Signal::new(None),
             edit: Signal::new(None),
             choices: Signal::new(Choices::default()),

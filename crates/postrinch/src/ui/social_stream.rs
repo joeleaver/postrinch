@@ -23,6 +23,7 @@ use crate::social_ui::{is_place, place_ref};
 use crate::state::State;
 use crate::ui::social_composer::{Target, Targets, social_composer};
 use crate::ui::social_message::{Context, social_message};
+use crate::ui::social_messages;
 use crate::ui::social_scroll::{Moved, Scrolled, Seen, moved, sent_now};
 
 /// How near its top, in pixels, the stream is scrolled before it shows a
@@ -72,9 +73,12 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
             name.unwrap_or_else(|| "a place not in this view".into()),
         )
     });
-    let Targets {
-        target, mounted, ..
-    } = targets;
+    let target = targets.target;
+    let off = Memo::new(move || {
+        let to = tab.get()?;
+        state.message_off(&to.account).map(|_| to)
+    });
+    let mounted = Memo::new(move || targets.mounted.get() && off.get().is_none());
     let choices = Memo::new(move || post_choices(&places.get(), tab.get().as_ref()));
     let rows = Memo::new(move || {
         loaded
@@ -145,6 +149,9 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
             }
             if mounted.get() {
                 {social_composer(__scope, state, composer, target, choices)}
+            }
+            for to in off.get() {
+                div { key: to.id.clone(), {social_messages::composer_off(__scope, state, to.clone())} }
             }
         }
     }

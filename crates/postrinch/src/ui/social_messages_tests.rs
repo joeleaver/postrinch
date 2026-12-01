@@ -51,6 +51,7 @@ fn it_lists_people_by_name_with_what_was_last_said() {
     state.keep_conversation();
     let known = Known {
         name: Some("Bob Tanaka".into()),
+        bio: None,
         presence: None,
     };
     state
@@ -77,4 +78,55 @@ fn the_head_is_about_the_one_chosen() {
     state.social.open.set(postrinch_commands::HOME.into());
     app.settle();
     assert!(texts(&app, ".social-name").is_empty());
+}
+
+#[test]
+fn signed_out_it_says_so_and_offers_to_sign_in() {
+    use crate::social_new_message::tests::account;
+    use postrinch_ofscp::ofscp_core::wire::Availability;
+    use postrinch_store::SocialAccountState::{Active, NeedsSignIn};
+    let state = messages();
+    let online = Known {
+        presence: Some(Availability::Online),
+        ..Known::default()
+    };
+    state.social.people.set([(key(ADA, BOB), online)].into());
+    state
+        .social
+        .messages
+        .accounts
+        .set(vec![account(ADA, Active)]);
+    state.keep_conversation();
+    let mut app = window(state);
+    assert!(texts(&app, ".sdm-notice").is_empty());
+    assert_eq!(
+        texts(&app, ".social-sub"),
+        ["@bob@far.example \u{b7} online"]
+    );
+    let out = account(ADA, NeedsSignIn);
+    state.social.messages.accounts.set(vec![out]);
+    app.settle();
+    let notice = texts(&app, ".sdm-notice span");
+    assert!(notice[0].starts_with("@ada@groups.example is signed out."));
+    // What is kept of presence is of before.
+    assert_eq!(texts(&app, ".social-sub"), ["@bob@far.example"]);
+}
+
+#[test]
+fn with_nobody_yet_it_offers_to_write() {
+    use crate::social_new_message::tests::account;
+    use postrinch_store::SocialAccountState::Active;
+    let state = messages();
+    state
+        .social
+        .messages
+        .accounts
+        .set(vec![account(ADA, Active)]);
+    state.social.conversations.set(Some(Vec::new()));
+    state.social.places.set((MESSAGES.into(), Vec::new()));
+    let mut app = window(state);
+    assert_eq!(texts(&app, ".sdm-none"), ["Nobody yet."]);
+    app.click_on("[title=\"New message\"]");
+    app.settle();
+    assert!(state.social.messages.picking.get());
 }

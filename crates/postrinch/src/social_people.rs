@@ -21,6 +21,8 @@ pub struct Known {
     /// Their profile's name; `None` until it is read, and where they give
     /// none.
     pub name: Option<String>,
+    /// Their profile's about line.
+    pub bio: Option<String>,
     /// `None` while it is not known.
     pub presence: Option<Availability>,
 }
@@ -44,8 +46,10 @@ pub fn name_of(people: &People, account: &str, user: &str) -> String {
 
 /// What the engine knows of `user` now.
 fn known(social: &Social, account: &str, user: &str) -> Known {
+    let person = social.person(account, user).unwrap_or_default();
     Known {
-        name: social.person(account, user).and_then(|p| p.name),
+        name: person.name,
+        bio: person.bio,
         presence: social.presence(account, user).map(|p| p.availability),
     }
 }
@@ -93,6 +97,13 @@ impl State {
             .with(|people| name_of(people, account, user))
     }
 
+    /// `user`'s about line, as `account` read it.
+    pub fn person_bio(self, account: &str, user: &str) -> Option<String> {
+        self.social
+            .people
+            .with(|people| people.get(&key(account, user))?.bio.clone())
+    }
+
     /// `user`'s presence, as `account` knows it.
     pub fn presence_of(self, account: &str, user: &str) -> Option<Availability> {
         self.social
@@ -120,26 +131,30 @@ impl State {
                 return;
             }
             let people = people.get();
-            untracked(|| {
-                let Some(sync) = crate::actions::sync() else {
-                    return;
-                };
-                let kept: People = people
-                    .iter()
-                    .map(|(account, user)| (key(account, user), known(&sync.social, account, user)))
-                    .collect();
-                if self
-                    .social
-                    .people
-                    .with(|p| kept.iter().any(|(k, v)| p.get(k) != Some(v)))
-                {
-                    self.social.people.update(|p| p.extend(kept));
-                }
-                for (account, user) in people {
-                    learn(account, user);
-                }
-            });
+            untracked(|| self.know_people(people));
         });
+    }
+
+    /// Take over what the engine knows of `people` (each an account and
+    /// whom it sees), and have it read the profiles it is time for.
+    pub fn know_people(self, people: Vec<(String, String)>) {
+        let Some(sync) = crate::actions::sync() else {
+            return;
+        };
+        let kept: People = people
+            .iter()
+            .map(|(account, user)| (key(account, user), known(&sync.social, account, user)))
+            .collect();
+        if self
+            .social
+            .people
+            .with(|p| kept.iter().any(|(k, v)| p.get(k) != Some(v)))
+        {
+            self.social.people.update(|p| p.extend(kept));
+        }
+        for (account, user) in people {
+            learn(account, user);
+        }
     }
 }
 

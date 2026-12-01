@@ -69,6 +69,7 @@ mod social_join;
 mod social_load;
 mod social_marks;
 mod social_messages;
+mod social_new_message;
 mod social_notify;
 mod social_paste;
 mod social_people;

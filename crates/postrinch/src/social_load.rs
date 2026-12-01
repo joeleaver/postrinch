@@ -61,6 +61,10 @@ pub fn answer(commands: &Commands, state: State, ask: Ask) {
         }
     }
     if ask.open == MESSAGES {
+        let loading = load("list the social accounts", MESSAGES);
+        if let Some(accounts) = loading.ended(commands.social_accounts()) {
+            state.social.messages.accounts.send(accounts);
+        }
         let loading = load("list the private conversations", MESSAGES);
         if let Some(list) = loading.ended(commands.social_conversations()) {
             state.social.conversations.send(Some(list));

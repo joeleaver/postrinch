@@ -4,7 +4,9 @@
 //! here, plainly, so it is tested without a window. There is no "All":
 //! what is written always goes to the one conversation shown.
 
-use postrinch_commands::{MESSAGES, SocialConversation, SocialLast, SocialPlaceInfo};
+use postrinch_commands::{
+    MESSAGES, SocialAccountInfo, SocialConversation, SocialLast, SocialPlaceInfo,
+};
 use postrinch_ofscp::ofscp_core::wire::Availability;
 use postrinch_store::{PlaceKind, PlaceRef};
 use rinch::{Effect, untracked};
@@ -77,6 +79,26 @@ pub fn newest(list: &[SocialConversation], places: &[SocialPlaceInfo]) -> Option
         .find(|r| places.iter().any(|p| crate::social_ui::is_place(p, r)))
 }
 
+/// The line under a row's name says whom it is to first, where that is an
+/// account other than the first of several.
+pub fn row_to(accounts: &[SocialAccountInfo], account: &str) -> Option<String> {
+    let first = accounts.first()?;
+    (!first.actor.eq_ignore_ascii_case(account)).then(|| format!("to @{account} \u{b7} "))
+}
+
+/// What the head says of a conversation under the name: the address,
+/// presence, and which of several accounts it is had as.
+pub fn head_line(address: &str, word: &str, accounts: usize, account: &str) -> String {
+    let mut line = address.to_owned();
+    if !word.is_empty() {
+        line += &format!(" \u{b7} {word}");
+    }
+    if accounts > 1 {
+        line += &format!(" \u{b7} you are @{account}");
+    }
+    line
+}
+
 impl State {
     /// Whether Messages is open.
     pub fn in_messages(self) -> bool {
@@ -94,12 +116,15 @@ impl State {
 
     /// Have Messages show a conversation: the newest, when none is chosen
     /// or the one chosen is gone. Once shown it stays, whatever arrives in
-    /// others, so that what is being written keeps its recipient.
+    /// others, so that what is being written keeps its recipient. A new one
+    /// being started keeps its place, and a narrow window shows the list.
     pub fn keep_conversation(self) {
         Effect::new(move || {
             if !self.in_messages()
                 || self.social.open_entry().is_none()
                 || self.social.open_tab().is_some()
+                || self.social.messages.picking.get()
+                || self.social.messages.narrow.get()
             {
                 return;
             }

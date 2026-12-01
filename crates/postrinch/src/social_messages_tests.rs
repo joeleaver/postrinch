@@ -91,6 +91,7 @@ fn a_person_is_called_by_their_profile_or_else_their_handle() {
     assert_eq!(name_of(&people, ADA, BOB), "bob");
     let known = Known {
         name: Some("Bob Tanaka".into()),
+        bio: None,
         presence: None,
     };
     people.insert(key("Ada@Groups.example", BOB), known);
@@ -161,6 +162,7 @@ fn a_composer_names_the_person() {
     assert_eq!(state.social_place_label(&bob), "bob");
     let known = Known {
         name: Some("Bob Tanaka".into()),
+        bio: None,
         presence: None,
     };
     state
@@ -168,4 +170,24 @@ fn a_composer_names_the_person() {
         .people
         .update(|p| drop(p.insert(key(ADA, BOB), known)));
     assert_eq!(state.social_place_label(&bob), "Bob Tanaka");
+}
+
+#[test]
+fn with_several_accounts_it_says_which_is_meant() {
+    use crate::social_new_message::tests::account;
+    use postrinch_store::SocialAccountState::Active;
+    let two = [account(ADA, Active), account("ada@far.example", Active)];
+    assert_eq!(row_to(&two, ADA), None);
+    assert_eq!(
+        row_to(&two, "ada@far.example").as_deref(),
+        Some("to @ada@far.example \u{b7} ")
+    );
+    assert_eq!(
+        head_line("@bob@far.example", "", 1, ADA),
+        "@bob@far.example"
+    );
+    assert_eq!(
+        head_line("@bob@far.example", "online", 2, ADA),
+        "@bob@far.example \u{b7} online \u{b7} you are @ada@groups.example"
+    );
 }
