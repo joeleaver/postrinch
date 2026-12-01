@@ -289,6 +289,8 @@ mod tests {
         app.settle();
         assert_eq!(said(&app), [NOT_ENCRYPTED]);
         assert_eq!(app.query_all(".account-row").len(), 2);
+        let all = app.query(".social-rows").unwrap().text_content();
+        assert!(all.unwrap().ends_with(NOT_ENCRYPTED), "after every row");
 
         accounts.list.set(Vec::new());
         app.settle();

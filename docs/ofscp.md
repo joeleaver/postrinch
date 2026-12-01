@@ -218,8 +218,9 @@ provider**, not by provider or group.
     message, since providers may hand out short-lived URLs or revoke a deleted message's
     files.
   - A video shows its `thumbnail` as the poster until it plays.
-- **Private messages** show presence on each avatar. Messages lists the people beside the conversation chosen, the latest first, and has no
-  "All", so what is written always goes to the person its head names.
+- **Private messages** show presence on each avatar. Messages lists the people beside the
+  conversation chosen, the latest first, and has no "All", so what is written always goes to
+  the person its head names.
   - Names come from people's profiles (the handle until theirs is read). Profile, in the head,
     also shows the address, presence, about line and the groups shared.
   - The pen starts a conversation, in the conversation's place. It offers people talked with

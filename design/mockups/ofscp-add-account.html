@@ -49,6 +49,7 @@ body { margin: 0; background: var(--panel); color: var(--ink); font: 14px/1.45 "
 .page h1 { grid-column: 1 / -1; margin: 0; font-size: 18px; }
 .list { display: flex; flex-direction: column; gap: 4px; }
 .acct { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 8px; cursor: default; }
+.acct[hidden] { display: none; }
 .acct.on { background: var(--accent-tint); }
 .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
 .acct .a { display: block; font-weight: 600; font-size: 13px; }
@@ -205,7 +206,7 @@ const states = {
   },
   done: {
     label: '5 · Added',
-    note: 'The account is listed with the mail accounts, and Social appears beside Mail and Calendar. Groups on other providers are found from the account\'s follows and messages; one the spec gives no way to find is joined again from its invite link (a spec question).',
+    note: 'The account is listed with the mail accounts, and Social appears beside Mail and Calendar. Groups on other providers are found from the account\'s follows and messages; one the spec gives no way to find is joined again from its invite link (a spec question). Under the social accounts, one line says who can read their private messages: once, and only while there is such an account.',
     dialog: null, added: true, detail: () => ofscpDetail('ok'),
   },
   skew: {
@@ -234,6 +235,7 @@ const states = {
   again: {
     label: 'Sign in again',
     note: 'Signing in again makes a new key; the old one is already gone.',
+    added: true, troubled: true, detail: () => ofscpDetail('trouble'),
     dialog: `
       <h2>Sign in again</h2><p class="sub">@joe@forumall.app</p>
       <div class="field"><label>Password</label><input type="password" value=""></div>
