@@ -25,8 +25,8 @@ pub(super) struct Found {
     /// cursor of its newest message, where live events resume from if
     /// nothing says so yet.
     pub(super) first: Option<Option<String>>,
-    /// Its newest message and its oldest, as the provider has them.
-    pub(super) ends: Option<(Mark, Mark)>,
+    /// Its messages newest first, as the provider has them.
+    pub(super) marks: Vec<Mark>,
 }
 
 /// What asking a side came to.
@@ -57,19 +57,19 @@ impl Social {
             at,
             side,
         };
-        if let (Some(cursor), true) = (&side.older, side.begun) {
-            let request = PageRequest::after(cursor.clone(), Direction::Backward);
+        if let Some(cursor) = side.asked.older() {
+            let request = PageRequest::after(cursor.to_owned(), Direction::Backward);
             match asking.fetch(&request).await {
                 Err(error) if is_bad_request(&error) => {
                     tracing::info!(provider = %side.holder, place = %at.place.id, %error, "where scrolling back got to is found again");
                 }
                 page => {
                     let page = page?;
-                    tried.cursors.push(cursor.clone());
+                    tried.cursors.push(cursor.to_owned());
                     let next = page.page.next_cursor;
-                    let ends = ends(&asking.marks(&page.items));
+                    let marks = asking.marks(&page.items);
                     return Ok(Reached::Page(Box::new(Found {
-                        ends,
+                        marks,
                         side: side.clone(),
                         held: held_by(&side.holder, page.items),
                         next: next.filter(|next| !tried.cursors.contains(next)),
@@ -78,8 +78,8 @@ impl Social {
                 }
             }
         }
-        if let Some(bottom) = &side.bottom {
-            return Ok(Reached::Page(Box::new(asking.below(bottom).await?)));
+        if let Some(run) = side.asked.run() {
+            return Ok(Reached::Page(Box::new(asking.below(run.bottom()).await?)));
         }
         match asking.fetch(&PageRequest::newest()).await {
             // A conversation neither has written in is not there yet.
@@ -92,9 +92,9 @@ impl Social {
             }
             page => {
                 let page = page?;
-                let ends = ends(&asking.marks(&page.items));
+                let marks = asking.marks(&page.items);
                 Ok(Reached::Page(Box::new(Found {
-                    ends,
+                    marks,
                     side: side.clone(),
                     held: held_by(&side.holder, page.items),
                     next: page.page.next_cursor,
@@ -170,7 +170,7 @@ impl Asking<'_> {
                     let (marks, mut held): (Vec<_>, Vec<_>) = below.into_iter().unzip();
                     held.reverse();
                     return Ok(Found {
-                        ends: ends(&marks),
+                        marks,
                         side: self.side.clone(),
                         held,
                         next,
@@ -180,11 +180,6 @@ impl Asking<'_> {
             }
         }
     }
-}
-
-/// The first and the last of a page's marks.
-fn ends(marks: &[Mark]) -> Option<(Mark, Mark)> {
-    marks.first().cloned().zip(marks.last().cloned())
 }
 
 /// `items`, messages newest first, as [`held_by`] gives them but in the

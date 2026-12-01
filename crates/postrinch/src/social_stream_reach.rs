@@ -10,9 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use postrinch_commands::SocialPlaceInfo;
 use postrinch_social::Social;
-use postrinch_store::{
-    Mark, PlaceCursors, PlaceRef, Reach as Run, SocialAccountState, social_account_key,
-};
+use postrinch_store::{Mark, PlaceCursors, PlaceRef, SocialAccountState, social_account_key};
 use tokio::runtime::Handle;
 
 use crate::social_stream_older::{Reach, holds};
@@ -34,24 +32,25 @@ pub struct Older {
 struct Side {
     older: Option<String>,
     complete: bool,
-    /// Where its run starts; the outer `None` when it has no run.
-    bottom: Option<Option<Mark>>,
+    /// Where its run starts; `None` when it has no run.
+    bottom: Option<Mark>,
+}
+
+impl Side {
+    fn of(side: &postrinch_store::Side) -> Self {
+        Self {
+            older: side.older().map(str::to_owned),
+            complete: side.is_complete(),
+            bottom: side.run().map(|run| run.bottom().clone()),
+        }
+    }
 }
 
 impl Older {
     fn of(cursors: &PlaceCursors) -> Self {
-        let bottom = |run: &Option<Run>| run.as_ref().map(|r| r.bottom.clone());
         Self {
-            home: Side {
-                older: cursors.older.clone(),
-                complete: cursors.complete,
-                bottom: bottom(&cursors.reach),
-            },
-            sent: Side {
-                older: cursors.older_sent.clone(),
-                complete: cursors.sent_complete,
-                bottom: bottom(&cursors.reach_sent),
-            },
+            home: Side::of(cursors.side(false)),
+            sent: Side::of(cursors.side(true)),
         }
     }
 }

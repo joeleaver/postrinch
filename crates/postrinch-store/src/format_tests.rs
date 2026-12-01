@@ -1,4 +1,6 @@
-//! Opening a store written by the last release, in its format.
+//! Opening a store written by a release of an older format.
+
+use std::sync::Arc;
 
 use rhypedb_engine::database::Database;
 
@@ -6,26 +8,34 @@ use super::{CURRENT, INFO, INFO_KEY};
 use crate::codec::{Fields, FieldsBuilder};
 use crate::{
     Mark, NewestPage, PlaceCursors, PlaceKind, ProfileChange, SocialAccount, SocialAccountState,
-    SocialChange, SocialPlace, Store,
+    SocialChange, SocialPlace, Stamp, Store,
 };
 
-/// The schema the last release (Postrinch 0.1.38, format 3) wrote. Kept as
-/// it was: a store it wrote is what an upgrade starts from.
-const RELEASED_SCHEMA: &str = include_str!("format_fixtures/schema-format-3.rhype");
-const RELEASED_FORMAT: u32 = 3;
+/// The releases an upgrade starts from: their formats, and the schemas they
+/// wrote, kept as they were. Postrinch 0.1.38's, and 0.1.39's.
+const RELEASED: [(u32, &str); 2] = [
+    (3, include_str!("format_fixtures/schema-format-3.rhype")),
+    (4, include_str!("format_fixtures/schema-format-4.rhype")),
+];
 
-/// A store as the last release leaves it: its schema, its format, and an
-/// account with a label, a thread and a message in it.
-fn released_store(root: &std::path::Path) {
+/// A database of `schema` and `format`, with nothing else in it.
+fn database(root: &std::path::Path, format: u32, schema: &str) -> Arc<Database> {
     // A Windows checkout has CRLF line ends.
-    let schema = RELEASED_SCHEMA.replace("\r\n", "\n");
+    let schema = schema.replace("\r\n", "\n");
     let schema = rhypedb_schema::parser::parse_schema(&schema).unwrap();
     let db = Database::open(schema, root.join("db")).unwrap();
     let info = FieldsBuilder::new()
         .str("key", INFO_KEY)
-        .u32("version", RELEASED_FORMAT)
+        .u32("version", format)
         .build();
     db.create(INFO, info).unwrap();
+    db
+}
+
+/// A store as a release leaves it: its schema, its format, and an account
+/// with a label, a thread and a message in it.
+fn released_store(root: &std::path::Path, (format, schema): (u32, &str)) {
+    let db = database(root, format, schema);
     let account = FieldsBuilder::new()
         .str("key", "ada@example.org")
         .str("address", "ada@example.org")
@@ -73,11 +83,17 @@ fn recorded_format(store: &Store) -> u32 {
 }
 
 #[test]
-fn a_store_of_the_last_release_is_upgraded_and_keeps_its_mail() {
-    let dir = tempfile::tempdir().unwrap();
-    released_store(dir.path());
+fn a_released_store_is_upgraded_and_keeps_its_mail() {
+    for released in RELEASED {
+        a_release_is_upgraded_and_keeps_its_mail(released);
+    }
+}
 
-    let store = Store::open(dir.path()).expect("the last release's store opens");
+fn a_release_is_upgraded_and_keeps_its_mail(released: (u32, &str)) {
+    let dir = tempfile::tempdir().unwrap();
+    released_store(dir.path(), released);
+
+    let store = Store::open(dir.path()).expect("the release's store opens");
     assert_eq!(recorded_format(&store), CURRENT);
     let accounts = store.accounts().unwrap();
     assert_eq!(accounts.len(), 1);
@@ -94,8 +110,8 @@ fn a_store_of_the_last_release_is_upgraded_and_keeps_its_mail() {
         key_id: Some("dk_1".into()),
     };
     store.put_social_account(&account).unwrap();
-    // The last release's info has no outbox counter: the first change
-    // takes the first number.
+    // The release's info has no outbox counter yet: the first change takes
+    // the first number.
     let change = &SocialChange::Profile(ProfileChange::default());
     let queued = store
         .queue_social_change(&account.actor, "c1", None, change, 1)
@@ -111,28 +127,22 @@ fn a_store_of_the_last_release_is_upgraded_and_keeps_its_mail() {
     place.cursors = PlaceCursors::default();
     store.put_social_place(&place).unwrap();
     let kept = store.social_place(&account.actor, &place.id).unwrap();
-    assert!(!kept.unwrap().cursors.side(false).has_run());
+    assert!(!kept.unwrap().cursors.side(false).is_known());
     assert_eq!(recorded_format(&store), CURRENT);
     assert_eq!(store.social_accounts().unwrap(), [account]);
     assert_eq!(store.accounts().unwrap().len(), 1);
 }
 
 #[test]
-fn a_store_of_this_format_from_before_draft_uploads_gains_them() {
+fn a_development_store_of_format_4_gains_draft_uploads() {
     // The type joined format 4 before any release wrote that format, so
     // development builds' stores of format 4 lack it.
     let dir = tempfile::tempdir().unwrap();
-    let schema = crate::SCHEMA.replace("\r\n", "\n");
+    let (format, schema) = RELEASED[1];
+    let schema = schema.replace("\r\n", "\n");
     let (before, rest) = schema.split_once("type SocialDraftUpload {").unwrap();
     let (_, after) = rest.split_once("\n}\n").unwrap();
-    let schema = rhypedb_schema::parser::parse_schema(&format!("{before}{after}")).unwrap();
-    let db = Database::open(schema, dir.path().join("db")).unwrap();
-    let info = FieldsBuilder::new()
-        .str("key", INFO_KEY)
-        .u32("version", CURRENT)
-        .build();
-    db.create(INFO, info).unwrap();
-    drop(db);
+    drop(database(dir.path(), format, &format!("{before}{after}")));
 
     let store = Store::open(dir.path()).expect("it opens");
     assert_eq!(recorded_format(&store), CURRENT);
@@ -155,66 +165,260 @@ fn ran_place(account: &str) -> SocialPlace {
         muted: false,
     };
     let mark = |at, id: &str| Mark { at, id: id.into() };
-    place.cursors.side(false).begin(NewestPage {
+    let page = NewestPage {
         marks: vec![mark(2, "m2"), mark(1, "m1")],
         resume: Some("live".into()),
         next: Some("older".into()),
-    });
+    };
+    let side = place.cursors.side_mut(false);
+    let asked = side.clone();
+    assert!(side.begin(&asked, page, Stamp::fresh()));
     place
 }
 
-#[test]
-fn a_place_of_this_format_from_before_runs_says_nothing_of_one() {
-    // Runs joined format 4 before any release wrote that format, so
-    // development builds' places lack them: in the record a place is kept
-    // as, there is no such field.
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path()).unwrap();
-    let place = ran_place("ada@groups.example");
-    store.put_social_place(&place).unwrap();
-    let key = format!("{}\u{1f}{}", place.account, place.id);
-    let kept = store.find("SocialPlace", "key", &key).unwrap().unwrap();
-    let mut record: serde_json::Value = kept.json("record").unwrap();
-    let cursors = record["cursors"].as_object_mut().unwrap();
-    assert!(cursors.remove("reach").is_some());
-    assert!(cursors.remove("reach_sent").is_some());
-    let fields = FieldsBuilder::new().json("record", &record).build();
-    store.db.update("SocialPlace", kept.id(), fields).unwrap();
-    drop(store);
+const ADA: &str = "ada@groups.example";
 
-    let store = Store::open(dir.path()).expect("it opens");
-    let mut kept = store
-        .social_place(&place.account, &place.id)
-        .unwrap()
-        .unwrap();
-    assert_eq!(kept.cursors.older.as_deref(), Some("older"));
-    assert_eq!(kept.cursors.live.as_deref(), Some("live"));
-    assert!(!kept.cursors.side(false).has_run());
-    assert!(!kept.cursors.is_below(false, 0));
+/// A place's record as format 4 wrote it.
+fn format_4_place(id: &str, kind: PlaceKind, cursors: &str) -> serde_json::Value {
+    serde_json::json!({
+        "account": ADA,
+        "id": id,
+        "kind": kind,
+        "group": null,
+        "followed": true,
+        "last_activity": 20_000,
+        "object": { "name": id, "unknown": [1, 2] },
+        "cursors": serde_json::from_str::<serde_json::Value>(cursors).unwrap(),
+        "read_marker": "m1",
+        "notices": null,
+        "muted": true,
+    })
+}
+
+fn put_record(db: &Database, kind: PlaceKind, id: &str, record: &serde_json::Value) {
+    let fields = FieldsBuilder::new()
+        .str("key", format!("{ADA}\u{1f}{id}"))
+        .str("account", ADA)
+        .str("kind", kind.name())
+        .bool("followed", true)
+        .datetime("last_activity", 20_000)
+        .json("record", record)
+        .build();
+    db.create("SocialPlace", fields).unwrap();
+}
+
+/// What a side's cursors said in format 4, as its JSON has the host's
+/// `live`, `older`, `complete` and `reach`; and what that is kept as: its
+/// run, where events resume from, where the page below starts, and whether
+/// all of it is here.
+struct Said {
+    id: &'static str,
+    kind: PlaceKind,
+    parts: &'static str,
+    run: Option<(&'static str, &'static str)>,
+    resume: Option<&'static str>,
+    older: Option<&'static str>,
+    complete: bool,
+    known: bool,
+}
+
+const A_RUN: &str = r#"{"top":{"at":20,"id":"m2"},"bottom":{"at":10,"id":"m1"}}"#;
+const NO_RUN: &str = r#"{"top":null,"bottom":null}"#;
+
+fn said(id: &'static str, kind: PlaceKind, parts: &'static str) -> Said {
+    Said {
+        id,
+        kind,
+        parts,
+        run: None,
+        resume: None,
+        older: None,
+        complete: false,
+        known: true,
+    }
+}
+
+/// What 0.1.39 kept, in each way it did.
+fn all_said() -> Vec<Said> {
+    use PlaceKind::{Channel, Conversation};
+    let run = Some(("m1", "m2"));
+    vec![
+        Said {
+            run,
+            resume: Some("c9"),
+            older: Some("o1"),
+            ..said("a run", Channel, r#"["c9","o1",false,RUN]"#)
+        },
+        Said {
+            run,
+            resume: Some("c9"),
+            complete: true,
+            ..said("a whole run", Conversation, r#"["c9",null,true,RUN]"#)
+        },
+        Said {
+            run,
+            ..said("a run to be found", Channel, "[null,null,false,RUN]")
+        },
+        Said {
+            complete: true,
+            ..said("empty", Channel, "[null,null,true,NONE]")
+        },
+        Said {
+            complete: true,
+            ..said("not there", Conversation, "[null,null,true,NONE]")
+        },
+        Said {
+            older: Some("o1"),
+            ..said("an empty page", Channel, r#"[null,"o1",false,NONE]"#)
+        },
+        // An event may have moved these past what was missed.
+        Said {
+            known: false,
+            ..said("empty, moved", Conversation, r#"["c9",null,true,NONE]"#)
+        },
+        Said {
+            known: false,
+            ..said("no run", Channel, r#"["c9","o1",false,null]"#)
+        },
+        Said {
+            known: false,
+            ..said("unread", Channel, "[null,null,false,null]")
+        },
+    ]
+}
+
+/// The record's cursors, with the said on the host's side, or the other.
+fn cursors_json(said: &Said, sent: bool) -> String {
+    let parts = said.parts.replace("RUN", A_RUN).replace("NONE", NO_RUN);
+    let parts: Vec<serde_json::Value> = serde_json::from_str(&parts).unwrap();
+    let none = serde_json::json!([null, null, false, null]);
+    let none = none.as_array().unwrap().clone();
+    let (host, other) = if sent { (none, parts) } else { (parts, none) };
+    serde_json::json!({
+        "live": host[0], "older": host[1], "complete": host[2], "reach": host[3],
+        "sent": other[0], "older_sent": other[1], "sent_complete": other[2],
+        "reach_sent": other[3],
+    })
+    .to_string()
 }
 
 #[test]
-fn the_released_schema_is_part_of_this_one() {
-    // An upgrade never has to drop what the last release kept: every type
-    // and field of its schema is still here, of the same type.
-    let released = RELEASED_SCHEMA.replace("\r\n", "\n");
-    let released = rhypedb_schema::parser::parse_schema(&released).unwrap();
-    let current = rhypedb_schema::parser::parse_schema(crate::SCHEMA).unwrap();
-    for old in released.types.values() {
-        let new = current
-            .get_type(&old.name)
-            .unwrap_or_else(|| panic!("{} is gone", old.name));
-        for field in &old.fields {
-            let kept = new
-                .get_field(&field.name)
-                .unwrap_or_else(|| panic!("{}.{} is gone", old.name, field.name));
-            assert_eq!(
-                format!("{:?}", kept.field_type),
-                format!("{:?}", field.field_type),
-                "{}.{} changed type",
-                old.name,
-                field.name
-            );
+fn the_places_of_the_last_release_keep_how_far_they_were_read() {
+    for sent in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = database(dir.path(), RELEASED[1].0, RELEASED[1].1);
+        for said in all_said() {
+            let record = format_4_place(said.id, said.kind, &cursors_json(&said, sent));
+            put_record(&db, said.kind, said.id, &record);
+            let fields = FieldsBuilder::new()
+                .str("key", format!("{ADA}\u{1f}{}\u{1f}m2", said.id))
+                .str("author", ADA)
+                .str("kind", "message")
+                .bool("deleted", false)
+                .bool("mentions_me", false)
+                .str("place", format!("{ADA}\u{1f}{}", said.id))
+                .datetime("created", 20_000)
+                .bool("unread", true)
+                .build();
+            db.create("SocialMessage", fields).unwrap();
+        }
+        drop(db);
+
+        let store = Store::open(dir.path()).expect("it opens");
+        assert_eq!(recorded_format(&store), CURRENT);
+        let check = |store: &Store| -> Vec<SocialPlace> {
+            let places = all_said().into_iter().map(|said| {
+                let place = store.social_place(ADA, said.id).unwrap().unwrap();
+                let other = place.cursors.side(!sent);
+                assert!(!other.is_known(), "{}", said.id);
+                let side = place.cursors.side(sent);
+                let run = side
+                    .run()
+                    .map(|r| (r.bottom().id.as_str(), r.top().id.as_str()));
+                assert_eq!(run, said.run, "{}", said.id);
+                assert_eq!(side.resume(), said.resume, "{}", said.id);
+                assert_eq!(side.older(), said.older, "{}", said.id);
+                assert_eq!(side.is_complete(), said.complete, "{}", said.id);
+                assert_eq!(side.is_known(), said.known, "{}", said.id);
+                assert_ne!(side.stamp(), Stamp::default(), "{}", said.id);
+                // All else is as it was.
+                let mut record = serde_json::to_value(&place).unwrap();
+                let was = format_4_place(said.id, said.kind, "{}");
+                record["cursors"] = was["cursors"].clone();
+                assert_eq!(record, was);
+                let ids = store.social_place_message_ids(ADA, said.id).unwrap();
+                assert_eq!(ids, [(20_000, "m2".to_owned())], "{}", said.id);
+                place
+            });
+            places.collect()
+        };
+        let places = check(&store);
+        // Interrupted before its format was recorded, it is done again.
+        super::record_format(&store, RELEASED[1].0).unwrap();
+        drop(store);
+        let store = Store::open(dir.path()).expect("it opens again");
+        assert_eq!(check(&store), places);
+    }
+}
+
+#[test]
+fn a_development_place_of_format_4_from_before_runs_is_read_again() {
+    // Runs joined format 4 before any release wrote that format, so
+    // development builds' places lack them, and, older still, the other
+    // provider's cursors.
+    let dir = tempfile::tempdir().unwrap();
+    let db = database(dir.path(), RELEASED[1].0, RELEASED[1].1);
+    let cursors = r#"{"live":"c9","older":"o1","complete":false}"#;
+    let record = format_4_place("dm1", PlaceKind::Conversation, cursors);
+    put_record(&db, PlaceKind::Conversation, "dm1", &record);
+    drop(db);
+
+    let store = Store::open(dir.path()).expect("it opens");
+    let kept = store.social_place(ADA, "dm1").unwrap().unwrap();
+    assert!(!kept.cursors.side(false).is_known());
+    assert!(!kept.cursors.side(true).is_known());
+}
+
+#[test]
+fn a_place_that_does_not_read_is_not_written_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = database(dir.path(), RELEASED[1].0, RELEASED[1].1);
+    let record = format_4_place("dm1", PlaceKind::Conversation, r#"{"live":7}"#);
+    put_record(&db, PlaceKind::Conversation, "dm1", &record);
+    drop(db);
+    for _ in 0..2 {
+        let err = Store::open(dir.path()).err().expect("refused");
+        assert!(
+            matches!(err, crate::StoreError::Upgrade { from: 4, .. }),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn the_released_schemas_are_part_of_this_one() {
+    // An upgrade never has to drop what a release kept: every type and
+    // field of its schema is still here, of the same type.
+    for (_, released) in RELEASED {
+        let released = released.replace("\r\n", "\n");
+        let released = rhypedb_schema::parser::parse_schema(&released).unwrap();
+        let current = rhypedb_schema::parser::parse_schema(crate::SCHEMA).unwrap();
+        for old in released.types.values() {
+            let new = current
+                .get_type(&old.name)
+                .unwrap_or_else(|| panic!("{} is gone", old.name));
+            for field in &old.fields {
+                let kept = new
+                    .get_field(&field.name)
+                    .unwrap_or_else(|| panic!("{}.{} is gone", old.name, field.name));
+                assert_eq!(
+                    format!("{:?}", kept.field_type),
+                    format!("{:?}", field.field_type),
+                    "{}.{} changed type",
+                    old.name,
+                    field.name
+                );
+            }
         }
     }
 }

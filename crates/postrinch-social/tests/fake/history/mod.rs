@@ -5,6 +5,7 @@ mod dms;
 mod empty;
 mod gaps;
 mod held;
+mod losses;
 mod pages;
 mod races;
 mod resume;
@@ -79,19 +80,18 @@ impl Scroll {
     }
 
     pub async fn sync(&self) {
-        self.h.social.sync(&self.h.account()).await.expect("sync");
+        in_time(self.h.social.sync(&self.h.account()))
+            .await
+            .expect("sync");
     }
 
     pub async fn older(&self) -> Result<OlderPage, SocialError> {
-        self.h
-            .social
-            .fetch_older(&self.h.account(), &self.place)
-            .await
+        in_time(self.h.social.fetch_older(&self.h.account(), &self.place)).await
     }
 
     /// Scroll back to the beginning.
     pub async fn all_older(&self) {
-        while self.older().await.expect("a page").more {}
+        in_time(async { while self.older().await.expect("a page").more {} }).await;
     }
 
     pub async fn has_older(&self) -> bool {
@@ -201,12 +201,15 @@ impl Scroll {
     /// `unread` messages are unread.
     pub fn assert_no_news(&self, before: &SocialPlace, unread: usize) {
         let mut after = self.stored();
-        after.cursors.older = before.cursors.older.clone();
-        after.cursors.complete = before.cursors.complete;
         // Its top too is where it was: only its bottom goes down.
-        if let (Some(after), Some(before)) = (&mut after.cursors.reach, &before.cursors.reach) {
-            after.bottom = before.bottom.clone();
-        }
+        let same = |cursors: &PlaceCursors| {
+            let host = cursors.side(false);
+            let top = host.run().map(|run| run.top().clone());
+            let resume = host.resume().map(str::to_owned);
+            (top, resume, cursors.side(true).clone())
+        };
+        assert_eq!(same(&after.cursors), same(&before.cursors));
+        after.cursors = before.cursors.clone();
         assert_eq!(&after, before);
         let store = self.h.social.store();
         assert_eq!(
@@ -216,6 +219,14 @@ impl Scroll {
             unread
         );
     }
+}
+
+/// What `asked` comes to, failing where that takes for ever: longer than
+/// its requests do before they are given up.
+pub async fn in_time<T>(asked: impl Future<Output = T>) -> T {
+    tokio::time::timeout(Duration::from_secs(120), asked)
+        .await
+        .expect("it ends")
 }
 
 /// Wait until `holds`, failing after a while.

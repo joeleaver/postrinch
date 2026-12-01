@@ -5,24 +5,24 @@ use postrinch_ofscp::ofscp_core::ObjectUri;
 use postrinch_ofscp::ofscp_core::wire::GroupPointerRequest;
 use postrinch_ofscp_fake::FakeProvider;
 use postrinch_social::{LiveEvent, OlderPage, SocialError, SocialResult};
-use postrinch_store::PlaceCursors;
+use postrinch_store::{NewestPage, PlaceCursors, Stamp};
 use tokio::task::JoinHandle;
 
 use super::strays::all_older;
-use super::{Scroll, until};
+use super::{Scroll, in_time, until};
 use crate::common::{Home, PASSWORD, channel_uri, group_uri, home};
 use crate::live::{is_new, live};
 
 /// An ask, running by itself.
-fn asking(s: &Scroll) -> JoinHandle<Result<OlderPage, SocialError>> {
+pub fn asking(s: &Scroll) -> JoinHandle<Result<OlderPage, SocialError>> {
     let (social, account, place) = (s.h.social.clone(), s.h.account(), s.place.clone());
-    tokio::spawn(async move { social.fetch_older(&account, &place).await })
+    tokio::spawn(async move { in_time(social.fetch_older(&account, &place)).await })
 }
 
 /// A sync, running by itself.
-fn syncing(h: &Home) -> JoinHandle<SocialResult<()>> {
+pub fn syncing(h: &Home) -> JoinHandle<SocialResult<()>> {
     let (social, account) = (h.social.clone(), h.account());
-    tokio::spawn(async move { social.sync(&account).await.map(|_| ()) })
+    tokio::spawn(async move { in_time(social.sync(&account)).await.map(|_| ()) })
 }
 
 /// Scrolled to the beginning, all `n` messages there are here.
@@ -34,9 +34,20 @@ async fn assert_all(s: &Scroll, n: usize) {
 
 #[tokio::test]
 async fn a_backfill_above_a_gap_under_a_run_just_begun_is_tried_again() {
-    // A development build's store: no run, and a cursor to resume from.
+    // A newest page with no messages: no run, and a cursor to resume from.
     let s = Scroll::synced(10).await;
-    s.change_cursors(|c| c.reach = None);
+    s.change_cursors(|c| {
+        let side = c.side_mut(false);
+        let resume = side.resume().map(str::to_owned);
+        side.forgotten(Stamp::fresh());
+        let asked = side.clone();
+        let page = NewestPage {
+            marks: Vec::new(),
+            next: resume.clone(),
+            resume,
+        };
+        assert!(side.begin(&asked, page, Stamp::fresh()));
+    });
     let faults = s.h.provider.faults();
     faults.set_replay_limit(Some(0));
     let older = faults.hold_answers_ending("/messages");
@@ -62,8 +73,7 @@ async fn a_backfill_above_a_gap_under_a_run_just_begun_is_tried_again() {
 async fn a_whole_history_read_before_a_run_began_above_a_gap_is_not_its_end() {
     let s = Scroll::synced(10).await;
     s.change_cursors(|c| {
-        c.reach = None;
-        c.live = None;
+        c.side_mut(false).forgotten(Stamp::fresh());
     });
     let faults = s.h.provider.faults();
     let hold = faults.hold_answers_ending("/messages");
@@ -121,10 +131,6 @@ async fn a_sync_made_before_events_came_begins_no_run() {
     post(10);
     let (social, mut told) = live(&h, 2).await;
     let (account, place) = (h.account(), channel_uri(&away, &group, &channel));
-    h.social
-        .store()
-        .change_social_place(&account, &place, |p| p.cursors = PlaceCursors::default())
-        .unwrap();
     let faults = away.faults();
     faults.refuse_ws_auth(true);
     faults.drop_sockets();
@@ -132,6 +138,12 @@ async fn a_sync_made_before_events_came_begins_no_run() {
         matches!(e, LiveEvent::Disconnected { .. })
     })
     .await;
+    // Only now: the session could have read it again, leaving the sync
+    // nothing to ask for.
+    h.social
+        .store()
+        .change_social_place(&account, &place, |p| p.cursors = PlaceCursors::default())
+        .unwrap();
     let hold = faults.hold_answers_ending("/messages");
     let sync = syncing(&h);
     hold.caught(1).await;

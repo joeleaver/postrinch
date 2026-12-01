@@ -1,7 +1,7 @@
 //! One session: an account's socket to one provider (§7.1), connected
 //! again and again until it is stopped or the key is refused for good.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use postrinch_ofscp::Identity;
@@ -13,7 +13,7 @@ use postrinch_sync_core::Backoff;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use super::subscribe::Scope;
+use super::following::Following;
 use super::{Control, LiveEvent, Status, notices};
 use crate::sync::Pages;
 use crate::{Social, SocialError, SocialResult};
@@ -74,13 +74,8 @@ pub(crate) fn ends_session(error: &SocialError) -> bool {
 pub(crate) struct Live<'a> {
     pub cx: &'a Context,
     pub conn: Connection,
-    /// The places subscribed, by the id the provider knows them by (a
-    /// channel's local id, or a dmId).
-    pub subscribed: BTreeMap<LocalId, Scope>,
-    /// Of those, how many of the provider's `subscribed` the events still
-    /// have to come to. Before the last, a private message may be past a
-    /// gap that the replay is yet to close.
-    pub unreached: BTreeMap<LocalId, usize>,
+    /// The places subscribed, and what their events follow on from.
+    pub following: Following,
     /// Places the provider took away (`unsubscribed`, `access_revoked`):
     /// not subscribed again until the groups are read again (§7.1).
     pub revoked: HashSet<LocalId>,
@@ -207,8 +202,7 @@ impl Context {
         let mut live = Live {
             cx: self,
             conn: conn.clone(),
-            subscribed: BTreeMap::new(),
-            unreached: BTreeMap::new(),
+            following: Following::default(),
             revoked: HashSet::new(),
             watching: BTreeSet::new(),
             unfilled: BTreeSet::new(),

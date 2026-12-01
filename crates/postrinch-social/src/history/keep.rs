@@ -1,7 +1,7 @@
 //! Keeping an older page.
 
 use postrinch_ofscp::ofscp_core::Actor;
-use postrinch_store::{NewestPage, OlderMessage, Store, StoreResult, social_account_key};
+use postrinch_store::{NewestPage, OlderMessage, Stamp, Store, StoreResult, social_account_key};
 
 use super::OlderPage;
 use super::asks::Ask;
@@ -37,7 +37,7 @@ pub(super) fn keep(
         held,
         next,
         first,
-        ends,
+        marks,
     } = found;
     let (account, place) = (me.to_string(), at.place.id.as_str());
     let reader = at.reader(me);
@@ -84,21 +84,21 @@ pub(super) fn keep(
             })
         },
         |p| {
-            if !side.is_as_asked(&mut p.cursors) {
-                return false;
-            }
-            let mut now = p.cursors.side(side.sent);
+            let now = p.cursors.side_mut(side.sent);
             if let Some(resume) = first {
-                now.begin(NewestPage {
-                    marks: ends.map_or_else(Vec::new, |(top, bottom)| vec![top, bottom]),
+                let page = NewestPage {
+                    marks,
                     resume,
                     next,
-                });
+                };
+                if !now.begin(&side.asked, page, Stamp::fresh()) {
+                    return false;
+                }
                 p.last_activity = p.last_activity.max(newest);
+                true
             } else {
-                now.older(ends, next);
+                now.paged(&side.asked, &marks, next)
             }
-            true
         },
     )?;
     let Some(kept) = kept else {

@@ -1,5 +1,6 @@
 use postrinch_ofscp::{Options, Tls, Transport};
 use postrinch_social::Keychain;
+use postrinch_store::{NewestPage, Stamp};
 
 use super::*;
 use crate::social_stream_older::{Answer, Older as Asks};
@@ -26,21 +27,28 @@ fn read(w: &World, r: &Reaches, skip: &[PlaceRef]) -> Vec<(String, i64)> {
     found
 }
 
-/// The place's cursors, with a run down to `bottom`, if it has one.
-fn set_cursors(w: &World, id: &str, older: Option<&str>, complete: bool, bottom: Option<i64>) {
+fn mark(at: i64) -> Mark {
+    Mark {
+        at,
+        id: format!("m{at}"),
+    }
+}
+
+/// The place's newest page, with `older` below it, was read down to
+/// `bottom`; or none was.
+fn set_cursors(w: &World, id: &str, older: Option<&str>, bottom: Option<i64>) {
     let mut place = w.store.social_place(ADA, id).unwrap().unwrap();
-    place.cursors.older = older.map(str::to_owned);
-    place.cursors.complete = complete;
-    place.cursors.reach = bottom.map(|at| {
-        let mark = Some(Mark {
-            at,
-            id: format!("m{at}"),
-        });
-        Run {
-            top: mark.clone(),
-            bottom: mark,
-        }
-    });
+    let side = place.cursors.side_mut(false);
+    side.forgotten(Stamp::fresh());
+    if let Some(bottom) = bottom {
+        let asked = side.clone();
+        let page = NewestPage {
+            marks: vec![mark(bottom)],
+            resume: None,
+            next: older.map(str::to_owned),
+        };
+        assert!(side.begin(&asked, page, Stamp::fresh()));
+    }
     w.store.put_social_place(&place).unwrap();
 }
 
@@ -48,12 +56,12 @@ fn set_cursors(w: &World, id: &str, older: Option<&str>, complete: bool, bottom:
 fn each_place_says_how_far_back_it_goes() {
     let (w, rt) = (world(), runtime());
     let r = reaches(&w, &rt);
-    set_cursors(&w, GENERAL, Some("c1"), false, Some(7));
+    set_cursors(&w, GENERAL, Some("c1"), Some(7));
     let all = [(GENERAL.to_owned(), 7), (HELP.to_owned(), i64::MAX)];
     assert_eq!(read(&w, &r, &[]), all);
     assert_eq!(read(&w, &r, &[to(HELP).place]), all[..1]);
     // At its beginning a place asks for nothing, and the cursors say so.
-    set_cursors(&w, GENERAL, None, true, Some(7));
+    set_cursors(&w, GENERAL, None, Some(7));
     assert_eq!(read(&w, &r, &[]), all[1..]);
 }
 
@@ -64,14 +72,14 @@ fn what_is_known_holds_until_the_cursors_say_otherwise() {
     let below = || read(&w, &r, &[])[0].1;
     // With no run, or one above a gap, nothing is known to be whole.
     assert_eq!(below(), i64::MAX);
-    set_cursors(&w, GENERAL, Some("c1"), false, Some(7));
+    set_cursors(&w, GENERAL, Some("c1"), Some(7));
     assert_eq!(below(), 7);
-    set_cursors(&w, GENERAL, Some("c0"), false, Some(3));
+    set_cursors(&w, GENERAL, Some("c0"), Some(3));
     assert_eq!(below(), 3);
     // A run begun again asks from a cursor it may have had before.
-    set_cursors(&w, GENERAL, Some("c0"), false, Some(9));
+    set_cursors(&w, GENERAL, Some("c0"), Some(9));
     assert_eq!(below(), 9);
-    set_cursors(&w, GENERAL, Some("c0"), false, None);
+    set_cursors(&w, GENERAL, Some("c0"), None);
     assert_eq!(below(), i64::MAX);
 }
 
@@ -79,8 +87,8 @@ fn what_is_known_holds_until_the_cursors_say_otherwise() {
 fn a_place_at_its_beginning_is_asked_again_once_its_history_is_gone() {
     let (w, rt) = (world(), runtime());
     let r = reaches(&w, &rt);
-    set_cursors(&w, GENERAL, None, true, Some(7));
-    set_cursors(&w, HELP, None, true, Some(7));
+    set_cursors(&w, GENERAL, None, Some(7));
+    set_cursors(&w, HELP, None, Some(7));
     let mut older = Asks::default();
     let asked = older.ask(to(GENERAL).place).unwrap();
     let last = Answer::Page {
@@ -90,7 +98,7 @@ fn a_place_at_its_beginning_is_asked_again_once_its_history_is_gone() {
     older.answered(&asked, last);
     assert_eq!(read(&w, &r, &older.wants().skip), []);
     // Left and joined again, or its account removed and added.
-    set_cursors(&w, GENERAL, None, false, None);
+    set_cursors(&w, GENERAL, None, None);
     let found = read(&w, &r, &older.wants().skip);
     assert_eq!(found, [(GENERAL.to_owned(), i64::MAX)]);
 }
@@ -98,7 +106,7 @@ fn a_place_at_its_beginning_is_asked_again_once_its_history_is_gone() {
 #[test]
 fn what_is_known_is_not_read_again_for_a_newer_message() {
     let (w, rt) = (world(), runtime());
-    set_cursors(&w, GENERAL, Some("c1"), false, Some(7));
+    set_cursors(&w, GENERAL, Some("c1"), Some(7));
     let r = reaches(&w, &rt);
     read(&w, &r, &[]);
     // What no reading of the store gives, to tell what is kept from it.
@@ -106,11 +114,14 @@ fn what_is_known_is_not_read_again_for_a_newer_message() {
         *below = Some(5);
     }
     let mut place = w.store.social_place(ADA, GENERAL).unwrap().unwrap();
-    place.cursors.live = Some("l2".into());
-    place.cursors.reach.as_mut().unwrap().top = Some(Mark {
-        at: 12,
-        id: "m12".into(),
-    });
+    let side = place.cursors.side_mut(false);
+    let asked = side.clone();
+    let newest = NewestPage {
+        marks: vec![mark(12), mark(7)],
+        resume: Some("l2".into()),
+        next: Some("c2".into()),
+    };
+    assert!(side.newest(&asked, newest, Stamp::fresh(), |_| false));
     w.store.put_social_place(&place).unwrap();
     assert_eq!(read(&w, &r, &[])[0].1, 5);
 }

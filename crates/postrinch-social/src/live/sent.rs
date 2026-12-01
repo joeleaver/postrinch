@@ -6,13 +6,13 @@
 //!
 //! Each is kept in the conversation under its URL at that provider
 //! (docs/ofscp.md, "Private messages"), and its event cursor is that
-//! provider's, kept apart from home's ([`Resume::Sent`]).
+//! provider's, kept apart from home's ([`apply::Came`]).
 
 use postrinch_ofscp::ofscp_core::ws::DmMessage;
 use postrinch_ofscp::ofscp_core::{DmId, LocalId};
 use postrinch_store::social_account_key;
 
-use super::apply::{self, Arrival, Keeper, Resume};
+use super::apply::{self, Arrival, Keeper};
 use super::session::Live;
 use super::subscribe::Scope;
 use crate::SocialResult;
@@ -33,13 +33,12 @@ impl Live<'_> {
             tracing::warn!(provider = %self.cx.authority, place = %place, author = %event.message.author, "a message not the person's, from a provider that holds only theirs");
             return Ok(());
         }
-        let cursor = event.cursor.map(Resume::Sent);
-        let (arrival, cursor) = self.arrival(&place, Arrival::Any, cursor);
+        let (arrival, came) = self.arrival(&place, Arrival::Any, event.cursor);
         apply::message(
             &self.keeper_at_home(),
             place,
             *event.message,
-            cursor,
+            Some(came),
             arrival,
         )
         .await
@@ -60,7 +59,7 @@ impl Live<'_> {
     /// messages the person sent.
     fn sent_place(&self, dm: &DmId) -> Option<String> {
         let id = LocalId::new(dm.as_str()).ok()?;
-        match self.subscribed.get(&id)? {
+        match self.following.scope(&id)? {
             Scope::Sent { place, .. } => Some(place.clone()),
             Scope::Channel { .. } | Scope::Conversation { .. } => None,
         }

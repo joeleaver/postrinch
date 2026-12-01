@@ -38,7 +38,10 @@ async fn each_side_is_gone_back_through_to_its_own_beginning() {
     let page = h.social.fetch_older(&h.account(), &place).await.unwrap();
     assert_eq!((page.kept, page.more), (10, true));
     let one = stored().cursors;
-    assert!(one.complete && !one.sent_complete, "{one:?}");
+    assert!(
+        one.side(false).is_complete() && !one.side(true).is_complete(),
+        "{one:?}"
+    );
     let page = h.social.fetch_older(&h.account(), &place).await.unwrap();
     assert_eq!((page.kept, page.more), (10, false));
 
@@ -47,8 +50,14 @@ async fn each_side_is_gone_back_through_to_its_own_beginning() {
     let mine = kept.iter().filter(|m| m.author == h.account()).count();
     assert_eq!(mine, 60);
     let after = stored();
-    assert_eq!(after.cursors.live, before.cursors.live);
-    assert_eq!(after.cursors.sent, before.cursors.sent);
+    assert_eq!(
+        after.cursors.side(false).resume(),
+        before.cursors.side(false).resume()
+    );
+    assert_eq!(
+        after.cursors.side(true).resume(),
+        before.cursors.side(true).resume()
+    );
     assert_eq!(after.last_activity, before.last_activity);
     assert!(!h.social.has_older(&h.account(), &place).await.unwrap());
     for provider in [&h.provider, &away.provider] {

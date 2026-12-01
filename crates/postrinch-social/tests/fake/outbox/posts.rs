@@ -94,7 +94,9 @@ async fn a_sync_keeping_the_copy_of_a_lost_answer_tells_it_sent() {
     // keeps the provider's copy: that settles the post and tells it sent.
     h.social
         .store()
-        .change_social_place(&h.account(), &place, |p| p.cursors.live = None)
+        .change_social_place(&h.account(), &place, |p| {
+            p.cursors.side_mut(false).lose_resume()
+        })
         .unwrap();
     let mut told = crate::live::Told::new(&h.social);
     h.social.sync(&h.account()).await.expect("synced");

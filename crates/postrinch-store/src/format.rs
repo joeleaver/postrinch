@@ -27,7 +27,7 @@ use crate::{SCHEMA, Store, StoreError, StoreResult, blobs};
 /// or to how the store fills it, adding the step to [`UPGRADES`] and keeping
 /// the schema the last release wrote in `format_fixtures/` for the test
 /// that opens such a store.
-pub(crate) const CURRENT: u32 = 4;
+pub(crate) const CURRENT: u32 = 5;
 
 /// A step from one format to the next: what changes, and the change.
 type Upgrade = (u32, &'static str, fn(&Store) -> StoreResult<()>);
@@ -35,12 +35,19 @@ type Upgrade = (u32, &'static str, fn(&Store) -> StoreResult<()>);
 /// The steps that bring an older store up to [`CURRENT`], oldest first, each
 /// from the format it names to the next. A store older than the first is
 /// refused.
-const UPGRADES: &[Upgrade] = &[(
-    3,
-    "social (OFSCP) accounts and what they hold, kept from now on",
-    // The social types are new to the schema and start empty.
-    |_| Ok(()),
-)];
+const UPGRADES: &[Upgrade] = &[
+    (
+        3,
+        "social (OFSCP) accounts and what they hold, kept from now on",
+        // The social types are new to the schema and start empty.
+        |_| Ok(()),
+    ),
+    (
+        4,
+        "how far each side of a social place was read, kept as one",
+        Store::keep_sides_of_places,
+    ),
+];
 
 pub(crate) const INFO: &str = "StoreInfo";
 pub(crate) const INFO_KEY: &str = "store";

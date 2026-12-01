@@ -11,13 +11,14 @@ use postrinch_social::{LiveEvent, OlderPage, Social, SocialError};
 use serde_json::json;
 use tokio::task::JoinHandle;
 
-use super::Scroll;
+use super::{Scroll, in_time};
 use crate::live::{Told, is_new, live};
+use postrinch_store::Stamp;
 
 /// An ask of `social`'s, running by itself.
 fn asking(s: &Scroll, social: &Social) -> JoinHandle<Result<OlderPage, SocialError>> {
     let (social, account, place) = (social.clone(), s.h.account(), s.place.clone());
-    tokio::spawn(async move { social.fetch_older(&account, &place).await })
+    tokio::spawn(async move { in_time(social.fetch_older(&account, &place)).await })
 }
 
 /// Poll `f` once: it is to wait.
@@ -99,7 +100,10 @@ async fn what_happens_while_a_page_is_on_its_way_is_not_lost() {
     let id = new.id.to_string();
     told.until("the new message", |e| is_new(e, &id)).await;
     let during = s.stored();
-    assert_ne!(during.cursors.live, before.cursors.live);
+    assert_ne!(
+        during.cursors.side(false).resume(),
+        before.cursors.side(false).resume()
+    );
     drop(hold);
     let page = ask.await.unwrap().unwrap();
     assert_eq!((page.kept, page.more), (10, false));
@@ -129,7 +133,9 @@ async fn reactions_noted_before_a_message_was_here_do_not_undo_later_ones() {
     let id = &all.last().unwrap().id;
     let (account, store) = (s.h.account(), s.h.social.store());
     store
-        .change_social_place(&account, &s.place, |p| p.cursors.reach = None)
+        .change_social_place(&account, &s.place, |p| {
+            p.cursors.side_mut(false).forgotten(Stamp::fresh())
+        })
         .unwrap();
     let here = s.h.messages(&s.place);
     let here = here.iter().find(|m| m.id == id.as_str()).expect("kept");
@@ -169,7 +175,11 @@ async fn a_page_made_before_an_edit_that_is_kept_does_not_undo_it() {
     let bob = s.bob_client().await;
     let (social, mut told) = live(&s.h, 1).await;
     // The page will have messages that are here already.
-    s.change_cursors(|c| c.older = c.live.clone());
+    s.change_cursors(|c| {
+        let side = c.side_mut(false);
+        let resume = side.resume().map(str::to_owned);
+        side.set_older(resume.as_deref());
+    });
     let all = s.h.provider.messages(&s.group, &s.channel);
     let [edited, deleted, liked] = [&all[40].id, &all[41].id, &all[42].id];
 

@@ -4,7 +4,7 @@
 //! received, the other provider what they sent, each with its own cursors.
 
 use postrinch_ofscp::ofscp_core::{Actor, Authority, DmId};
-use postrinch_store::{Mark, PlaceCursors, PlaceKind, PlaceSide, SocialPlace, Store, StoreResult};
+use postrinch_store::{PlaceKind, SocialPlace, Store, StoreResult};
 
 use crate::conversations::sent_provider;
 use crate::live::held_at;
@@ -33,47 +33,21 @@ pub(super) struct Side {
     /// Whether it is the other person's provider, holding what the person
     /// sent.
     pub(super) sent: bool,
-    /// Where the page older than those kept starts.
-    pub(super) older: Option<String>,
-    /// Whether nothing older is there.
-    pub(super) complete: bool,
-    /// The oldest message of its run; `None` when there is none, or
-    /// nothing says which it is: it is then read from the newest.
-    pub(super) bottom: Option<Mark>,
-    /// Whether it was begun to be read: with no bottom, all that was read
-    /// so far had no messages.
-    pub(super) begun: bool,
-    /// Where events resume from.
-    resume: Option<String>,
+    /// What is known of it.
+    pub(super) asked: postrinch_store::Side,
     /// Whether any message of it is here, in its run or not.
     pub(super) has_messages: bool,
 }
 
 impl Side {
-    /// Whether `cursors`, the place's as they now are, still say of this
-    /// side what they did when it was asked: that its run ends where the
-    /// page asked for starts. Where it has none yet, that no event came
-    /// either: what was missed before that may be above the page.
-    pub(super) fn is_as_asked(&self, cursors: &mut PlaceCursors) -> bool {
-        let now = cursors.side(self.sent);
-        let bottom = now.reach.as_ref().and_then(|r| r.bottom.as_ref());
-        *now.older == self.older
-            && is_complete(&now) == self.complete
-            && bottom == self.bottom.as_ref()
-            && now.reach.is_some() == self.begun
-            && (bottom.is_some() || *now.resume == self.resume)
-    }
-
     /// The time below which its messages may be missing.
     fn below(&self) -> i64 {
-        self.bottom.as_ref().map_or(i64::MAX, |bottom| bottom.at)
+        self.asked.run().map_or(i64::MAX, |run| run.bottom().at)
     }
-}
 
-/// Whether the beginning of a side is here, and all from there on. A
-/// development build's store, with no run, may say so above a gap.
-fn is_complete(side: &PlaceSide<'_>) -> bool {
-    *side.complete && side.reach.is_some()
+    fn is_complete(&self) -> bool {
+        self.asked.is_complete()
+    }
 }
 
 impl At {
@@ -96,19 +70,11 @@ impl At {
             return Ok(None);
         };
         let ids = store.social_place_message_ids(&account, id)?;
-        let side = |holder: Authority, sent: bool| {
-            let mut cursors = place.cursors.clone();
-            let kept = cursors.side(sent);
-            Side {
-                has_messages: ids.iter().any(|(_, id)| held_at(&host, id) == holder),
-                holder,
-                sent,
-                older: kept.older.take(),
-                complete: is_complete(&kept),
-                begun: kept.reach.is_some(),
-                resume: kept.resume.take(),
-                bottom: kept.reach.take().and_then(|reach| reach.bottom),
-            }
+        let side = |holder: Authority, sent: bool| Side {
+            has_messages: ids.iter().any(|(_, id)| held_at(&host, id) == holder),
+            asked: place.cursors.side(sent).clone(),
+            holder,
+            sent,
         };
         let mut sides = vec![side(host.clone(), false)];
         if let Some(holder) = sent_provider(&place, me) {
@@ -124,7 +90,7 @@ impl At {
 
     /// Whether a side of it may have older messages.
     pub(super) fn has_older(&self) -> bool {
-        self.sides.iter().any(|side| !side.complete)
+        self.sides.iter().any(|side| !side.is_complete())
     }
 
     /// The time below which messages may be missing: the newest of where
@@ -132,7 +98,7 @@ impl At {
     pub(super) fn older_below(&self) -> Option<i64> {
         self.sides
             .iter()
-            .filter(|side| !side.complete)
+            .filter(|side| !side.is_complete())
             .map(Side::below)
             .max()
     }
@@ -143,7 +109,7 @@ impl At {
     pub(super) fn next_side(&self) -> Option<Side> {
         self.sides
             .iter()
-            .filter(|side| !side.complete)
+            .filter(|side| !side.is_complete())
             .max_by_key(|side| side.below())
             .cloned()
     }

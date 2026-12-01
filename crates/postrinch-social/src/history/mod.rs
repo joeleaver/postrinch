@@ -4,7 +4,7 @@
 //!
 //! A place keeps, for each provider holding messages of it ([`sides`]),
 //! its run, the messages here with no gap between them
-//! ([`postrinch_store::Reach`]), and the cursor of the page below it, or
+//! ([`postrinch_store::Run`]), and the cursor of the page below it, or
 //! that there is none.
 //! One ask ([`Social::fetch_older`]) fetches the page at the cursor
 //! ([`pages`]) and keeps its messages and the next cursor in one step
@@ -36,6 +36,7 @@ use postrinch_ofscp::Identity;
 use postrinch_ofscp::ofscp_core::Actor;
 use postrinch_store::social_account_key;
 
+use crate::live::held_at;
 use crate::{Social, SocialError, SocialResult, parse_actor};
 use asks::{Ask, Asks, Turn};
 use keep::Kept;
@@ -174,11 +175,11 @@ impl Social {
     /// with the first message there.)
     async fn nothing_there(&self, at: &At, side: Side) -> SocialResult<()> {
         let (account, place) = (at.place.account.clone(), at.place.id.clone());
+        let host = at.host.clone();
         self.blocking(move |store| {
-            store.change_social_place(&account, &place, |p| {
-                if side.is_as_asked(&mut p.cursors) {
-                    p.cursors.side(side.sent).nothing_there();
-                }
+            store.change_social_place_by_messages(&account, &place, |p, here| {
+                let here = here.iter().any(|id| held_at(&host, id) == side.holder);
+                p.cursors.side_mut(side.sent).not_there(&side.asked, here);
             })
         })
         .await?;

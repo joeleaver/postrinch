@@ -362,7 +362,7 @@ impl Store {
                 && empty
                 && let Some(mut kept) = self.social_place(account, place)?
             {
-                kept.cursors.forget_history();
+                kept.cursors.forgotten();
                 self.write_social_place(&kept)?;
             }
             Ok(())
