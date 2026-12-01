@@ -52,7 +52,7 @@ pub fn quit_dialog(state: State, form: Signal<Option<Form>>) -> NodeHandle {
             opened_fn: move || asking.get().is_some(),
             onclose: stay,
             title: "",
-            size: "sm",
+            size: "lg",
             for what in asking.get() {
                 div { key: format!("{what:?}"), class: "dialog",
                     h2 { class: "dialog-title", {title(what)} }
@@ -77,7 +77,34 @@ pub fn quit_dialog(state: State, form: Signal<Option<Form>>) -> NodeHandle {
 
 #[cfg(test)]
 mod tests {
+    use rinch::testing::TestApp;
+
     use super::*;
+    use crate::appearance::Settings;
+
+    /// Every button is inside the dialog, the one that keeps the most at
+    /// the right.
+    #[test]
+    fn the_buttons_fit_and_only_a_message_can_be_kept() {
+        let state = State::with(Settings::default());
+        let mut app = TestApp::builder(move |__scope| {
+            let form = Signal::new(None);
+            rsx! { div { style { {crate::ui::style::CSS} } {quit_dialog(__scope, state, form)} } }
+        })
+        .size(1000, 700)
+        .mount();
+        for (what, count) in [(Unfinished::Message, 3), (Unfinished::Event, 2)] {
+            state.closing.asking.set(Some(what));
+            app.settle();
+            let dialog = app.bounds(".dialog");
+            let buttons = app.query_all(".dialog-actions button");
+            assert_eq!(buttons.len(), count);
+            for button in &buttons {
+                let b = app.bounds(button);
+                assert!(b.x >= dialog.x && b.x + b.width <= dialog.x + dialog.width);
+            }
+        }
+    }
 
     #[test]
     fn the_question_names_the_message() {
