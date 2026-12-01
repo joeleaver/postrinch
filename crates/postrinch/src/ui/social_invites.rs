@@ -296,7 +296,7 @@ pub const CSS: &str = r#"
 .sinv-row, .sinv-sure { display: flex; align-items: center; gap: 10px; }
 .sinv-sure { gap: 8px; }
 .sinv-sure span { flex: 1; min-width: 0; }
-.sinv-sure button { flex-shrink: 0; }
+.sinv-sure button { flex-shrink: 0; white-space: nowrap; }
 .sinv-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .sinv-when { color: var(--faint); }
 .sinv-said { color: var(--ink-2); font-size: 12.5px; }

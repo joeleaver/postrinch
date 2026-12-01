@@ -167,9 +167,11 @@ pub const CSS: &str = r#"
 .social-measure { position: absolute; left: 0; right: 0; top: 0; height: 1px; pointer-events: none; }
 .social-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .social-unmade { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; color: var(--muted); font-size: 13px; text-align: center; }
+.social-open.beside { border-right: 1px solid var(--line); }
 .beside .social-sub { display: none; }
 .beside .sdir-filter { width: auto; flex: 1; min-width: 0; }
-.beside .social-head-tools { flex: 1; min-width: 0; }
+.beside .sdir-filter .rinch-text-input__input { width: 100%; min-width: 0; }
+.beside .social-head-tools { flex: 0 1 265px; min-width: 0; }
 .beside .sdm-list { width: auto; flex: 1; border-right: none; }
 .social-view { flex: 1; min-height: 0; }
 "#;
