@@ -4,6 +4,7 @@
 pub mod dms;
 mod dms_resume;
 mod faults;
+mod people;
 mod state;
 mod timeline;
 

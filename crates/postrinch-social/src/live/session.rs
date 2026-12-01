@@ -195,6 +195,9 @@ impl Context {
             Err(error) => return End::Retry(error.to_string()),
         };
         self.set_connected(true);
+        self.social
+            .people
+            .retry(&self.key, std::time::Instant::now());
         self.tell(LiveEvent::Connected {
             account: self.actor(),
             provider: self.authority.to_string(),

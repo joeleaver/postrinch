@@ -2,6 +2,7 @@
 //! providers, asking to join, and what a sync makes of both.
 
 mod manage;
+mod members;
 mod repair;
 
 use std::sync::Arc;

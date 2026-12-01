@@ -22,6 +22,9 @@ use crate::state::State;
 pub struct Context {
     /// Whether the place takes reactions.
     pub may_react: bool,
+    /// Whether it is in a private conversation, where people are called by
+    /// their names and the person's own messages say "You".
+    pub private: bool,
     /// Whether it is in the thread pane, where ↩ and "N replies" have no
     /// thread to open.
     pub in_thread: bool,
@@ -43,11 +46,25 @@ pub fn social_message(
     let key = format!("{}|{}|{}|{}", m.account, m.place, m.id, context.in_thread);
     let now_ms = jiff::Timestamp::now().as_millisecond();
     let editable = may_edit(&item, now_ms);
-    let (name, address) = author_names(&m.author);
+    let (handle, address) = author_names(&m.author);
+    let own = context.private && is_mine(&m);
+    let name = {
+        let (account, author) = (m.account.clone(), m.author.clone());
+        Memo::new(move || match (own, context.private) {
+            (true, _) => "You".to_owned(),
+            (false, true) => state.person_name(&account, &author),
+            (false, false) => handle.clone(),
+        })
+    };
+    // Whose "You" is needs no address.
+    let address = if own { String::new() } else { address };
     let time = when.unwrap_or_else(|| time_of(m.created, crate::dates::now().time_zone()));
     let mut class = String::from("smsg");
     if cont {
         class.push_str(" cont");
+    }
+    if own {
+        class.push_str(" own");
     }
     if !item.posted || item.pending.as_ref().is_some_and(|p| !p.refused) {
         class.push_str(" sending");
@@ -62,10 +79,10 @@ pub fn social_message(
             .place
             .clone()
             .map(|p| rsx! { span { class: "smsg-place", {p} } });
-        let (name, address, time) = (name.clone(), address.clone(), time.clone());
+        let (address, time) = (address.clone(), time.clone());
         rsx! {
             div { class: "smsg-who",
-                b { {name} }
+                b { {move || name.get()} }
                 span { class: "smsg-h", {address} }
                 {place}
                 span { class: "smsg-time", {time} }
@@ -294,6 +311,7 @@ pub const CSS: &str = r#"
 .smsg-place { flex: none; white-space: nowrap; font-size: 11.5px; color: var(--ink-2); background: var(--hover); border-radius: 9px; padding: 0 7px; }
 .smsg-time { white-space: nowrap; color: var(--faint); font-size: 12px; }
 .smsg-body { font-size: 14px; line-height: 1.45; }
+.smsg.own .smsg-body { background: var(--accent-tint); border-radius: 8px; padding: 5px 10px; width: fit-content; max-width: 100%; }
 .smsg-body .ofscp-mention { background: var(--mark); border-radius: 3px; padding: 0 2px; }
 .smsg-body code { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12.5px; background: var(--hover); padding: 1px 4px; border-radius: 4px; }
 .smsg-body p, .smsg-body ul, .smsg-body ol, .smsg-body blockquote, .smsg-body pre, .smsg-body table { margin: 0 0 6px; }

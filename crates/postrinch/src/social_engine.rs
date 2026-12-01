@@ -19,6 +19,7 @@ use rinch::prelude::*;
 use tokio::runtime::Handle;
 use tokio::sync::broadcast::{self, error::RecvError};
 
+use crate::social_people::{People, note_people};
 use crate::social_upload_heard::note_upload;
 
 /// The least time between two tellings of the window.
@@ -37,6 +38,8 @@ pub struct SocialLive {
     pub connected: Signal<HashMap<String, BTreeSet<String>>>,
     /// The composers' drafts' files on their way up.
     pub uploads: Signal<Vec<DraftFileUpload>>,
+    /// What is known of people: their names and presence.
+    pub people: Signal<People>,
 }
 
 /// What an event asks of the window.
@@ -79,6 +82,7 @@ pub fn run(social: &Social, runtime: &Handle, live: SocialLive) {
         events,
         move |event| {
             note_upload(live.uploads, event, &engine);
+            note_people(live.people, event, &engine);
             match event {
                 Some(event) => note_session(live, event),
                 None => note_sessions(live, &engine),
@@ -250,7 +254,9 @@ pub fn told_by(event: &LiveEvent) -> Told {
         },
         LiveEvent::Connected { .. }
         | LiveEvent::Disconnected { .. }
+        // People are kept apart (social_people.rs).
         | LiveEvent::Presence { .. }
+        | LiveEvent::Person { .. }
         | LiveEvent::Typing { .. }
         // An upload's progress, and a draft's file's end, are the composer's
         // to show, not a reload.

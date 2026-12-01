@@ -241,6 +241,7 @@ impl Social {
         self.stop_tray_uploads(&key).await;
         let revocation = self.revoke_own(&account, &actor).await;
         self.forget(&actor).await?;
+        self.people.forget(&key);
         self.stop_tray_uploads(&key).await;
         Ok(Removed { revocation })
     }

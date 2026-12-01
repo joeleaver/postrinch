@@ -74,11 +74,11 @@ pub struct PendingRequest {
 }
 
 /// A group named by its URI, and the signed client for its provider.
-struct AtGroup {
-    identity: Arc<Identity>,
-    client: Client,
+pub(super) struct AtGroup {
+    pub(super) identity: Arc<Identity>,
+    pub(super) client: Client,
     authority: Authority,
-    id: LocalId,
+    pub(super) id: LocalId,
 }
 
 impl Social {
@@ -218,7 +218,7 @@ impl Social {
     }
 
     /// The group at `group` (its URI), for `actor` to act on.
-    async fn at_group(&self, actor: &str, group: &str) -> SocialResult<AtGroup> {
+    pub(super) async fn at_group(&self, actor: &str, group: &str) -> SocialResult<AtGroup> {
         let actor = parse_actor(actor)?;
         let (authority, id) =
             parse_group_uri(group).ok_or_else(|| SocialError::NotAGroup(group.to_owned()))?;

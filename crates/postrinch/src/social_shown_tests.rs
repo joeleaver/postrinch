@@ -332,6 +332,16 @@ fn built_in_views_have_no_tabs() {
     ];
     assert!(!shows_tabs(&built_in(BuiltInView::Messages), &places));
     assert!(!shows_tabs(&built_in(BuiltInView::Mentions), &places));
+    // Messages shows the conversation chosen, while it is there.
+    let mira = crate::social_ui::place_ref(&places[0]);
+    let messages = built_in(BuiltInView::Messages);
+    assert_eq!(
+        chosen_tab(&messages, &places, Some(&mira)),
+        Some(mira.clone())
+    );
+    assert_eq!(chosen_tab(&messages, &places[1..], Some(&mira)), None);
+    let mentions = built_in(BuiltInView::Mentions);
+    assert_eq!(chosen_tab(&mentions, &places, Some(&mira)), None);
 }
 
 #[test]

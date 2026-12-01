@@ -151,6 +151,9 @@ pub enum LiveEvent {
         user: String,
         presence: Presence,
     },
+    /// What is known of someone changed ([`crate::Social::person`]): their
+    /// profile was read. Kept in memory only.
+    Person { account: String, user: String },
     /// Someone started or stopped typing in a place.
     Typing {
         account: String,

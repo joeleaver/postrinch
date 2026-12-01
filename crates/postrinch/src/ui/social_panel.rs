@@ -5,6 +5,7 @@
 //! places' own, changed on their chips. Delete view on the left, Cancel
 //! and Save on the right.
 
+use postrinch_commands::BuiltInView;
 use postrinch_store::{ReadAs, SocialCount};
 use rinch::prelude::*;
 
@@ -79,6 +80,8 @@ fn body(state: State) -> NodeHandle {
             }
         }
     });
+    // Messages is a list of people beside a conversation, however it reads.
+    let read_as = (built_in != Some(BuiltInView::Messages)).then(|| read_as_field(__scope, state));
     let notices = built_in.is_none().then(|| {
         rsx! {
             div { class: "social-field",
@@ -103,7 +106,7 @@ fn body(state: State) -> NodeHandle {
                 {places}
                 {shows}
                 {only}
-                {read_as_field(__scope, state)}
+                {read_as}
                 {notices}
                 div { class: "social-field",
                     span { class: "social-label", "Count" }

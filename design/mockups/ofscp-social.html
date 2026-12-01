@@ -115,6 +115,26 @@ body { margin: 0; background: var(--panel); color: var(--ink); font: 14px/1.45 "
 .tools { position: absolute; right: 8px; top: -10px; display: none; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 2px; box-shadow: 0 2px 6px rgba(0,0,0,.08); }
 .tools span { width: 26px; height: 24px; display: flex; align-items: center; justify-content: center; border-radius: 4px; font-size: 13px; color: var(--ink-2); }
 .day { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--faint); margin: 10px 0 6px; } .day::before, .day::after { content: ""; flex: 1; height: 1px; background: var(--line-soft); }
+/* Private messages: own messages, the other states (row 19) */
+.msg.own .body { background: var(--accent-tint); border-radius: 8px; padding: 5px 10px; width: fit-content; max-width: 100%; }
+.newmsg { max-width: 560px; padding: 22px 24px; display: flex; flex-direction: column; gap: 12px; }
+.newmsg label { font-size: 12.5px; color: var(--muted); }
+.newmsg input, .newmsg select { width: 100%; height: 34px; border: 1px solid var(--field); border-radius: 6px; padding: 0 10px; font: inherit; background: var(--surface); color: var(--ink); }
+.found { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.found > div { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
+.found > div + div { border-top: 1px solid var(--line-soft); }
+.found .on { background: var(--accent-tint); }
+.found small { color: var(--faint); }
+.newmsg .foot { display: flex; justify-content: flex-end; gap: 8px; }
+.newmsg .trouble { color: var(--trouble); font-size: 13px; }
+.empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--muted); text-align: center; padding: 24px; }
+.empty b { color: var(--ink); font-size: 15px; }
+.notice { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: var(--warn-bg); border-bottom: 1px solid var(--warn-line); font-size: 13px; }
+.notice span { flex: 1; }
+.composer.off .box { opacity: .55; }
+.person { position: absolute; right: 0; top: 0; bottom: 0; width: 300px; background: var(--surface); border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgba(0,0,0,.08); padding: 14px 18px; }
+.person .x { float: right; color: var(--muted); } .person .av { width: 76px; height: 76px; font-size: 28px; margin-top: 18px; }
+.person h3 { margin: 10px 0 0; font-size: 16px; } .person p { margin: 4px 0; color: var(--muted); font-size: 13px; } .person p.bio { color: var(--ink); margin: 12px 0; }
 /* Media */
 .media { display: grid; gap: 4px; margin-top: 6px; max-width: 460px; }
 .media.two { grid-template-columns: 1fr 1fr; }
@@ -283,13 +303,25 @@ const home = `${rail()}${sidebar('home')}<div class="main split"><div class="pan
 
 const dmRow = (who, t, s, cls = '', pres = '') => { const [p, n, h] = people[who]; return `<div class="row ${cls}" style="grid-template-columns:auto 1fr"><span style="position:relative;grid-row:1 / span 2">${av(p)}${pres ? `<span class="presence ${pres}" style="position:absolute;right:-1px;bottom:-1px"></span>` : ''}</span>
   <div class="top" style="grid-column:2"><b>${n}</b><span>${h}</span><time>${t}</time></div><div class="snip" style="grid-column:2">${s}</div></div>`; };
-const dms = `${rail()}${sidebar('dms')}<div class="main split"><div class="pane">
-  <div class="head" style="padding-bottom:10px"><div class="head-row"><h2>Messages</h2><button class="write" title="New message">${I.pen}</button></div></div>
-  <div class="scroll" style="padding:0">${dmRow('mira', '09:48', 'Thanks! Can you send the config too?', 'chosen unread', 'on')}${dmRow('ada', 'Tue', 'You: left a comment on your proposal.', '', 'away')}${dmRow('tomas', '2 Nov', 'See you at the meetup.')}</div></div>
-  <div class="pane"><div class="head" style="padding-bottom:10px"><div class="head-row">${av('p1')}<h2>Mira<span class="sub">@mira@forumall.app · online</span></h2><button class="ghost">Profile</button></div></div>
-  <div class="banner">Not end-to-end encrypted: forumall.app, which hosts you both, can read these messages.</div>
-  <div class="scroll">${msg('joe', '09:44', 'The numbers from this morning, and the rack.', { x: '<div class="file"><i></i>bench-results.csv · 14 KB</div><div class="media"><div class="pic c" data-zoom></div></div>' })}${msg('mira', '09:48', 'Thanks! Can you send the config too?', { x: '<div class="reacts"><span>❤ 1</span></div>' })}</div>
-  ${composer('Mira')}</div></div>`;
+const own = (t, body, o = {}) => { const [p] = people.joe; return `<div class="msg own ${o.cont ? 'cont' : ''}">${av(p)}<div>${o.cont ? '' : `<div class="who"><b>You</b><time>${t}</time></div>`}<div class="body">${body}</div>${o.x || ''}</div></div>`; };
+const dmHead = (button = true) => `<div class="head" style="padding-bottom:10px"><div class="head-row"><h2>Messages</h2>${button ? `<button class="write" title="New message">${I.pen}</button>` : ''}</div></div>`;
+const dmRows = (chosen = 'mira') => `<div class="scroll" style="padding:0">${dmRow('mira', '09:48', 'Thanks! Can you send the config too?', chosen === 'mira' ? 'chosen unread' : 'unread', 'on')}${dmRow('ada', 'Tue', 'You: left a comment on your proposal.', '', 'away')}${dmRow('tomas', '2 Nov', 'See you at the meetup.')}</div>`;
+const dmList = (chosen) => `<div class="pane">${dmHead()}${dmRows(chosen)}</div>`;
+const miraHead = (sub = 'online', back = '') => `<div class="head" style="padding-bottom:10px"><div class="head-row">${back}${av('p1')}<h2>Mira<span class="sub">@mira@forumall.app${sub ? ` · ${sub}` : ''}</span></h2><button class="ghost" data-go="dmsProfile">Profile</button></div></div>`;
+const dmBanner = `<div class="banner">Not end-to-end encrypted: forumall.app, which hosts you both, can read these messages.</div>`;
+const dmBody = `<div class="scroll">${own('09:44', 'The numbers from this morning, and the rack.', { x: '<div class="file"><i></i>bench-results.csv · 14 KB</div><div class="media"><div class="pic c" data-zoom></div></div>' })}${msg('mira', '09:48', 'Thanks! Can you send the config too?', { x: '<div class="reacts"><span>❤ 1</span></div>' })}</div>`;
+const dmOpen = (sub, back) => `<div class="pane">${miraHead(sub, back)}${dmBanner}${dmBody}${composer('Mira')}</div>`;
+const dmWindow = (inner, cls = 'split') => `${rail()}${sidebar('dms')}<div class="main ${cls}" style="position:relative">${inner}</div>`;
+const dms = dmWindow(dmList('mira') + dmOpen('online'));
+const dmsNone = dmWindow(`<div class="pane">${dmHead()}<div class="empty"><span>Nobody yet.</span></div></div><div class="pane"><div class="empty"><b>No private messages yet</b><span>Write to anyone who has an account on a social provider.</span><button class="btn filled">New message</button></div></div>`);
+const newMessage = (body, from = '') => `<div class="pane"><div class="head" style="padding-bottom:10px"><div class="head-row"><h2>New message</h2></div></div><div class="newmsg">${from}<div><label>To</label>${body}</div></div></div>`;
+const foot = (on) => `<div class="foot"><button class="btn">Cancel</button><button class="btn filled" ${on ? '' : 'disabled style="opacity:.5"'}>Start</button></div>`;
+const dmsNew = dmWindow(dmList('') + newMessage(`<input value="to"></div><div class="found"><div class="on">${av('p2')}<span><b>Tomás</b> <small>@tomas@sonic.example</small></span></div><div>${av('', 'T', '').replace('class="av', 'style="background:#7a4fc2" class="av')}<span><b>Toby</b> <small>@toby@forumall.app · in Rust Audio</small></span></div></div><div style="font-size:12.5px;color:var(--muted)">Or type an address, such as @name@provider.example.${foot(true)}`, '<div><label>From</label><select><option>@joe@forumall.app</option><option>@joe@sonic.example</option></select></div>'));
+const dmsNewBad = dmWindow(dmList('') + newMessage(`<input value="@mirra@forumall.app"></div><div class="trouble">forumall.app knows nobody called @mirra. Check the address.${foot(true)}`));
+const dmsOut = dmWindow(dmList('mira').replace(/<span class="presence[^>]*><\/span>/g, '') + `<div class="pane"><div class="notice"><span>@joe@forumall.app is signed out. You can read what is here; sign in to write or get new messages.</span><button class="ghost">Sign in…</button></div>${miraHead('')}${dmBanner}${dmBody}<div class="composer off"><div class="box"><span>Sign in to write to Mira</span><button class="send" disabled>Send</button></div></div></div>`);
+const dmsProfile = dmWindow(dmList('mira') + dmOpen('online') + `<div class="person"><span class="x">✕</span>${av('p1')}<h3>Mira</h3><p>@mira@forumall.app</p><p><span class="presence on"></span> online</p><p class="bio">Builds granular synths. Organizes the Rust Audio meetup.</p><p>Both in Rust Audio</p><p style="margin-top:14px"><button class="ghost">Copy address</button></p></div>`);
+const dmsAccounts = dmWindow(`<div class="pane">${dmHead()}<div class="scroll" style="padding:0">${dmRow('mira', '09:48', 'Thanks! Can you send the config too?', 'chosen unread', 'on')}${dmRow('tomas', '2 Nov', 'See you at the meetup.').replace('See you', '<span style="color:var(--faint)">to @joe@sonic.example ·</span> See you')}</div></div><div class="pane">${miraHead('online · you are @joe@forumall.app')}${dmBanner}${dmBody}${composer('Mira')}</div>`);
+const dmsNarrow = `<div style="display:contents">${rail()}<div style="grid-column:2 / span 2;display:grid;grid-template-columns:repeat(2,1fr);gap:28px;background:var(--panel);padding:0 20px"><div class="pane" style="background:var(--surface)">${dmHead()}${dmRows('')}</div><div class="pane" style="background:var(--surface)">${miraHead('online', '<button class="ghost" title="Back to Messages">←</button>')}${dmBanner}${dmBody}${composer('Mira')}</div></div></div>`;
 
 const panel = `${chat(false)}<div class="panel"><h3>Edit view</h3>
   <div class="field"><label>Name</label><input value="Rust Audio"></div>
@@ -312,7 +344,14 @@ const states = {
   spec: { label: 'A mixed view', html: () => spec, note: '"Spec work" gathers channels from two groups on two providers. In "All", each message says where it is from, and the composer says where it posts (the last place you posted, or the place of the message you reply to; ▾ changes it).' },
   posts: { label: 'Articles, list and reader', html: () => posts, note: 'A view read as list and reader, like mail: "Long reads" shows only articles, from five places. Articles have a cover, pictures and videos inline, and replies below.' },
   home: { label: 'Home', html: () => home, note: 'Home is a built-in view: posts from every channel you follow. It can be edited like any view.' },
-  dms: { label: 'Messages', html: () => dms, note: 'Private messages, newest first, with presence on each face and the encryption banner the spec asks for.' },
+  dms: { label: 'Messages', html: () => dms, note: 'Private messages, newest first, with presence on each face and the encryption banner the spec asks for. Opening Messages opens the newest conversation. Names come from people\'s profiles; the handle stands in until theirs is read. One\'s own messages say "You", on a tint.' },
+  dmsNone: { label: 'Messages: none yet', html: () => dmsNone, note: 'No conversations. The pen stays at the list\'s head; New message does the same.' },
+  dmsNew: { label: 'Messages: new', html: () => dmsNew, note: 'The pen puts this in the conversation\'s place. Typing finds people you already talk with, or share a group with; a whole address reaches anyone. Enter starts. Nothing is sent until you press Send in the conversation. From shows only when you have several accounts.' },
+  dmsNewBad: { label: 'Messages: no such person', html: () => dmsNewBad, note: 'The address is looked up before anything starts. What was typed stays.' },
+  dmsAccounts: { label: 'Messages: several accounts', html: () => dmsAccounts, note: 'With several accounts, a row for an account other than the first says which of your addresses it is to, and the header says who you are in the conversation.' },
+  dmsProfile: { label: 'Messages: Profile', html: () => dmsProfile, note: 'Profile opens over the conversation: the person\'s name, address, presence, about line, and groups you share. Read only.' },
+  dmsOut: { label: 'Messages: signed out', html: () => dmsOut, note: 'What is kept can still be read. The line and the composer say why nothing can be sent. Presence is unknown, so none shows. Drafts stay.' },
+  dmsNarrow: { label: 'Messages: narrow', html: () => dmsNarrow, note: 'Two windows, side by side here: when there is no room for both, Messages shows the list, then the conversation with ← back to the list. The sidebar, left out here, stays.' },
   panel: { label: 'Edit a view', html: () => panel, note: '✎ on a view\'s row (shown on hover, as in Mail) opens its one panel: name, places from any account and provider, which kinds, a filter, how it reads, and its count; notices show per place, since they belong to the place or group.' },
   lightbox: { label: 'Picture, full size', html: () => lightbox, note: 'A picture opens over the window; arrows move through the message\'s pictures.' },
 };
@@ -322,6 +361,7 @@ function show(name) {
   w.innerHTML = st.html(); document.getElementById('note').textContent = st.note;
   strip.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.name === name));
   const go = { rust: 'chat', spec: 'spec', reading: 'posts', home: 'home', dms: 'dms' };
+  w.querySelectorAll('[data-go]').forEach(e => e.onclick = () => show(e.dataset.go));
   w.querySelectorAll('[data-s]').forEach(e => e.onclick = () => go[e.dataset.s] && show(go[e.dataset.s]));
   w.querySelectorAll('.edit').forEach(e => e.onclick = (ev) => { ev.stopPropagation(); show('panel'); });
   w.querySelectorAll('[data-thread]').forEach(e => e.onclick = () => show('thread'));

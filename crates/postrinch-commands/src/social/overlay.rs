@@ -140,6 +140,25 @@ impl PlaceOutbox {
             .collect()
     }
 
+    /// Every post being sent, answers among them, as messages, oldest
+    /// first, less those sync kept a copy of (`kept`).
+    pub fn queued_all(
+        &self,
+        account: &str,
+        place: &str,
+        kept: &HashSet<String>,
+    ) -> Vec<SocialItem> {
+        self.entries
+            .iter()
+            .filter_map(|entry| match &entry.change {
+                SocialChange::Post(post) if !kept.contains(&entry.client_id) => {
+                    Some(queued_item(entry, post, account, place))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The client ids of the posts being sent that answer `parent`.
     pub fn queued_replies(&self, parent: &str) -> Vec<&str> {
         self.entries

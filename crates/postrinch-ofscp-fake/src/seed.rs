@@ -1,14 +1,71 @@
-//! Seeding what people do about joining (§5.6, §5.7) and following (§7.6),
-//! for a test or a trial that has no client of theirs to do it with.
+//! Seeding what people do about joining (§5.6, §5.7), following (§7.6),
+//! their names (§6.2) and private messages (§7.4), for a test or a
+//! trial that has no client of theirs to do it with.
 
-use ofscp_core::wire::{Follow, Invite, JoinRequest, JoinRequestState};
-use ofscp_core::{Actor, LocalId, ObjectRef, ObjectUri};
+use ofscp_core::wire::{
+    Availability, Content, DmMessageCreate, Follow, Invite, JoinRequest, JoinRequestState, Message,
+    Presence,
+};
+use ofscp_core::ws::{Event, PresenceChanged};
+use ofscp_core::{Actor, DmId, LocalId, ObjectRef, ObjectUri};
 
+use crate::ops::dms;
 use crate::provider::FakeProvider;
 use crate::random;
 use crate::state::invites::{InviteRec, digest};
+use crate::ws::hub::To;
 
 impl FakeProvider {
+    /// `actor`, a user here, is called `name`.
+    ///
+    /// # Panics
+    /// If there is no such user.
+    pub fn name_user(&self, actor: &Actor, name: &str) {
+        let mut state = self.inner.state.lock().unwrap();
+        state
+            .local_user_mut(&self.inner.authority, actor)
+            .expect("no such user")
+            .display_name = Some(name.to_owned());
+    }
+
+    /// Those following `actor`'s presence are told it is this, as if they
+    /// were connected and had set it (§7.5).
+    pub fn tell_presence(&self, actor: &Actor, availability: Availability) {
+        let event = Event::PresenceUpdate(PresenceChanged {
+            user: actor.clone(),
+            presence: Presence {
+                availability,
+                status: None,
+                last_seen: None,
+                metadata: Vec::new(),
+            },
+        });
+        let to = To::PresenceOf(actor);
+        self.inner.hub.publish(to, &event, None, 1);
+    }
+
+    /// `from`, a user here or elsewhere, sends `to`, a user here, a private
+    /// message.
+    ///
+    /// # Panics
+    /// If the message is refused.
+    pub fn send_private(&self, from: &Actor, to: &Actor, text: &str) -> Message {
+        let body = DmMessageCreate {
+            to: Some(to.clone()),
+            client_message_id: random::token(12),
+            content: Content {
+                text: text.to_owned(),
+                mime: "text/plain".to_owned(),
+            },
+            attachments: None,
+            mentions: None,
+            reference: None,
+        };
+        dms::send(&self.inner, from, &DmId::derive(from, to), body)
+            .unwrap_or_else(|p| panic!("the message was refused: {p:?}"))
+            .into_inner()
+    }
+
     /// `actor` (local or foreign) asks to join `group`, saying `message`.
     ///
     /// # Panics

@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use postrinch_commands::{BuiltInView, CommandResult, Commands, SocialPlaceInfo};
+use postrinch_commands::{BuiltInView, CommandResult, Commands, MESSAGES, SocialPlaceInfo};
 use postrinch_store::GroupFound;
 
 use crate::notice_object::{Object, Thing};
@@ -58,6 +58,16 @@ pub fn answer(commands: &Commands, state: State, ask: Ask) {
         groups.insert(id.clone(), marking_groups(entry, &places));
         if id == ask.open {
             open_places = places;
+        }
+    }
+    if ask.open == MESSAGES {
+        let loading = load("list the social accounts", MESSAGES);
+        if let Some(accounts) = loading.ended(commands.social_accounts()) {
+            state.social.messages.accounts.send(accounts);
+        }
+        let loading = load("list the private conversations", MESSAGES);
+        if let Some(list) = loading.ended(commands.social_conversations()) {
+            state.social.conversations.send(Some(list));
         }
     }
     // The open view's places are sent first: the header waits on them.

@@ -82,6 +82,7 @@ mod locks;
 mod media;
 mod outbox;
 mod paging;
+mod people;
 mod refused;
 mod sync;
 mod uris;
@@ -98,12 +99,13 @@ pub use accounts::{Added, Found, Removed, Revocation};
 pub use error::{SocialError, SocialResult};
 pub use history::OlderPage;
 pub use joining::{
-    GroupInvite, InviteLink, JoinAnswer, Joined, MadeInvite, MakeInvite, PendingRequest,
+    GroupInvite, Groupmate, InviteLink, JoinAnswer, Joined, MadeInvite, MakeInvite, PendingRequest,
 };
 pub use keys::DeviceKeys;
 pub use live::{LiveEvent, LiveOptions, MessageChange, SessionStatus};
 pub use media::{CachedMedia, MediaOptions, MediaRef, UploadProgress};
 pub use outbox::{DraftFileUpload, DraftUploadState, Sent};
+pub use people::Person;
 pub use postrinch_sync_core::Keychain;
 pub use sync::Synced;
 
@@ -127,6 +129,8 @@ pub struct Social {
     media: Arc<media::Media>,
     /// Pages of older messages on their way.
     history: Arc<history::History>,
+    /// Other people's profiles, as last read.
+    people: Arc<people::People>,
 }
 
 impl Social {
@@ -151,6 +155,7 @@ impl Social {
             live: Arc::new(live::Registry::new(LiveOptions::default())),
             media: Arc::default(),
             history: Arc::default(),
+            people: Arc::default(),
         }
     }
 

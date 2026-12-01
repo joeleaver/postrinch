@@ -226,6 +226,23 @@ impl Store {
             .collect()
     }
 
+    /// A place's newest message, replies among them.
+    pub fn social_last_message(
+        &self,
+        account: &str,
+        place: &str,
+    ) -> StoreResult<Option<SocialMessage>> {
+        let mut last = None;
+        for scalars in self.social_where(MESSAGE, "place", &scoped(account, place))? {
+            let at = (scalars.datetime("created")?, scalars.str(KEY)?);
+            if last.as_ref().is_none_or(|(newest, _)| *newest < at) {
+                last = Some((at, scalars));
+            }
+        }
+        let found = self.decode_social_messages(last.into_iter().map(|(_, s)| s), 1)?;
+        Ok(found.into_iter().next())
+    }
+
     /// How many of a place's messages are unread.
     pub fn social_unread_count(&self, account: &str, place: &str) -> StoreResult<usize> {
         let mut unread = 0;

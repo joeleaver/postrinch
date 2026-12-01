@@ -5,13 +5,12 @@
 
 use std::cell::RefCell;
 
-use postrinch_store::ContentKind;
+use postrinch_store::{ContentKind, PlaceKind};
 use rinch::prelude::*;
 use rinch::{Effect, untracked};
 
 use crate::social_compose::{Composer, WriteTo};
 use crate::social_stream::{LoadedThread, MessageAt};
-use crate::social_stream_load::place_label;
 use crate::social_stream_shown::{Shown, replies_line, when_of};
 use crate::social_ui::place_ref;
 use crate::state::State;
@@ -33,14 +32,18 @@ pub fn social_thread(state: State, composer: Composer) -> NodeHandle {
         let t = thread.get()?;
         t.place
             .takes_reply(ContentKind::Chat, &t.root.message().kind)
-            .then(|| target_of(&t))
+            .then(|| target_of(state, &t))
     });
     // A thread's messages go to its place only, so one it took before is
     // named as the thread is.
     let targets = Targets::new(composer, default, |to| named(to.clone(), String::new()));
-    let Targets {
-        target, mounted, ..
-    } = targets;
+    let target = targets.target;
+    let off = Memo::new(move || {
+        thread
+            .get()
+            .is_some_and(|t| state.message_off(&t.place.place.account).is_some())
+    });
+    let mounted = Memo::new(move || targets.mounted.get() && !off.get());
     // A thread's composer posts to the thread's place only.
     let choices = Memo::new(Vec::new);
     let key = Memo::new(move || thread.get().map(|t| written_for(&t)));
@@ -90,7 +93,7 @@ pub fn social_thread(state: State, composer: Composer) -> NodeHandle {
             },
             div { class: "sthread-head",
                 h2 { "Thread"
-                    span { class: "sthread-sub", {move || thread.get().map(|t| place_label(&t.place)).unwrap_or_default()} }
+                    span { class: "sthread-sub", {move || thread.get().map(|t| state.social_place_label(&t.place)).unwrap_or_default()} }
                 }
                 button { class: "sthread-close", title: "Close the thread", onclick: move || state.close_social_thread(), "\u{2715}" }
             }
@@ -115,12 +118,12 @@ pub fn social_thread(state: State, composer: Composer) -> NodeHandle {
 
 /// Where a reply in the thread goes: to the message it answers, whichever
 /// of its messages it was opened from.
-fn target_of(t: &LoadedThread) -> Target {
+fn target_of(state: State, t: &LoadedThread) -> Target {
     let to = WriteTo {
         place: place_ref(&t.place),
         reply_to: Some(t.root.message().id.clone()),
     };
-    named(to, place_label(&t.place))
+    named(to, state.social_place_label(&t.place))
 }
 
 fn named(to: WriteTo, label: String) -> Target {
@@ -143,6 +146,7 @@ fn written_for(t: &LoadedThread) -> String {
 fn messages(state: State, t: LoadedThread, composer: Composer) -> NodeHandle {
     let context = Context {
         may_react: t.place.may_react,
+        private: t.place.place.kind == PlaceKind::Conversation,
         in_thread: true,
     };
     let now = crate::dates::now();

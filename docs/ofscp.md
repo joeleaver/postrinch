@@ -206,7 +206,16 @@ provider**, not by provider or group.
     files.
   - A video shows its `thumbnail` as the poster until it plays.
 - **Private messages** show the encryption banner the spec asks for, and presence on each
-  avatar.
+  avatar. Messages lists the people beside the conversation chosen, the latest first, and has no
+  "All", so what is written always goes to the person its head names.
+  - Names come from people's profiles (the handle until theirs is read). Profile, in the head,
+    also shows the address, presence, about line and the groups shared.
+  - The pen starts a conversation, in the conversation's place. It offers people talked with
+    already, then those of the account's groups, asked of their providers when it opens; an
+    address typed whole goes to exactly that address, which is looked up before anything starts.
+    Nothing is sent by it.
+  - Signed out, a conversation can be read and not written in. Below 740 px there is the list or
+    the conversation, with ← between them.
 - **Call channels** show who is in a call, and say that Postrinch can't join yet (calls come
   in a later wave).
 
