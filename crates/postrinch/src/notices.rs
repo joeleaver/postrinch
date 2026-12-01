@@ -160,7 +160,7 @@ impl crate::state::State {
     pub fn set_notices(self, change: impl FnOnce(&mut NoticePrefs)) {
         self.notices.prefs.update(change);
         let prefs = self.notices.prefs.get();
-        self.save_settings(|s| s.notices = prefs);
+        self.save_settings("notices", |s| s.notices = prefs);
     }
 }
 

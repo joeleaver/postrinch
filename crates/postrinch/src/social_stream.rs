@@ -7,13 +7,15 @@
 
 use std::collections::HashMap;
 
-use postrinch_commands::{BuiltInView, Commands, SocialItem, SocialPlaceInfo};
+use postrinch_commands::{BuiltInView, Commands, SocialItem, SocialPlaceInfo, SocialViewEntry};
 use postrinch_social::DraftFileUpload;
 use postrinch_store::{PlaceRef, ReadAs};
 use rinch::prelude::*;
 use rinch::{Effect, untracked};
 
 use crate::loader::Request;
+use crate::notice_board::{Attempt, NoticeBoard};
+use crate::notice_object::{Object, Thing};
 use crate::social_compose::Composer;
 use crate::social_engine;
 use crate::social_stream_older::{Older, Stamp, Wants};
@@ -222,13 +224,7 @@ impl State {
                 return;
             };
             let tab = self.social.open_tab();
-            let streams = match entry.built_in {
-                // A channel opened from it (social_join.rs).
-                Some(BuiltInView::AllChannels) => tab.is_some(),
-                Some(b) if !b.shows_messages() => false,
-                _ => entry.view.read_as == ReadAs::Stream,
-            };
-            if !streams {
+            if !streams(&entry, tab.as_ref()) {
                 self.social.stream.loaded.set(None);
                 return;
             }
@@ -242,7 +238,10 @@ impl State {
                 reaches: crate::actions::sync()
                     .map(|sync| Reaches::new(sync.social, sync.runtime, known.clone())),
             };
-            untracked(|| ask(Request::SocialStream(Box::new(ask_for))));
+            untracked(|| {
+                let loading = self.loading_stream(&ask_for);
+                ask(Request::SocialStream(Box::new(ask_for), loading));
+            });
         });
         // A Send that waited for files being read goes once they are in.
         for composer in [
@@ -270,6 +269,27 @@ impl State {
             };
             untracked(|| self.mark_shown_read(&loaded));
         });
+    }
+
+    /// The stream on screen, when Social shows one.
+    pub fn shown_stream(self) -> Option<Thing> {
+        if self.view.get() != View::Social {
+            return None;
+        }
+        let entry = self.social.open_entry()?;
+        let tab = self.social.open_tab();
+        streams(&entry, tab.as_ref()).then(|| Thing::stream(&entry.view.id, tab.as_ref()))
+    }
+
+    /// A stream about to load, its thread with it, as with `opening`: what
+    /// it came to is told only while that stream is on screen.
+    fn loading_stream(self, ask: &StreamAsk) -> Attempt {
+        let mut of = Object::new(ask.view.as_str());
+        if let Some(tab) = &ask.tab {
+            of = of.part(&tab.account).part(&tab.id);
+        }
+        let of = of.of(Thing::stream(&ask.view, ask.tab.as_ref()));
+        self.error.start_unasked("load a stream", of)
     }
 
     /// Whether `loaded` is of what is open now. What was open before shows
@@ -312,16 +332,13 @@ impl State {
         let Some(commands) = crate::actions::commands() else {
             return;
         };
-        let (accounts, error) = mark_read(&commands, unread);
+        let accounts = mark_read(&commands, self.error, unread);
         // Their providers are told, as of any other change.
         for account in &accounts {
             social_engine::nudge_outbox(account);
         }
         if !accounts.is_empty() {
             self.social.changed.update(|n| *n += 1);
-        }
-        if let Some(error) = error {
-            self.error.set(Some(error));
         }
     }
 }
@@ -332,22 +349,36 @@ fn marks(loaded: &Loaded, open: &str, tab: Option<&PlaceRef>) -> bool {
     loaded.whole && loaded.view == open && loaded.tab.as_ref() == tab
 }
 
-/// Mark each place read up to its message. Returns the accounts something
-/// was marked for, and what went wrong on the way.
+/// Whether an open view shows a stream: All channels does once one of its
+/// channels, `tab`, is opened (social_join.rs).
+fn streams(entry: &SocialViewEntry, tab: Option<&PlaceRef>) -> bool {
+    match entry.built_in {
+        Some(BuiltInView::AllChannels) => tab.is_some(),
+        Some(built_in) if !built_in.shows_messages() => false,
+        _ => entry.view.read_as == ReadAs::Stream,
+    }
+}
+
+/// Mark each place read up to its message, until one can't be: `errors`
+/// says why, until that place is marked. Returns the accounts something
+/// was marked for.
 fn mark_read(
     commands: &Commands,
+    errors: NoticeBoard,
     unread: Vec<(String, String, String)>,
-) -> (Vec<String>, Option<String>) {
+) -> Vec<String> {
     let mut accounts = Vec::new();
     for (account, place, id) in unread {
-        match commands.mark_social_read(&account, &place, Some(&id)) {
-            Ok(0) => {}
-            Ok(_) if accounts.contains(&account) => {}
-            Ok(_) => accounts.push(account),
-            Err(e) => return (accounts, Some(e.to_string())),
+        let attempt = errors.start_unasked("mark a place read", Object::place(&account, &place));
+        let marked = commands.mark_social_read(&account, &place, Some(&id));
+        match attempt.ended(marked) {
+            Some(0) => {}
+            Some(_) if accounts.contains(&account) => {}
+            Some(_) => accounts.push(account),
+            None => break,
         }
     }
-    (accounts, None)
+    accounts
 }
 
 #[cfg(test)]

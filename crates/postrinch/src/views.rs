@@ -8,6 +8,7 @@ use postrinch_model::{EmailAddress, ListOrder, SavedView, SystemLabel, Timestamp
 use rinch::batch;
 
 use crate::appearance::Settings;
+use crate::notice_object::{Object, Thing};
 use crate::state::{PAGE, State, View};
 use crate::view_edit::Editing;
 
@@ -57,10 +58,9 @@ impl State {
             return;
         }
         view.order = order;
-        if let Err(e) = self.store_view(view) {
-            self.error
-                .set(Some(format!("The order was not saved: {e}")));
-        }
+        let attempt = self.error.start("order a view", view_object(&view.key));
+        let stored = self.store_view(view);
+        attempt.ended(stored.map_err(|e| format!("The order was not saved: {e}")));
     }
 
     /// ✎ on a view's row in the sidebar: open the panel on that view, or
@@ -231,9 +231,18 @@ impl State {
     }
 
     /// Remove one of the person's views, or put a built-in one back as it
-    /// first was. Removing the open one opens the first view.
-    pub fn remove_view(self, key: &str) {
+    /// first was. Removing the open one opens the first view. `false` when
+    /// it stays as it is, which the title bar says.
+    pub fn remove_view(self, key: &str) -> bool {
         let key = key.to_owned();
+        let Some(commands) = crate::actions::commands() else {
+            return false;
+        };
+        // First where it is kept: a view that stays is not shown as gone.
+        let attempt = self.error.start("remove a view", view_object(&key));
+        if attempt.ended(commands.remove_view(&key)).is_none() {
+            return false;
+        }
         self.views.update(|views| {
             if let Some(at) = views.iter().position(|e| e.view.key == key) {
                 match views[at].original.clone() {
@@ -247,13 +256,14 @@ impl State {
         if self.open_view.get() == key && self.saved_view().is_none() {
             self.open_view(FIRST);
         }
-        if let Some(commands) = crate::actions::commands() {
-            match commands.remove_view(&key) {
-                Ok(()) => self.revision.update(|n| *n += 1),
-                Err(e) => self.error.set(Some(e.to_string())),
-            }
-        }
+        self.revision.update(|n| *n += 1);
+        true
     }
+}
+
+/// A view, as an action's notices name it.
+fn view_object(key: &str) -> Object {
+    Object::new(key).of(Thing::View(key.to_owned()))
 }
 
 /// Whether the sidebar lists a view: not hidden (unless the hidden ones

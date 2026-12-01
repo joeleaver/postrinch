@@ -26,7 +26,7 @@ pub fn agents_page(state: State) -> NodeHandle {
                     span { {move || state.agents_off.get().unwrap_or_else(|| "Agents can connect while Postrinch is open.".into())} }
                 }
             }
-            for notice in state.notice.get() {
+            for notice in state.notice.shown() {
                 div { key: notice.text.clone(), class: "agents-notices",
                     div {
                         class: if notice.trouble { "notice trouble" } else { "notice" },
@@ -78,7 +78,7 @@ fn app_card(state: State, app: Option<App>) -> NodeHandle {
         })
     };
     let open = move || {
-        state.notice.set(None);
+        state.notice.drop_said();
         // An app that is not here gets the entry to paste.
         let app = app.filter(|a| a.found());
         state
@@ -144,7 +144,7 @@ fn agent_row(state: State, agent: Agent) -> NodeHandle {
                 variant: "default",
                 size: "xs",
                 onclick: move || {
-                    state.notice.set(None);
+                    state.notice.drop_said();
                     state.agent_dialog.set(Some(AgentDialog::Connect { app: None, editing: Some(change.clone()) }));
                 },
                 "Change"

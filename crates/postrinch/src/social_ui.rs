@@ -5,7 +5,7 @@
 //! (social_load.rs); the person's changes go through the `social/`
 //! commands (social_actions.rs).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use postrinch_commands::{
     HOME, SocialGroupInfo, SocialPlaceInfo, SocialViewEntry, SocialViewTally,
@@ -15,6 +15,7 @@ use rinch::prelude::*;
 use rinch::{Effect, untracked};
 
 use crate::loader::Request;
+use crate::notice_object::Thing;
 use crate::social_edit::SocialEdit;
 use crate::social_load::Ask;
 use crate::social_shown::{GroupMark, chosen_tab};
@@ -40,6 +41,8 @@ pub struct SocialUi {
     pub edit: Signal<Option<SocialEdit>>,
     /// Every group and place known, for the panel's chips and to add.
     pub choices: Signal<Choices>,
+    /// Every place there is, for the notices about one that is gone.
+    pub here: Signal<HashSet<Thing>>,
     /// Bumped by each change made here, so what is shown loads again.
     pub changed: Signal<u64>,
     /// Unread messages that get through their places' notices, for the
@@ -72,6 +75,7 @@ impl SocialUi {
             tab: Signal::new(None),
             edit: Signal::new(None),
             choices: Signal::new(Choices::default()),
+            here: Signal::new(HashSet::new()),
             changed: Signal::new(0),
             noticed: Signal::new(0),
             stream: crate::social_stream::StreamUi::new(),

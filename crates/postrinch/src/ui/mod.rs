@@ -253,8 +253,8 @@ fn title_status(state: State) -> NodeHandle {
         div { class: "title-parts",
         div { class: "title-status",
             {about::update_pill(__scope, state)}
-            for error in state.error.get() {
-                div { key: error.clone(), class: "header-error", {error.clone()} }
+            for error in state.error.shown() {
+                div { key: error.text.clone(), class: "header-error", {error.text.clone()} }
             }
         }
         div { class: "title-center",

@@ -33,14 +33,64 @@ fn the_accounts_something_was_marked_for_are_named_once() {
     w.put("m2", "bob@far.example", 2);
     let up_to = |id: &str| (ADA.to_owned(), GENERAL.to_owned(), id.to_owned());
     let both = vec![up_to("m1"), up_to("m2")];
-    assert_eq!(
-        mark_read(&w.commands, both.clone()),
-        (vec![ADA.to_owned()], None)
-    );
-    assert_eq!(mark_read(&w.commands, both), (vec![], None));
+    let errors = NoticeBoard::new();
+    let mark = |unread| mark_read(&w.commands, errors, unread);
+    assert_eq!(mark(both.clone()), [ADA]);
+    assert!(mark(both).is_empty());
+    assert_eq!(errors.shown(), None);
     w.put("m3", "bob@far.example", 3);
     let gone = (ADA.to_owned(), "nowhere".to_owned(), "x".to_owned());
-    let (accounts, error) = mark_read(&w.commands, vec![up_to("m3"), gone]);
-    assert_eq!(accounts, [ADA]);
-    assert!(error.is_some());
+    assert_eq!(mark(vec![up_to("m3"), gone.clone()]), [ADA]);
+    assert!(errors.shown().is_some());
+    assert!(mark(vec![up_to("m3")]).is_empty());
+    assert!(errors.shown().is_some(), "marking another place is not it");
+    errors.gone(Thing::place(ADA, &gone.1));
+    assert_eq!(errors.shown(), None);
+}
+
+/// The window's own watchers and loads: what a load of the stream came to
+/// is told while that stream is on screen, until it loads.
+#[test]
+fn a_streams_failed_load_is_told_while_it_is_open() {
+    let w = world();
+    w.view();
+    let state = State::with(crate::appearance::Settings::default());
+    state.watch_gone();
+    state.social.views.set(w.commands.social_views().unwrap());
+    state.social.open.set("both".into());
+    state.view.set(View::Social);
+    let load = || {
+        let ask = StreamAsk {
+            view: state.social.open.get(),
+            tab: state.social.open_tab(),
+            limit: PAGE,
+            thread: None,
+            keep: None,
+            older: Wants::default(),
+            reaches: None,
+        };
+        state.loading_stream(&ask)
+    };
+    let told = || state.error.shown().is_some();
+    load().failed("no");
+    assert!(told());
+    load().done();
+    assert!(!told(), "it loaded");
+    load().failed("no");
+    let late = load();
+    state.view.set(View::Mail);
+    assert!(!told(), "Social is left");
+    late.failed("no");
+    assert!(!told(), "and the load fails then");
+    state.view.set(View::Social);
+    assert!(!told(), "nothing comes back");
+    load().failed("no");
+    let places = w.commands.social_view_places("both").unwrap();
+    state.social.places.set(("both".into(), places));
+    assert!(told(), "All is still open");
+    state.choose_social_tab(Some(to(GENERAL).place));
+    assert!(!told(), "another tab is open");
+    load().failed("no");
+    state.open_social_view("nowhere");
+    assert!(!told(), "another view is open");
 }

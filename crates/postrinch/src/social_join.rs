@@ -311,7 +311,7 @@ impl State {
 
     /// Something asked of the engine failed, outside any dialog.
     pub(crate) fn say_trouble(self, why: String) {
-        self.error.set(Some(why));
+        self.error.start("join", "").failed(why);
     }
 
     /// Keep how many ask to join each group whose requests the person

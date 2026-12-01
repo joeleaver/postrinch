@@ -5,8 +5,9 @@
 
 use std::collections::HashMap;
 
-use postrinch_commands::{BuiltInView, CommandError, CommandResult, Commands, SocialPlaceInfo};
+use postrinch_commands::{BuiltInView, CommandResult, Commands, SocialPlaceInfo};
 
+use crate::notice_object::{Object, Thing};
 use crate::social_shown::marking_groups;
 use crate::social_ui::Choices;
 use crate::state::State;
@@ -22,44 +23,36 @@ pub struct Ask {
 
 /// Load what `ask` wants into the window's signals. What loads is shown
 /// even where some of it fails: a view whose places or count cannot be
-/// read shows without them, and the first failure is said.
+/// read shows without them, and each failure is said until that loads.
 pub fn answer(commands: &Commands, state: State, ask: Ask) {
-    let mut trouble: Option<String> = None;
-    let mut note = |e: CommandError| {
-        trouble.get_or_insert_with(|| e.to_string());
+    let load = |what: &'static str, of: &str| {
+        let object = Object::new(of).of(Thing::SocialView(of.to_owned()));
+        state.error.start_unasked(what, object)
     };
-    let views = match commands.social_views() {
-        Ok(views) => views,
-        Err(e) => {
-            state.error.send(Some(e.to_string()));
-            return;
-        }
+    let Some(views) = load("load Social's views", "").ended(commands.social_views()) else {
+        return;
     };
     let mut tallies = HashMap::new();
     let mut groups = HashMap::new();
     let mut open_places = Vec::new();
     for entry in &views {
         let id = entry.view.id.clone();
-        match commands.social_view_tally(&id) {
-            Ok(tally) => {
-                tallies.insert(id.clone(), tally);
-            }
-            Err(e) => note(e),
+        let tally = commands.social_view_tally(&id);
+        if let Some(tally) = load("count a Social view", &id).ended(tally) {
+            tallies.insert(id.clone(), tally);
         }
-        let read = if entry.built_in == Some(BuiltInView::AllChannels) {
-            if id != ask.open {
-                continue;
-            }
+        let loading = load("load a Social view's places", &id);
+        let read = if entry.built_in != Some(BuiltInView::AllChannels) {
+            commands.social_view_places(&id)
+        } else if id == ask.open {
             all_channels(commands, state)
         } else {
-            commands.social_view_places(&id)
+            // Not wanted now, so it having failed is nothing to say.
+            loading.done();
+            continue;
         };
-        let places = match read {
-            Ok(places) => places,
-            Err(e) => {
-                note(e);
-                continue;
-            }
+        let Some(places) = loading.ended(read) else {
+            continue;
         };
         groups.insert(id.clone(), marking_groups(entry, &places));
         if id == ask.open {
@@ -68,22 +61,24 @@ pub fn answer(commands: &Commands, state: State, ask: Ask) {
     }
     // The open view's places are sent first: the header waits on them.
     state.social.places.send((ask.open, open_places));
+    let places = load("list Social's places", "").ended(commands.social_place_refs());
+    if let Some(places) = places {
+        let here = places.iter().map(|p| Thing::place(&p.account, &p.id));
+        state.social.here.send(here.collect());
+    }
     state.social.views.send(views);
     state.social.tallies.send(tallies);
     state.social.groups.send(groups);
     if ask.panel {
-        match commands.social_groups().and_then(|groups| {
+        let choices = commands.social_groups().and_then(|groups| {
             Ok(Choices {
                 groups,
                 places: commands.social_places()?,
             })
-        }) {
-            Ok(choices) => state.social.choices.send(choices),
-            Err(e) => note(e),
+        });
+        if let Some(choices) = load("load Social's groups and places", "").ended(choices) {
+            state.social.choices.send(choices);
         }
-    }
-    if let Some(trouble) = trouble {
-        state.error.send(Some(trouble));
     }
 }
 

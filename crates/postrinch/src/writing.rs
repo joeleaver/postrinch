@@ -7,6 +7,7 @@ use postrinch_commands::{Commands, Queued, Start, Thread};
 use postrinch_model::{Draft, EmailAddress, Message, ProviderMessageId, ProviderThreadId};
 
 use crate::actions::{commands, sync};
+use crate::notice_object::{Object, Thing};
 use crate::state::State;
 
 /// The draft the compose dialog has open.
@@ -18,6 +19,19 @@ pub struct Compose {
     pub title: String,
     /// Counts openings, so each starts the dialog fresh.
     pub opening: u64,
+}
+
+/// Starting to write: what its notices are about, with [`object_of`].
+const WRITE: &str = "write a message";
+
+/// What `start` writes: new mail, or an answer to one message.
+fn object_of(start: &Start, answered: Option<(&EmailAddress, &ProviderMessageId)>) -> Object {
+    match answered {
+        Some((account, id)) => {
+            Object::new(format!("{start:?} {account} {}", id.0)).of(Thing::account(account))
+        }
+        None => Object::new(format!("{start:?}")),
+    }
 }
 
 impl State {
@@ -50,7 +64,10 @@ impl State {
         match (&start, self.thread.get()) {
             (Start::New, _) => match self.writing_account() {
                 Some(account) => self.start_draft(&commands, &account, None, start),
-                None => self.error.set(Some("Add an account to write from.".into())),
+                None => {
+                    let attempt = self.error.start(WRITE, object_of(&start, None));
+                    attempt.failed("Add an account to write from.");
+                }
             },
             (_, Some(thread)) => self.answer_in(&commands, start, &thread, message),
             (_, None) => {}
@@ -63,10 +80,12 @@ impl State {
         let Some(commands) = commands() else {
             return;
         };
-        match commands.read_thread(&row.0, &row.1) {
-            Ok(Some(thread)) => self.answer_in(&commands, start, &thread, row.2.as_ref()),
-            Ok(None) => {}
-            Err(e) => self.error.set(Some(e.to_string())),
+        let reading = self.error.start(
+            "read what is answered",
+            Object::new(format!("{} {}", row.0, row.1.0)).of(Thing::account(&row.0)),
+        );
+        if let Some(Some(thread)) = reading.ended(commands.read_thread(&row.0, &row.1)) {
+            self.answer_in(&commands, start, &thread, row.2.as_ref());
         }
     }
 
@@ -101,17 +120,17 @@ impl State {
         answering: Option<(&ProviderThreadId, &ProviderMessageId)>,
         start: Start,
     ) {
-        match commands.start_draft(account, answering, &start) {
-            Ok(draft) => {
-                let title = match start {
-                    Start::New => "New message".to_owned(),
-                    Start::Reply => format!("Reply: {}", topic(&draft)),
-                    Start::ReplyAll => format!("Reply to all: {}", topic(&draft)),
-                    Start::Forward => format!("Forward: {}", topic(&draft)),
-                };
-                self.compose(draft, None, title);
-            }
-            Err(e) => self.error.set(Some(e.to_string())),
+        let answered = answering.map(|(_, message)| (account, message));
+        let attempt = self.error.start(WRITE, object_of(&start, answered));
+        let started = commands.start_draft(account, answering, &start);
+        if let Some(draft) = attempt.ended(started) {
+            let title = match start {
+                Start::New => "New message".to_owned(),
+                Start::Reply => format!("Reply: {}", topic(&draft)),
+                Start::ReplyAll => format!("Reply to all: {}", topic(&draft)),
+                Start::Forward => format!("Forward: {}", topic(&draft)),
+            };
+            self.compose(draft, None, title);
         }
     }
 
@@ -120,9 +139,13 @@ impl State {
         let Some(commands) = commands() else {
             return;
         };
-        match commands.edit_draft(&message.account, message) {
-            Ok(draft) => self.compose(draft, None, "Draft".to_owned()),
-            Err(e) => self.error.set(Some(e.to_string())),
+        let attempt = self.error.start(
+            "edit a draft",
+            Object::new(format!("{} {}", message.account, message.id.0))
+                .of(Thing::account(&message.account)),
+        );
+        if let Some(draft) = attempt.ended(commands.edit_draft(&message.account, message)) {
+            self.compose(draft, None, "Draft".to_owned());
         }
     }
 
@@ -170,15 +193,18 @@ impl State {
             return;
         };
         let proposal = self.composing.get().and_then(|c| c.proposal);
+        // Its failure is the dialog's to say.
+        let attempt = self.error.start("send or keep what is written", "");
         match act(&commands, proposal) {
             Ok(()) => {
                 self.composing.set(None);
                 self.revision.update(|n| *n += 1);
                 match sync() {
-                    Some(sync) => sync.send.notify_one(),
-                    None => self
-                        .error
-                        .set(Some("Saved here; it goes when sync is on.".to_owned())),
+                    Some(sync) => {
+                        sync.send.notify_one();
+                        attempt.done();
+                    }
+                    None => attempt.said("Saved here; it goes when sync is on."),
                 }
             }
             Err(e) => self.compose_error.set(Some(e.to_string())),
