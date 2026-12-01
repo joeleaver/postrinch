@@ -7,8 +7,10 @@
 //! group kept here and missing from home's list is asked there, by its
 //! `membership` or else its member list (§5.5): a member still gets the
 //! pointer written again and is synced as listed; anyone else is left to
-//! be forgotten (a group joined) or kept as asked. An asked group is
-//! dropped only when it is gone (`404`).
+//! be forgotten (a group joined) or kept as asked. An answer that says
+//! neither (`gone`) leaves the group as it is kept, its channels and
+//! messages with it. An asked group is dropped only when it is not there
+//! (`404` `not_found`).
 //!
 //! A request can wait for long, on a group whose list is long, so a sync
 //! reads no more than one page of that list for it, and keeps with the
@@ -38,7 +40,7 @@ use crate::{SocialResult, refused};
 pub(super) struct Outside {
     /// Groups the person is in after all, to sync as if home listed them.
     pub pointers: Vec<GroupPointer>,
-    /// Groups whose provider refused the signature: kept as they are.
+    /// Groups whose provider did not say: kept as they are.
     pub spared: HashSet<String>,
 }
 
@@ -68,7 +70,12 @@ impl Run<'_> {
                 // still keeps it (§5.7): it stays asked.
                 continue;
             }
-            match self.reachable(&client, found).await? {
+            let gone = match &found {
+                Ok(_) => false,
+                Err(error) if asked => refused::says_not_found(error),
+                Err(error) => self.is_removal_unlisted(&client, error).await?,
+            };
+            match self.reachable_unless(&client, found, gone).await? {
                 Reach::Got(found) => match self.membership(&client, &group, &id, &found).await? {
                     Reach::Got(Some(membership)) => {
                         let pointer = self.member_after_all(&group, &membership).await?;
@@ -131,11 +138,17 @@ impl Run<'_> {
         };
         loop {
             let listed = match client.members(id, &page).await {
-                // A list closed to the person says they are not in it
-                // (§5.7); nothing is left out of the sync for it.
+                // A list closed to the person does not say they are not in
+                // the group (§5.7), but to agree with home's own list. One
+                // who asked is still only that.
                 Err(error) if refused::is_out_of_reach(&error) => {
                     self.ask_from(kept, None).await?;
-                    return Ok(Reach::Gone);
+                    let agrees = refused::says_not_found(&error) || refused::says_forbidden(&error);
+                    return Ok(if asked || (self.is_home(client) && agrees) {
+                        Reach::Got(None)
+                    } else {
+                        Reach::Refused
+                    });
                 }
                 // A cursor kept since an earlier sync, refused now: the
                 // next one starts over.
@@ -246,8 +259,7 @@ impl Run<'_> {
                 self.keep_outside(&uri, &authority, &found, GroupFound::Followed)
                     .await
             }
-            Reach::Gone => Ok(()),
-            Reach::Refused => {
+            Reach::Gone | Reach::Refused => {
                 self.spared.insert(uri);
                 Ok(())
             }

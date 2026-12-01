@@ -1,14 +1,35 @@
 //! Social accounts and providers, and removing an account with everything
 //! it holds.
 
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
 use super::{KEY, RECORD, SocialAccount, SocialAccountState, SocialProvider, social_account_key};
 use crate::codec::{Fields, FieldsBuilder};
-use crate::{Store, StoreResult};
+use crate::{Store, StoreError, StoreResult};
 
 pub(super) const ACCOUNT: &str = "SocialAccount";
 const PROVIDER: &str = "SocialProvider";
 /// The unique field of a provider.
 const DOMAIN: &str = "domain";
+
+/// A provider's record as written: what is known of it, and whether it is
+/// known to send `federation_denied`.
+#[derive(Serialize)]
+struct ProviderRecord<'a> {
+    #[serde(flatten)]
+    provider: &'a SocialProvider,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    sends_federation_denied: bool,
+}
+
+/// What a provider's record says of `federation_denied`. A record that
+/// says nothing is of a provider it was never received from.
+#[derive(Deserialize)]
+struct SendsDenied {
+    #[serde(default)]
+    sends_federation_denied: bool,
+}
 
 impl Store {
     /// Keep a social account, replacing what was kept for its actor.
@@ -96,9 +117,57 @@ impl Store {
     }
 
     /// Keep what is known of a provider, replacing what was kept for its
-    /// domain.
+    /// domain, but for whether it is known to send `federation_denied`
+    /// ([`Store::mark_sends_federation_denied`]), which stays.
     pub fn put_social_provider(&self, provider: &SocialProvider) -> StoreResult<()> {
-        let fields = FieldsBuilder::new().json(RECORD, provider);
+        self.social_locked(|| {
+            let sends = self.record_sends_denied(&provider.domain)?;
+            self.write_social_provider(provider, sends)
+        })
+    }
+
+    /// The provider at `domain` is known to send `federation_denied` (the
+    /// spec's §5.7 *My groups*): it was received from it. It stays so.
+    pub fn mark_sends_federation_denied(&self, domain: &str) -> StoreResult<()> {
+        self.social_locked(|| {
+            if self.record_sends_denied(domain)? {
+                return Ok(());
+            }
+            let provider = readable(self.social_provider(domain))?;
+            // Heard from before its documents were kept: they are still to come.
+            let provider = provider.unwrap_or_else(|| SocialProvider {
+                domain: domain.to_owned(),
+                discovery: Value::Null,
+                capabilities: Value::Null,
+                clock_offset_ms: 0,
+            });
+            self.write_social_provider(&provider, true)
+        })
+    }
+
+    /// Whether the provider at `domain` is known to send `federation_denied`.
+    pub fn sends_federation_denied(&self, domain: &str) -> StoreResult<bool> {
+        let kept: Option<SendsDenied> =
+            self.social_record(PROVIDER, DOMAIN, &domain.to_ascii_lowercase())?;
+        Ok(kept.is_some_and(|k| k.sends_federation_denied))
+    }
+
+    /// The same, of a record about to be written over: one that does not
+    /// read says nothing.
+    fn record_sends_denied(&self, domain: &str) -> StoreResult<bool> {
+        Ok(readable(self.sends_federation_denied(domain).map(Some))?.unwrap_or(false))
+    }
+
+    fn write_social_provider(
+        &self,
+        provider: &SocialProvider,
+        sends_federation_denied: bool,
+    ) -> StoreResult<()> {
+        let record = ProviderRecord {
+            provider,
+            sends_federation_denied,
+        };
+        let fields = FieldsBuilder::new().json(RECORD, &record);
         let domain = provider.domain.to_ascii_lowercase();
         self.social_put(PROVIDER, DOMAIN, &domain, fields)?;
         Ok(())
@@ -107,5 +176,13 @@ impl Store {
     /// What is known of the provider at `domain`, in any case.
     pub fn social_provider(&self, domain: &str) -> StoreResult<Option<SocialProvider>> {
         self.social_record(PROVIDER, DOMAIN, &domain.to_ascii_lowercase())
+    }
+}
+
+/// What a record holds, taking one that does not read for none at all.
+fn readable<T>(read: StoreResult<Option<T>>) -> StoreResult<Option<T>> {
+    match read {
+        Err(StoreError::Corrupt { .. }) => Ok(None),
+        read => read,
     }
 }

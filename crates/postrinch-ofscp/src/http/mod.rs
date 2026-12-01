@@ -17,6 +17,7 @@
 //! pre-signed uploads (§5.8, optional; `POST /api/media` is the baseline).
 
 mod auth;
+mod denied;
 mod directory;
 mod dms;
 pub(crate) mod fetch;
@@ -40,6 +41,7 @@ use reqwest::Method;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+pub use denied::DenialObserver;
 pub use fetch::FetchedMedia;
 pub use media::MediaUpload;
 pub use membership::JoinOutcome;
@@ -49,7 +51,7 @@ pub use path::{Direction, PageRequest, Query, path};
 
 use self::response::Reply;
 use self::send::{Auth, Call};
-use crate::{Endpoint, Identity, ProviderClock, Result, Transport};
+use crate::{Endpoint, Identity, Problem, ProviderClock, Result, Transport};
 
 /// A provider, for the calls that need no signature.
 #[derive(Debug, Clone)]
@@ -100,11 +102,32 @@ impl Provider {
 pub struct Client {
     provider: Provider,
     identity: Arc<Identity>,
+    /// Told of each `federation_denied`.
+    denials: Option<Arc<dyn DenialObserver>>,
 }
 
 impl Client {
     pub(crate) fn new(provider: Provider, identity: Arc<Identity>) -> Self {
-        Self { provider, identity }
+        Self {
+            provider,
+            identity,
+            denials: None,
+        }
+    }
+
+    /// The same, telling `observer` of each `federation_denied` the
+    /// provider answers: to a signed request of this client's, or to its
+    /// `authenticate` ([`ws::connect`](crate::ws::connect)).
+    pub fn heard_by(mut self, observer: Arc<dyn DenialObserver>) -> Self {
+        self.denials = Some(observer);
+        self
+    }
+
+    /// The provider answered `federation_denied`.
+    pub(crate) async fn denied(&self) {
+        if let Some(observer) = &self.denials {
+            observer.denied(self.provider.endpoint().authority()).await;
+        }
     }
 
     /// The provider.
@@ -122,10 +145,18 @@ impl Client {
         self.identity.actor().domain() == self.provider.endpoint().authority()
     }
 
+    /// Every signed request goes through here.
     async fn call(&self, call: Call<'_>) -> Result<Reply> {
-        self.provider
+        let answer = self
+            .provider
             .execute(Auth::Signed(&self.identity), call)
-            .await
+            .await;
+        if let Err(error) = &answer
+            && error.problem().is_some_and(Problem::is_federation_denied)
+        {
+            self.denied().await;
+        }
+        answer
     }
 
     /// A signed `GET`.

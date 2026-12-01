@@ -186,6 +186,11 @@ async fn check_signature(
     signature: &str,
     now: Timestamp,
 ) -> Result<Option<Timestamp>, Problem> {
+    if !actor.is_local_to(&inner.authority) && inner.faults.lock().unwrap().deny_federation {
+        return Err(Problem::federation_denied(
+            "this provider does not federate with yours",
+        ));
+    }
     if actor.is_local_to(&inner.authority) {
         let key = inner
             .local_key(actor, key_id)

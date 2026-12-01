@@ -10,7 +10,7 @@ use reqwest::Method;
 
 use super::path::{PageRequest, Query, path};
 use super::response::Reply;
-use super::send::{Auth, Call};
+use super::send::Call;
 use super::{Client, Provider};
 use crate::{Error, Result};
 
@@ -116,10 +116,7 @@ impl Client {
         message: &MessageCreate,
     ) -> Result<Posted> {
         let call = Call::new(Method::POST, messages_path(group_id, channel_id)).json(message)?;
-        let reply = self
-            .provider()
-            .execute(Auth::Signed(self.identity()), call)
-            .await?;
+        let reply = self.call(call).await?;
         Posted::from_reply(&reply)
     }
 

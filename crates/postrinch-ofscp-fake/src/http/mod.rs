@@ -168,6 +168,9 @@ async fn authenticate(
             None => (Authentication::Unsigned, Ok(Caller::Anonymous)),
         };
     }
+    if let Some((status, response)) = answer_fault(inner, parts.uri.path()) {
+        return (Authentication::Faulted { status }, Err(response));
+    }
     if let Some(problem) = take_fault(inner, &parts.method, &parts.uri) {
         let status = problem.status();
         return (
@@ -198,6 +201,30 @@ async fn authenticate(
             Err(problem.into_response()),
         ),
     }
+}
+
+/// What `answer_ending` has a signed request for `path` answered with.
+fn answer_fault(inner: &Inner, path: &str) -> Option<(u16, Response)> {
+    let (_, status, code) = inner
+        .faults
+        .lock()
+        .unwrap()
+        .answer
+        .clone()
+        .filter(|(suffix, ..)| path.ends_with(suffix))?;
+    let http = axum::http::StatusCode::from_u16(status).expect("a status");
+    let response = match code {
+        Some(code) => {
+            let body = serde_json::json!({
+                "type": "about:blank", "status": status, "errorCode": code,
+                "detail": "fault: answered as told (answer_ending)",
+            });
+            let kind = [(header::CONTENT_TYPE, "application/problem+json")];
+            (http, kind, body.to_string()).into_response()
+        }
+        None => (http, "fault: not the provider's own answer").into_response(),
+    };
+    Some((status, response))
 }
 
 /// The faults that answer a signed request before it is checked:

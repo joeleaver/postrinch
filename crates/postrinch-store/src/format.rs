@@ -27,6 +27,10 @@ use crate::{SCHEMA, Store, StoreError, StoreResult, blobs};
 /// or to how the store fills it, adding the step to [`UPGRADES`] and keeping
 /// the schema the last release wrote in `format_fixtures/` for the test
 /// that opens such a store.
+///
+/// Format 5 gained one optional field of `SocialProvider`'s record, with no
+/// step of its own, before it was released: `sends_federation_denied`,
+/// false where it is absent.
 pub(crate) const CURRENT: u32 = 5;
 
 /// A step from one format to the next: what changes, and the change.

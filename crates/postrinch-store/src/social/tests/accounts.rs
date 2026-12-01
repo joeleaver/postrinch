@@ -1,6 +1,7 @@
 use serde_json::json;
 
 use super::*;
+use crate::codec::FieldsBuilder;
 
 #[test]
 fn accounts_are_found_in_any_spelling() {
@@ -65,6 +66,58 @@ fn providers_round_trip_by_domain() {
         Some(provider)
     );
     assert_eq!(store.social_provider("other.example").unwrap(), None);
+}
+
+#[test]
+fn a_provider_record_without_the_denied_field_reads_as_not_known() {
+    let (dir, store) = store();
+    let provider = SocialProvider {
+        domain: "groups.example".into(),
+        discovery: json!({ "version": "1" }),
+        capabilities: json!({}),
+        clock_offset_ms: 0,
+    };
+    // As format 5 wrote it before it had the field.
+    let fields = FieldsBuilder::new().json("record", &provider);
+    store
+        .social_put("SocialProvider", "domain", "groups.example", fields)
+        .unwrap();
+    drop(store);
+    let store = Store::open(dir.path()).unwrap();
+    assert!(!store.sends_federation_denied("groups.example").unwrap());
+    assert!(!store.sends_federation_denied("other.example").unwrap());
+    assert_eq!(
+        store.social_provider("groups.example").unwrap(),
+        Some(provider)
+    );
+}
+
+#[test]
+fn a_provider_known_to_send_federation_denied_stays_known() {
+    let (dir, store) = store();
+    store
+        .mark_sends_federation_denied("Groups.Example")
+        .unwrap();
+    assert!(store.sends_federation_denied("groups.example").unwrap());
+    assert!(!store.sends_federation_denied("other.example").unwrap());
+    // What is learned of it next does not take that away, nor does a reopen.
+    let provider = SocialProvider {
+        domain: "groups.example".into(),
+        discovery: json!({ "version": "1" }),
+        capabilities: json!({ "limits": {} }),
+        clock_offset_ms: 7,
+    };
+    store.put_social_provider(&provider).unwrap();
+    store
+        .mark_sends_federation_denied("groups.example")
+        .unwrap();
+    drop(store);
+    let store = Store::open(dir.path()).unwrap();
+    assert!(store.sends_federation_denied("groups.example").unwrap());
+    assert_eq!(
+        store.social_provider("groups.example").unwrap(),
+        Some(provider)
+    );
 }
 
 #[test]

@@ -207,7 +207,7 @@ async fn a_channel_on_another_provider_is_read_there_with_the_key_from_home() {
 }
 
 #[tokio::test]
-async fn a_group_no_longer_readable_is_left_out() {
+async fn a_group_that_may_not_be_read_is_left_out_and_its_pointer_kept() {
     let h = home().await;
     let away = FakeProvider::start().await.unwrap();
     let dan = away.add_user("dan", PASSWORD);
@@ -221,7 +221,11 @@ async fn a_group_no_longer_readable_is_left_out() {
     let synced = h.add().await.synced;
     assert_eq!((synced.groups, synced.skipped), (0, 1));
     let pointers = h.phone.my_groups().await.unwrap().groups;
-    assert!(pointers.is_empty(), "the stale pointer is dropped at home");
+    assert_eq!(
+        pointers.len(),
+        1,
+        "`forbidden` may be the provider's policy"
+    );
 }
 
 #[tokio::test]

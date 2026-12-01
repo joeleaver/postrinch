@@ -17,6 +17,7 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use super::connection::{Connection, Events};
 use super::driver::{self, Ids, Parts};
 use super::{CloseReason, ConnectError, WsOptions};
+use crate::error::is_federation_denied;
 use crate::http::Client;
 
 /// The socket the driver owns.
@@ -31,7 +32,14 @@ pub async fn connect(
 ) -> Result<(Connection, Events), ConnectError> {
     let mut socket = open(client, &options).await?;
     let mut ids = Ids::default();
-    sign_in(&mut socket, client, &options, &mut ids).await?;
+    if let Err(error) = sign_in(&mut socket, client, &options, &mut ids).await {
+        if let ConnectError::Refused { error: Some(e), .. } = &error
+            && is_federation_denied(&e.code)
+        {
+            client.denied().await;
+        }
+        return Err(error);
+    }
     let parts = Parts {
         authority: client.provider().endpoint().authority().clone(),
         actor: client.identity().actor().clone(),

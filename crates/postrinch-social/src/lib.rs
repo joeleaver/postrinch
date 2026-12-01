@@ -72,6 +72,7 @@
 
 mod accounts;
 mod conversations;
+mod denials;
 mod error;
 mod history;
 mod joining;
@@ -253,10 +254,12 @@ impl Social {
         })
     }
 
-    /// `identity`'s signed client for the provider at `authority`.
+    /// `identity`'s signed client for the provider at `authority`, which
+    /// remembers that the provider sends `federation_denied` once it has.
     fn client(&self, identity: &Arc<Identity>, authority: &Authority) -> Client {
         self.transport
             .client(Arc::clone(identity), Endpoint::new(authority.clone()))
+            .heard_by(Arc::new(denials::Denials::new(self.store.clone())))
     }
 
     /// The keychain entry kept for `actor`.

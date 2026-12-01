@@ -296,7 +296,7 @@ when an account is deleted.
 | Type | Key | Indexed / linked | JSON |
 |---|---|---|---|
 | `SocialAccount` | handle | state | profile, settings, `key_id` |
-| `SocialProvider` | domain | — | discovery document, capabilities, clock offset |
+| `SocialProvider` | domain | — | discovery document, capabilities, clock offset, whether it has sent `federation_denied` |
 | `SocialGroup` | acct + group URI | account, provider | group, my role, how it was found, notices |
 | `SocialPlace` | acct + channel URI or dmId | account, group (optional), kind, followed, last activity | channel or conversation, resume cursors, read marker, notices (channels) |
 | `SocialView` | view id | order | name, places and groups, filters, read as, count |
@@ -496,9 +496,26 @@ when an account is deleted.
   is per place and up to a time, and would take the messages they don't show with it. A
   thread open beside a stream marks only where its view does.
 - **Groups on other providers** are kept as pointers at home (`/api/me/groups`, updated live
-  by `groups.updated`), so a new computer finds them. Postrinch drops a pointer only on a
-  group-level signal: a 403 or 404 from `GET /api/groups/{id}`, or no longer being listed as
-  a member. A channel's 404 or `access_revoked` doesn't count.
+  by `groups.updated`), so a new computer finds them.
+- **When a group is the person's no longer (§5.7).** A sync forgets a group, its pointer at
+  home, its channels and their messages only on:
+  - a 404 whose `errorCode` is `not_found`, to `GET /api/groups/{id}`;
+  - a 403 whose `errorCode` is `forbidden` there, from a provider this client has received
+    `federation_denied` from, in answer to a signed request or an `authenticate`. Before
+    that it may be the provider's federation policy, which says nothing of the membership.
+    That it was received is kept with the provider in the store (`sends_federation_denied`);
+  - the person missing from the complete member list, read for a group home doesn't list
+    whose provider sends no `membership`;
+  - for a group at home that home's list leaves out: `forbidden` or `not_found` from the
+    group or its member list. Home lists every member it has, and its policy isn't for its
+    own users, so the answer only agrees with the list.
+
+  Anything else keeps the group as it is, pointer and messages included: a 403 or 404 with no
+  code (a proxy's) or another one, `federation_denied`, and any refusal from another route.
+  The code is the answer's own (`Problem::says`), never the one the status stands for
+  (`Problem::is`). So a channel list that can't be read leaves the channels kept, a followed
+  channel goes only on its own 404 `not_found`, and neither that nor `access_revoked` touches
+  the group. A 404 `not_found` to our own `leave` means the person has left.
 - **Joining (PR 24):** an invite link is `https://{provider}/invite/{token}` (§5.6), so it
   names the provider holding the group and redeeming needs nothing else; the window shows that
   provider before anything is sent. A group joined, by link or by asking an open group, is
@@ -517,7 +534,7 @@ when an account is deleted.
   lists every group it has the person in. A join answered 403 is `InviteOnly` only when the
   group can be read and takes members by invite; otherwise it is `JoinRefused`, with the
   provider's words. A 403 on reading the group leaves it asked (a group closed to outsiders
-  keeps its pending requests, §5.7); only a 404 drops it. A group of a channel followed without
+  keeps its pending requests, §5.7); only a 404 `not_found` drops it. A group of a channel followed without
   joining is kept as `Followed`, so All channels can name it and offer Join. Neither has a
   session of its own. Making, listing and revoking invites and answering requests ask the
   group's provider and keep nothing. The invite and request lists are paged per §7.2, newest

@@ -1,10 +1,16 @@
-//! What a sync finds gone (docs/ofscp.md, "Groups on other providers"):
-//! a group that answers `403` or `404` is no longer the person's, so its
-//! pointer at home is dropped and what is kept of it forgotten; and what
-//! the home provider no longer lists is forgotten here too.
+//! What a sync finds gone (docs/ofscp.md, "Groups on other providers"),
+//! and the only answers that say so (§5.7 *My groups*): a group is no
+//! longer the person's when `GET /api/groups/{id}` answers `404`
+//! `not_found`, or `403` `forbidden` from a provider known to send
+//! `federation_denied` ([`crate::denials`]), or when they are missing from
+//! its whole member list (`outside`). Its pointer at home is then dropped
+//! and what is kept of it forgotten. The code is the answer's own, never
+//! one inferred from the status, and no other route's answer counts.
 
 use std::collections::HashSet;
 
+use postrinch_ofscp::Error;
+use postrinch_ofscp::http::Client;
 use postrinch_ofscp::ofscp_core::wire::GroupPointer;
 use postrinch_store::{GroupFound, PlaceKind, Store, StoreResult};
 
@@ -12,7 +18,36 @@ use super::Run;
 use crate::{SocialResult, refused};
 
 impl Run<'_> {
-    /// `pointer`'s group answered `403` or `404`: drop the pointer, if it
+    /// Whether `error`, `client`'s provider's answer to reading a group,
+    /// says that the person is not in it, or that it is not there.
+    pub(super) async fn is_removal(&self, client: &Client, error: &Error) -> SocialResult<bool> {
+        if refused::says_not_found(error) {
+            return Ok(true);
+        }
+        if !refused::says_forbidden(error) {
+            return Ok(false);
+        }
+        let domain = client.provider().endpoint().authority().to_string();
+        self.social
+            .blocking(move |store| store.sends_federation_denied(&domain))
+            .await
+    }
+
+    /// The same, of a group home's list leaves out. Home lists every group
+    /// it has the person in (§5.7), and its federation policy is never for
+    /// its own users (§8): there `forbidden` only agrees with the list.
+    pub(super) async fn is_removal_unlisted(
+        &self,
+        client: &Client,
+        error: &Error,
+    ) -> SocialResult<bool> {
+        if self.is_home(client) && refused::says_forbidden(error) {
+            return Ok(true);
+        }
+        self.is_removal(client, error).await
+    }
+
+    /// `pointer`'s group is no longer the person's: drop the pointer, if it
     /// is one to another provider (a group at home is listed by
     /// membership, not by a pointer), and forget the group here, all but
     /// the channels in `followed`.
@@ -39,8 +74,8 @@ impl Run<'_> {
             .await
     }
 
-    /// Forget the groups the home provider no longer lists the person in
-    /// (`listed` are those it does), all but the channels in `followed`.
+    /// Forget the groups the person is no longer in (`listed` are those
+    /// they are, or may be), all but the channels in `followed`.
     pub(super) async fn forget_groups(
         &mut self,
         listed: &HashSet<String>,

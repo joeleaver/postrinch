@@ -12,13 +12,13 @@
 //!    what happens next arrives live (the plan's PR 9).
 //!
 //! Writes are upserts by id, so a sync run again refreshes what it finds
-//! and keeps what is local to a place (its cursors, its notices). A group
-//! or channel the person can no longer read (`403`, `404`) is left out
-//! rather than stopping the sync, and what the home provider no longer
-//! lists is forgotten ([`gone`]). A signature the home provider refuses
-//! stops the sync and puts the account in the state that says why; one
-//! another provider refuses (it may not have fetched the new key yet)
-//! leaves out, and leaves alone, what that provider holds.
+//! and keeps what is local to a place (its cursors, its notices). What is
+//! gone is forgotten, on the answers that say so and no other ([`gone`]).
+//! A signature the home provider refuses stops the sync and puts the
+//! account in the state that says why. Any other refusal, of a signature
+//! by another provider (it may not have fetched the new key yet) or a
+//! `403` or `404` of any kind, leaves out, and leaves alone, what was
+//! asked for.
 
 mod gone;
 mod outside;
@@ -107,8 +107,8 @@ pub(crate) struct Run<'a> {
     /// The home provider's read markers, by scope id (a channel's local
     /// id, or a dmId): the newest message read, `None` for none (§7.7).
     markers: HashMap<String, Option<String>>,
-    /// Groups (by URI) and places (by id) on a provider that refused the
-    /// signature: what is kept of them stays as it is.
+    /// Groups (by URI) and places (by id) whose provider's answer did not
+    /// say what became of them: what is kept of them stays as it is.
     spared: HashSet<String>,
     synced: Synced,
 }
@@ -116,9 +116,10 @@ pub(crate) struct Run<'a> {
 /// How a request for something a sync may leave out was answered.
 pub(crate) enum Reach<T> {
     Got(T),
-    /// `403` or `404`: not there for this account.
+    /// The answer says it is gone, for this account at least.
     Gone,
-    /// Another provider refused the signature: unknown, for now.
+    /// Refused, and that says nothing of what was asked for: what is kept
+    /// of it stays.
     Refused,
 }
 
@@ -218,20 +219,31 @@ impl<'a> Run<'a> {
     }
 
     /// A signed request's answer, unless it is out of reach (`403`, `404`)
-    /// or another provider refused the signature; either is counted as
-    /// skipped.
+    /// or another provider refused the signature, which is counted as
+    /// skipped and says nothing of what was asked for.
     async fn reachable<T>(
         &mut self,
         client: &Client,
         result: postrinch_ofscp::Result<T>,
     ) -> SocialResult<Reach<T>> {
+        self.reachable_unless(client, result, false).await
+    }
+
+    /// The same, of an answer whose refusal, if it is one, says that what
+    /// was asked for is `gone`.
+    async fn reachable_unless<T>(
+        &mut self,
+        client: &Client,
+        result: postrinch_ofscp::Result<T>,
+        gone: bool,
+    ) -> SocialResult<Reach<T>> {
+        let refused = |error| {
+            refused::is_out_of_reach(error)
+                || (!self.is_home(client) && refused::account_state(client, error).is_some())
+        };
         let reach = match &result {
-            Err(error) if refused::is_out_of_reach(error) => Reach::Gone,
-            Err(error)
-                if !self.is_home(client) && refused::account_state(client, error).is_some() =>
-            {
-                Reach::Refused
-            }
+            Err(_) if gone => Reach::Gone,
+            Err(error) if refused(error) => Reach::Refused,
             _ => return self.checked(client, result).await.map(Reach::Got),
         };
         if let Err(error) = result {

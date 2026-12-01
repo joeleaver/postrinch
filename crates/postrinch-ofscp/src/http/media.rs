@@ -110,9 +110,6 @@ impl Client {
         self.require_home()?;
         let upload = Upload::prepare(media.parts(), progress).await?;
         let call = Call::new(Method::POST, "/api/media".to_owned()).upload(&upload);
-        self.provider()
-            .execute(super::send::Auth::Signed(self.identity()), call)
-            .await?
-            .json()
+        self.call(call).await?.json()
     }
 }

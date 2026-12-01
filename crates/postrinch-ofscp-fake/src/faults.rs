@@ -48,6 +48,11 @@ pub(crate) struct FaultState {
     pub(crate) omit_membership: bool,
     /// Every join of someone not yet a member is answered `403`.
     pub(crate) refuse_joins: bool,
+    /// Signed requests whose path ends with this are answered with this
+    /// status and `errorCode`.
+    pub(crate) answer: Option<(String, u16, Option<String>)>,
+    /// The federation policy denies every other provider (§8).
+    pub(crate) deny_federation: bool,
 }
 
 /// Which signed requests are carried out and then left unanswered.
@@ -208,6 +213,27 @@ impl Faults {
     /// switch; `refuse_signatures(false)` turns it off.
     pub fn refuse_signatures_ending(&self, suffix: &str) {
         self.inner.faults.lock().unwrap().refuse_signatures = Some(suffix.to_owned());
+    }
+
+    /// Answer every **signed** request whose path ends with `suffix`
+    /// `status`, with `code` as its `errorCode`; without one, as a proxy in
+    /// front of the provider would: no problem details at all. It stays
+    /// until [`Faults::answer_as_usual`].
+    pub fn answer_ending(&self, suffix: &str, status: u16, code: Option<&str>) {
+        self.inner.faults.lock().unwrap().answer =
+            Some((suffix.to_owned(), status, code.map(str::to_owned)));
+    }
+
+    /// Turn [`Faults::answer_ending`] off.
+    pub fn answer_as_usual(&self) {
+        self.inner.faults.lock().unwrap().answer = None;
+    }
+
+    /// Deny federation with every other provider (§8 *Authorization*):
+    /// their users' signed requests, and their `authenticate`, are answered
+    /// `403 federation_denied` before the signature is checked.
+    pub fn deny_federation(&self, on: bool) {
+        self.inner.faults.lock().unwrap().deny_federation = on;
     }
 
     /// Answer every signed `GET` whose path ends with `suffix` `500

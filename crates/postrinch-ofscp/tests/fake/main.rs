@@ -2,6 +2,7 @@
 //! 127.0.0.1, with the fake's faults switched on and off.
 
 mod common;
+mod denied;
 mod federation;
 mod http;
 mod media;
