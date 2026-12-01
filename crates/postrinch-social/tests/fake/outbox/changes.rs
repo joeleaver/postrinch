@@ -139,26 +139,6 @@ async fn a_read_marker_moves_at_home() {
     assert_eq!(marker.last_read_message_id.as_ref(), Some(&two.id));
 }
 
-/// A provider may keep no read markers (§7.7): reading is kept here, and
-/// nothing is left over as refused.
-#[tokio::test]
-async fn reading_is_done_where_home_keeps_no_markers() {
-    let h = home().await;
-    let (bob, group, channel) = h.bob_with_group();
-    let place = channel_uri(&h.provider, &group, &channel);
-    let one = h.provider.post_as(&bob, &group, &channel, "one");
-    h.provider.faults().no_read_markers(true);
-    h.add().await;
-
-    let read = SocialChange::Read {
-        message: one.id.to_string(),
-    };
-    queue(&h, "m1", &place, &read);
-    let sent = send(&h).await;
-    assert_eq!((sent.sent, sent.failed, sent.refused), (1, 0, 0));
-    assert!(outbox(&h).is_empty());
-}
-
 #[tokio::test]
 async fn following_and_unfollowing_are_sent_and_kept() {
     let h = home().await;

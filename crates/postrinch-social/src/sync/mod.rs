@@ -217,15 +217,6 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// The answer of the home provider to a read of what a provider may
-    /// leave out (§7.7, §10.2): `None` is a `404`, that it does.
-    async fn optional<T>(&self, result: postrinch_ofscp::Result<T>) -> SocialResult<Option<T>> {
-        match self.checked(&self.home, result).await {
-            Err(error) if crate::outbox::outcome::is_not_found(&error) => Ok(None),
-            answer => answer.map(Some),
-        }
-    }
-
     /// A signed request's answer, unless it is out of reach (`403`, `404`)
     /// or another provider refused the signature; either is counted as
     /// skipped.
@@ -267,19 +258,20 @@ impl<'a> Run<'a> {
                 })
                 .await?;
         }
-        let notices = self.optional(home.notification_settings().await).await?;
-        // Where the provider keeps no markers, places read by their own.
-        let markers = self.optional(home.read_markers().await).await?;
+        let notices = self
+            .checked(&home, home.notification_settings().await)
+            .await?;
+        let markers = self.checked(&home, home.read_markers().await).await?;
         self.markers = markers
+            .scopes
             .into_iter()
-            .flat_map(|markers| markers.scopes)
             .map(|s| {
                 let read = s.last_read_message_id.map(|id| id.to_string());
                 (s.scope_id.to_string(), read)
             })
             .collect();
         let profile = serde_json::to_value(&me.profile).ok();
-        let settings = notices.and_then(|n| serde_json::to_value(&n).ok());
+        let settings = serde_json::to_value(&notices).ok();
         // A picture changed on another device is not served from the cache.
         let avatar = |profile: &Option<serde_json::Value>| {
             profile
@@ -295,8 +287,7 @@ impl<'a> Run<'a> {
             .blocking(move |store| {
                 store.change_social_account(&name, |a| {
                     a.profile = profile;
-                    // Not offered now is no word on what was kept before.
-                    a.settings = settings.or(a.settings.take());
+                    a.settings = settings;
                 })
             })
             .await?;

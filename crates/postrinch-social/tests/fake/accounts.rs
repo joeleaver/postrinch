@@ -112,56 +112,6 @@ async fn everything_is_kept_when_a_required_list_is_no_longer_offered() {
     }
 }
 
-/// A provider may leave out read markers (§7.7) and notification settings
-/// (§10.2): an account there is added and synced all the same.
-#[tokio::test]
-async fn a_provider_without_the_optional_reads_is_used_without_them() {
-    for path in ["/api/me/notification-settings", "/api/me/read-markers"] {
-        let h = home().await;
-        h.provider.faults().hide_reads_ending(Some(path));
-        let (bob, group, channel) = h.bob_with_group();
-        h.provider.post_as(&bob, &group, &channel, "first");
-        h.add().await;
-        h.provider.post_as(&bob, &group, &channel, "second");
-        h.social.sync(&h.account()).await.expect(path);
-        let place = channel_uri(&h.provider, &group, &channel);
-        assert_eq!(h.messages(&place).len(), 2, "{path}");
-    }
-}
-
-/// Where home keeps no read markers a place reads by its own, and
-/// settings kept before stay.
-#[tokio::test]
-async fn what_is_kept_stays_when_the_optional_reads_stop() {
-    let h = home().await;
-    let (bob, group, channel) = h.bob_with_group();
-    let place = channel_uri(&h.provider, &group, &channel);
-    h.provider
-        .faults()
-        .hide_reads_ending(Some("/api/me/read-markers"));
-    h.provider.post_as(&bob, &group, &channel, "before");
-    h.add().await;
-    let account = h.account();
-    h.provider.post_as(&bob, &group, &channel, "after");
-    h.social.sync(&account).await.unwrap();
-    let unread = |h: &crate::common::Home| -> Vec<_> {
-        h.messages(&place).iter().map(|m| m.unread).collect()
-    };
-    assert_eq!(unread(&h), [false, true], "read when first seen");
-
-    h.provider
-        .faults()
-        .hide_reads_ending(Some("/api/me/notification-settings"));
-    let settings = |h: &crate::common::Home| {
-        let store = h.social.store();
-        store.social_account(&account).unwrap().unwrap().settings
-    };
-    let before = settings(&h);
-    assert!(before.is_some());
-    h.social.sync(&account).await.unwrap();
-    assert_eq!(settings(&h), before);
-}
-
 #[tokio::test]
 async fn a_wrong_password_is_wrong_however_far_off_the_clock_is() {
     let h = home().await;
