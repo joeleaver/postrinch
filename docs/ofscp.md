@@ -310,20 +310,26 @@ when an account is deleted.
     `subscribed` doesn't: the replay may have yet to close a gap before it); pages scrolled back to lower its bottom; a newest page or a backfill that
     meets it joins it. Any other message is a stray: shown, and passed over. A side whose run
     isn't known (nothing read yet, or a development build's store from before runs) begins
-    again from its newest page, so nothing is lost; what was here is fetched again on scrolling.
+    again from its newest page; what was here is fetched again on scrolling.
     A page read before events came to a side with no run begins none, and a newest page or a
     walk has to have a message in common with the run to join it (but for a walk to the run it
     started from): the run may have been begun meanwhile, or the place left and joined again. A
     side whose pages had no messages has an empty run, which the first new message or the first
     page with messages below begins.
   - A place with no cursor is backfilled too. A backfill walks pages newest first until it
-    reaches the run, so nothing missed is left out. It keeps them once it got there. One that
+    reaches the run, so nothing missed is left out (but see *Known gaps*). It keeps them once it got there. One that
     failed part-way, or went out of reach there, keeps nothing and is tried again; the place's
     cursor doesn't move meanwhile. A place out of reach from the first page isn't tried
     again by itself: the next refresh or connection does, and until then its cursor waits too,
     as does a place known to be empty. A conversation nothing is kept of that answers `404` is
     taken for one nothing was written in, and has all from its first message on; as it may also
     have been out of reach, only a page says that nothing is below that message.
+  - **Known gaps**, closed when a side's run, cursor and end are kept in one place (next): where
+    a provider wrongly answers `404` or `403` to a backfill, a conversation known to be empty
+    still counts as whole when only an edit or a delete of a message it missed comes after, and
+    a channel nothing was read of loses a message posted while its first page is being read. A
+    sync in place of that read, or an event of another side in place of that edit, probably
+    does the same. A later new message (or a sync) recovers the first; the second stays.
   - A newest page read above a gap sets no cursor, so that the gap is backfilled.
   - Pages are read again only for places with no cursor. The rest resume from it.
   - A 4003 from a provider other than home is checked with home, the only judge of the key.

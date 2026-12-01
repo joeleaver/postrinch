@@ -41,7 +41,7 @@ async fn a_place_gone_is_not_asked_for_again_and_again() {
     let (social, mut told) = s.go_live().await;
     told.caught_up(1).await;
     // The refresh of the connection itself asks once more.
-    told.settle(std::time::Duration::from_millis(300)).await;
+    s.until_answered(2, 404).await;
     let asked = s.asked();
     // An event while it cannot be read, if it comes, moves no cursor.
     s.post(1);

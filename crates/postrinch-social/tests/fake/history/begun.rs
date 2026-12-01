@@ -8,8 +8,8 @@ use postrinch_social::{LiveEvent, OlderPage, SocialError, SocialResult};
 use postrinch_store::PlaceCursors;
 use tokio::task::JoinHandle;
 
-use super::Scroll;
 use super::strays::all_older;
+use super::{Scroll, until};
 use crate::common::{Home, PASSWORD, channel_uri, group_uri, home};
 use crate::live::{is_new, live};
 
@@ -50,10 +50,11 @@ async fn a_backfill_above_a_gap_under_a_run_just_begun_is_tried_again() {
     drop(older);
     ask.await.unwrap().unwrap();
     drop(newest);
-    // Its sign of being whole: the newest of what was missed is told.
+    // The newest of what was missed is told by the walk that is tried
+    // again too, so all of it is waited for.
     let last = s.there(0, 1).remove(0);
     told.until("the last", |e| is_new(e, &last)).await;
-    told.settle(std::time::Duration::from_millis(500)).await;
+    until("all that was missed", || s.kept().len() >= 80).await;
     assert_all(&s, 80).await;
 }
 

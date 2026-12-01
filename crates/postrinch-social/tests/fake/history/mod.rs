@@ -161,14 +161,7 @@ impl Scroll {
             let pages = requests_to(&self.h.provider, &self.pages());
             pages.iter().filter(|r| r.status == status).count()
         };
-        let enough = async {
-            while answered() < n {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        };
-        tokio::time::timeout(Duration::from_secs(15), enough)
-            .await
-            .expect("the pages are answered so");
+        until(&format!("{n} pages answered {status}"), || answered() >= n).await;
     }
 
     pub fn change_cursors(&self, change: impl FnOnce(&mut PlaceCursors)) {
@@ -223,4 +216,16 @@ impl Scroll {
             unread
         );
     }
+}
+
+/// Wait until `holds`, failing after a while.
+pub async fn until(what: &str, holds: impl Fn() -> bool) {
+    let waiting = async {
+        while !holds() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(15), waiting)
+        .await
+        .unwrap_or_else(|_| panic!("never came: {what}"));
 }

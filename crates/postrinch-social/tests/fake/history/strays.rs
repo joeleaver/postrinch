@@ -8,6 +8,7 @@ use postrinch_social::{LiveEvent, Social};
 use postrinch_store::SocialPlace;
 use serde_json::json;
 
+use super::until;
 use crate::common::{Home, home, requests_to};
 use crate::live::dms::{away, to};
 use crate::live::{Told, is_new, live, options, user};
@@ -300,14 +301,8 @@ async fn a_conversation_begun_while_live_is_backfilled_to_its_beginning() {
         .await
         .unwrap();
     let asked = || requests_to(&h.provider, &path).len();
-    let backfilled = async {
-        while stored(&h, &place).cursors.reach.is_none() {
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-    };
-    tokio::time::timeout(std::time::Duration::from_secs(15), backfilled)
-        .await
-        .expect("its beginning is known");
+    let begun = || stored(&h, &place).cursors.reach.is_some();
+    until("its beginning known", begun).await;
     assert!(asked() > 0);
     assert!(!h.social.has_older(&account, &place).await.unwrap());
     h.provider.faults().hide_reads_ending(None);
@@ -373,8 +368,8 @@ async fn one_that_came_before_the_place_was_subscribed_hides_no_gap() {
     say(0).await;
     let (social, mut told) = live(&h, 1).await;
     let place = dm.to_string();
-    say(1).await;
-    told.settle(std::time::Duration::from_millis(200)).await;
+    let live_one = say(1).await.id.to_string();
+    told.until("one live", |e| is_new(e, &live_one)).await;
     social.go_offline(&h.account()).await.unwrap();
     for i in 2..12 {
         say(i).await;
@@ -402,8 +397,8 @@ async fn one_that_came_before_the_place_was_subscribed_hides_no_gap() {
     social.go_offline(&h.account()).await.unwrap();
 
     h.provider.faults().withhold_replays(false);
-    let (_social, mut told) = go_live(&h, 1).await;
-    told.settle(std::time::Duration::from_millis(300)).await;
+    let (_social, _told) = go_live(&h, 1).await;
+    until("the replay", || h.messages(&place).len() >= 13).await;
     assert_eq!(h.messages(&place).len(), 13);
     assert_ne!(stored(&h, &place).cursors.live, before.live, "replayed");
 }
