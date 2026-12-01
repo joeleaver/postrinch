@@ -198,7 +198,7 @@ impl SocialAddUi {
                         }
                     }
                     Ok((Err(e), offset)) if here => self.failed(
-                        sign_in_failed(SocialStep::Found, &e),
+                        sign_in_failed(SocialStep::Found, &e, self.signed_in.get()),
                         domain_of(&actor),
                         offset,
                     ),
@@ -265,7 +265,7 @@ impl SocialAddUi {
                         attempt.done();
                     }
                     Ok((Err(e), offset)) => self.failed(
-                        sign_in_failed(SocialStep::Again, &e),
+                        sign_in_failed(SocialStep::Again, &e, false),
                         domain_of(&actor),
                         offset,
                     ),

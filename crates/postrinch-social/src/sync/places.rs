@@ -52,7 +52,9 @@ impl Run<'_> {
     /// Keep the groups and places, and give the places to fetch pages for.
     pub(super) async fn places(&mut self) -> SocialResult<Vec<Target>> {
         let home = self.home.clone();
-        let follows = self.checked(&home, home.follows().await).await?;
+        let follows = self
+            .offered("the list of channels you follow", home.follows().await)
+            .await?;
         let home_authority = self.identity.actor().domain().clone();
         let mut followed: Vec<(String, crate::uris::ChannelAt)> = follows
             .follows
@@ -62,7 +64,9 @@ impl Run<'_> {
             .collect();
         let followed_uris: HashSet<String> = followed.iter().map(|(uri, _)| uri.clone()).collect();
 
-        let pointers = self.checked(&home, home.my_groups().await).await?;
+        let pointers = self
+            .offered("the list of your groups", home.my_groups().await)
+            .await?;
         let mut targets = Vec::new();
         let mut groups = HashSet::new();
         for pointer in &pointers.groups {
@@ -104,7 +108,10 @@ impl Run<'_> {
         let channels = targets.iter().map(|t| t.place.clone()).collect();
         self.forget_places(&channels).await?;
         let conversations = self
-            .checked(&home, home.conversations(&PageRequest::newest()).await)
+            .offered(
+                "the list of your private conversations",
+                home.conversations(&PageRequest::newest()).await,
+            )
             .await?;
         for conversation in &conversations.items {
             targets.push(self.conversation(conversation).await?);
