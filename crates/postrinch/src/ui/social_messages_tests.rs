@@ -73,6 +73,12 @@ fn the_head_is_about_the_one_chosen() {
     app.settle();
     assert_eq!(texts(&app, ".social-name"), ["zoe"]);
     assert_eq!(app.query_all(".sdm-row.chosen").len(), 1);
+    // The conversation starts right under the head: nothing between them.
+    assert_eq!(
+        app.bounds(".sdm-about").height,
+        app.bounds(".social-head").height
+    );
+
     // Another view open: there is no head to show.
     assert_eq!(state.social.open.get(), MESSAGES);
     state.social.open.set(postrinch_commands::HOME.into());

@@ -1,7 +1,7 @@
 //! A social account in Settings › Accounts (design/mockups/ofscp-add-account.html,
 //! "Added" and "Needs to sign in"): its row under the mail accounts, its
-//! page, and the question before it is signed out and removed. The state
-//! is `social_accounts`.
+//! page, what is said once of them all, and the question before it is
+//! signed out and removed. The state is `social_accounts`.
 
 use postrinch_store::SocialAccountState;
 use rinch::prelude::*;
@@ -10,7 +10,11 @@ use crate::social_accounts::SocialAccountRow;
 use crate::social_add_flow::{domain_of, shown_actor};
 use crate::state::State;
 
-/// Each social account's row, after the mail accounts'.
+/// What OFSCP asks a client to make clear (§8.3), said once, here.
+const NOT_ENCRYPTED: &str = "Private messages on social accounts aren't end-to-end encrypted: your provider and the other person's can read them.";
+
+/// Each social account's row, after the mail accounts', and under them,
+/// when there are any, who can read their private messages.
 #[component]
 pub fn social_rows(state: State) -> NodeHandle {
     let accounts = state.social.accounts;
@@ -20,6 +24,9 @@ pub fn social_rows(state: State) -> NodeHandle {
                 div { key: format!("{}|{:?}", row.info.actor, row.info.state),
                     {social_row(__scope, state, row.clone())}
                 }
+            }
+            if !accounts.list.get().is_empty() {
+                p { class: "settings-hint", {NOT_ENCRYPTED} }
             }
         }
     }
@@ -233,7 +240,11 @@ pub const CSS: &str = r#"
 
 #[cfg(test)]
 mod tests {
+    use postrinch_commands::SocialAccountFacts;
+    use rinch::testing::TestApp;
+
     use super::*;
+    use crate::social_new_message::tests::account;
 
     #[test]
     fn the_state_is_said_as_the_mockup_says_it() {
@@ -249,5 +260,38 @@ mod tests {
             connected_line(&["forumall.app".into(), "ofscp.org".into()]),
             "forumall.app, ofscp.org"
         );
+    }
+
+    #[test]
+    fn who_can_read_private_messages_is_said_once_under_the_social_accounts() {
+        let state = State::with(crate::appearance::Settings::default());
+        let mut app =
+            TestApp::builder(move |__scope| rsx! { div { {social_rows(__scope, state)} } })
+                .size(320, 400)
+                .mount();
+        app.settle();
+        let said = |app: &TestApp| -> Vec<String> {
+            app.query_all(".settings-hint")
+                .iter()
+                .map(|n| n.text_content().unwrap_or_default())
+                .collect()
+        };
+        assert!(said(&app).is_empty(), "no social account, nothing said");
+
+        let row = |actor: &str| SocialAccountRow {
+            info: account(actor, SocialAccountState::Active),
+            facts: SocialAccountFacts::default(),
+        };
+        let accounts = state.social.accounts;
+        accounts
+            .list
+            .set(vec![row("ada@a.example"), row("ada@b.example")]);
+        app.settle();
+        assert_eq!(said(&app), [NOT_ENCRYPTED]);
+        assert_eq!(app.query_all(".account-row").len(), 2);
+
+        accounts.list.set(Vec::new());
+        app.settle();
+        assert!(said(&app).is_empty(), "the last account is gone");
     }
 }

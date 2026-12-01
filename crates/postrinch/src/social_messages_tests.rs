@@ -66,18 +66,6 @@ fn the_last_line_says_whose_it_is_and_what_is_not_text() {
 }
 
 #[test]
-fn the_banner_names_every_provider_that_can_read() {
-    assert_eq!(
-        banner(ADA, "zoe@groups.example"),
-        "Not end-to-end encrypted: groups.example, which hosts you both, can read these messages."
-    );
-    assert_eq!(
-        banner(ADA, BOB),
-        "Not end-to-end encrypted: groups.example and far.example, which host the two of you, can read these messages."
-    );
-}
-
-#[test]
 fn presence_that_is_not_known_shows_nothing() {
     assert_eq!(presence_word(None), "");
     assert_eq!(presence_class(None), "sdm-dot none");

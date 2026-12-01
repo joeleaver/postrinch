@@ -128,6 +128,7 @@ body { margin: 0; background: var(--panel); color: var(--ink); font: 14px/1.45 "
     <div class="list">
       <div class="acct"><span class="dot" style="background:#2456b8"></span><span><span class="a">joe@joeleaver.com</span><span class="s">Google · Signed in</span></span></div>
       <div class="acct" id="newAcct" hidden><span class="dot" style="background:#7a4fc2"></span><span><span class="a">@joe@forumall.app</span><span class="s" id="newAcctState">OFSCP · Connected</span></span></div>
+      <p class="hint" id="newAcctHint" hidden>Private messages on social accounts aren't end-to-end encrypted: your provider and the other person's can read them.</p>
       <div class="add"><button class="btn" data-go="choose">Add account…</button></div>
     </div>
     <div class="detail" id="detail"></div>
@@ -244,7 +245,7 @@ const order = Object.keys(states);
 function show(name) {
   const st = states[name];
   document.getElementById('note').textContent = st.note;
-  document.getElementById('newAcct').hidden = !st.added;
+  document.getElementById('newAcct').hidden = document.getElementById('newAcctHint').hidden = !st.added;
   document.getElementById('newAcctState').textContent = st.troubled ? 'OFSCP · Needs to sign in' : 'OFSCP · Connected';
   document.getElementById('newAcctState').className = st.troubled ? 's trouble' : 's';
   document.getElementById('detail').innerHTML = st.detail ? st.detail() : gmailDetail;

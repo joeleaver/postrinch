@@ -11,7 +11,6 @@ use postrinch_ofscp::ofscp_core::wire::Availability;
 use postrinch_store::{PlaceKind, PlaceRef};
 use rinch::{Effect, untracked};
 
-use crate::social_shown::account_domain;
 use crate::social_stream_load::place_label;
 use crate::social_ui::place_ref;
 use crate::state::State;
@@ -55,19 +54,6 @@ pub fn presence_class(presence: Option<Availability>) -> &'static str {
         Some(Availability::Away) => "sdm-dot away",
         Some(Availability::Dnd) => "sdm-dot dnd",
         _ => "sdm-dot none",
-    }
-}
-
-/// Who can read a conversation of `account`'s with `with` besides the two
-/// (§7.4, §13): the providers hosting them.
-pub fn banner(account: &str, with: &str) -> String {
-    let (mine, theirs) = (account_domain(account), account_domain(with));
-    if mine == theirs {
-        format!("Not end-to-end encrypted: {mine}, which hosts you both, can read these messages.")
-    } else {
-        format!(
-            "Not end-to-end encrypted: {mine} and {theirs}, which host the two of you, can read these messages."
-        )
     }
 }
 
