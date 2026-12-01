@@ -198,6 +198,25 @@ impl<'a> Run<'a> {
         self.social.checked(&self.identity, client, result).await
     }
 
+    /// The answer of the home provider to a read of the account's own that
+    /// every provider must offer (§12): a `404` means that it does not
+    /// ([`crate::SocialError::NotOffered`]), never that there is nothing to list.
+    async fn offered<T>(
+        &self,
+        what: &'static str,
+        result: postrinch_ofscp::Result<T>,
+    ) -> SocialResult<T> {
+        match self.checked(&self.home, result).await {
+            Err(error) if crate::outbox::outcome::is_not_found(&error) => {
+                Err(crate::SocialError::NotOffered {
+                    domain: self.identity.actor().domain().to_string(),
+                    what,
+                })
+            }
+            answer => answer,
+        }
+    }
+
     /// A signed request's answer, unless it is out of reach (`403`, `404`)
     /// or another provider refused the signature; either is counted as
     /// skipped.
@@ -225,7 +244,7 @@ impl<'a> Run<'a> {
     /// The person's profile, settings and read markers, from home.
     async fn home(&mut self, account: &SocialAccount) -> SocialResult<()> {
         let home = self.home.clone();
-        let me = self.checked(&home, home.me().await).await?;
+        let me = self.offered("your account", home.me().await).await?;
         if account.state == SocialAccountState::ClockSkewed {
             // Home answered a signed request: the clock is right again.
             let (name, key_id) = (account.actor.clone(), account.key_id.clone());
@@ -240,9 +259,14 @@ impl<'a> Run<'a> {
                 .await?;
         }
         let notices = self
-            .checked(&home, home.notification_settings().await)
+            .offered(
+                "your notification settings",
+                home.notification_settings().await,
+            )
             .await?;
-        let markers = self.checked(&home, home.read_markers().await).await?;
+        let markers = self
+            .offered("your read markers", home.read_markers().await)
+            .await?;
         self.markers = markers
             .scopes
             .into_iter()

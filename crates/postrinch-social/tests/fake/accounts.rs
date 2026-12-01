@@ -60,6 +60,57 @@ async fn a_wrong_password_keeps_nothing() {
     assert_eq!(h.device_keys().await.len(), 1, "only the phone's");
 }
 
+/// Each read of the account's own that a provider must offer (§12), missing
+/// there: the error names it, and nothing is kept.
+#[tokio::test]
+async fn a_provider_without_a_required_read_is_named_and_keeps_nothing() {
+    for (path, missing) in [
+        ("/api/me", "your account"),
+        (
+            "/api/me/notification-settings",
+            "your notification settings",
+        ),
+        ("/api/me/read-markers", "your read markers"),
+        ("/api/me/follows", "the list of channels you follow"),
+        ("/api/me/groups", "the list of your groups"),
+        ("/api/me/dms", "the list of your private conversations"),
+    ] {
+        let h = home().await;
+        h.provider.faults().hide_reads_ending(Some(path));
+        let found = h.social.look_up(&h.account()).await.unwrap();
+        let error = h.social.add(&found, PASSWORD).await.unwrap_err();
+        match &error {
+            SocialError::NotOffered { domain, what } => {
+                assert_eq!(*what, missing);
+                assert_eq!(*domain, h.ada.domain().to_string());
+            }
+            other => panic!("{path}: {other}"),
+        }
+        assert!(!error.worth_retrying());
+        assert!(h.social.store().social_accounts().unwrap().is_empty());
+        assert!(h.key_entry().is_none());
+        assert_eq!(h.device_keys().await.len(), 1, "only the phone's: {path}");
+    }
+}
+
+/// A list of groups that stops being offered is no word that the person
+/// left them.
+#[tokio::test]
+async fn groups_are_kept_when_their_list_is_no_longer_offered() {
+    let h = home().await;
+    h.provider.create_group(&h.ada, "Ada's group");
+    h.add().await;
+    let account = h.account();
+    let before = h.social.store().social_groups(&account).unwrap();
+    assert!(!before.is_empty());
+    h.provider
+        .faults()
+        .hide_reads_ending(Some("/api/me/groups"));
+    let error = h.social.sync(&account).await.unwrap_err();
+    assert!(matches!(error, SocialError::NotOffered { .. }), "{error}");
+    assert_eq!(h.social.store().social_groups(&account).unwrap(), before);
+}
+
 #[tokio::test]
 async fn a_wrong_password_is_wrong_however_far_off_the_clock_is() {
     let h = home().await;

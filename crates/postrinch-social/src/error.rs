@@ -50,6 +50,15 @@ pub enum SocialError {
         actor: String,
         state: SocialAccountState,
     },
+    /// The home provider answered `404` to a read every provider must offer
+    /// its accounts (§12): it does not follow the spec, and nothing can be
+    /// told from the answer about what the account has there.
+    #[error("{domain} doesn't offer {what}, which Postrinch needs")]
+    NotOffered {
+        domain: String,
+        /// What is missing, as it reads in a sentence.
+        what: &'static str,
+    },
     /// A provider refused or failed a request.
     #[error(transparent)]
     Transport(#[from] postrinch_ofscp::Error),
