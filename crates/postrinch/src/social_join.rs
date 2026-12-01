@@ -36,6 +36,9 @@ pub struct JoinUi {
     pub asking: Signal<HashMap<GroupAt, usize>>,
     /// The notes open under groups asked to join, not yet sent or refused.
     pub notes: Signal<HashMap<GroupAt, AskNote>>,
+    /// The note just opened, whose text box is to take focus once it is
+    /// built.
+    pub note_opened: Signal<Option<GroupAt>>,
     /// Groups being joined now.
     pub busy: Signal<HashSet<GroupAt>>,
     /// What was joined last, for the banner.
@@ -68,6 +71,7 @@ impl JoinUi {
             filter: Signal::new(String::new()),
             asking: Signal::new(HashMap::new()),
             notes: Signal::new(HashMap::new()),
+            note_opened: Signal::new(None),
             busy: Signal::new(HashSet::new()),
             landed: Signal::new(None),
             adding: Signal::new(false),

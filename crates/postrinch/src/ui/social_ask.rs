@@ -3,17 +3,23 @@
 //! Once sent it cannot be taken back, so Cancel is then Close.
 
 use rinch::prelude::*;
+use rinch::untracked;
 
 use crate::social_directory::GroupAt;
 use crate::social_shown::uri_provider;
 use crate::state::State;
 
-/// The note, while it is open.
-pub fn ask_note(__scope: &mut RenderScope, state: State, at: &GroupAt) -> NodeHandle {
+/// The note, while it is open and the group is one to `ask`.
+pub fn ask_note(
+    __scope: &mut RenderScope,
+    state: State,
+    at: &GroupAt,
+    ask: Memo<bool>,
+) -> NodeHandle {
     let wanted = at.clone();
     let open = Memo::new(move || {
         let is_open = state.social.join.notes.with(|n| n.contains_key(&wanted));
-        is_open.then(|| wanted.clone())
+        (is_open && ask.get()).then(|| wanted.clone())
     });
     rsx! {
         div {
@@ -28,6 +34,10 @@ pub fn ask_note(__scope: &mut RenderScope, state: State, at: &GroupAt) -> NodeHa
 #[component]
 fn note(state: State, at: GroupAt) -> NodeHandle {
     let ui = state.social.join;
+    let just_opened = untracked(|| ui.note_opened.with(|o| o.as_ref() == Some(&at)));
+    if just_opened {
+        ui.note_opened.set(None);
+    }
     let (read, refused, sent) = (at.clone(), at.clone(), at.clone());
     let text = Memo::new(move || {
         ui.notes
@@ -51,7 +61,9 @@ fn note(state: State, at: GroupAt) -> NodeHandle {
             }
         }
     };
-    if let Some(area) = field.query_selector("textarea") {
+    // Only as the person opens it: built again later (the filter, a return
+    // to All channels), it would take what they are typing elsewhere.
+    if just_opened && let Some(area) = field.query_selector("textarea") {
         area.focus();
     }
     rsx! {
@@ -92,3 +104,7 @@ pub const CSS: &str = r#"
 .sask .sjoin-trouble { margin-top: 8px; }
 .sask-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 "#;
+
+#[cfg(test)]
+#[path = "social_ask_tests.rs"]
+mod tests;

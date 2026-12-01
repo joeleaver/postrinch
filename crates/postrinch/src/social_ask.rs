@@ -32,14 +32,23 @@ impl AskNote {
 impl State {
     /// "Ask to join": open the note under the group.
     pub fn open_ask(self, at: &GroupAt) {
-        self.social.join.notes.update(|notes| {
-            notes.entry(at.clone()).or_default();
+        let ui = self.social.join;
+        if ui.notes.with(|n| n.contains_key(at)) {
+            return;
+        }
+        ui.note_opened.set(Some(at.clone()));
+        ui.notes.update(|notes| {
+            notes.insert(at.clone(), AskNote::default());
         });
     }
 
     /// Cancel, or Close once it is sent.
     pub fn close_ask(self, at: &GroupAt) {
-        self.social.join.notes.update(|notes| {
+        let ui = self.social.join;
+        if ui.note_opened.with(|o| o.as_ref() == Some(at)) {
+            ui.note_opened.set(None);
+        }
+        ui.notes.update(|notes| {
             notes.remove(at);
         });
     }

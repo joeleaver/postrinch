@@ -20,6 +20,7 @@ pub fn social_directory(state: State) -> NodeHandle {
     let ui = state.social.join;
     let groups = Memo::new(move || ui.groups.get().unwrap_or_default());
     let shown = Memo::new(move || ui.filter.with(|f| filtered(&groups.get(), f)));
+    let listed = Memo::new(move || shown.get().iter().map(GroupAt::of).collect::<Vec<_>>());
     let several = Memo::new(move || ui.accounts.with(|a| a.len() > 1));
     // What to say in place of groups; nothing until they are first loaded.
     let empty = Memo::new(move || {
@@ -43,12 +44,47 @@ pub fn social_directory(state: State) -> NodeHandle {
                     style: {move || if empty.get().is_empty() { "display: none" } else { "" }},
                     {move || empty.get()}
                 }
-                for group in shown.get() {
-                    // Keyed on all a group's row and channels say; its count
-                    // of requests follows in place.
-                    div { key: group_key(group), {group_row(__scope, state, group.clone(), several)} }
+                for at in listed.get() {
+                    // One row for as long as the group is listed, so that a
+                    // sync doesn't build anew the note being written in it.
+                    div { key: format!("{}|{}", at.account, at.uri),
+                        {group_item(__scope, state, at.clone(), shown, several)}
+                    }
                 }
             }
+        }
+    }
+}
+
+/// A group: its row, the note to its managers, and its channels.
+#[component]
+fn group_item(
+    state: State,
+    at: GroupAt,
+    shown: Memo<Vec<SocialDirectoryGroup>>,
+    several: Memo<bool>,
+) -> NodeHandle {
+    let of = at.clone();
+    let group = Memo::new(move || {
+        let mut groups = shown.get().into_iter();
+        groups.find(|g| of.is(&g.account, &g.uri))
+    });
+    let ask = Memo::new(move || group.get().as_ref().map(stand) == Some(Stand::Ask));
+    let note = ask_note(__scope, state, &at, ask);
+    rsx! {
+        div { class: "sdir-item",
+            // Keyed on all the row and the channels say; its count of
+            // requests follows in place.
+            for group in group.get() {
+                div { key: group_key(group), {group_row(__scope, state, group.clone(), several)} }
+            }
+            {note}
+            for group in group.get() {
+                div { key: group_key(group),
+                    {group.channels.iter().map(|c| channel_row(__scope, state, c.clone())).collect::<Vec<_>>()}
+                }
+            }
+            div { class: "sdir-sep" }
         }
     }
 }
@@ -104,27 +140,15 @@ fn group_row(state: State, group: SocialDirectoryGroup, several: Memo<bool>) -> 
         }
     });
     let mark = square(__scope, &group_mark(&group), "sdir-square");
-    let stands = stand(&group);
-    let note = (stands == Stand::Ask).then(|| ask_note(__scope, state, &at));
-    let standing = standing(__scope, state, &at, stands);
-    let channels: Vec<NodeHandle> = group
-        .channels
-        .iter()
-        .map(|c| channel_row(__scope, state, c.clone()))
-        .collect();
+    let standing = standing(__scope, state, &at, stand(&group));
     rsx! {
-        div { class: "sdir-item",
-            div { class: "sdir-group",
-                {mark}
-                div { class: "sdir-names",
-                    div { class: "sdir-name", span { {name.clone()} } {edit} }
-                    div { class: "sdir-sub", {move || sub.get()} }
-                }
-                div { class: "sdir-stand", {standing} }
+        div { class: "sdir-group",
+            {mark}
+            div { class: "sdir-names",
+                div { class: "sdir-name", span { {name.clone()} } {edit} }
+                div { class: "sdir-sub", {move || sub.get()} }
             }
-            {note}
-            {channels}
-            div { class: "sdir-sep" }
+            div { class: "sdir-stand", {standing} }
         }
     }
 }
