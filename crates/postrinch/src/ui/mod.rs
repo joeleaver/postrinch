@@ -36,6 +36,7 @@ mod logo;
 mod notices_settings;
 mod outgoing;
 mod palette;
+mod panel;
 mod people_picker;
 mod rail;
 mod reader;
@@ -56,6 +57,7 @@ mod social_account;
 mod social_add;
 mod social_ask;
 mod social_composer;
+mod social_controls;
 mod social_delete;
 mod social_directory;
 mod social_head;
@@ -196,11 +198,11 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
                 style { {rules_page::CSS} {rule_editor::CSS} {rule_from_message::CSS} {rule_run_dialog::CSS} }
                 style { {list_head::CSS} {attachment_cards::CSS} {invitation_card::CSS} {share_card::CSS} {compose_files::CSS} {label_new::CSS} }
                 style { {rail::CSS} {status_line::CSS} }
-                style { {social::CSS} {social_sidebar::CSS} {social_head::CSS} {social_panel::CSS} {social_panel_places::CSS} }
+                style { {social::CSS} {social_sidebar::CSS} {social_head::CSS} {social_panel_places::CSS} {social_controls::CSS} }
                 style { {social_messages::CSS} {social_new_message::CSS} {social_person::CSS} {social_stream::CSS} {social_message::CSS} {social_thread::CSS} {social_composer::CSS} {social_tray::CSS} {social_delete::CSS} }
                 style { {social_directory::CSS} {social_ask::CSS} {social_join::CSS} {social_invites::CSS} }
                 style { {social_add::CSS} {social_account::CSS} {social_profile::CSS} }
-                style { {list_bar::CSS} {list_order::CSS} {view_panel::CSS} {chooser::CSS} {category_picker::CSS} }
+                style { {list_bar::CSS} {list_order::CSS} {panel::CSS} {chooser::CSS} {category_picker::CSS} }
                 style { {calendar_side::CSS} {calendar_view::CSS} {calendar_month::CSS} {event_pane::CSS} {event_notes::CSS} {calendar_pane::CSS} {event_editor::CSS} {notices_settings::CSS} }
                 {label_edit::label_dialog(__scope, state)}
                 {label_new::new_label_dialog(__scope, state)}

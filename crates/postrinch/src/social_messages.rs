@@ -152,6 +152,13 @@ impl State {
         });
     }
 
+    /// A row of the list: show its conversation, in the place of an open
+    /// panel, which closes, its changes kept.
+    pub fn open_social_conversation(self, place: PlaceRef) {
+        self.close_social_panel();
+        self.choose_social_tab(Some(place));
+    }
+
     /// A place as a composer or a thread names it: the other person of a
     /// conversation by name, a channel with its group.
     pub fn social_place_label(self, info: &SocialPlaceInfo) -> String {

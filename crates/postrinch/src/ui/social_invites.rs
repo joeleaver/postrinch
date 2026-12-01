@@ -1,8 +1,9 @@
 //! The group panel, after the Joining mockup: opened by ✎ on a group the
-//! person manages or moderates, where the view panel opens. Its requests to
-//! join, answered by Refuse or Approve, and, for those who manage it, its
-//! invites: the form that makes one, the link shown once, and the list to
-//! revoke from.
+//! person manages or moderates, in the right pane, where the view panel
+//! opens. Each button acts at once, so there is nothing to save, and Done
+//! closes it. Its requests to join, answered by Refuse or Approve, and, for
+//! those who manage it, its invites: the form that makes one, the link
+//! shown once, and the list to revoke from, which asks first.
 
 use postrinch_commands::SocialDirectoryGroup;
 use postrinch_social::{GroupInvite, PendingRequest};
@@ -24,7 +25,7 @@ pub fn group_panel(state: State) -> NodeHandle {
     // Keyed on what the panel is built from, so a form being filled is not
     // lost to a reload that changes nothing in it.
     rsx! {
-        section { class: "social-panel", aria-label: "Group",
+        section { class: "view-panel", aria-label: "Group",
             for group in group.get() {
                 div {
                     key: format!(
@@ -32,7 +33,7 @@ pub fn group_panel(state: State) -> NodeHandle {
                         group.account, group.uri, group.name, group.standing,
                         channel_choices(group), role_choices(group)
                     ),
-                    class: "social-panel-inner",
+                    class: "panel-inner",
                     {body(__scope, state, group.clone())}
                 }
             }
@@ -50,22 +51,25 @@ fn body(state: State, group: SocialDirectoryGroup) -> NodeHandle {
         uri_provider(&group.uri).unwrap_or_default(),
     );
     rsx! {
-        div { class: "social-panel-parts",
-            div { class: "social-panel-body",
-                h3 { class: "social-panel-title",
-                    {name}
+        div { class: "panel-parts",
+            div { class: "panel-head",
+                p { class: "panel-kind", "GROUP" }
+                div { class: "sinv-title",
+                    b { {name} }
                     span { class: "social-sub", {provider} }
                 }
+            }
+            div { class: "panel-body",
                 {requests}
                 {invites}
             }
             // A keyed loop, not `if let` (rinch#2105).
             for why in ui.trouble.get() {
-                p { key: why.clone(), class: "social-trouble", role: "alert", {why.clone()} }
+                p { key: why.clone(), class: "panel-trouble", role: "alert", {why.clone()} }
             }
-            div { class: "social-actions",
-                span { class: "social-spacer" }
-                button { class: "social-btn", onclick: move || ui.close(), "Close" }
+            div { class: "panel-foot",
+                span { class: "spacer" }
+                Button { variant: "filled", size: "sm", onclick: move || ui.close(), "Done" }
             }
         }
     }
@@ -93,7 +97,7 @@ fn requests_part(__scope: &mut RenderScope, state: State) -> NodeHandle {
     });
     rsx! {
         div { class: "sinv-part",
-            div { class: "sinv-sect", "Requests to join" }
+            p { class: "panel-group", "REQUESTS TO JOIN" }
             p {
                 class: "social-hint flush",
                 style: {move || if instead.get().is_empty() { "display: none" } else { "" }},
@@ -178,7 +182,7 @@ fn invites_part(
     });
     rsx! {
         div { class: "sinv-part",
-            div { class: "sinv-sect", "Invites" }
+            p { class: "panel-group", "INVITES" }
             for (_, link) in ui.link.get() {
                 div { key: link.clone(), class: "sinv-made",
                     div { class: "sinv-link",
@@ -247,17 +251,37 @@ fn invite_row(state: State, invite: GroupInvite, at: GroupAt) -> NodeHandle {
     let title = invite_title(&invite, listed.as_ref());
     let about = invite_about(&invite, &at.account, &crate::dates::now());
     let id = invite.id.clone();
+    let asking = Signal::new(false);
     rsx! {
         div { class: "sinv-invite",
-            div { class: "sinv-who",
-                div { {title} }
-                div { class: "sinv-about", {about} }
+            div { class: "sinv-row",
+                div { class: "sinv-who",
+                    div { {title} }
+                    div { class: "sinv-about", {about} }
+                }
+                button {
+                    class: "social-btn",
+                    style: {move || if asking.get() { "display: none" } else { "" }},
+                    disabled: {move || ui.busy.get()},
+                    onclick: move || asking.set(true),
+                    "Revoke"
+                }
             }
-            button {
-                class: "social-btn",
-                disabled: {move || ui.busy.get()},
-                onclick: move || state.revoke_group_invite(&id),
-                "Revoke"
+            // Revoking can't be taken back: it asks first.
+            div {
+                class: "sinv-sure",
+                style: {move || if asking.get() { "" } else { "display: none" }},
+                span { "Revoke this invite? Its link stops working for good." }
+                button { class: "social-btn", onclick: move || asking.set(false), "Keep it" }
+                button {
+                    class: "social-btn danger",
+                    disabled: {move || ui.busy.get()},
+                    onclick: move || {
+                        asking.set(false);
+                        state.revoke_group_invite(&id);
+                    },
+                    "Revoke"
+                }
             }
         }
     }
@@ -265,8 +289,14 @@ fn invite_row(state: State, invite: GroupInvite, at: GroupAt) -> NodeHandle {
 
 pub const CSS: &str = r#"
 .sinv-part { display: flex; flex-direction: column; flex-shrink: 0; }
-.sinv-sect { margin: 18px 0 8px; color: var(--muted); font-size: 12px; font-weight: 600; }
-.sinv-request, .sinv-invite { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
+.sinv-title { display: flex; align-items: baseline; min-width: 0; font-size: 17px; }
+.sinv-title b { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.sinv-request { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
+.sinv-invite { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
+.sinv-row, .sinv-sure { display: flex; align-items: center; gap: 10px; }
+.sinv-sure { gap: 8px; }
+.sinv-sure span { flex: 1; min-width: 0; }
+.sinv-sure button { flex-shrink: 0; white-space: nowrap; }
 .sinv-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .sinv-when { color: var(--faint); }
 .sinv-said { color: var(--ink-2); font-size: 12.5px; }
@@ -295,5 +325,40 @@ mod tests {
         assert_eq!(in_place_of::<u8>(&None, true, "None."), "");
         assert_eq!(in_place_of::<u8>(&Some(vec![]), false, "None."), "None.");
         assert_eq!(in_place_of(&Some(vec![1]), false, "None."), "");
+    }
+
+    #[test]
+    fn revoking_an_invite_asks_first() {
+        let state = State::with(crate::appearance::Settings::default());
+        let at = GroupAt {
+            account: "sam@forumall.example".into(),
+            uri: "https://forumall.example/api/groups/g".into(),
+        };
+        let invite = GroupInvite {
+            id: "a".into(),
+            channel: None,
+            role: None,
+            uses: 0,
+            max_uses: None,
+            expires_at: None,
+            created_by: "sam@forumall.example".into(),
+            created_at: 0,
+        };
+        let mut app = rinch::testing::TestApp::builder(move |__scope| {
+            let row = invite_row(__scope, state, invite.clone(), at.clone());
+            rsx! { div { style { {CSS} } {row} } }
+        })
+        .size(600, 200)
+        .mount();
+        app.settle();
+        let sure = |app: &rinch::testing::TestApp| app.bounds(".sinv-sure").height > 0.0;
+        assert!(!sure(&app));
+        app.click_on(".sinv-row .social-btn");
+        app.settle();
+        assert!(sure(&app));
+        app.click_on(".sinv-sure .social-btn");
+        app.settle();
+        assert!(!sure(&app));
+        assert!(!state.social.join.invites.busy.get());
     }
 }

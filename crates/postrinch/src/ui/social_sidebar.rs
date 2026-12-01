@@ -122,7 +122,7 @@ fn view_row(state: State, entry: SocialViewEntry, mark: Mark) -> NodeHandle {
         div {
             class: {move || {
                 let mut class = String::from("folder view-row social-row");
-                let making = state.social.edit.with(|e| e.as_ref().is_some_and(|e| e.is_new()));
+                let making = state.making_social_view();
                 if state.social.open.get() == chosen && !making {
                     class.push_str(" chosen");
                 }

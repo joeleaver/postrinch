@@ -107,7 +107,7 @@ fn row(state: State, place: PlaceRef, with: String) -> NodeHandle {
             role: "button",
             title: with,
             aria-pressed: {move || if chosen.get() { "true" } else { "false" }},
-            onclick: move || state.choose_social_tab(Some(place.clone())),
+            onclick: move || state.open_social_conversation(place.clone()),
             {face}
             div { class: "sdm-row-main",
                 div { class: "sdm-top",

@@ -227,7 +227,11 @@ impl State {
     /// The pen: start a conversation, in the place of the one shown.
     pub fn start_message(self) {
         let ui = self.social.messages;
-        if ui.picking.get() || !self.may_message() {
+        if !self.may_message() {
+            return;
+        }
+        self.close_social_panel();
+        if ui.picking.get() {
             return;
         }
         let shown = self.social.open_tab();
@@ -455,8 +459,9 @@ impl State {
         })
     }
 
-    /// Open Profile, or close it.
+    /// Open Profile, or close it. An open panel closes, its changes kept.
     pub fn toggle_social_profile(self) {
+        self.close_social_panel();
         let open = self.social.messages.profile;
         open.update(|o| *o = !*o);
         if open.get()

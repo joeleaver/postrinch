@@ -34,22 +34,83 @@ fn place(account: &str, id: &str) -> PlaceRef {
 fn a_view_opens_as_it_is_and_nothing_is_changed_yet() {
     let edit = SocialEdit::of(&own("Rust Audio"));
     assert!(!edit.changed());
-    assert!(edit.can_save());
+    assert!(!edit.unnamed());
     assert!(edit.is_of("v1"));
     assert!(!edit.is_new());
 }
 
 #[test]
-fn a_new_view_needs_a_name_to_be_saved() {
+fn a_new_view_is_made_by_keeping_it_and_is_edited_from_then_on() {
     let mut edit = SocialEdit::new_view();
-    assert!(edit.is_new());
+    let turn = edit.turn;
+    assert!(edit.is_new() && edit.unnamed());
     assert!(!edit.is_of(""));
-    assert!(!edit.can_save());
     edit.draft.name = "   ".into();
-    assert!(!edit.can_save());
+    assert!(edit.unnamed());
+    edit.draft.name = "Spec ".into();
+    assert!(!edit.changed(), "there is nothing to go back to");
+    let made = SocialView {
+        id: "v7".into(),
+        order: 3,
+        name: "Spec".into(),
+        ..edit.draft.clone()
+    };
+    edit.keep(made);
+    assert!(edit.is_of("v7") && !edit.changed());
+    assert_eq!(edit.turn, turn, "the fields stay put");
+    assert_eq!(edit.draft.name, "Spec ", "as it is typed");
+    assert_eq!(edit.removal(), Some(Removal::Delete));
     edit.draft.name = "Spec work".into();
-    assert!(edit.can_save());
     assert!(edit.changed());
+    edit.undo();
+    assert_eq!(
+        (edit.draft.id.as_str(), edit.draft.name.as_str()),
+        ("v7", "Spec")
+    );
+}
+
+#[test]
+fn each_opening_of_the_panel_has_its_own_turn() {
+    let (one, two) = (SocialEdit::new_view(), SocialEdit::new_view());
+    assert_ne!(one.turn, two.turn);
+}
+
+#[test]
+fn what_others_change_meanwhile_is_followed_where_the_panel_did_not_change_it() {
+    let (a, b, c, d) = (
+        place("ada@groups.example", "a"),
+        place("ada@groups.example", "b"),
+        place("ada@groups.example", "c"),
+        place("ada@groups.example", "d"),
+    );
+    let mut entry = own("Rust Audio");
+    entry.view.places = vec![a.clone(), b.clone()];
+    let mut edit = SocialEdit::of(&entry);
+    edit.draft.name = "Rust".into();
+    edit.draft.filters.search = "tag:mine".into();
+    edit.remove_place(&a);
+    edit.add_place(c.clone());
+    let mut stored = entry.view.clone();
+    stored.order = 4;
+    stored.name = "Renamed".into();
+    stored.read_as = ReadAs::List;
+    stored.places = vec![a.clone(), b.clone(), d.clone()];
+    edit.adopt(&stored);
+    assert_eq!(edit.draft.name, "Rust", "the panel's change stays");
+    assert_eq!(edit.draft.filters.search, "tag:mine");
+    assert_eq!(edit.draft.read_as, ReadAs::List);
+    assert_eq!(edit.draft.order, 4);
+    assert_eq!(edit.draft.places, [b.clone(), d.clone(), c]);
+    // Undo changes takes back the panel's changes alone.
+    edit.undo();
+    assert_eq!(edit.draft.name, "Renamed");
+    assert_eq!(edit.draft.read_as, ReadAs::List);
+    assert_eq!(edit.draft.places, [a, b.clone(), d.clone()]);
+    // A place taken out elsewhere is out.
+    stored.places = vec![d.clone()];
+    edit.adopt(&stored);
+    assert_eq!(edit.draft.places, [d]);
+    assert!(!edit.changed());
 }
 
 #[test]
@@ -122,6 +183,9 @@ fn the_persons_view_is_deleted_and_a_built_in_one_put_back_only_when_changed() {
     let mut changed = home();
     changed.view.read_as = ReadAs::Stream;
     assert_eq!(SocialEdit::of(&changed).removal(), Some(Removal::PutBack));
+    let mut edit = SocialEdit::of(&home());
+    edit.draft.read_as = ReadAs::Stream;
+    assert_eq!(edit.removal(), Some(Removal::PutBack));
     assert_eq!(Removal::Delete.label(), "Delete view");
     assert_eq!(Removal::PutBack.label(), "Back to the original");
 }
@@ -140,22 +204,6 @@ fn filters_narrow_only_views_that_show_messages() {
 }
 
 #[test]
-fn save_asks_for_a_name_closes_when_nothing_changed_and_else_writes() {
-    let mut new = SocialEdit::new_view();
-    assert_eq!(new.save_step(), SaveStep::NeedsName);
-    new.toggle_kind(ContentKind::Chat);
-    assert_eq!(new.save_step(), SaveStep::NeedsName);
-    new.draft.name = "Spec work".into();
-    assert_eq!(new.save_step(), SaveStep::Write);
-    let mut mine = SocialEdit::of(&own("Rust Audio"));
-    assert_eq!(mine.save_step(), SaveStep::Close);
-    mine.draft.name = "  ".into();
-    assert_eq!(mine.save_step(), SaveStep::NeedsName);
-    mine.draft.name = "Rust".into();
-    assert_eq!(mine.save_step(), SaveStep::Write);
-}
-
-#[test]
 fn a_built_in_view_put_back_opens_on_its_original_and_a_persons_own_has_none() {
     let mut changed = home();
     changed.view.read_as = ReadAs::Stream;
@@ -167,4 +215,31 @@ fn a_built_in_view_put_back_opens_on_its_original_and_a_persons_own_has_none() {
     assert_eq!(back.error, None);
     assert_eq!(back.removal(), None);
     assert_eq!(SocialEdit::of(&own("v")).put_back(), None);
+}
+
+#[test]
+fn the_space_around_a_name_is_no_change() {
+    let mut edit = SocialEdit::of(&home());
+    edit.draft.name.push(' ');
+    assert!(!edit.changed());
+    assert_eq!(edit.removal(), None);
+    edit.draft.name.push('x');
+    assert!(edit.changed());
+    assert_eq!(edit.removal(), Some(Removal::PutBack));
+}
+
+#[test]
+fn another_order_is_followed_with_what_the_panel_added_and_took_out() {
+    let [a, b, c, d] = ["a", "b", "c", "d"].map(|id| place("ada@x.example", id));
+    let mut entry = own("V");
+    entry.view.places = vec![a.clone(), b.clone(), c.clone()];
+    let mut edit = SocialEdit::of(&entry);
+    edit.remove_place(&b);
+    edit.add_place(d.clone());
+    let mut theirs = entry.view.clone();
+    theirs.places = vec![c.clone(), b.clone(), a.clone()];
+    edit.adopt(&theirs);
+    assert_eq!(edit.draft.places, [c, a, d]);
+    edit.undo();
+    assert_eq!(edit.draft.places, theirs.places);
 }
