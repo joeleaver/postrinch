@@ -173,24 +173,40 @@ body { margin: 0; background: var(--panel); color: var(--ink); font: 14px/1.45 "
 .banner { margin: 10px 14px 0; padding: 8px 12px; border-radius: 8px; font-size: 12.5px; background: var(--accent-tint); color: var(--accent-ink); }
 .presence { width: 9px; height: 9px; border-radius: 50%; background: #2f8a55; display: inline-block; border: 2px solid var(--surface); }
 .presence.away { background: #c2621a; }
-/* Lightbox and view panel */
+/* Lightbox */
 .overlay { position: absolute; inset: 0; background: var(--scrim); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #fff; z-index: 3; }
 .overlay .big { width: min(760px, 86%); height: 470px; border-radius: 6px; }
 .overlay .cap { font-size: 13px; opacity: .85; display: flex; gap: 14px; }
 .overlay .x { position: absolute; top: 14px; right: 18px; font-size: 22px; opacity: .8; }
-.panel { position: absolute; top: 0; bottom: 0; left: 298px; width: 400px; background: var(--surface); border-right: 1px solid var(--line); box-shadow: 8px 0 24px rgba(0,0,0,.12); padding: 16px 18px; z-index: 2; overflow-y: auto; }
-.panel h3 { margin: 0 0 12px; font-size: 16px; }
-.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
-.field label { font-size: 12px; color: var(--muted); font-weight: 600; }
-.field input, .field select { font: inherit; padding: 6px 9px; border: 1px solid var(--field); border-radius: 6px; background: var(--surface); color: var(--ink); }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; border: 1px solid var(--field); border-radius: 6px; padding: 6px; }
-.chip { font-size: 12.5px; background: var(--hover); border-radius: 12px; padding: 2px 8px; display: inline-flex; gap: 5px; align-items: center; }
-.chip small { color: var(--faint); } .chip.add { background: none; color: var(--accent); }
-.seg { display: flex; border: 1px solid var(--field); border-radius: 6px; overflow: hidden; } .seg span { flex: 1; text-align: center; padding: 5px 0; font-size: 13px; } .seg span.on { background: var(--accent-tint); color: var(--accent-ink); font-weight: 600; }
-.checks { display: flex; gap: 12px; flex-wrap: wrap; font-size: 13px; }
-.actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
+/* The panel: Mail's, value for value (ui/view_panel.rs and ui/chooser.rs). It is a pane, not an overlay. */
+.main.edit { grid-template-columns: var(--list, 420px) minmax(0, 1fr); }
+.main.edit .head h2 .sub { display: none; } .main.edit .head h2 { flex: none; } .main.edit .head .filter { flex: 1; min-width: 0; } .main.edit .head .write { margin-left: auto; }
+.main.alone { grid-template-columns: 1fr; }
+.vp { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); border-left: 1px solid var(--line); }
+.main.alone .vp { border-left: 0; }
+.vp-head { padding: 12px 24px 14px; border-bottom: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 6px; }
+.vp-kind { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .06em; color: var(--muted); }
+.vp-head input { height: 38px; font-size: 17px; font-weight: 600; } .vp-head b { font-size: 17px; font-weight: 600; }
+.vp input { width: 100%; min-height: 32px; border: 1px solid var(--field); border-radius: 8px; padding: 0 14px; font-family: inherit; background: var(--panel); color: var(--ink); }
+.vp input.at { border-color: var(--accent); } .vp input.mono { font: 12px "IBM Plex Mono", ui-monospace, monospace; }
+.vp-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 24px 16px; display: flex; flex-direction: column; gap: 8px; }
+.vp-group { margin: 12px 0 2px; padding-top: 12px; border-top: 1px solid var(--line-soft); font-size: 11px; font-weight: 600; letter-spacing: .06em; color: var(--muted); }
+.vp-group:first-child { border-top: 0; padding-top: 0; }
+.vp-field { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: start; gap: 12px; } .vp-field > span { font-size: 13px; color: var(--ink-2); line-height: 32px; }
+.vp-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-top: 2px; }
+.vp-chips { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
+.vchip { height: 28px; padding: 0 12px; display: flex; align-items: center; border: 1px solid var(--field); border-radius: 14px; color: var(--ink-2); font-size: 13px; }
+.vchip.on, .pchip { border-color: var(--accent); background: var(--accent-tint); color: var(--accent-ink); }
+.pchip { min-height: 26px; padding: 2px 4px 2px 10px; border: 1px solid; border-radius: 13px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; align-self: flex-start; }
+.pchip small { color: var(--muted); font-size: 11px; } .pchip i { font-style: normal; padding: 0 5px; }
+.offers { border: 1px solid var(--line); border-radius: 6px; padding: 4px; } .offers div { height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 8px; font-size: 13px; border-radius: 5px; } .offers div:first-child { background: var(--row-hover); } .offers small { color: var(--muted); }
+.vp-trouble { margin: 0; padding: 8px 24px; background: var(--warn-bg); color: var(--trouble); font-size: 13px; border-top: 1px solid var(--warn-line); }
+.vp-foot { display: flex; align-items: center; gap: 8px; padding: 12px 24px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-2); min-height: 56px; }
+.vp-foot .gap { flex: 1; } .vp-foot .del { color: #a3271d; padding: 0 4px; } .vp-foot .undo { padding: 0 6px; } .vp-foot .say { color: var(--muted); }
+.btn.danger { background: #a3271d; border-color: #a3271d; color: #fff; }
+.fresh { outline: 2px solid var(--mark); outline-offset: -2px; border-radius: 6px; }
 .btn { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--field); background: var(--surface); color: var(--ink); }
-.btn.filled { background: var(--accent); border-color: var(--accent); color: #fff; } .btn.red { color: #a3271d; border-color: #a3271d; margin-right: auto; }
+.btn.filled { background: var(--accent); border-color: var(--accent); color: #fff; }
 .hint { color: var(--muted); font-size: 12.5px; margin: 4px 0 0; }
 svg { width: 16px; height: 16px; }
 </style>
@@ -323,17 +339,53 @@ const dmsProfile = dmWindow(dmList('mira') + dmOpen('online') + `<div class="per
 const dmsAccounts = dmWindow(`<div class="pane">${dmHead()}<div class="scroll" style="padding:0">${dmRow('mira', '09:48', 'Thanks! Can you send the config too?', 'chosen unread', 'on')}${dmRow('tomas', '2 Nov', 'See you at the meetup.').replace('See you', '<span style="color:var(--faint)">to @joe@sonic.example ·</span> See you')}</div></div><div class="pane">${miraHead('online · you are @joe@forumall.app')}${dmBanner}${dmBody}${composer('Mira')}</div>`);
 const dmsNarrow = `<div style="display:contents">${rail()}<div style="grid-column:2 / span 2;display:grid;grid-template-columns:repeat(2,1fr);gap:28px;background:var(--panel);padding:0 20px"><div class="pane" style="background:var(--surface)">${dmHead()}${dmRows('')}</div><div class="pane" style="background:var(--surface)">${miraHead('online', '<button class="ghost" title="Back to Messages">←</button>')}${dmBanner}${dmBody}${composer('Mira')}</div></div></div>`;
 
-const panel = `${chat(false)}<div class="panel"><h3>Edit view</h3>
-  <div class="field"><label>Name</label><input value="Rust Audio"></div>
-  <div class="field"><label>Places</label><div class="chips">
-    <span class="chip">Rust Audio <small>every channel, now and later · 🔔 mentions and replies ▾</small> ✕</span><span class="chip">Synth Makers › ▤ blog <small>sonic.example · 🔔 everything ▾</small> ✕</span><span class="chip add">+ Add a place</span></div>
-    <p class="hint">Channels and conversations from any account, on any provider. A group means all its channels, including ones made later.</p></div>
-  <div class="field"><label>Show</label><div class="checks"><label><input type="checkbox" checked> Chat</label><label><input type="checkbox" checked> Memos</label><label><input type="checkbox" checked> Articles</label></div></div>
-  <div class="field"><label>Only</label><input placeholder="From, words, tags: from:mira tag:meetup"></div>
-  <div class="field"><label>Read as</label><div class="seg"><span class="on">Stream</span><span>List and reader</span></div></div>
-  <div class="field"><label>Notices</label><div class="hint" style="margin:0">Set on each channel or group, not on the view, so they match wherever the place appears. Change one with 🔔 ▾ on its chip.</div></div>
-  <div class="field"><label>Count</label><select><option>Unread</option><option>None</option></select></div>
-  <div class="actions"><button class="btn red">Delete view</button><button class="btn">Cancel</button><button class="btn filled">Save</button></div></div>`;
+// The panel, in the right pane. `vp` is any panel: Mail's is drawn with it too, to compare.
+const vp = (kind, title, body, foot, trouble = '') => `<section class="vp"><div class="vp-head"><p class="vp-kind">${kind}</p>${title}</div>
+  <div class="vp-body">${body}</div>${trouble ? `<p class="vp-trouble">${trouble}</p>` : ''}<div class="vp-foot">${foot}</div></section>`;
+const nameBox = (v, hint = 'Name', at = '') => `<input value="${v}" placeholder="${hint}" class="${at}">`;
+const group = (t) => `<p class="vp-group">${t}</p>`;
+const vField = (n, inner) => `<div class="vp-field"><span>${n}</span>${inner}</div>`;
+const pick = (n, names, on) => vField(n, `<div class="vp-chips">${names.map((c, i) => `<span class="vchip ${[].concat(on).includes(i) ? 'on' : ''}">${c}</span>`).join('')}</div>`);
+const pchip = (name, where, bell) => `<span class="pchip">${name} <small>${where} · 🔔 ${bell} ▾</small><i>✕</i></span>`;
+const rustChip = pchip('Rust Audio', 'every channel', 'mentions and replies'), blogChip = pchip('Synth Makers › ▤ blog', 'sonic.example', 'everything');
+const placesField = (chips, find = '') => vField('Places', `<div class="vp-col">${chips}<input placeholder="Add a group, channel or person" value="${find}" class="${find ? 'at' : ''}">
+  ${find ? '<div class="offers"><div>Synth Makers <small>every channel · sonic.example</small></div><div>▤ blog <small>Synth Makers · sonic.example</small></div></div>' : ''}
+  <p class="hint" style="margin:0">🔔 ▾ is the place’s own, the same in every view. It changes at once, and Undo changes leaves it.</p></div>`);
+const doneBtn = '<button class="btn filled" data-go="chat">Done</button>';
+const vFoot = { plain: `<span class="del" data-go="panelDelete">Delete view</span><span class="gap"></span>${doneBtn}`,
+  changed: `<span class="del" data-go="panelDelete">Delete view</span><span class="gap"></span><span class="undo" data-go="panel">Undo changes</span>${doneBtn}`,
+  asking: '<span>Delete “Rust Audio”? This can’t be undone.</span><span class="gap"></span><button class="btn" data-go="panel">Keep it</button><button class="btn danger">Delete</button>',
+  unnamed: `<span class="say">Give it a name to make it.</span><span class="gap"></span>${doneBtn}`,
+  builtIn: `<span class="del">Back to the original</span><span class="gap"></span>${doneBtn}` };
+const viewBody = (o = {}) => `${group('WHICH MESSAGES')}${o.fixed ? `<p style="margin:0;font-size:13px">${o.fixed}</p><p class="hint" style="margin:0">Built in, so the places it shows stay as they are. Make a view of your own to choose places.</p>` : placesField(o.chips ?? rustChip, o.find)}
+  ${pick('Kinds', ['Chat', 'Memos', 'Articles'], o.kinds || [0, 1, 2])}${vField('Only', `<input class="mono" placeholder="from:mira tag:meetup" value="${o.only || ''}">`)}
+  ${group('HOW IT SHOWS')}${o.noRead ? '' : pick('Read as', ['Stream', 'List and reader'], o.list ? 1 : 0)}${pick('Count', ['Unread', 'Unread mentions', 'No count'], o.count || 0)}`;
+const editing = (o = {}) => vp('EDIT VIEW', nameBox(o.name || 'Rust Audio'), viewBody(o), vFoot[o.foot || 'plain'], o.trouble);
+// What is open keeps the list's width, as Mail's list does; the panel has the rest, where the reader stands.
+const beside = (key, left, panel) => `${rail()}${sidebar(key)}<div class="main edit">${left}${panel}</div>`;
+const rustPane = (o = {}) => `<div class="pane">${rustHead('all').replace(/<b>3<\/b>/, '').replace('Rust Audio<span', `${o.name || 'Rust Audio'}<span`).replace('</span></div></div>', `</span>${o.tab || ''}</div></div>`)}${generalStream.replace('<div class="scroll">', `<div class="scroll">${o.top || ''}`)}${composer('', 'Rust Audio › # general')}</div>`;
+const panel = beside('rust', rustPane(), editing());
+const blogTab = '<span>▤ blog <span class="where">Synth Makers</span></span>';
+const blogMsg = `<div class="fresh">${msg('tomas', 'Tue 10:05', '<b>Building a ladder filter in Rust</b> — part three: the nonlinearity…', { place: 'Synth Makers › ▤ blog' })}</div>`;
+const panelChanged = beside('rust', rustPane({ tab: blogTab, top: blogMsg, name: 'Audio' }), editing({ name: 'Audio', chips: rustChip + blogChip, foot: 'changed' })).replace('<span class="name">Rust Audio', '<span class="name">Audio');
+const panelFind = beside('rust', rustPane(), editing({ find: 'syn' }));
+const panelDelete = beside('rust', rustPane(), editing({ foot: 'asking' }));
+const panelTrouble = beside('rust', rustPane(), editing({ name: ' ', foot: 'changed', trouble: 'A view needs a name.' }));
+const emptyPane = (title, say) => `<div class="pane"><div class="head" style="padding-bottom:10px"><div class="head-row"><h2>${title}</h2></div></div><div class="empty"><span>${say}</span></div></div>`;
+const panelNew = beside('', emptyPane('New view', 'Add a place, and what it shows is here.'), vp('NEW VIEW', nameBox('', 'Name', 'at'), viewBody({ chips: '' }), vFoot.unnamed));
+const synthPane = `<div class="pane"><div class="head"><div class="head-row"><h2>Synth Makers<span class="sub">sonic.example</span></h2></div><div class="tabs"><span class="on">All</span><span>▤ blog</span><span># gear</span></div></div><div class="scroll">${msg('tomas', 'Tue 10:05', '<b>Building a ladder filter in Rust</b> — part three: the nonlinearity…', { place: '▤ blog' })}</div>${composer('', '# gear')}</div>`;
+const madeRow = `<div class="folder chosen fresh">${g('▤')}<span class="name">Synth Makers</span></div><div class="line"></div>`;
+const synthChip = pchip('Synth Makers', 'every channel', 'mentions and replies');
+const panelMade = beside('', synthPane, vp('EDIT VIEW', nameBox('Synth Makers'), viewBody({ chips: synthChip }), vFoot.plain)).replace('<div class="line"></div>', madeRow);
+const addToView = beside('rust', rustPane({ tab: '<span>▤ blog <span class="where">Synth Makers</span></span>', top: blogMsg }), editing({ chips: rustChip + `<span class="fresh">${synthChip}</span>`, foot: 'changed' }));
+const panelThread = beside('rust', rustPane({ top: msg('tomas', '15:58', 'Which interface should I get for the meetup?', { x: '<div class="replies fresh" data-thread>4 replies · last today 09:12</div>' }) }), editing());
+const panelList = beside('reading', posts.match(/<div class="main split">([\s\S]*?)<div class="pane"><div class="scroll" style="padding:20px/)[1], editing({ name: 'Long reads', kinds: [2], list: true, chips: rustChip + blogChip }));
+const dmsPanel = beside('dms', dmList('mira'), vp('EDIT VIEW', nameBox('Messages'), viewBody({ fixed: 'Your private conversations, on every account.', noRead: true }), vFoot.builtIn));
+const panelNarrow = `${rail()}${sidebar('rust')}<div class="main alone" style="max-width:520px;border-right:1px solid var(--line)">${editing({ foot: 'changed', chips: rustChip + blogChip })}</div>`;
+const mailRow = (who, t, sub, snip) => `<div class="row" style="display:block"><div class="top"><b>${who}</b><time>${t}</time></div><div>${sub}</div><div class="snip">${snip}</div></div>`;
+const mailPanel = `${rail().replace('mode on', 'mode').replace('class="mode"', 'class="mode on"')}<nav class="sidebar">${row('', g(''), 'Inbox', '<span class="count">6</span>')}${row('', g(''), 'Sent')}<div class="line"></div>${row('', g(''), 'Harbor Coffee', '<span class="count">1</span>', 'chosen')}</nav>
+  <div class="main edit"><div class="pane"><div class="head" style="padding-bottom:10px"><div class="head-row"><button class="write">${I.pen}</button><input class="filter" style="flex:1" placeholder="Filter Harbor Coffee"></div></div><div class="scroll" style="padding:0">${mailRow('Priya Nand, Theo Marsh', '13:10', 'Harbor Coffee rebrand', 'Perfect. One more thing…')}${mailRow('Priya Nand', 'Sat', 'Sleeve sizes from the supplier', 'Hi Sam, the supplier…')}</div></div>
+  ${vp('EDIT VIEW', nameBox('Harbor Coffee'), `${group('WHICH MAIL')}${pick('Archived mail', ['Leave out', 'Include', 'Only archived'], 1)}${pick('When', ['Any time', 'Week', 'Month', 'Year'], 2)}${vField('From', '<div class="vp-col"><span class="pchip">harborcoffee.example<i>✕</i></span><input placeholder="Add a name, address or domain"></div>')}${pick('Only', ['Unread', 'Starred', 'Has an attachment'], [])}${vField('Search text', '<input class="mono" value="from:harborcoffee.example newer_than:1m">')}${group('HOW IT SHOWS')}${pick('Show', ['Conversations', 'One message at a time'], 0)}${pick('Count', ['Unread', 'Everything in it', 'No count'], 0)}`, vFoot.plain)}</div>`;
 
 const lightbox = `${chat(false)}<div class="overlay"><span class="x">✕</span><div class="big pic a"></div>
   <div class="cap"><span>Mira · # general · Yesterday 16:02</span><span>1 of 2</span><span>Save…</span><span>Copy</span><span>Open in browser</span></div></div>`;
@@ -352,7 +404,19 @@ const states = {
   dmsProfile: { label: 'Messages: Profile', html: () => dmsProfile, note: 'Profile opens over the conversation: the person\'s name, address, presence, about line, and groups you share. Read only.' },
   dmsOut: { label: 'Messages: signed out', html: () => dmsOut, note: 'What is kept can still be read. The line and the composer say why nothing can be sent. Presence is unknown, so none shows. Drafts stay.' },
   dmsNarrow: { label: 'Messages: narrow', html: () => dmsNarrow, note: 'Two windows, side by side here: when there is no room for both, Messages shows the list, then the conversation with ← back to the list. The sidebar, left out here, stays.' },
-  panel: { label: 'Edit a view', html: () => panel, note: '✎ on a view\'s row (shown on hover, as in Mail) opens its one panel: name, places from any account and provider, which kinds, a filter, how it reads, and its count; notices show per place, since they belong to the place or group.' },
+  panel: { label: 'Edit a view', html: () => panel, note: '✎ on a view\'s row opens its panel in the right pane, as in Mail. The stream takes the list\'s width (dragged with the same handle) and shows the view as changed. No Save and no Cancel: changes keep themselves, and Done closes. Enter in the name is Done, and so is Escape outside a text box, as in Mail. ✎ again is Done too.' },
+  mailPanel: { label: 'Mail\'s panel, to compare', html: () => mailPanel, note: 'Not a new screen: Mail\'s panel as it is today, in the same window, to flip between with the one before it.' },
+  panelChanged: { label: 'Changed', html: () => panelChanged, note: 'A place was added and the name changed. Both are kept already: the stream, the tabs and the sidebar show it. Undo changes puts the view back as the panel found it.' },
+  panelFind: { label: 'Adding a place', html: () => panelFind, note: 'Typing finds groups, channels and people, as Mail\'s From does. Choosing one adds it at once.' },
+  panelDelete: { label: 'Delete asks first', html: () => panelDelete, note: 'The one change that can\'t be undone asks first, at the foot, as in Mail.' },
+  panelTrouble: { label: 'Can\'t be kept', html: () => panelTrouble, note: 'What can\'t be kept says why above the foot, and nothing is overwritten: the view keeps its last good name. A refusal from the store shows here too.' },
+  panelNew: { label: 'New view…', html: () => panelNew, note: 'Not made until it has a name. Done or Escape before that leaves nothing behind.' },
+  panelMade: { label: 'New view, named', html: () => panelMade, note: 'Once named it is in the sidebar and open, and is edited as any view. "A new view" in "Add to a view…" lands here directly, named after the group. If the group\'s name is not known yet, it lands in New view with the group already in it.' },
+  addToView: { label: 'Add to a view…', html: () => addToView, note: '"Add to a view…" after joining, with one of your views chosen: the group is added at once and the panel opens on the view to show it. Undo changes takes it out again. Today it waits for Save.' },
+  panelThread: { label: 'With a thread open', html: () => panelThread, note: 'One right pane. The panel takes the thread\'s place (the marked one was open), and Done brings the thread back with what was being written in it. Opening a thread while the panel is open closes the panel, its changes kept. A profile does the same.' },
+  panelList: { label: 'In a list view', html: () => panelList, note: 'A list keeps its place and the panel stands where the reader does: exactly Mail.' },
+  dmsPanel: { label: 'In Messages', html: () => dmsPanel, note: 'The people stay; the panel takes the conversation\'s place (and the profile\'s). Done brings the conversation back. Messages is built in: what it holds is fixed, and Back to the original shows when something was changed.' },
+  panelNarrow: { label: 'Narrow window', html: () => panelNarrow, note: 'With no room for both (below 740 px beside the sidebar), the panel has the pane to itself. Done goes back to the stream.' },
   lightbox: { label: 'Picture, full size', html: () => lightbox, note: 'A picture opens over the window; arrows move through the message\'s pictures.' },
 };
 const strip = document.getElementById('states');
@@ -369,7 +433,7 @@ function show(name) {
   w.querySelectorAll('.overlay .x').forEach(e => e.onclick = () => show('chat'));
 }
 Object.keys(states).forEach(name => { const b = document.createElement('button'); b.textContent = states[name].label; b.dataset.name = name; b.onclick = () => show(name); strip.appendChild(b); });
-show('chat');
+show(states[location.hash.slice(1)] ? location.hash.slice(1) : 'chat');
 </script>
 </body>
 </html>

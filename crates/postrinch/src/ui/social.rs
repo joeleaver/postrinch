@@ -1,9 +1,11 @@
 //! Social mode, after the Social mockup (design/mockups/ofscp-social.html):
 //! the sidebar of views beside the open view, its header and tabs at the
-//! top, the stream below them with its composer, the thread open beside
-//! it, and the view panel over the view while it is open (docs/ofscp.md,
-//! "Reading"). A view read as a list or the reader shows its places' lists
-//! below the header instead. All channels lists every group there
+//! top, the stream below them with its composer, and the thread open beside
+//! it (docs/ofscp.md, "Reading"). While the view panel or the group panel
+//! is open it has the right pane, as Mail's does: what is open takes the
+//! list's width beside it, and the thread or the profile waits behind. A
+//! view read as a list or the reader shows its places' lists below the
+//! header instead. All channels lists every group there
 //! (design/mockups/ofscp-joining.html), until one of its channels is opened.
 
 use rinch::prelude::*;
@@ -16,30 +18,44 @@ use crate::ui::{
     splitter,
 };
 
-/// The width below which Messages has no room for its list and a
-/// conversation beside it.
+/// The width below which there is no room for two panes: Messages' list
+/// and a conversation, or what is open and a panel.
 const TWO_PANES: f32 = 740.0;
 
 #[component]
 pub fn social(state: State) -> NodeHandle {
-    let grouped = Memo::new(move || {
-        state
-            .social
-            .join
-            .invites
-            .open
-            .get()
-            .is_some_and(|at| state.social.join.group(&at).is_some())
-    });
+    let grouped = Memo::new(move || state.group_panel_open());
     let editing = Memo::new(move || state.social.edit.with(Option::is_some));
-    let threads = Memo::new(move || social_thread::shown_thread(state).get().is_some());
+    let panelled = Memo::new(move || state.social_panel_open());
+    // Nothing to show beside a view not made yet.
+    let making =
+        Memo::new(move || state.making_social_view() && !state.social.messages.narrow.get());
+    let shown_thread = social_thread::shown_thread(state);
+    let threads = Memo::new(move || !panelled.get() && shown_thread.get().is_some());
     let thread_composer = state.social.stream.thread_composer;
     let messages = state.social.messages;
-    let listed =
-        Memo::new(move || state.in_messages() && !(messages.narrow.get() && occupied(state)));
-    let paned =
-        Memo::new(move || !state.in_messages() || !messages.narrow.get() || occupied(state));
-    let profile = Memo::new(move || messages.profile.get() && state.open_conversation().is_some());
+    // A panel has a narrow window to itself.
+    let beside = Memo::new(move || {
+        !state.making_social_view() && !(panelled.get() && messages.narrow.get())
+    });
+    let listed = Memo::new(move || {
+        let alone = messages.narrow.get() && occupied(state);
+        state.in_messages() && beside.get() && (panelled.get() || !alone)
+    });
+    let paned = Memo::new(move || {
+        let narrow_list = messages.narrow.get() && !occupied(state);
+        let in_messages = state.in_messages() && (panelled.get() || narrow_list);
+        beside.get() && !in_messages
+    });
+    let profile = Memo::new(move || {
+        !panelled.get() && messages.profile.get() && state.open_conversation().is_some()
+    });
+    // What is open has the list's width beside a panel, and all of it else.
+    let width = Memo::new(move || match (panelled.get(), messages.narrow.get()) {
+        (true, true) => "display: none".to_owned(),
+        (true, false) => format!("flex: none; width: {}px", state.list_width.get()),
+        (false, _) => String::new(),
+    });
     let measured = rsx! { div { class: "social-measure" } };
     let bounds = measured.bounds_signal();
     Effect::new(move || {
@@ -56,17 +72,28 @@ pub fn social(state: State) -> NodeHandle {
             {social_delete::social_delete_dialog(__scope, state)}
             section { class: "social-main", aria-label: "View",
                 {measured}
-                if listed.get() {
-                    {social_messages::messages_list(__scope, state)}
+                div {
+                    class: {move || if panelled.get() { "social-open beside" } else { "social-open" }},
+                    style: {move || width.get()},
+                    if listed.get() {
+                        {social_messages::messages_list(__scope, state)}
+                    }
+                    if paned.get() {
+                        {pane(__scope, state)}
+                    }
+                    if making.get() {
+                        {not_made(__scope)}
+                    }
+                    if profile.get() {
+                        {social_person::social_person(__scope, state)}
+                    }
+                    if threads.get() {
+                        {social_thread::social_thread(__scope, state, thread_composer)}
+                    }
                 }
-                if paned.get() {
-                    {pane(__scope, state)}
-                }
-                if profile.get() {
-                    {social_person::social_person(__scope, state)}
-                }
-                if threads.get() {
-                    {social_thread::social_thread(__scope, state, thread_composer)}
+                div {
+                    style: {move || if panelled.get() && !messages.narrow.get() { "display: contents" } else { "display: none" }},
+                    {splitter::splitter(__scope, state, splitter::Pane::List)}
                 }
                 if grouped.get() {
                     {social_invites::group_panel(__scope, state)}
@@ -75,6 +102,21 @@ pub fn social(state: State) -> NodeHandle {
                     {social_panel::social_panel(__scope, state)}
                 }
             }
+        }
+    }
+}
+
+/// What stands beside the panel of a view not made yet.
+#[component]
+fn not_made() -> NodeHandle {
+    rsx! {
+        div { class: "social-pane",
+            div { class: "social-head",
+                div { class: "social-head-row",
+                    h2 { class: "social-title", span { class: "social-name", "New view" } }
+                }
+            }
+            div { class: "social-unmade", "Add a place, and what it shows is here." }
         }
     }
 }
@@ -121,7 +163,19 @@ fn pane(state: State) -> NodeHandle {
 
 pub const CSS: &str = r#"
 .social-main { position: relative; flex: 1; min-width: 0; display: flex; background: var(--surface); }
+.social-open { flex: 1; min-width: 0; min-height: 0; display: flex; }
 .social-measure { position: absolute; left: 0; right: 0; top: 0; height: 1px; pointer-events: none; }
 .social-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.social-unmade { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; color: var(--muted); font-size: 13px; text-align: center; }
+.social-open.beside { border-right: 1px solid var(--line); }
+.beside .social-sub { display: none; }
+.beside .sdir-filter { width: auto; flex: 1; min-width: 0; }
+.beside .sdir-filter .rinch-text-input__input { width: 100%; min-width: 0; }
+.beside .social-head-tools { flex: 0 1 265px; min-width: 0; }
+.beside .sdm-list { width: auto; flex: 1; border-right: none; }
 .social-view { flex: 1; min-height: 0; }
 "#;
+
+#[cfg(test)]
+#[path = "social_tests.rs"]
+mod tests;

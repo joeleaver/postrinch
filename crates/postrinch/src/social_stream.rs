@@ -263,8 +263,11 @@ impl State {
             });
         }
         // Showing messages marks them read: the newest shown in each
-        // place, whose marker moves there (§7.7). The counts follow.
+        // place, whose marker moves there (§7.7). The counts follow. What a
+        // panel hides is not shown until the panel closes.
+        let hidden = Memo::new(move || (self.social_stream_hidden(), self.social_panel_open()));
         Effect::new(move || {
+            hidden.get();
             let Some(loaded) = self.social.stream.loaded.get() else {
                 return;
             };
@@ -309,18 +312,18 @@ impl State {
                 &self.social.open.get(),
                 self.social.open_tab().as_ref(),
             );
-        if !shown {
+        if !shown || self.social_stream_hidden() {
             return;
         }
+        // A panel takes the thread's place, and another thread may have
+        // been opened since.
+        let open = self.social.stream.thread.get();
+        let thread = (loaded.thread.iter())
+            .filter(|t| !self.social_panel_open() && open.as_ref() == Some(&t.at));
         let items = loaded
             .messages
             .iter()
-            .chain(
-                loaded
-                    .thread
-                    .iter()
-                    .flat_map(|t| std::iter::once(&t.root).chain(t.replies.iter())),
-            )
+            .chain(thread.flat_map(|t| std::iter::once(&t.root).chain(t.replies.iter())))
             .map(|s| &s.item);
         let unread = self
             .social

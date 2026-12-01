@@ -63,11 +63,14 @@ fn step(state: State, by: isize) -> bool {
     true
 }
 
-/// Step back: out of Settings; in Mail, out of the view panel (its changes
-/// kept), out of a search, or close the open thread.
+/// Step back: out of Settings; in Social, out of the panel open in the right
+/// pane; in Mail, out of the view panel (both panels' changes kept), out of a
+/// search, or close the open thread.
 fn back(state: State) -> bool {
     if state.view.get() == View::Settings {
         state.view.set(View::Mail);
+    } else if state.view.get() == View::Social {
+        return state.escape_social_panel();
     } else if state.view.get() != View::Mail {
         // Mail's panel, search and open thread are not shown: they stay.
         return false;

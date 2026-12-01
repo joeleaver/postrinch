@@ -111,7 +111,8 @@ impl Commands {
 
     /// Save a view: a new one of the person's when its id is empty (put
     /// last), or else the view with its id. A built-in view's places are
-    /// fixed. Returns the view as saved.
+    /// fixed. A place or group the view has already stays in it when it is
+    /// gone (its account removed, say). Returns the view as saved.
     pub fn save_social_view(&self, view: &SocialView) -> CommandResult<SocialView> {
         let mut view = view.clone();
         view.name = view.name.trim().to_owned();
@@ -119,14 +120,17 @@ impl Commands {
             return Err(CommandError::Invalid("A view needs a name.".into()));
         }
         Filter::of_view(&view.filters)?;
-        view.places = self.checked_places(&view.places)?;
-        view.groups = self.checked_groups(&view.groups)?;
+        let saved = self.store.social_views()?;
+        let held = saved
+            .iter()
+            .find(|v| v.id == view.id && self.may_change_social_view(v));
+        view.places = self.checked_places(&view.places, held.map_or(&[], |v| &v.places))?;
+        view.groups = self.checked_groups(&view.groups, held.map_or(&[], |v| &v.groups))?;
         if !self.may_change_social_view(&view) {
             return Err(limited());
         }
         if view.id.is_empty() {
             view.id = new_id();
-            let saved = self.store.social_views()?;
             view.order = saved.iter().map(|v| v.order + 1).max().unwrap_or(0);
         } else if let Some(kind) = BuiltInView::of(&view.id) {
             check_built_in(kind, &view)?;
@@ -305,14 +309,23 @@ impl Commands {
                 && self.sees_social_view(view))
     }
 
-    /// `places`, each one its account knows, once each.
-    fn checked_places(&self, places: &[PlaceRef]) -> CommandResult<Vec<PlaceRef>> {
+    /// `places`, each one its account knows or the view `held` already,
+    /// once each.
+    fn checked_places(
+        &self,
+        places: &[PlaceRef],
+        held: &[PlaceRef],
+    ) -> CommandResult<Vec<PlaceRef>> {
         let mut out: Vec<PlaceRef> = Vec::new();
         for r in places {
-            let place = self.check_place(&r.account, &r.id)?;
-            let r = PlaceRef {
-                account: social_account_key(&place.account),
-                id: place.id,
+            let r = if held.contains(r) {
+                r.clone()
+            } else {
+                let place = self.check_place(&r.account, &r.id)?;
+                PlaceRef {
+                    account: social_account_key(&place.account),
+                    id: place.id,
+                }
             };
             if !out.contains(&r) {
                 out.push(r);
@@ -321,10 +334,21 @@ impl Commands {
         Ok(out)
     }
 
-    /// `groups`, each one its account knows, once each.
-    fn checked_groups(&self, groups: &[GroupRef]) -> CommandResult<Vec<GroupRef>> {
+    /// `groups`, each one its account knows or the view `held` already,
+    /// once each.
+    fn checked_groups(
+        &self,
+        groups: &[GroupRef],
+        held: &[GroupRef],
+    ) -> CommandResult<Vec<GroupRef>> {
         let mut out: Vec<GroupRef> = Vec::new();
         for g in groups {
+            if held.contains(g) {
+                if !out.contains(g) {
+                    out.push(g.clone());
+                }
+                continue;
+            }
             let account = self.check_social(&g.account)?;
             if self.store.social_group(&account.actor, &g.uri)?.is_none() {
                 return Err(CommandError::Invalid(format!(
