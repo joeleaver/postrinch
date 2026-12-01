@@ -86,7 +86,7 @@ impl SocialEdit {
     /// Whether the view differs from when the panel opened, which Undo
     /// changes puts right. A view not made yet has nothing to go back to.
     pub fn changed(&self) -> bool {
-        !self.is_new() && self.draft != self.before
+        !self.is_new() && !same_view(&self.draft, &self.before)
     }
 
     /// Whether the draft has no name, without which no view is kept.
@@ -102,7 +102,8 @@ impl SocialEdit {
     /// Take in the view as it is stored now, changed meanwhile by others
     /// (an agent, say): what the panel did not change follows it, and what
     /// it changed stays as the panel has it. Places and groups others
-    /// added or took out do so whatever the panel does to the rest.
+    /// added, took out or put in another order do so whatever the panel
+    /// does to the rest.
     pub fn adopt(&mut self, stored: &SocialView) {
         fn one<T: Clone + PartialEq>(before: &mut T, kept: &T, draft: &mut T, stored: &T) {
             if kept != stored {
@@ -114,12 +115,16 @@ impl SocialEdit {
         }
         fn each<T: Clone>(list: &mut Vec<T>, kept: &[T], stored: &[T], same: fn(&T, &T) -> bool) {
             let has = |list: &[T], one: &T| list.iter().any(|o| same(o, one));
-            list.retain(|one| has(stored, one) || !has(kept, one));
-            for added in stored.iter().filter(|one| !has(kept, one)) {
-                if !has(list, added) {
-                    list.push(added.clone());
-                }
+            let unchanged =
+                kept.len() == stored.len() && kept.iter().zip(stored).all(|(a, b)| same(a, b));
+            if unchanged {
+                return;
             }
+            // Theirs, in their order, without what the panel took out, then
+            // what only the panel has.
+            let theirs = stored.iter().filter(|o| has(list, o) || !has(kept, o));
+            let ours = list.iter().filter(|o| !has(kept, o) && !has(stored, o));
+            *list = theirs.chain(ours).cloned().collect();
         }
         let (before, kept, draft) = (&mut self.before, &self.kept, &mut self.draft);
         one(&mut before.name, &kept.name, &mut draft.name, &stored.name);
@@ -155,6 +160,23 @@ impl SocialEdit {
         self.kept = stored.clone();
     }
 
+    /// Drop the places and groups that are gone (their account removed,
+    /// say), which can't be put in a view. Those the stored view has
+    /// stay there: they may come back.
+    pub fn drop_gone(&mut self, places: &[PlaceRef], groups: &[GroupRef]) {
+        let kept = &self.kept;
+        for view in [&mut self.before, &mut self.draft] {
+            view.places.retain(|one| {
+                let is = |o: &PlaceRef| same_place(o, one);
+                places.iter().any(is) || kept.places.iter().any(is)
+            });
+            view.groups.retain(|one| {
+                let is = |o: &GroupRef| same_group(o, one);
+                groups.iter().any(is) || kept.groups.iter().any(is)
+            });
+        }
+    }
+
     /// The draft is kept, as `kept`. The name stays as it is typed: the
     /// space at its end is the start of the next word.
     pub fn keep(&mut self, kept: SocialView) {
@@ -166,7 +188,7 @@ impl SocialEdit {
         };
         if made {
             // Undo changes can't take a view back to nothing.
-            self.before = self.draft.clone();
+            self.before = kept.clone();
         }
         self.kept = kept;
         self.error = None;
@@ -193,7 +215,7 @@ impl SocialEdit {
         }
         match &self.original {
             None => Some(Removal::Delete),
-            Some(original) if *original != self.kept || *original != self.draft => {
+            Some(original) if *original != self.kept || !same_view(original, &self.draft) => {
                 Some(Removal::PutBack)
             }
             Some(_) => None,
@@ -262,6 +284,15 @@ impl SocialEdit {
     pub fn has_group(&self, group: &GroupRef) -> bool {
         self.draft.groups.iter().any(|g| same_group(g, group))
     }
+}
+
+/// Whether two views are kept as the same: the space around a name isn't.
+fn same_view(a: &SocialView, b: &SocialView) -> bool {
+    let named = |view: &SocialView| SocialView {
+        name: view.name.trim().to_owned(),
+        ..view.clone()
+    };
+    named(a) == named(b)
 }
 
 /// Accounts are keyed lower-cased; a place is one whatever the spelling.

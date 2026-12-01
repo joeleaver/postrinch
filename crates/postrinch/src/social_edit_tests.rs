@@ -65,7 +65,7 @@ fn a_new_view_is_made_by_keeping_it_and_is_edited_from_then_on() {
     edit.undo();
     assert_eq!(
         (edit.draft.id.as_str(), edit.draft.name.as_str()),
-        ("v7", "Spec ")
+        ("v7", "Spec")
     );
 }
 
@@ -100,7 +100,7 @@ fn what_others_change_meanwhile_is_followed_where_the_panel_did_not_change_it() 
     assert_eq!(edit.draft.filters.search, "tag:mine");
     assert_eq!(edit.draft.read_as, ReadAs::List);
     assert_eq!(edit.draft.order, 4);
-    assert_eq!(edit.draft.places, [b.clone(), c, d.clone()]);
+    assert_eq!(edit.draft.places, [b.clone(), d.clone(), c]);
     // Undo changes takes back the panel's changes alone.
     edit.undo();
     assert_eq!(edit.draft.name, "Renamed");
@@ -215,4 +215,31 @@ fn a_built_in_view_put_back_opens_on_its_original_and_a_persons_own_has_none() {
     assert_eq!(back.error, None);
     assert_eq!(back.removal(), None);
     assert_eq!(SocialEdit::of(&own("v")).put_back(), None);
+}
+
+#[test]
+fn the_space_around_a_name_is_no_change() {
+    let mut edit = SocialEdit::of(&home());
+    edit.draft.name.push(' ');
+    assert!(!edit.changed());
+    assert_eq!(edit.removal(), None);
+    edit.draft.name.push('x');
+    assert!(edit.changed());
+    assert_eq!(edit.removal(), Some(Removal::PutBack));
+}
+
+#[test]
+fn another_order_is_followed_with_what_the_panel_added_and_took_out() {
+    let [a, b, c, d] = ["a", "b", "c", "d"].map(|id| place("ada@x.example", id));
+    let mut entry = own("V");
+    entry.view.places = vec![a.clone(), b.clone(), c.clone()];
+    let mut edit = SocialEdit::of(&entry);
+    edit.remove_place(&b);
+    edit.add_place(d.clone());
+    let mut theirs = entry.view.clone();
+    theirs.places = vec![c.clone(), b.clone(), a.clone()];
+    edit.adopt(&theirs);
+    assert_eq!(edit.draft.places, [c, a, d]);
+    edit.undo();
+    assert_eq!(edit.draft.places, theirs.places);
 }

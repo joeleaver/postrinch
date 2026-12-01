@@ -227,10 +227,13 @@ impl State {
     /// The pen: start a conversation, in the place of the one shown.
     pub fn start_message(self) {
         let ui = self.social.messages;
-        if ui.picking.get() || !self.may_message() {
+        if !self.may_message() {
             return;
         }
         self.close_social_panel();
+        if ui.picking.get() {
+            return;
+        }
         let shown = self.social.open_tab();
         let accounts = ui.accounts.get();
         let of_shown = shown.as_ref().map(|p| p.account.as_str());

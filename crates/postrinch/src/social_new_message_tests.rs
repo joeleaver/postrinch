@@ -302,3 +302,13 @@ fn the_groups_shared_with_someone_are_named() {
     assert_eq!(state.groups_shared(ADA, BOB), ["Synths"]);
     assert!(state.groups_shared("ada@far.example", BOB).is_empty());
 }
+
+#[test]
+fn the_pen_closes_the_panel_a_started_message_is_behind() {
+    let state = with_accounts(&[ADA]);
+    state.start_message();
+    state.new_social_view();
+    state.start_message();
+    assert!(!state.social_panel_open());
+    assert!(state.social.messages.picking.get());
+}

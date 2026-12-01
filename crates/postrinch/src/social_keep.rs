@@ -9,6 +9,7 @@
 //! Undo changes leaves them.
 
 use postrinch_commands::{HOME, SocialViewEntry};
+use postrinch_store::GroupRef;
 use rinch::batch;
 
 use crate::edit_saves::{Removal, save_soon};
@@ -90,6 +91,9 @@ impl State {
                 .map(|stored| edit.adopt(&stored.view))
         };
         let kept = stored.and_then(|()| {
+            let groups = commands.social_group_refs()?;
+            let groups: Vec<GroupRef> = groups.into_iter().map(|(at, _)| at).collect();
+            edit.drop_gone(&commands.social_place_refs()?, &groups);
             let mut view = edit.draft.clone();
             view.name = view.name.trim().to_owned();
             if view == edit.kept {
@@ -178,8 +182,14 @@ impl State {
     }
 
     /// Put the view back as it was when the panel opened, and keep that.
+    /// What others changed since stays as they have it.
     pub fn undo_social_edit(self) {
-        self.change_social_edit(SocialEdit::undo);
+        self.change_social_edit(|edit| {
+            if let Some(stored) = self.stored_social_view(&edit.kept.id) {
+                edit.adopt(&stored.view);
+            }
+            edit.undo();
+        });
         self.keep_social_edit();
     }
 
@@ -199,6 +209,7 @@ impl State {
             return;
         }
         batch(|| {
+            self.social.bell.set(None);
             match (removal, edit.put_back()) {
                 (Removal::PutBack, Some(back)) => self.social.edit.set(Some(back)),
                 _ => {

@@ -244,7 +244,9 @@ fn deleting_a_view_drops_what_waits_to_be_kept() {
     let (w, state, view) = opened();
     state.toggle_social_edit(&view.id);
     rename(state, "Audio");
+    state.social.bell.set(Some("general".into()));
     state.remove_social_edit();
+    assert_eq!(state.social.bell.get(), None);
     assert_eq!(state.social.edit.get(), None);
     assert_eq!(state.social.open.get(), HOME);
     state.keep_social_edit();
@@ -289,4 +291,85 @@ fn what_a_panel_hides_is_known() {
     state.social.messages.narrow.set(false);
     state.toggle_social_edit(MESSAGES);
     assert!(state.social_stream_hidden(), "the conversation's place");
+}
+
+#[test]
+fn an_order_others_gave_the_places_stays() {
+    let (w, state, view) = opened();
+    state.toggle_social_edit(&view.id);
+    state.change_social_edit(|e| e.add_place(place(HELP)));
+    state.keep_social_edit();
+    let mut theirs = stored(&w, &view.id);
+    theirs.places.reverse();
+    w.commands.save_social_view(&theirs).unwrap();
+    rename(state, "Audio");
+    state.keep_social_edit();
+    assert_eq!(stored(&w, &view.id).places, theirs.places);
+}
+
+#[test]
+fn undo_changes_leaves_what_others_changed_since() {
+    let (w, state, view) = opened();
+    state.toggle_social_edit(&view.id);
+    rename(state, "Audio");
+    state.change_social_edit(|e| e.draft.read_as = ReadAs::List);
+    state.keep_social_edit();
+    let theirs = SocialView {
+        name: "Theirs".into(),
+        ..stored(&w, &view.id)
+    };
+    w.commands.save_social_view(&theirs).unwrap();
+    state.undo_social_edit();
+    let now = stored(&w, &view.id);
+    assert_eq!((now.name.as_str(), now.read_as), ("Theirs", view.read_as));
+}
+
+#[test]
+fn a_place_that_is_gone_keeps_no_change_from_being_kept() {
+    let (w, state, view) = opened();
+    // One the view has stays in it, while others it was about to have
+    // can't be put there.
+    state.toggle_social_edit(&view.id);
+    rename(state, "Audio");
+    state.change_social_edit(|e| e.add_place(place(HELP)));
+    w.store.remove_social_place(ADA, GENERAL).unwrap();
+    w.store.remove_social_place(ADA, HELP).unwrap();
+    state.keep_social_edit();
+    assert_eq!(edit(state).error, None);
+    let now = stored(&w, &view.id);
+    assert_eq!(now.name, "Audio");
+    assert_eq!(now.places, [place(GENERAL)]);
+    // Nor does Undo changes put back one that is gone.
+    state.change_social_edit(|e| e.remove_place(&place(GENERAL)));
+    state.keep_social_edit();
+    assert!(stored(&w, &view.id).places.is_empty());
+    state.undo_social_edit();
+    assert_eq!(edit(state).error, None);
+    assert!(!edit(state).changed());
+    let now = stored(&w, &view.id);
+    assert_eq!((now.name, now.places), (view.name, vec![]));
+}
+
+#[test]
+fn a_new_view_is_made_without_what_is_gone() {
+    let (w, state, _) = opened();
+    state.new_social_view();
+    state.change_social_edit(|e| e.add_place(place(HELP)));
+    state.change_social_edit(|e| e.add_place(place(GENERAL)));
+    rename(state, "Spec");
+    w.store.remove_social_place(ADA, HELP).unwrap();
+    state.keep_social_edit();
+    let made = edit(state);
+    assert_eq!((made.error, made.kept.places), (None, vec![place(GENERAL)]));
+}
+
+#[test]
+fn an_account_removed_meanwhile_takes_its_places_and_no_change() {
+    let (w, state, view) = opened();
+    state.toggle_social_edit(&view.id);
+    rename(state, "Audio");
+    w.store.remove_social_account(ADA).unwrap();
+    state.finish_social_edit();
+    let now = stored(&w, &view.id);
+    assert_eq!((now.name.as_str(), now.places), ("Audio", vec![]));
 }

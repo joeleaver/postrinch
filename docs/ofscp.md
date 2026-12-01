@@ -162,10 +162,12 @@ provider**, not by provider or group.
   read. Opening any of them, another view, Done, ✎ again and Escape close it.
 - **Changes keep themselves**, as Mail's do (`social_keep.rs`, `edit_saves.rs`): a moment after
   the last one, and at once when the panel or the window closes. Each time, the view is read
-  again first and only what the panel changed is written (places and groups one by one, never
-  the order), so nothing an agent changed meanwhile is overwritten, and a view deleted
-  elsewhere isn't made again. Undo changes takes back what the panel changed. A new view is made, and opens,
-  once it has a name. Notices are set at once, being the places', and Undo leaves them.
+  again first and only what the panel changed is written (places and groups one by one, in the
+  order the view has them, and never the views' order), so nothing an agent changed meanwhile
+  is overwritten, and a view deleted elsewhere isn't made again. A place or group that is gone
+  keeps no change from being kept: it stays if the view has it, and isn't put in one that
+  hasn't. Undo changes takes back what the panel changed, and no one else's changes. A new view
+  is made, and opens, once it has a name. Notices are set at once, being the places', and Undo leaves them.
 - **Joining a group offers a view for it.** The person can keep it, or add the group to a view
   they already have.
 - **A view with several places** shows them as tabs in its header, with "All" merging them.

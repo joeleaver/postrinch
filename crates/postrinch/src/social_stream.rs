@@ -315,8 +315,11 @@ impl State {
         if !shown || self.social_stream_hidden() {
             return;
         }
-        // A panel takes the thread's place.
-        let thread = loaded.thread.iter().filter(|_| !self.social_panel_open());
+        // A panel takes the thread's place, and another thread may have
+        // been opened since.
+        let open = self.social.stream.thread.get();
+        let thread = (loaded.thread.iter())
+            .filter(|t| !self.social_panel_open() && open.as_ref() == Some(&t.at));
         let items = loaded
             .messages
             .iter()
