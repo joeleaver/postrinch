@@ -8,22 +8,23 @@
 use postrinch_commands::{CommandResult, Commands, SocialItem, SocialPage, SocialPlaceInfo};
 use postrinch_store::social_account_key;
 
+use crate::notice_board::Attempt;
 use crate::social_stream::{Keep, Loaded, LoadedThread, MessageAt, PAGE, StreamAsk};
 use crate::social_stream_older::{Reach, floor, next};
 use crate::social_stream_shown::{Shown, edited, with_edited};
 use crate::social_ui::is_place;
 use crate::state::State;
 
-/// Load what `ask` wants into the stream's signals, or say why it can't.
-pub fn answer(commands: &Commands, state: State, ask: StreamAsk) {
+/// Load what `ask` wants into the stream's signals, or say why it can't as
+/// what `loading` came to.
+pub fn answer(commands: &Commands, state: State, ask: StreamAsk, loading: Attempt) {
     let reaches = |places: &[&SocialPlaceInfo]| {
         ask.reaches
             .as_ref()
             .map_or_else(Vec::new, |r| r.of(places, &ask.older.skip))
     };
-    match load(commands, &ask, reaches) {
-        Ok(loaded) => state.social.stream.loaded.send(Some(loaded)),
-        Err(e) => state.error.send(Some(e.to_string())),
+    if let Some(loaded) = loading.ended(load(commands, &ask, reaches)) {
+        state.social.stream.loaded.send(Some(loaded));
     }
 }
 

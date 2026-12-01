@@ -71,12 +71,14 @@ impl State {
         });
         let mut settings = Settings::load();
         if !settings.pictures_from.contains(&sender) {
-            settings.pictures_from.push(sender);
+            settings.pictures_from.push(sender.clone());
             settings.pictures_from.sort();
         }
-        if let Err(e) = settings.save() {
-            self.error.set(Some(format!("That was not saved: {e}")));
-        }
+        let attempt = self
+            .error
+            .start("keep whose pictures to show", sender.as_str());
+        let saved = settings.save();
+        attempt.ended(saved.map_err(|e| format!("That was not saved: {e}")));
     }
 }
 

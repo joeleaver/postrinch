@@ -6,7 +6,7 @@ use postrinch_ofscp_fake::{Authentication, FakeProvider};
 use postrinch_social::{Revocation, SocialError};
 use postrinch_store::SocialAccountState;
 
-use crate::common::{DEVICE, PASSWORD, group_uri, home};
+use crate::common::{DEVICE, PASSWORD, channel_uri, group_uri, home};
 
 #[tokio::test]
 async fn adding_registers_a_key_and_signs_every_request_with_it() {
@@ -58,6 +58,58 @@ async fn a_wrong_password_keeps_nothing() {
     assert!(h.social.store().social_accounts().unwrap().is_empty());
     assert!(h.key_entry().is_none());
     assert_eq!(h.device_keys().await.len(), 1, "only the phone's");
+}
+
+/// Each read of the account's own that a provider must offer (§12), missing
+/// there: the error names it, and nothing is kept.
+#[tokio::test]
+async fn a_provider_without_a_required_read_is_named_and_keeps_nothing() {
+    for (path, missing) in [
+        ("/api/me", "your account"),
+        ("/api/me/follows", "the list of channels you follow"),
+        ("/api/me/groups", "the list of your groups"),
+        ("/api/me/dms", "the list of your private conversations"),
+    ] {
+        let h = home().await;
+        h.provider.faults().hide_reads_ending(Some(path));
+        let found = h.social.look_up(&h.account()).await.unwrap();
+        let error = h.social.add(&found, PASSWORD).await.unwrap_err();
+        match &error {
+            SocialError::NotOffered { domain, what } => {
+                assert_eq!(*what, missing);
+                assert_eq!(*domain, h.ada.domain().to_string());
+            }
+            other => panic!("{path}: {other}"),
+        }
+        assert!(!error.worth_retrying());
+        assert!(h.social.store().social_accounts().unwrap().is_empty());
+        assert!(h.key_entry().is_none());
+        assert_eq!(h.device_keys().await.len(), 1, "only the phone's: {path}");
+    }
+}
+
+/// A list that stops being offered is no word that what it listed is gone.
+#[tokio::test]
+async fn everything_is_kept_when_a_required_list_is_no_longer_offered() {
+    for path in ["/api/me/groups", "/api/me/follows", "/api/me/dms"] {
+        let h = home().await;
+        let (bob, group, channel) = h.bob_with_group();
+        h.provider.post_as(&bob, &group, &channel, "hello");
+        h.add().await;
+        let account = h.account();
+        let store = h.social.store();
+        let groups = store.social_groups(&account).unwrap();
+        let places = store.social_places(&account).unwrap();
+        let place = channel_uri(&h.provider, &group, &channel);
+        let messages = h.messages(&place);
+        assert!(!groups.is_empty() && !places.is_empty() && !messages.is_empty());
+        h.provider.faults().hide_reads_ending(Some(path));
+        let error = h.social.sync(&account).await.unwrap_err();
+        assert!(matches!(error, SocialError::NotOffered { .. }), "{error}");
+        assert_eq!(store.social_groups(&account).unwrap(), groups, "{path}");
+        assert_eq!(store.social_places(&account).unwrap(), places, "{path}");
+        assert_eq!(h.messages(&place), messages, "{path}");
+    }
 }
 
 #[tokio::test]

@@ -8,6 +8,7 @@ use postrinch_commands::SocialItem;
 use postrinch_store::PlaceRef;
 use rinch::batch;
 
+use crate::notice_object::Object;
 use crate::social_accounts::on_engine;
 use crate::social_compose::Composer;
 use crate::social_engine;
@@ -121,9 +122,15 @@ impl State {
         };
         let m = &item.message;
         let mine = m.reactions.iter().any(|r| r.key == key && r.mine);
+        let attempt = self
+            .error
+            .start("react to a message", Object::social_message(m).part(key));
         match commands.react_social(&m.account, &m.place, &m.id, key, !mine) {
-            Ok(_) => self.queued_social(&m.account),
-            Err(e) => self.error.set(Some(e.to_string())),
+            Ok(_) => {
+                attempt.done();
+                self.queued_social(&m.account);
+            }
+            Err(e) => attempt.failed(e),
         }
     }
 
@@ -134,13 +141,17 @@ impl State {
             return;
         };
         let m = &item.message;
+        let attempt = self
+            .error
+            .start("mark a message unread", Object::social_message(m));
         match commands.mark_social_unread(&m.account, &m.place, &m.id) {
             Ok(()) => {
+                attempt.done();
                 let at = MessageAt::of(item);
                 self.social.stream.kept_unread.update(|kept| kept.push(at));
                 self.queued_social(&m.account);
             }
-            Err(e) => self.error.set(Some(e.to_string())),
+            Err(e) => attempt.failed(e),
         }
     }
 
@@ -151,9 +162,16 @@ impl State {
         let (Some(id), Some(commands)) = (refused_change(item), crate::actions::commands()) else {
             return;
         };
-        match commands.give_up_social_change(&item.message.account, id) {
-            Ok(_) => self.bump_social_stream(),
-            Err(e) => self.error.set(Some(e.to_string())),
+        let m = &item.message;
+        let attempt = self
+            .error
+            .start("give up a change", Object::social_message(m));
+        match commands.give_up_social_change(&m.account, id) {
+            Ok(_) => {
+                attempt.done();
+                self.bump_social_stream();
+            }
+            Err(e) => attempt.failed(e),
         }
     }
 
@@ -176,8 +194,12 @@ impl State {
             return;
         };
         let m = &item.message;
+        let attempt = self
+            .error
+            .start("delete a message", Object::social_message(m));
         match commands.delete_social_message(&m.account, &m.place, &m.id) {
             Ok(_) => {
+                attempt.done();
                 // The thread of a message taken back is gone with it.
                 let open = self.social.stream.thread.get();
                 if open.is_some_and(|t| t.id == m.id) {
@@ -185,7 +207,7 @@ impl State {
                 }
                 self.queued_social(&m.account);
             }
-            Err(e) => self.error.set(Some(e.to_string())),
+            Err(e) => attempt.failed(e),
         }
     }
 
