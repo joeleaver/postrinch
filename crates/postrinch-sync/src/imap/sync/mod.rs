@@ -159,6 +159,16 @@ impl ImapSync {
         }
     }
 
+    /// This engine, for work on the account as it is now: once the account
+    /// is removed nothing it does is written, even if the account has been
+    /// added again since ([`Store::bound_to`]).
+    pub(crate) fn bound_to(&self, account: &EmailAddress) -> SyncResult<Self> {
+        Ok(Self {
+            store: self.store.bound_to(account)?,
+            ..self.clone()
+        })
+    }
+
     /// Waits out busy servers from `first`, doubling up to `cap`, in place
     /// of [`postrinch_sync_core::Backoff::new`]'s (for tests). Clones made before this
     /// keep the waits they had.
@@ -185,6 +195,14 @@ impl ImapSync {
     /// in and [`SyncError::NeedsSignIn`] is returned. Changes sent from the
     /// outbox before it began are forgotten once it succeeds.
     pub async fn sync(
+        &self,
+        account: &EmailAddress,
+        progress: ProgressFn,
+    ) -> SyncResult<SyncReport> {
+        self.bound_to(account)?.sync_bound(account, progress).await
+    }
+
+    async fn sync_bound(
         &self,
         account: &EmailAddress,
         progress: ProgressFn,

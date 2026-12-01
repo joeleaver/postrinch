@@ -140,10 +140,11 @@ impl Commands {
     /// `now`. The first run on this computer only notes where to start.
     pub fn run_rules(&self, account: &EmailAddress, now: Timestamp) -> CommandResult<Ran> {
         self.check(account)?;
+        // Added again meanwhile, it is not the account these rules are of.
+        let store = self.store.bound_to(account)?;
         let (settings, local) = self.store.rules(account)?;
         let Some(cursor) = local.cursor else {
-            self.store
-                .update_rules(account, |_, l| l.cursor = Some(now))?;
+            store.update_rules(account, |_, l| l.cursor = Some(now))?;
             return Ok(Ran::default());
         };
         let enabled: Vec<&Rule> = settings.rules.rules.iter().filter(|r| r.enabled).collect();
@@ -248,8 +249,8 @@ impl Commands {
             }
         }
 
-        changes.apply(&self.store, account)?;
-        self.store.update_rules(account, |_, l| {
+        changes.apply(&store, account)?;
+        store.update_rules(account, |_, l| {
             l.cursor = Some(reached);
             l.pending = pending;
             if !waited.is_empty() && due {

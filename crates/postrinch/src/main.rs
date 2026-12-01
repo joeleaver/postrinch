@@ -80,6 +80,7 @@ mod spelling;
 mod state;
 mod sync;
 mod sync_start;
+mod tidy;
 mod ui;
 mod update;
 mod view_edit;

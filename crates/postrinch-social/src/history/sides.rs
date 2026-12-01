@@ -40,6 +40,11 @@ pub(super) struct Side {
     /// The oldest message of its run; `None` when there is none, or
     /// nothing says which it is: it is then read from the newest.
     pub(super) bottom: Option<Mark>,
+    /// Whether it was begun to be read: with no bottom, all that was read
+    /// so far had no messages.
+    pub(super) begun: bool,
+    /// Where events resume from.
+    resume: Option<String>,
     /// Whether any message of it is here, in its run or not.
     pub(super) has_messages: bool,
 }
@@ -47,13 +52,16 @@ pub(super) struct Side {
 impl Side {
     /// Whether `cursors`, the place's as they now are, still say of this
     /// side what they did when it was asked: that its run ends where the
-    /// page asked for starts.
+    /// page asked for starts. Where it has none yet, that no event came
+    /// either: what was missed before that may be above the page.
     pub(super) fn is_as_asked(&self, cursors: &mut PlaceCursors) -> bool {
         let now = cursors.side(self.sent);
         let bottom = now.reach.as_ref().and_then(|r| r.bottom.as_ref());
         *now.older == self.older
             && is_complete(&now) == self.complete
             && bottom == self.bottom.as_ref()
+            && now.reach.is_some() == self.begun
+            && (bottom.is_some() || *now.resume == self.resume)
     }
 
     /// The time below which its messages may be missing.
@@ -97,6 +105,8 @@ impl At {
                 sent,
                 older: kept.older.take(),
                 complete: is_complete(&kept),
+                begun: kept.reach.is_some(),
+                resume: kept.resume.take(),
                 bottom: kept.reach.take().and_then(|reach| reach.bottom),
             }
         };

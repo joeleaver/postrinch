@@ -96,7 +96,7 @@ pub(super) fn keep(
                 });
                 p.last_activity = p.last_activity.max(newest);
             } else {
-                now.older(ends.map(|(_, bottom)| bottom), next);
+                now.older(ends, next);
             }
             true
         },

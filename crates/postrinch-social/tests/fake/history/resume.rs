@@ -1,12 +1,9 @@
 //! Scrolling back and what is above it: gaps a backfill fills, and where
 //! it starts from when its cursor is lost.
 
-use std::time::Duration;
-
 use postrinch_ofscp::http::PageRequest;
 
 use super::Scroll;
-use crate::common::requests_to;
 use crate::live::{Told, is_new, options};
 
 #[tokio::test]
@@ -39,17 +36,7 @@ async fn a_backfill_that_fails_part_way_leaves_no_gap() {
     let social = s.h.social.clone().with_live_options(options());
     let mut told = Told::new(&social);
     social.go_live(&s.h.account()).await.unwrap();
-    let failed = async {
-        while !requests_to(&s.h.provider, &s.pages())
-            .iter()
-            .any(|r| r.status == 500)
-        {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    };
-    tokio::time::timeout(Duration::from_secs(15), failed)
-        .await
-        .expect("a page after the first is asked for");
+    s.until_answered(1, 500).await;
     assert_eq!(s.kept(), s.there(120, 50), "nothing above the gap");
     faults.fail_next_pages_ending(None);
     // Tried again by itself, its newest page kept last.

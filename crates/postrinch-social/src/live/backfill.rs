@@ -19,7 +19,7 @@ use std::sync::Arc;
 use postrinch_ofscp::http::{Client, Direction, PageRequest};
 use postrinch_ofscp::ofscp_core::Authority;
 use postrinch_ofscp::ofscp_core::wire::MessagesPage;
-use postrinch_store::social_account_key;
+use postrinch_store::{NewestPage, Reach, Store, StoreResult, social_account_key};
 
 use super::apply;
 use super::session::Context;
@@ -34,7 +34,8 @@ use crate::{SocialError, SocialResult};
 /// What a backfill came to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Filled {
-    /// Nothing is missing.
+    /// Nothing is missing; or nothing says what is here, and reading it
+    /// begins from its newest page.
     Whole,
     /// The place is out of reach, and what it missed with it. Trying again
     /// by itself would go on for ever: it waits for the next refresh, or
@@ -45,6 +46,7 @@ pub(crate) enum Filled {
 /// Backfill `scope`.
 pub(crate) async fn backfill(cx: &Context, scope: &Scope) -> SocialResult<Filled> {
     let (account, place) = (cx.actor(), scope.place().to_owned());
+    let sent = matches!(scope, Scope::Sent { .. });
     let found = cx
         .social
         .blocking(move |store| {
@@ -59,17 +61,16 @@ pub(crate) async fn backfill(cx: &Context, scope: &Scope) -> SocialResult<Filled
             Ok(Some((kept, ids)))
         })
         .await?;
-    let Some((mut kept, mut had)) = found else {
+    let Some((kept, mut had)) = found else {
         return Ok(Filled::Whole);
     };
     // Only this provider's messages tell where its pages reach: in a
     // conversation the other provider's are another set (§7.4).
     let host = reader_host(cx, scope);
     had.retain(|id| held_at(&host, id) == cx.authority);
-    let sent = matches!(scope, Scope::Sent { .. });
     // Where nothing says what is here without a gap, it begins again.
-    let run = kept.cursors.reach_of(sent).cloned();
-    let run = run.filter(|run| run.top.is_some());
+    let reach = kept.cursors.reach_of(sent).cloned();
+    let run = reach.clone().filter(|run| run.top.is_some());
     let client = cx.client();
     let me = social_account_key(&cx.actor());
     let mut walk = Walk {
@@ -82,35 +83,44 @@ pub(crate) async fn backfill(cx: &Context, scope: &Scope) -> SocialResult<Filled
         host: &host,
     };
     let mut request = PageRequest::newest();
-    let mut newest = None;
+    let mut walked: Option<NewestPage> = None;
     let mut asked = HashSet::new();
-    let (mut pages, mut oldest, mut reached_start) = (Vec::new(), None, false);
+    let mut pages = Vec::new();
     loop {
         let fetched = fetch(cx, &client, scope, &request).await?;
         let Fetched::Page(page) = fetched else {
-            if newest.is_some() {
+            if walked.is_some() {
                 return Err(SocialError::Task(
                     "a place went out of reach while it was backfilled".to_owned(),
                 ));
             }
-            let side = kept.cursors.side(sent);
-            let waits = run.is_some() || side.resume.is_some();
-            if waits {
-                return Ok(Filled::Gone);
-            }
+            let resumes = kept.cursors.resume_of(sent).is_some();
+            // A conversation nothing was written in yet, it seems.
             // Subscribed before this was asked, it has all from its first
-            // message on.
-            let conversation = !matches!(scope, Scope::Channel { .. });
-            if matches!(fetched, Fetched::NotThere) && conversation && had.is_empty() {
-                begin_empty(cx, scope).await?;
+            // message on; below that, scrolling back looks
+            // ([`postrinch_store::PlaceSide::arrived`]).
+            let unwritten = matches!(fetched, Fetched::NotThere)
+                && !matches!(scope, Scope::Channel { .. })
+                && had.is_empty()
+                && run.is_none()
+                && !resumes;
+            if unwritten {
+                begin_empty(cx, scope, reach).await?;
+                return Ok(Filled::Whole);
             }
-            return Ok(Filled::Whole);
+            // An event would go on with what is known of the place, even
+            // that it is empty, or where it resumes from, past what is
+            // missing. Where nothing is known it is no more than a stray.
+            return Ok(if reach.is_some() || resumes {
+                Filled::Gone
+            } else {
+                Filled::Whole
+            });
         };
         let read = newest_page(&reader, &cx.authority, &page);
         let met = run
             .as_ref()
             .is_none_or(|run| run.meets(&read.marks, |id| had.contains(id)));
-        oldest = read.marks.last().cloned().or(oldest);
         let MessagesPage { items, .. } = *page;
         let held = held_by(&cx.authority, items);
         let unread = walk.unread(&held, &me);
@@ -122,46 +132,29 @@ pub(crate) async fn backfill(cx: &Context, scope: &Scope) -> SocialResult<Filled
         pages.push(kept_page);
         // A cursor given before goes round in a circle: that is the end.
         let next = read.next.clone().filter(|next| asked.insert(next.clone()));
-        newest.get_or_insert(read);
-        let Some(next) = next else {
-            reached_start = true;
+        if let Some(walked) = &mut walked {
+            walked.marks.extend(read.marks);
+            walked.next.clone_from(&next);
+        } else {
+            let next = next.clone();
+            walked = Some(NewestPage { next, ..read });
+        }
+        let Some(next) = next.filter(|_| !met) else {
             break;
         };
-        if met {
-            break;
-        }
         request = PageRequest::after(next, Direction::Backward);
     }
     let mut new = 0;
     for page in pages.into_iter().rev() {
         new += keep_page(cx, &had, page).await?;
     }
-    let (account, place, begins) = (cx.actor(), scope.place().to_owned(), run.is_none());
-    let mut stands = true;
+    let Some(walked) = walked else {
+        return Ok(Filled::Whole);
+    };
+    let (account, place) = (cx.actor(), scope.place().to_owned());
     let stands = cx
         .social
-        .blocking(move |store| {
-            let changed = store.change_social_place(&account, &place, |p| {
-                // Each provider's cursors are its own: in a conversation, the
-                // messages the person sent are another provider's pages.
-                let mut side = p.cursors.side(sent);
-                let Some(page) = newest else { return };
-                if !begins {
-                    let oldest = reached_start.then_some(oldest.as_ref());
-                    stands = side.filled(page, oldest);
-                } else if side.has_run() {
-                    // A sync or an ask has begun it meanwhile.
-                    side.newest(page, |id| had.contains(id));
-                    stands = side.resume.is_some();
-                } else {
-                    if page.resume.is_some() {
-                        side.resume.clone_from(&page.resume);
-                    }
-                    side.begin(page);
-                }
-            })?;
-            Ok(changed.is_none() || stands)
-        })
+        .blocking(move |store| join(store, &account, &place, sent, walked, run, &had))
         .await?;
     if !stands {
         return Err(SocialError::Task(
@@ -172,16 +165,53 @@ pub(crate) async fn backfill(cx: &Context, scope: &Scope) -> SocialResult<Filled
     Ok(Filled::Whole)
 }
 
+/// The pages `walked` were kept: from the newest down to `run`, as it was,
+/// or the newest one where there was none. `had` was here before. Whether
+/// they are part of the run now: they may no longer be here, or the run may
+/// be another, with a gap between. A place that is gone has nothing missing.
+fn join(
+    store: &Store,
+    account: &str,
+    place: &str,
+    sent: bool,
+    walked: NewestPage,
+    run: Option<Reach>,
+    had: &HashSet<String>,
+) -> StoreResult<bool> {
+    let mut stands = true;
+    store.change_social_place_by_messages(account, place, |p, here| {
+        // Forgotten with the place, which was kept again since.
+        if !walked.is_here(here) {
+            stands = false;
+            return;
+        }
+        // Each provider's cursors are its own: in a conversation, the
+        // messages the person sent are another provider's pages.
+        let mut side = p.cursors.side(sent);
+        let kept = |id: &str| had.contains(id);
+        stands = if let Some(run) = run {
+            side.filled(walked, &run, kept)
+        } else {
+            // Begun, unless a sync or an ask has done so meanwhile.
+            if !side.has_run() && walked.resume.is_some() {
+                side.resume.clone_from(&walked.resume);
+            }
+            side.newest(walked, kept)
+        };
+    })?;
+    Ok(stands)
+}
+
 /// Remember that a conversation is one nothing was written in yet, at this
-/// provider.
-async fn begin_empty(cx: &Context, scope: &Scope) -> SocialResult<()> {
+/// provider, if what is known of it is still `reach`.
+async fn begin_empty(cx: &Context, scope: &Scope, reach: Option<Reach>) -> SocialResult<()> {
     let sent = matches!(scope, Scope::Sent { .. });
     let (account, place) = (cx.actor(), scope.place().to_owned());
     cx.social
         .blocking(move |store| {
             store.change_social_place(&account, &place, |p| {
                 let mut side = p.cursors.side(sent);
-                if !side.has_run() {
+                if *side.reach == reach {
                     side.nothing_there();
                 }
             })
@@ -314,6 +344,7 @@ impl Walk {
 mod tests {
     use postrinch_ofscp::ofscp_core::Authority;
     use postrinch_ofscp::ofscp_core::wire::Message;
+    use postrinch_store::{Mark, PlaceCursors, PlaceKind, SocialMessage, SocialPlace};
     use serde_json::json;
 
     use super::*;
@@ -329,6 +360,93 @@ mod tests {
             holder: Authority::canonicalize("a.example").unwrap(),
             message,
             reactions: Vec::new(),
+        }
+    }
+
+    const ADA: &str = "ada@a.example";
+    const PLACE: &str = "https://a.example/api/groups/g1/channels/c1";
+
+    fn place() -> SocialPlace {
+        SocialPlace {
+            account: ADA.into(),
+            id: PLACE.into(),
+            kind: PlaceKind::Channel,
+            group: None,
+            object: json!({}),
+            followed: true,
+            muted: false,
+            notices: None,
+            read_marker: None,
+            last_activity: None,
+            cursors: PlaceCursors::default(),
+        }
+    }
+
+    /// Keep the messages made at the times `at`, as pages are.
+    fn put(store: &Store, at: &[i64]) -> NewestPage {
+        for at in at {
+            let m = SocialMessage {
+                account: ADA.into(),
+                place: PLACE.into(),
+                id: format!("m{at}"),
+                parent: None,
+                author: "bob@a.example".into(),
+                kind: "message".into(),
+                created: *at,
+                unread: false,
+                mentions_me: false,
+                deleted: false,
+                message: json!({}),
+                reactions: Vec::new(),
+            };
+            store.put_social_message(&m, "").unwrap();
+        }
+        let mark = |at: &i64| Mark {
+            at: *at,
+            id: format!("m{at}"),
+        };
+        NewestPage {
+            marks: at.iter().map(mark).collect(),
+            resume: Some("resume".into()),
+            next: None,
+        }
+    }
+
+    #[test]
+    fn pages_gone_with_their_place_are_not_part_of_its_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("store")).unwrap();
+        let kept = || store.social_place(ADA, PLACE).unwrap().unwrap().cursors;
+        for begun in [false, true] {
+            store.put_social_place(&place()).unwrap();
+            let had = HashSet::from(["m1".to_owned()]);
+            let begin = || {
+                let page = put(&store, &[1]);
+                let begins = join(&store, ADA, PLACE, false, page, None, &had);
+                assert!(begins.unwrap());
+                kept().reach.unwrap()
+            };
+            let run = begun.then(begin);
+            // The walk's oldest page was kept, then the place left and
+            // joined again, with the same run, and the walk's newest kept.
+            let mut walked = put(&store, &[3, 2]);
+            store.remove_social_place(ADA, PLACE).unwrap();
+            store.put_social_place(&place()).unwrap();
+            if begun {
+                begin();
+            }
+            let newest = put(&store, &[5, 4]).marks;
+            walked.marks.splice(0..0, newest);
+            let before = kept();
+            let joins = |run| join(&store, ADA, PLACE, false, walked.clone(), run, &had);
+            assert!(!joins(run.clone()).unwrap(), "begun: {begun}");
+            assert_eq!(kept(), before);
+            // Kept whole, it is.
+            put(&store, &[3, 2]);
+            assert!(joins(run).unwrap());
+            assert!(kept().complete);
+            store.remove_social_place(ADA, PLACE).unwrap();
+            assert!(joins(None).unwrap(), "nothing is missing of none");
         }
     }
 

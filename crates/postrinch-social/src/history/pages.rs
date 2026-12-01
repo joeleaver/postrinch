@@ -41,7 +41,8 @@ impl Social {
     ///
     /// Where no cursor says where that is, or the provider no longer takes
     /// the one kept, it is found again from the bottom of the run, walking
-    /// back from the newest page. A side with no run gets its newest page.
+    /// back from the newest page. A side with no run gets its newest page;
+    /// one begun by pages with no messages, the page below those.
     pub(super) async fn page_of(
         &self,
         identity: &Arc<Identity>,
@@ -56,7 +57,7 @@ impl Social {
             at,
             side,
         };
-        if let (Some(cursor), Some(_)) = (&side.older, &side.bottom) {
+        if let (Some(cursor), true) = (&side.older, side.begun) {
             let request = PageRequest::after(cursor.clone(), Direction::Backward);
             match asking.fetch(&request).await {
                 Err(error) if is_bad_request(&error) => {

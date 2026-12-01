@@ -19,6 +19,14 @@ use crate::live::apply;
 impl Run<'_> {
     /// Fetch and keep `target`'s newest page.
     pub(super) async fn page(&mut self, target: &Target) -> SocialResult<()> {
+        // As it was before anything was asked.
+        let (account, place) = (self.actor(), target.place.clone());
+        let asked = self
+            .social
+            .blocking(move |store| store.social_place(&account, &place))
+            .await?
+            .map(|place| place.cursors)
+            .unwrap_or_default();
         let Some(Newest {
             mut held,
             page,
@@ -74,7 +82,7 @@ impl Run<'_> {
                     let put = apply::put_paged(store, k, &keeping)?;
                     sent.extend(apply::sent(&k.message, &put));
                 }
-                store.change_social_place(&account, &place, |p| {
+                store.change_social_place_by_messages(&account, &place, |p, now| {
                     p.last_activity = p.last_activity.max(last_activity);
                     match marker {
                         Marker::Provider(read) => p.read_marker = read.or(p.read_marker.take()),
@@ -89,10 +97,20 @@ impl Run<'_> {
                     // where. Each provider holds its own half of a
                     // conversation's history (§7.4), so each has its own
                     // place to go back from.
-                    let kept = |id: &str| here.contains(id);
-                    p.cursors.side(false).newest(page, kept);
-                    if let Some(page) = sent_page {
-                        p.cursors.side(true).newest(page, kept);
+                    for (sent, page) in [(false, Some(page)), (true, sent_page)] {
+                        // Not a page that is gone again, with its place,
+                        // which was kept again since.
+                        let Some(page) = page.filter(|page| page.is_here(now)) else {
+                            continue;
+                        };
+                        // Where events came meanwhile to a side with no
+                        // run, what was missed before them may be above
+                        // the page: it begins none.
+                        let unmoved = p.cursors.resume_of(sent) == asked.resume_of(sent);
+                        let mut side = p.cursors.side(sent);
+                        if unmoved || side.has_run() {
+                            side.newest(page, |id| here.contains(id));
+                        }
                     }
                 })?;
                 Ok(sent)

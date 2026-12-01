@@ -110,9 +110,13 @@ impl GmailSync {
                 continue;
             }
             let address = account.address;
+            // Removed since the accounts were read: nothing to send.
+            let Ok(sync) = self.bound_to(&address) else {
+                continue;
+            };
             let waiting = match (
-                self.waiting(&address).await,
-                self.outgoing_waiting(&address).await,
+                sync.waiting(&address).await,
+                sync.outgoing_waiting(&address).await,
             ) {
                 (Ok(changes), Ok(mail)) => Ok(changes + mail),
                 (Err(e), _) | (_, Err(e)) => Err(e),
@@ -127,8 +131,8 @@ impl GmailSync {
                 }
             }
             // Changes first, then mail, each in the order made.
-            let sent = match self.send_outbox(&address).await {
-                Ok(report) => self
+            let sent = match sync.send_outbox(&address).await {
+                Ok(report) => sync
                     .send_outgoing(&address)
                     .await
                     .map(|mail| (report, mail)),
@@ -184,22 +188,26 @@ impl GmailSync {
         let mut all_ok = true;
         let mut synced = Vec::new();
         for address in accounts {
+            // Removed since the accounts were read: nothing to sync.
+            let Ok(sync) = self.bound_to(&address) else {
+                continue;
+            };
             events(SyncEvent::Started {
                 account: address.clone(),
             });
             let progress = progress_of(events, &address);
             let tally = kept.tallies.entry(address.key()).or_default();
-            match self.sync_account(&address, events, &progress, tally).await {
-                Ok(()) => synced.push((address, progress)),
+            match sync.sync_account(&address, events, &progress, tally).await {
+                Ok(()) => synced.push((address, sync, progress)),
                 Err(e) => all_ok &= trouble(events, options, address, e),
             }
         }
         let mut give_way = kept.share.give_way(wake, began.elapsed());
         let mut gave_way = false;
-        for (address, progress) in synced {
+        for (address, sync, progress) in synced {
             let tally = kept.tallies.entry(address.key()).or_default();
             let due = || give_way.due(options.interval);
-            let backfilled = self
+            let backfilled = sync
                 .backfill_until(&address, tally.progress(progress), due)
                 .await;
             match tally.count(backfilled) {

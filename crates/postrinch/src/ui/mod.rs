@@ -100,6 +100,7 @@ pub fn account_color(index: usize) -> &'static str {
 /// The whole window, over one store.
 pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle {
     let commands = Rc::new(Commands::new(store.clone()));
+    crate::tidy::start(&store, state);
     let sync = match sync::start(
         store,
         state.sync,

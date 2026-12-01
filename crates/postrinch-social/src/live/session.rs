@@ -77,6 +77,10 @@ pub(crate) struct Live<'a> {
     /// The places subscribed, by the id the provider knows them by (a
     /// channel's local id, or a dmId).
     pub subscribed: BTreeMap<LocalId, Scope>,
+    /// Of those, how many of the provider's `subscribed` the events still
+    /// have to come to. Before the last, a private message may be past a
+    /// gap that the replay is yet to close.
+    pub unreached: BTreeMap<LocalId, usize>,
     /// Places the provider took away (`unsubscribed`, `access_revoked`):
     /// not subscribed again until the groups are read again (§7.1).
     pub revoked: HashSet<LocalId>,
@@ -204,6 +208,7 @@ impl Context {
             cx: self,
             conn: conn.clone(),
             subscribed: BTreeMap::new(),
+            unreached: BTreeMap::new(),
             revoked: HashSet::new(),
             watching: BTreeSet::new(),
             unfilled: BTreeSet::new(),

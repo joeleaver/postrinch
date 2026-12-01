@@ -152,6 +152,21 @@ impl Timeline {
         }
     }
 
+    /// Take the timeline's newest `n` messages out of `page`, whose `next`
+    /// stays. Its `prev` marks its first item, and goes with the last.
+    pub(crate) fn leave_out_newest(&self, page: &mut Paged<Message>, n: usize) {
+        let newest = &self.messages[self.messages.len().saturating_sub(n)..];
+        let left = |m: &Message| !newest.iter().any(|s| s.message.id == m.id);
+        page.items.retain(left);
+        if n > 0 {
+            page.page.prev_cursor = page
+                .items
+                .first()
+                .and_then(|m| self.index.get(&m.id))
+                .map(|&at| self.cursor(self.messages[at].seq));
+        }
+    }
+
     /// One §7.2 page of the messages `keep` selects.
     pub(crate) fn page(
         &self,

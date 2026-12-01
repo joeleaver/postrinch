@@ -55,7 +55,9 @@ fn timeline_page(
     let mut state = inner.state.lock().unwrap();
     check_readable(&mut state, &gid, &cid, caller.viewer())?;
     let c = state.channels.get(&cid).expect("checked readable");
-    let page = c.timeline.page(query, keep)?;
+    let mut page = c.timeline.page(query, keep)?;
+    let left_out = inner.faults.lock().unwrap().leave_out_newest;
+    c.timeline.leave_out_newest(&mut page, left_out);
     ok(&ofscp_core::wire::Paged {
         items: page
             .items

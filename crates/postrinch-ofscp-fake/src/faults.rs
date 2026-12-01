@@ -32,6 +32,10 @@ pub(crate) struct FaultState {
     /// Signed `GET`s whose path ends with the first are answered `404`:
     /// only those that carry a `cursor`, where the second is true.
     pub(crate) hide_reads: Option<(String, bool)>,
+    /// What a resume replays is not sent.
+    pub(crate) withhold_replays: bool,
+    /// How many of a channel's newest messages its pages leave out.
+    pub(crate) leave_out_newest: usize,
     /// Answers to hold back, once they are worked out.
     pub(crate) hold_answers: Option<Arc<HeldAnswers>>,
     /// `POST /api/media` drops its connection after this many body bytes.
@@ -222,6 +226,14 @@ impl Faults {
         self.inner.faults.lock().unwrap().hide_reads = suffix.map(|s| (s.to_owned(), true));
     }
 
+    /// Leave a channel's newest `n` messages out of its pages, which go
+    /// past them all the same, as a provider does with messages the reader
+    /// may not see: a page of them alone has no messages, and a `next`.
+    /// Events still bring them.
+    pub fn leave_out_newest(&self, n: usize) {
+        self.inner.faults.lock().unwrap().leave_out_newest = n;
+    }
+
     /// Work out the answers to signed `GET`s whose path ends with
     /// `suffix`, and hold them back until what is given back is dropped:
     /// an answer says how things were when its request came, and arrives
@@ -265,6 +277,12 @@ impl Faults {
     /// everything.
     pub fn set_replay_limit(&self, limit: Option<usize>) {
         self.inner.faults.lock().unwrap().replay_limit = limit;
+    }
+
+    /// Send no replay after the `subscribed` ack, as where the connection
+    /// fails before it.
+    pub fn withhold_replays(&self, on: bool) {
+        self.inner.faults.lock().unwrap().withhold_replays = on;
     }
 
     /// Deliver every timeline event twice.
