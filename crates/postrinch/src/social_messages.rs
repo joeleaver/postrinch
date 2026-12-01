@@ -126,4 +126,4 @@ impl State {
 
 #[cfg(test)]
 #[path = "social_messages_tests.rs"]
-mod tests;
+pub(crate) mod tests;

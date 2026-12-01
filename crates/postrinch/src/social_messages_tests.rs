@@ -3,10 +3,10 @@ use postrinch_store::{PlaceCursors, SocialPlace};
 use super::*;
 use crate::social_people::{Known, key, name_of};
 
-const ADA: &str = "ada@groups.example";
-const BOB: &str = "bob@far.example";
+pub const ADA: &str = "ada@groups.example";
+pub const BOB: &str = "bob@far.example";
 
-fn last(text: &str, mine: bool) -> SocialLast {
+pub fn last(text: &str, mine: bool) -> SocialLast {
     SocialLast {
         text: text.into(),
         mine,
@@ -100,7 +100,7 @@ fn a_person_is_called_by_their_profile_or_else_their_handle() {
 }
 
 /// Messages open on Bob's and Zoe's conversations, Bob's the newest.
-fn messages() -> State {
+pub fn messages() -> State {
     let world = crate::social_test_world::world();
     let state = State::new();
     let (bob, zoe) = (with("dm_bob", BOB), with("dm_zoe", "zoe@far.example"));

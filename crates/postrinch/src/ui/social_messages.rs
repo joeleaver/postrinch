@@ -80,6 +80,7 @@ fn row(state: State, place: PlaceRef, with: String) -> NodeHandle {
                 (false, false) => "sdm-row",
             }},
             role: "button",
+            title: with,
             aria-pressed: {move || if chosen.get() { "true" } else { "false" }},
             onclick: move || state.choose_social_tab(Some(place.clone())),
             {face}
@@ -192,8 +193,12 @@ pub const CSS: &str = r#"
 .sdm-address { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sdm-time { flex: none; white-space: nowrap; }
 .sdm-under { display: flex; align-items: center; gap: 8px; min-height: 19px; margin-top: 1px; }
-.sdm-last { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sdm-last { flex: 1; min-width: 0; max-height: 38px; font-size: 13px; line-height: 19px; color: var(--muted); overflow: hidden; overflow-wrap: anywhere; }
 .sdm-row.unread .sdm-last { color: var(--ink); font-weight: 600; }
 .sdm-unread { flex: none; padding: 0 6px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 600; }
 .sdm-banner { margin: 10px 14px 0; padding: 8px 12px; border-radius: 8px; font-size: 12.5px; background: var(--accent-tint); color: var(--accent-ink); }
 "#;
+
+#[cfg(test)]
+#[path = "social_messages_tests.rs"]
+mod tests;
