@@ -83,7 +83,7 @@ fn chips_name_what_is_known_and_say_where() {
     let shown = chips(&[group_ref()], std::slice::from_ref(&general), &choices());
     assert_eq!(shown.len(), 2);
     assert_eq!(shown[0].name, "Rust Audio");
-    assert_eq!(shown[0].detail, "every channel, now and later");
+    assert_eq!(shown[0].detail, "every channel");
     assert_eq!(
         shown[0].bell,
         Some(Bell::Notices(Some(Notices::MentionsAndReplies)))
@@ -126,14 +126,14 @@ fn a_place_not_known_yet_shows_by_what_the_view_saved() {
 #[test]
 fn offers_leave_out_what_the_view_has() {
     let general = place_ref(&channel("general"));
-    let offered = offers(&[group_ref()], &[general], &choices(), "");
+    let offered = offers(&[group_ref()], &[general], &choices(), "a");
     let names: Vec<&str> = offered.iter().map(|o| o.name.as_str()).collect();
     assert_eq!(names, ["# standup", "\u{2709} Mira"]);
 }
 
 #[test]
 fn a_groups_offer_says_its_provider() {
-    let offered = offers(&[], &[], &choices(), "");
+    let offered = offers(&[], &[], &choices(), "rust");
     assert_eq!(offered[0].name, "Rust Audio");
     assert_eq!(offered[0].detail, "every channel \u{b7} forumall.example");
 }
@@ -150,4 +150,8 @@ fn offers_match_what_is_typed_in_name_group_or_provider() {
     assert_eq!(names("rust audio").len(), 3);
     assert_eq!(names("forumall").len(), 4);
     assert!(names("nowhere").is_empty());
+    assert!(
+        names(" ").is_empty(),
+        "nothing is offered until something is typed"
+    );
 }

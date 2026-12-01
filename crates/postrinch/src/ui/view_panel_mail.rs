@@ -12,6 +12,7 @@ use crate::state::State;
 use crate::ui::account_color;
 use crate::ui::category_picker::category_picker;
 use crate::ui::label_picker::label_picker;
+use crate::ui::panel::toggle;
 use crate::ui::people_picker::{Side, people_picker};
 use crate::ui::view_panel::{choice, read};
 
@@ -89,14 +90,12 @@ pub fn which_mail(state: State) -> NodeHandle {
             let mut f = filters(state);
             *flag(&mut f)
         };
-        rsx! {
-            button {
-                class: {move || if on() { "view-chip on" } else { "view-chip" }},
-                aria-pressed: {move || if on() { "true" } else { "false" }},
-                onclick: move || change(state, move |f| { let v = flag(f); *v = !*v; }),
-                {name}
-            }
-        }
+        toggle(__scope, name, on, move || {
+            change(state, move |f| {
+                let v = flag(f);
+                *v = !*v;
+            })
+        })
     })
     .collect();
     let lasts: Vec<NodeHandle> = [
@@ -106,20 +105,19 @@ pub fn which_mail(state: State) -> NodeHandle {
     .into_iter()
     .map(|(which, name)| {
         let on = move || filters(state).last == Some(which);
-        rsx! {
-            button {
-                class: {move || if on() { "view-chip on" } else { "view-chip" }},
-                aria-pressed: {move || if on() { "true" } else { "false" }},
-                onclick: move || change(state, move |f| {
-                    f.last = if f.last == Some(which) { None } else { Some(which) };
-                }),
-                {name}
-            }
-        }
+        toggle(__scope, name, on, move || {
+            change(state, move |f| {
+                f.last = if f.last == Some(which) {
+                    None
+                } else {
+                    Some(which)
+                };
+            })
+        })
     })
     .collect();
     rsx! {
-        div { class: "panel-mail",
+        div { class: "panel-which",
         {accounts(__scope, state)}
         {archived}
         {when}

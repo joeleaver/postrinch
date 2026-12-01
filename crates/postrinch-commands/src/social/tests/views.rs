@@ -230,3 +230,29 @@ fn a_view_shows_its_places_whole_unless_it_filters_them_or_is_mentions() {
     assert!(!saved(&|v| v.filters.search = "from:bob".into()));
     assert!(!saved(&|v| v.filters.kinds = vec![ContentKind::Chat]));
 }
+
+#[test]
+fn a_view_keeps_the_places_and_groups_it_has_when_they_are_gone() {
+    let world = world();
+    let saved = world
+        .commands
+        .save_social_view(&view("Reading", &[(ADA, NEWS)], &[(ADA, GROUP)]))
+        .unwrap();
+    world.store.remove_social_place(ADA, NEWS).unwrap();
+    world.store.remove_social_group(ADA, GROUP).unwrap();
+    let renamed = SocialView {
+        name: "Read".into(),
+        ..saved.clone()
+    };
+    let renamed = world.commands.save_social_view(&renamed).unwrap();
+    assert_eq!(
+        (&renamed.places, &renamed.groups),
+        (&saved.places, &saved.groups)
+    );
+    // Another view can't be given them.
+    let other = SocialView {
+        id: String::new(),
+        ..renamed
+    };
+    assert!(refused(world.commands.save_social_view(&other)).contains("knows no"));
+}

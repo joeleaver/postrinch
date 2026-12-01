@@ -293,9 +293,9 @@ impl State {
         self.choose_social_tab(Some(place));
     }
 
-    /// The banner's "Add to a view…": the view panel on `view`, or on a new
-    /// one named after the group for none, with the group in it. Save keeps
-    /// it.
+    /// The banner's "Add to a view…": the group is put in `view`, or in a
+    /// new one named after it for none, and the view panel opens on that.
+    /// A group not known by name leaves the new view to be named.
     pub fn add_landed_to_view(self, view: Option<&str>) {
         let Some(landed) = self.social.join.landed.get() else {
             return;
@@ -305,24 +305,15 @@ impl State {
             uri: landed.group.uri.clone(),
         };
         let name = self.social.join.group(&landed.group).map(|g| g.name);
-        let mut edit = match view {
-            None => {
-                let mut edit = SocialEdit::new_view();
-                edit.draft.name = name.filter(|n| *n != group.uri).unwrap_or_default();
-                edit
-            }
-            Some(id) => {
-                let entry = self
-                    .social
-                    .views
-                    .with(|v| v.iter().find(|e| e.view.id == id).cloned());
-                match entry {
-                    Some(entry) => SocialEdit::of(&entry),
-                    None => return,
-                }
-            }
+        self.close_social_panel();
+        let edit = match view {
+            None => SocialEdit::new_view(),
+            Some(id) => match self.stored_social_view(id) {
+                Some(entry) => SocialEdit::of(&entry),
+                None => return,
+            },
         };
-        edit.add_group(group);
+        let new = edit.is_new();
         batch(|| {
             match view {
                 Some(id) => self.open_social_view(id),
@@ -330,6 +321,13 @@ impl State {
             }
             self.social.edit.set(Some(edit));
         });
+        self.change_social_edit(|e| {
+            if new {
+                e.draft.name = name.filter(|n| *n != group.uri).unwrap_or_default();
+            }
+            e.add_group(group);
+        });
+        self.keep_social_edit();
     }
 
     /// Keep how many ask to join each group whose requests the person
