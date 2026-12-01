@@ -3,18 +3,29 @@
 //! top, the stream below them with its composer, the thread open beside
 //! it, and the view panel over the view while it is open (docs/ofscp.md,
 //! "Reading"). A view read as a list or the reader shows its places' lists
-//! below the header instead.
+//! below the header instead. All channels lists every group there
+//! (design/mockups/ofscp-joining.html), until one of its channels is opened.
 
 use rinch::prelude::*;
 
 use crate::state::State;
 use crate::ui::{
-    social_delete, social_head, social_panel, social_sidebar, social_stream, social_thread,
-    splitter,
+    social_delete, social_directory, social_head, social_invites, social_panel, social_sidebar,
+    social_stream, social_thread, splitter,
 };
 
 #[component]
 pub fn social(state: State) -> NodeHandle {
+    let browsing = Memo::new(move || crate::social_join::browsing(state));
+    let grouped = Memo::new(move || {
+        state
+            .social
+            .join
+            .invites
+            .open
+            .get()
+            .is_some_and(|at| state.social.join.group(&at).is_some())
+    });
     let editing = Memo::new(move || state.social.edit.with(Option::is_some));
     let streams = Memo::new(move || social_stream::shown_stream(state).get().is_some());
     let threads = Memo::new(move || social_thread::shown_thread(state).get().is_some());
@@ -30,7 +41,9 @@ pub fn social(state: State) -> NodeHandle {
             section { class: "social-main", aria-label: "View",
                 div { class: "social-pane",
                     {social_head::social_head(__scope, state)}
-                    if streams.get() {
+                    if browsing.get() {
+                        {social_directory::social_directory(__scope, state)}
+                    } else if streams.get() {
                         {social_stream::social_stream(__scope, state, stream_composer)}
                     } else {
                         div { class: "social-view" }
@@ -38,6 +51,9 @@ pub fn social(state: State) -> NodeHandle {
                 }
                 if threads.get() {
                     {social_thread::social_thread(__scope, state, thread_composer)}
+                }
+                if grouped.get() {
+                    {social_invites::group_panel(__scope, state)}
                 }
                 if editing.get() {
                     {social_panel::social_panel(__scope, state)}

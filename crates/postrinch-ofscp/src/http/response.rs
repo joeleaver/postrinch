@@ -62,10 +62,11 @@ pub(crate) async fn read_capped(
         });
     }
     let mut body = BytesMut::new();
-    while let Some(chunk) = response.chunk().await.map_err(|source| Error::Network {
-        authority: authority.to_owned(),
-        source,
-    })? {
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|source| Error::network(authority, source))?
+    {
         if body.len() + chunk.len() > limit {
             return Err(Error::TooLarge {
                 authority: authority.to_owned(),
@@ -85,6 +86,13 @@ pub(crate) fn problem(reply: &Reply) -> Error {
     // The status line is the truth; a body may claim another.
     problem.status = reply.status;
     problem.retry_after = retry_after(&reply.headers);
+    // What the person reads of a refusal leaves these out.
+    tracing::debug!(
+        authority = %problem.authority,
+        status = problem.status,
+        code = ?problem.error_code,
+        "a provider answered with a problem"
+    );
     Error::Problem(Box::new(problem))
 }
 

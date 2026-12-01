@@ -15,6 +15,15 @@ pub enum Thing {
     SocialAccount(String),
     /// A channel or conversation of a social account.
     Place(String),
+    /// A group a social account is in.
+    Group(String),
+    /// A group a social account knows, and is not in and has not asked to
+    /// join.
+    Unjoined(String),
+    /// A request to join a group, waiting for an answer.
+    JoinRequest(String),
+    /// An invite to a group, by its id: never by its link.
+    Invite(String),
     /// One of the person's views of mail.
     View(String),
     /// One of Social's views.
@@ -41,7 +50,23 @@ impl Thing {
     }
 
     pub fn place(actor: &str, id: &str) -> Self {
-        Self::Place(format!("{} {id}", actor.to_ascii_lowercase()))
+        Self::Place(of_account(actor, id))
+    }
+
+    pub fn group(actor: &str, uri: &str) -> Self {
+        Self::Group(of_account(actor, uri))
+    }
+
+    pub fn unjoined(actor: &str, uri: &str) -> Self {
+        Self::Unjoined(of_account(actor, uri))
+    }
+
+    pub fn join_request(actor: &str, uri: &str, id: &str) -> Self {
+        Self::JoinRequest(format!("{} {id}", of_account(actor, uri)))
+    }
+
+    pub fn invite(actor: &str, uri: &str, id: &str) -> Self {
+        Self::Invite(format!("{} {id}", of_account(actor, uri)))
     }
 
     pub fn stream(view: &str, tab: Option<&PlaceRef>) -> Self {
@@ -54,6 +79,11 @@ impl Thing {
     pub fn thread(account: &EmailAddress, thread: &ProviderThreadId) -> Self {
         Self::Thread(format!("{} {}", account.key(), thread.0))
     }
+}
+
+/// A name for what `id` names to a social account.
+fn of_account(actor: &str, id: &str) -> String {
+    format!("{} {id}", actor.to_ascii_lowercase())
 }
 
 /// One thing an action acts on, by a name of its own among the action's
@@ -84,9 +114,14 @@ impl Object {
 
     /// A channel or conversation of a social account.
     pub fn place(actor: &str, id: &str) -> Self {
-        Self::new(format!("{} {id}", actor.to_ascii_lowercase()))
+        Self::new(of_account(actor, id))
             .of(Thing::social_account(actor))
             .of(Thing::place(actor, id))
+    }
+
+    /// A group, as a social account knows it.
+    pub fn group(actor: &str, uri: &str) -> Self {
+        Self::new(of_account(actor, uri)).of(Thing::social_account(actor))
     }
 
     /// A message in a channel or conversation.

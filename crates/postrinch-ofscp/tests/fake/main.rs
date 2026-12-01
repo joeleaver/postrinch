@@ -5,4 +5,5 @@ mod common;
 mod federation;
 mod http;
 mod media;
+mod secrets;
 mod ws;

@@ -59,10 +59,7 @@ impl Transport {
             .get(parsed)
             .send()
             .await
-            .map_err(|source| Error::Network {
-                authority: authority.clone(),
-                source,
-            })?;
+            .map_err(|source| Error::network(&authority, source))?;
         let status = response.status().as_u16();
         let headers = response.headers().clone();
         if !(200..300).contains(&status) {

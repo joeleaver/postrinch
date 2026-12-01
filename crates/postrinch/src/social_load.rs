@@ -5,7 +5,8 @@
 
 use std::collections::HashMap;
 
-use postrinch_commands::Commands;
+use postrinch_commands::{BuiltInView, CommandResult, Commands, SocialPlaceInfo};
+use postrinch_store::GroupFound;
 
 use crate::notice_object::{Object, Thing};
 use crate::social_shown::marking_groups;
@@ -41,8 +42,17 @@ pub fn answer(commands: &Commands, state: State, ask: Ask) {
         if let Some(tally) = load("count a Social view", &id).ended(tally) {
             tallies.insert(id.clone(), tally);
         }
-        let places = commands.social_view_places(&id);
-        let Some(places) = load("load a Social view's places", &id).ended(places) else {
+        let loading = load("load a Social view's places", &id);
+        let read = if entry.built_in != Some(BuiltInView::AllChannels) {
+            commands.social_view_places(&id)
+        } else if id == ask.open {
+            all_channels(commands, state)
+        } else {
+            // Not wanted now, so it having failed is nothing to say.
+            loading.done();
+            continue;
+        };
+        let Some(places) = loading.ended(read) else {
             continue;
         };
         groups.insert(id.clone(), marking_groups(entry, &places));
@@ -56,6 +66,17 @@ pub fn answer(commands: &Commands, state: State, ask: Ask) {
     if let Some(places) = places {
         let here = places.iter().map(|p| Thing::place(&p.account, &p.id));
         state.social.here.send(here.collect());
+    }
+    let known = load("list Social's groups", "").ended(commands.social_group_refs());
+    if let Some(known) = known {
+        let here = known.iter().filter_map(|(at, found)| match found {
+            GroupFound::Member => Some(Thing::group(&at.account, &at.uri)),
+            GroupFound::Asked => None,
+            GroupFound::Invite | GroupFound::Directory | GroupFound::Followed => {
+                Some(Thing::unjoined(&at.account, &at.uri))
+            }
+        });
+        state.social.groups_here.send(here.collect());
     }
     state.social.views.send(views);
     state.social.tallies.send(tallies);
@@ -71,4 +92,17 @@ pub fn answer(commands: &Commands, state: State, ask: Ask) {
             state.social.choices.send(choices);
         }
     }
+}
+
+/// Load All channels: its groups, and the accounts that can join more. Its
+/// places are every channel of its groups, as any may be opened from it.
+fn all_channels(commands: &Commands, state: State) -> CommandResult<Vec<SocialPlaceInfo>> {
+    let groups = commands.social_directory()?;
+    let accounts = commands.social_accounts()?;
+    let places = groups.iter().flat_map(|g| g.channels.clone()).collect();
+    let join = state.social.join;
+    join.accounts
+        .send(accounts.into_iter().map(|a| a.actor).collect());
+    join.groups.send(Some(groups));
+    Ok(places)
 }

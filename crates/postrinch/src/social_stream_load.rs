@@ -5,8 +5,10 @@
 //! cleaned for showing (`render_social`), in "All" the place each is in,
 //! the view's places, and the open thread's messages.
 
-use postrinch_commands::{CommandResult, Commands, SocialItem, SocialPage, SocialPlaceInfo};
-use postrinch_store::social_account_key;
+use postrinch_commands::{
+    ALL_CHANNELS, CommandResult, Commands, SocialItem, SocialPage, SocialPlaceInfo,
+};
+use postrinch_store::{PlaceRef, social_account_key};
 
 use crate::notice_board::Attempt;
 use crate::social_stream::{Keep, Loaded, LoadedThread, MessageAt, PAGE, StreamAsk};
@@ -34,8 +36,13 @@ fn load(
     ask: &StreamAsk,
     reaches: impl Fn(&[&SocialPlaceInfo]) -> Vec<Reach>,
 ) -> CommandResult<Loaded> {
-    let whole = commands.social_view(&ask.view)?.shows_places_whole();
-    let places = commands.social_view_places(&ask.view)?;
+    let (whole, places) = match opened(ask) {
+        Some(at) => (true, vec![commands.social_place(&at.account, &at.id)?]),
+        None => (
+            commands.social_view(&ask.view)?.shows_places_whole(),
+            commands.social_view_places(&ask.view)?,
+        ),
+    };
     // How far back the places go is read before their messages: a page
     // kept in between is shown from the floor it had, not with a gap.
     // Only a view showing its places whole goes on at their providers: a
@@ -93,12 +100,21 @@ fn load(
     })
 }
 
+/// The channel opened from All channels, which holds no messages of its
+/// own: the channel is read by itself, and whole.
+fn opened(ask: &StreamAsk) -> Option<&PlaceRef> {
+    ask.tab.as_ref().filter(|_| ask.view == ALL_CHANNELS)
+}
+
 /// The messages to show: the newest `limit`, and more down to the one to
 /// keep, but none below `floor` unless it is shown already.
 fn read(commands: &Commands, ask: &StreamAsk, floor: Option<i64>) -> CommandResult<SocialPage> {
     let mut limit = ask.limit;
     let mut page = loop {
-        let page = commands.social_view_page(&ask.view, ask.tab.as_ref(), None, limit)?;
+        let page = match opened(ask) {
+            Some(at) => commands.social_place_page(&at.account, &at.id, None, limit)?,
+            None => commands.social_view_page(&ask.view, ask.tab.as_ref(), None, limit)?,
+        };
         let reached = ask.keep.as_ref().is_none_or(|keep| reaches_to(&page, keep));
         if page.older.is_none() || reached {
             break page;

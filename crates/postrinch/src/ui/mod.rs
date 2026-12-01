@@ -54,9 +54,13 @@ mod sign_in_again;
 mod social;
 mod social_account;
 mod social_add;
+mod social_ask;
 mod social_composer;
 mod social_delete;
+mod social_directory;
 mod social_head;
+mod social_invites;
+mod social_join;
 mod social_message;
 mod social_panel;
 mod social_panel_places;
@@ -191,6 +195,7 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
                 style { {rail::CSS} {status_line::CSS} }
                 style { {social::CSS} {social_sidebar::CSS} {social_head::CSS} {social_panel::CSS} {social_panel_places::CSS} }
                 style { {social_stream::CSS} {social_message::CSS} {social_thread::CSS} {social_composer::CSS} {social_tray::CSS} {social_delete::CSS} }
+                style { {social_directory::CSS} {social_ask::CSS} {social_join::CSS} {social_invites::CSS} }
                 style { {social_add::CSS} {social_account::CSS} {social_profile::CSS} }
                 style { {list_bar::CSS} {list_order::CSS} {view_panel::CSS} {chooser::CSS} {category_picker::CSS} }
                 style { {calendar_side::CSS} {calendar_view::CSS} {calendar_month::CSS} {event_pane::CSS} {event_notes::CSS} {calendar_pane::CSS} {event_editor::CSS} {notices_settings::CSS} }
@@ -200,6 +205,7 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
                 {sign_in_again::sign_in_again_dialog(__scope, state)}
                 {social_add::social_add_dialog(__scope, state)}
                 {social_profile::social_profile_dialog(__scope, state)}
+                {social_join::social_join_dialog(__scope, state)}
                 {compose::compose_dialog(__scope, state)}
                 div { class: "window-body",
                     {rail::rail(__scope, state)}

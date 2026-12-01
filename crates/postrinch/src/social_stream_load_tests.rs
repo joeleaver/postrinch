@@ -235,3 +235,40 @@ fn what_is_loaded_says_what_it_was_loaded_for() {
     let l = load_with(&w, &ask, &[]);
     assert_eq!((l.limit, l.at), (70, older.wants().at));
 }
+
+#[test]
+fn a_channel_opened_from_all_channels_is_read_by_itself_and_whole() {
+    let w = two_places();
+    let ask = StreamAsk {
+        view: ALL_CHANNELS.into(),
+        tab: Some(to(HELP).place),
+        ..ask(50)
+    };
+    let l = load_with(&w, &ask, &[reach(GENERAL, 8), reach(HELP, 5)]);
+    assert_eq!(ids(&l), ["m5", "m7"]);
+    assert!(l.whole, "showing it marks it read");
+    assert_eq!(l.places.len(), 1);
+    assert!(is_place(&l.places[0], &to(HELP).place));
+    assert_eq!(l.ask, Some(to(HELP).place), "it goes on at its provider");
+}
+
+#[test]
+fn a_channel_opened_from_all_channels_goes_back_to_what_the_person_reads() {
+    let w = two_places();
+    let keep = Some(Keep {
+        at: MessageAt {
+            account: ADA.into(),
+            place: GENERAL.into(),
+            id: "m1".into(),
+        },
+        created: 1,
+    });
+    let ask = StreamAsk {
+        view: ALL_CHANNELS.into(),
+        tab: Some(to(GENERAL).place),
+        keep,
+        ..ask(1)
+    };
+    let l = load_with(&w, &ask, &[]);
+    assert_eq!(l.messages.first().unwrap().message().id, "m1");
+}

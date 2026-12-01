@@ -18,6 +18,8 @@ Mockups:
   dropped files, dragging files over the window, the article and memo editor, preview, the
   profile picture.
 - [ofscp-add-account.html](../design/mockups/ofscp-add-account.html): adding an account.
+- [ofscp-joining.html](../design/mockups/ofscp-joining.html): All channels, joining with a
+  link, a group's invites and requests.
 
 Spec questions: [docs/research/ofscp-spec-questions.md](research/ofscp-spec-questions.md).
 
@@ -269,11 +271,11 @@ provider**, not by provider or group.
   Postrinch keeps no copy of it. New protocol wire types go into it, through re-ofscp's own
   sessions: Postrinch sessions never edit re-ofscp, but hand over a patch or file an issue.
   - Postrinch pins it by rev:
-    `ofscp-core = { git = "https://github.com/joeleaver/re-ofscp", rev = "1ede95513191a6233415609a5987c46cdaeba449" }`
-    (re-ofscp #28, after #26 added the WebSocket frames).
+    `ofscp-core = { git = "https://github.com/joeleaver/re-ofscp", rev = "81e8cb176366d4530ceeb7cb50a34f58b56a4940" }`
+    (re-ofscp v24).
   - That commit holds:
     - identifiers, dmId and signing;
-    - the REST wire types up to spec main 187acb9, spec #24 included;
+    - the REST wire types, the bodies of spec #48 to #50 included;
     - the WebSocket frames, `ofscp_core::ws`.
   - Frame rules (spec #27, merged as spec main 24af593; re-ofscp decision 0016):
     - Sending: every frame is written with `id`, `type`, `ts` and `data`. A command needs a
@@ -514,8 +516,26 @@ when an account is deleted.
   joining is kept as `Followed`, so All channels can name it and offer Join. Neither has a
   session of its own. Making, listing and revoking invites and answering requests ask the
   group's provider and keep nothing. The invite and request lists are paged per §7.2, newest
-  first (re-ofscp#43, settled 2026-11-27). A join's optional `message` goes once ofscp-core has
-  its `JoinCreate` type.
+  first (re-ofscp#43, settled 2026-11-27). `Social::join_group` takes an optional message for the
+  managers (`JoinCreate`). Its longest length is the provider's to set (§5.7), so none is kept
+  here: one too long is the provider's 400, with its reason, and asks nothing.
+  A refusal reads "<provider> refused: <its words>" wherever it shows (`Problem`'s `Display`:
+  a `4xx` but 401, 408 and 429, with words); its status and code go to the log.
+- **Joining in the window:** All channels lists every group the accounts know, with Join, Ask
+  to join, or what there is to say; a channel opens there, in place of the list, and All
+  channels in the sidebar goes back to it. "Join with a link…" shows the link's provider, and
+  the account it joins as, before anything is sent. Once in, a banner offers the channel and
+  "Add to a view…", which opens the view panel with the group in it, for Save to keep. Ask to
+  join opens an optional note to the managers in the group's row (`social_ask.rs`), kept with
+  the provider's reason when it is refused. While a request (or a link) is on its way, Cancel is
+  Close: it cannot be taken back, and a refusal after that shows in the title bar until it is
+  settled (DESIGN.md, "What the window says of an action"); a link's is kept by its account
+  alone, and never with the link. ✎ on a
+  group the person manages or moderates opens its panel, where the view panel opens: requests
+  to join for both, invites for managers alone. The panel asks the provider each time it
+  opens, and so is the count of people asking, when All channels opens; nothing of either is
+  kept, and an invite's link is shown once. The roles an invite may give are member, admin and
+  the group's own `roles`: a provider refuses any other (§5.6).
 
 ### Agents (MCP)
 
@@ -541,7 +561,7 @@ CI. Rows marked *spec* depend on the spec changes above, all merged on 2026-11-2
 |---|---|---|
 | 1 | Modes rail for the whole window; the sidebar's Mail \| Calendar switch removed | — |
 | 2 | `postrinch-sync-core` extracted (no behaviour change) | — |
-| 3 | ~~`postrinch-ofscp` core~~: done in re-ofscp as `ofscp-core`, pinned at `1ede955` (*Shared with re-ofscp*); Postrinch's copy (#42) closed unmerged | — |
+| 3 | ~~`postrinch-ofscp` core~~: done in re-ofscp as `ofscp-core` (*Shared with re-ofscp*); Postrinch's copy (#42) closed unmerged | — |
 | 4 | `postrinch-ofscp-fake`, on `ofscp-core` | 3 |
 | 5 | `postrinch-ofscp` transport on `ofscp-core`: signed HTTP, discovery, sign-in and device keys, media upload (*spec*, question 16), WebSocket | 3, 4 |
 | 6 | Store: the social types, a format bump | — |

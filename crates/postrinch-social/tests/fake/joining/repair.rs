@@ -89,7 +89,7 @@ async fn a_request_outlives_its_group_closing_to_outsiders() {
     h.add().await;
     let (bob, group, _) = bobs_group(&h, JoinPolicy::Request).await;
     let uri = group_uri(&h.provider, &group);
-    let answer = h.social.join_group(&h.account(), &uri).await.unwrap();
+    let answer = h.social.join_group(&h.account(), &uri, None).await.unwrap();
     assert!(matches!(answer, JoinAnswer::Asked { .. }), "{answer:?}");
 
     // Now only members may read it (403), but the request is kept (§5.7).
@@ -109,7 +109,10 @@ async fn a_request_outlives_its_group_closing_to_outsiders() {
         g.join_policy = JoinPolicy::Request;
     });
     let other_uri = group_uri(&h.provider, &other);
-    h.social.join_group(&h.account(), &other_uri).await.unwrap();
+    h.social
+        .join_group(&h.account(), &other_uri, None)
+        .await
+        .unwrap();
     h.provider.remove_group(&other);
     h.social.sync(&h.account()).await.unwrap();
     assert_eq!(found(&h, &other_uri), None);
@@ -174,7 +177,7 @@ async fn a_request_reads_one_page_of_members_a_sync() {
     crowd(&away, &group, 0..120);
     away.faults().omit_membership(true);
     let uri = group_uri(&away, &group);
-    h.social.join_group(&h.account(), &uri).await.unwrap();
+    h.social.join_group(&h.account(), &uri, None).await.unwrap();
     let request = away.join_requests(&group)[0].id.clone();
 
     // Reading the list fails once on the way: the next sync goes on from
@@ -215,7 +218,7 @@ async fn a_member_list_cursor_refused_starts_the_list_over() {
     });
     away.faults().omit_membership(true);
     let uri = group_uri(&away, &group);
-    h.social.join_group(&h.account(), &uri).await.unwrap();
+    h.social.join_group(&h.account(), &uri, None).await.unwrap();
     let store = h.social.store();
     let mut kept = store.social_group(&h.account(), &uri).unwrap().unwrap();
     kept.asked_page = Some("not-a-cursor-of-it".to_owned());
@@ -240,7 +243,7 @@ async fn a_request_to_a_group_at_home_reads_no_members() {
     let (bob, group, _) = bobs_group(&h, JoinPolicy::Request).await;
     h.provider.faults().omit_membership(true);
     let uri = group_uri(&h.provider, &group);
-    h.social.join_group(&h.account(), &uri).await.unwrap();
+    h.social.join_group(&h.account(), &uri, None).await.unwrap();
     h.social.sync(&h.account()).await.unwrap();
     assert_eq!(found(&h, &uri), Some(GroupFound::Asked));
     assert_eq!(member_reads(&h.provider, &group), []);
@@ -263,7 +266,7 @@ async fn being_let_into_a_group_for_members_only_is_found_at_once() {
     crowd(&away, &group, 0..120);
     away.faults().omit_membership(true);
     let uri = group_uri(&away, &group);
-    h.social.join_group(&h.account(), &uri).await.unwrap();
+    h.social.join_group(&h.account(), &uri, None).await.unwrap();
     h.social.sync(&h.account()).await.unwrap();
     assert_eq!(member_reads(&away, &group), [], "closed to her");
 

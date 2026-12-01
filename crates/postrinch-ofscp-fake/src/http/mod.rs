@@ -5,6 +5,7 @@ mod dms;
 mod feeds;
 mod groups;
 mod invites;
+mod join_body;
 mod me;
 mod media;
 mod messages;
@@ -82,7 +83,9 @@ async fn gate(State(inner): State<Arc<Inner>>, request: Request, next: Next) -> 
     let kill = parts.extensions.get::<ConnKill>().cloned();
     let nonce = header_str(&parts.headers, signing_headers::NONCE).map(str::to_owned);
 
-    let (authentication, response) = match read_body(&inner, body, upload, kill.clone()).await {
+    let read = read_body(&inner, body, upload, kill.clone()).await;
+    let sent = read.as_ref().cloned().unwrap_or_default();
+    let (authentication, response) = match read {
         Err(problem) => (Authentication::Unsigned, problem.into_response()),
         Ok(bytes) => {
             let (authentication, caller) = authenticate(&inner, &parts, &bytes).await;
@@ -129,6 +132,7 @@ async fn gate(State(inner): State<Arc<Inner>>, request: Request, next: Next) -> 
                 )
             })
             .collect(),
+        body: sent,
         nonce,
         authentication,
         status: response.status().as_u16(),

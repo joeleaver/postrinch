@@ -131,12 +131,14 @@ async fn list_invites(
     let gid = id(&raw)?;
     let state = inner.state.lock().unwrap();
     managed(&state, &gid, &actor)?;
+    let now = inner.now();
     // Oldest first, by `createdAt` and then id (re-ofscp#43), so paging
-    // backward gives the newest first.
+    // backward gives the newest first. Expired ones are left out, as
+    // re-ofscp leaves them.
     let list = state
         .invites
         .values()
-        .filter(|r| r.invite.group_id == gid)
+        .filter(|r| r.invite.group_id == gid && !r.expired(now))
         .map(|r| r.invite.clone());
     ok(&paging::page(
         list,

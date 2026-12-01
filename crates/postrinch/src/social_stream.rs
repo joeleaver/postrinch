@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use postrinch_commands::{Commands, SocialItem, SocialPlaceInfo, SocialViewEntry};
+use postrinch_commands::{BuiltInView, Commands, SocialItem, SocialPlaceInfo, SocialViewEntry};
 use postrinch_social::DraftFileUpload;
 use postrinch_store::{PlaceRef, ReadAs};
 use rinch::prelude::*;
@@ -208,8 +208,8 @@ impl State {
     /// Keep the open view's stream loaded while Social shows one: again
     /// when sync or a change made here changes the store, another view or
     /// tab is chosen, the person scrolls back for more, or a thread opens.
-    /// A view read as a list, or one listing drafts or places, has no
-    /// stream.
+    /// A view read as a list, or one listing drafts, has no stream; nor
+    /// has All channels until one of its channels is opened.
     pub fn load_social_stream(self, ask: impl Fn(Request) + 'static) {
         let shown = Memo::new(move || self.view.get() == View::Social);
         let older = Memo::new(move || self.social.stream.older.with(Older::wants));
@@ -223,13 +223,14 @@ impl State {
             let Some(entry) = self.social.open_entry() else {
                 return;
             };
-            if !streams(&entry) {
+            let tab = self.social.open_tab();
+            if !streams(&entry, tab.as_ref()) {
                 self.social.stream.loaded.set(None);
                 return;
             }
             let ask_for = StreamAsk {
                 view: entry.view.id,
-                tab: self.social.open_tab(),
+                tab,
                 limit: self.social.stream.limit.get(),
                 thread: self.social.stream.thread.get(),
                 keep: untracked(|| self.social.stream.keep()),
@@ -275,9 +276,9 @@ impl State {
         if self.view.get() != View::Social {
             return None;
         }
-        let entry = self.social.open_entry().filter(streams)?;
+        let entry = self.social.open_entry()?;
         let tab = self.social.open_tab();
-        Some(Thing::stream(&entry.view.id, tab.as_ref()))
+        streams(&entry, tab.as_ref()).then(|| Thing::stream(&entry.view.id, tab.as_ref()))
     }
 
     /// A stream about to load, its thread with it, as with `opening`: what
@@ -348,9 +349,14 @@ fn marks(loaded: &Loaded, open: &str, tab: Option<&PlaceRef>) -> bool {
     loaded.whole && loaded.view == open && loaded.tab.as_ref() == tab
 }
 
-/// Whether an open view shows a stream.
-fn streams(entry: &SocialViewEntry) -> bool {
-    entry.view.read_as == ReadAs::Stream && entry.built_in.is_none_or(|b| b.shows_messages())
+/// Whether an open view shows a stream: All channels does once one of its
+/// channels, `tab`, is opened (social_join.rs).
+fn streams(entry: &SocialViewEntry, tab: Option<&PlaceRef>) -> bool {
+    match entry.built_in {
+        Some(BuiltInView::AllChannels) => tab.is_some(),
+        Some(built_in) if !built_in.shows_messages() => false,
+        _ => entry.view.read_as == ReadAs::Stream,
+    }
 }
 
 /// Mark each place read up to its message, until one can't be: `errors`

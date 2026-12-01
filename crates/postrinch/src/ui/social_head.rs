@@ -3,9 +3,10 @@
 //! a stream with several places, the places as tabs after "All", each with
 //! its unread count and, when the view spans groups, the group it is in.
 
-use postrinch_commands::SocialPlaceInfo;
+use postrinch_commands::{ALL_CHANNELS, SocialPlaceInfo};
 use rinch::prelude::*;
 
+use crate::social_directory::opened_head;
 use crate::social_shown::{place_glyph, shows_tabs, sub_line, tabs_say_where};
 use crate::social_ui::{is_place, place_ref};
 use crate::state::State;
@@ -14,8 +15,26 @@ use crate::state::State;
 pub fn social_head(state: State) -> NodeHandle {
     let entry = Memo::new(move || state.social.open_entry());
     let places = Memo::new(move || state.social.open_places());
-    let name = Memo::new(move || entry.get().map(|e| e.view.name).unwrap_or_default());
+    let browsing = Memo::new(move || crate::social_join::browsing(state));
+    // A channel opened from All channels, which the header is then about.
+    let opened = Memo::new(move || {
+        let in_all = state.social.open.get() == ALL_CHANNELS && !browsing.get();
+        in_all
+            .then(|| state.social.shown_place())
+            .flatten()
+            .map(|p| opened_head(&p))
+    });
+    let name = Memo::new(move || match opened.get() {
+        Some((name, _)) => name,
+        None => entry.get().map(|e| e.view.name).unwrap_or_default(),
+    });
     let sub = Memo::new(move || {
+        if let Some((_, sub)) = opened.get() {
+            return sub;
+        }
+        if browsing.get() {
+            return "every group your accounts know".to_owned();
+        }
         entry
             .get()
             .map(|e| sub_line(&e, &places.get()))
@@ -28,6 +47,7 @@ pub fn social_head(state: State) -> NodeHandle {
         state
             .social
             .shown_place()
+            .filter(|_| !browsing.get())
             .filter(|p| p.place.kind == postrinch_store::PlaceKind::Channel)
     });
     rsx! {
@@ -37,6 +57,9 @@ pub fn social_head(state: State) -> NodeHandle {
                 h2 { class: "social-title",
                     span { class: "social-name", {move || name.get()} }
                     span { class: "social-sub", {move || sub.get()} }
+                }
+                if browsing.get() {
+                    {directory_tools(__scope, state)}
                 }
                 for place in channel.get() {
                     // Keyed on whether it is followed, which the button says.
@@ -66,6 +89,25 @@ pub fn social_head(state: State) -> NodeHandle {
                     }
                 }
             }
+        }
+    }
+}
+
+/// All channels' filter, and "Join with a link…".
+fn directory_tools(__scope: &mut RenderScope, state: State) -> NodeHandle {
+    let filter = state.social.join.filter;
+    rsx! {
+        div { class: "social-head-tools",
+            div { class: "sdir-filter",
+                TextInput {
+                    spellcheck: false,
+                    size: "xs",
+                    placeholder: "Filter groups and channels",
+                    value_fn: move || filter.get(),
+                    oninput: move |v: String| filter.set(v),
+                }
+            }
+            button { class: "social-ghost", onclick: move || state.open_join_link(), "Join with a link\u{2026}" }
         }
     }
 }
@@ -144,6 +186,7 @@ pub const CSS: &str = r#"
 .social-head { padding: 10px 16px 10px; border-bottom: 1px solid var(--line-soft); }
 .social-head.tabbed { padding-bottom: 0; }
 .social-head-row { display: flex; align-items: center; gap: 10px; min-height: 30px; }
+.social-head-tools { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .social-title { flex: 1; min-width: 0; margin: 0; font-size: 16px; font-weight: 700; display: flex; align-items: baseline; overflow: hidden; }
 .social-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .social-sub { margin-left: 8px; color: var(--muted); font-size: 12.5px; font-weight: 400; white-space: nowrap; }

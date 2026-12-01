@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use super::groups::OWNER;
 
 /// The roles every group has (§5.2), whatever its catalogue lists.
-const CANONICAL_ROLES: [&str; 5] = [OWNER, "admin", "moderator", "member", "guest"];
+const CANONICAL_ROLES: [&str; 4] = [OWNER, "admin", "member", "guest"];
 
 /// An invite as the fake keeps it: what it serves, without the token,
 /// and the token's SHA-256, as the spec recommends (§5.6), so the token
