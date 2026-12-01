@@ -1,3 +1,6 @@
+use std::rc::Rc;
+
+use rinch::platform::AppAction;
 use rinch::testing::TestApp;
 
 use super::*;
@@ -70,6 +73,34 @@ fn nothing_moves_when_the_box_goes() {
         w.go(mode);
         let now = (at(&w, ".title-center"), at(&w, ".after"));
         assert_eq!(now, before, "{mode:?}");
+    }
+}
+
+#[test]
+fn the_window_is_dragged_where_the_box_was() {
+    let state = State::new();
+    let mut app = TestApp::builder(move |__scope| {
+        let right: SectionRenderer = Rc::new(move |__scope| title_center(__scope, state));
+        rsx! {
+            div {
+                style { {style::CSS} {CSS} }
+                BorderlessWindow { title: "", right_section: Some(right) }
+            }
+        }
+    })
+    .size(800, 600)
+    .mount();
+    let (x, y) = app.center(BOX);
+    let drags = |app: &mut TestApp| {
+        app.take_actions();
+        app.click(x, y);
+        let actions = app.take_actions();
+        actions.iter().any(|a| matches!(a, AppAction::DragWindow))
+    };
+    for mode in ELSEWHERE {
+        state.view.set(mode);
+        app.settle();
+        assert!(drags(&mut app), "{mode:?}");
     }
 }
 
