@@ -16,10 +16,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use postrinch_model::{EmailAddress, ProviderMessageId};
-use postrinch_store::Store;
+use postrinch_store::{SocialAccount, Store, social_account_key};
 use sha2::{Digest, Sha256};
 
-use crate::{Commands, file_name};
+use crate::{Commands, received_name};
 
 /// Held while a copy is made, and while those of accounts that are gone
 /// are deleted: none is made for an account between its removal and that.
@@ -77,13 +77,36 @@ impl Opened {
         if here.is_none() {
             return Err(io::Error::other(format!("{account} is not here any more")));
         }
-        let dir = self
-            .folder
-            .join(self.account_folder(account)?)
-            .join(folder_for(message));
+        let of = self.account_folder(account)?;
+        self.write(&of, &folder_for(&message.0), name, bytes)
+    }
+
+    /// [`Opened::keep`], of a file a social message carries: the one its
+    /// `issuer` knows as `id`.
+    pub fn keep_social(
+        &self,
+        actor: &str,
+        issuer: &str,
+        id: &str,
+        name: &str,
+        bytes: &[u8],
+    ) -> io::Result<PathBuf> {
+        let _copies = COPIES.lock().unwrap_or_else(|e| e.into_inner());
+        let account = self.store.social_account(actor).map_err(io::Error::other)?;
+        let Some(account) = account else {
+            return Err(io::Error::other(format!("{actor} is not here any more")));
+        };
+        // Ids are the sender's to choose, and tell files apart by case.
+        let file = format!("f-{}", name_for(&format!("{issuer}\u{1f}{id}")));
+        self.write(&social_folder(&account), &file, name, bytes)
+    }
+
+    /// The copy, in folder `file` of the account's folder `of`.
+    fn write(&self, of: &str, file: &str, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+        let dir = self.folder.join(of).join(file);
         self.refuse_links(&dir)?;
         fs::create_dir_all(&dir)?;
-        let path = dir.join(file_name(name));
+        let path = dir.join(received_name(name));
         write_read_only(&path, bytes)?;
         Ok(path)
     }
@@ -119,13 +142,15 @@ impl Opened {
     /// files stayed, as a program on Windows had them open.
     pub fn sweep(&self) -> io::Result<usize> {
         let _copies = COPIES.lock().unwrap_or_else(|e| e.into_inner());
-        let here: HashSet<String> = self
+        let mut here: HashSet<String> = self
             .store
             .accounts()
             .map_err(io::Error::other)?
             .iter()
             .map(|a| self.account_folder(&a.address))
             .collect::<io::Result<_>>()?;
+        let social = self.store.social_accounts().map_err(io::Error::other)?;
+        here.extend(social.iter().map(social_folder));
         self.refuse_links(&self.folder)?;
         let mut left = 0;
         for entry in entries(&self.folder)? {
@@ -240,10 +265,14 @@ fn name_for(text: &str) -> String {
     hash.iter().take(16).map(|b| format!("{b:02x}")).collect()
 }
 
+/// The folder of a social account's copies.
+fn social_folder(account: &SocialAccount) -> String {
+    format!("o-{}", name_for(&social_account_key(&account.actor)))
+}
+
 /// A folder name for a message's id: its letters and digits.
-fn folder_for(message: &ProviderMessageId) -> String {
+fn folder_for(message: &str) -> String {
     let name: String = message
-        .0
         .chars()
         .filter(char::is_ascii_alphanumeric)
         .take(64)

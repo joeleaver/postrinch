@@ -141,20 +141,26 @@ fn reaches_to(page: &SocialPage, keep: &Keep) -> bool {
         || page.items.iter().any(|i| MessageAt::of(i) == keep.at)
 }
 
-/// A message with its body cleaned for showing. Pictures from the web wait
-/// for the person (§5.3); those already fetched show.
+/// A message with its body cleaned for showing. Its pictures and files
+/// show below it (social_media.rs).
 fn shown(commands: &Commands, item: SocialItem, place: Option<String>) -> CommandResult<Shown> {
     let html = if item.message.deleted {
         String::new()
     } else {
-        let html = commands.render_social(&item.message, false)?.html;
+        let html = commands.render_social_body(&item.message)?.html;
         if edited(&item.message) {
             with_edited(html)
         } else {
             html
         }
     };
-    Ok(Shown { item, html, place })
+    let media = crate::social_media::media_of(&item);
+    Ok(Shown {
+        item,
+        html,
+        place,
+        media,
+    })
 }
 
 /// Where a message is, as "All" names it: "Group › # channel", or the

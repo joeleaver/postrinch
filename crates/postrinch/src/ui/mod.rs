@@ -65,7 +65,9 @@ mod social_directory;
 mod social_head;
 mod social_invites;
 mod social_join;
-mod social_message;
+mod social_lightbox;
+mod social_media;
+pub mod social_message;
 mod social_messages;
 mod social_new_message;
 mod social_panel;
@@ -204,7 +206,7 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
                 style { {list_head::CSS} {attachment_cards::CSS} {invitation_card::CSS} {share_card::CSS} {compose_files::CSS} {label_new::CSS} }
                 style { {rail::CSS} {status_line::CSS} }
                 style { {social::CSS} {social_sidebar::CSS} {social_head::CSS} {social_panel_places::CSS} {social_controls::CSS} }
-                style { {social_messages::CSS} {social_new_message::CSS} {social_person::CSS} {social_stream::CSS} {social_message::CSS} {social_thread::CSS} {social_composer::CSS} {social_tray::CSS} {social_delete::CSS} }
+                style { {social_messages::CSS} {social_new_message::CSS} {social_person::CSS} {social_stream::CSS} {social_message::CSS} {social_media::CSS} {social_lightbox::CSS} {social_thread::CSS} {social_composer::CSS} {social_tray::CSS} {social_delete::CSS} }
                 style { {social_directory::CSS} {social_ask::CSS} {social_join::CSS} {social_invites::CSS} }
                 style { {social_add::CSS} {social_account::CSS} {social_profile::CSS} }
                 style { {list_bar::CSS} {list_order::CSS} {panel::CSS} {chooser::CSS} {category_picker::CSS} }
@@ -216,6 +218,7 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
                 {social_add::social_add_dialog(__scope, state)}
                 {social_profile::social_profile_dialog(__scope, state)}
                 {social_join::social_join_dialog(__scope, state)}
+                {social_lightbox::social_lightbox(__scope, state)}
                 {compose::compose_dialog(__scope, state, composed)}
                 {general_settings::came_back(__scope, state)}
                 div { class: "window-body",

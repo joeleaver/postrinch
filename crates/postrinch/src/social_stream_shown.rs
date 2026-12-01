@@ -22,6 +22,8 @@ pub struct Shown {
     pub html: String,
     /// "Group › # channel" in a view of several places; `None` otherwise.
     pub place: Option<String>,
+    /// The pictures and files under the body.
+    pub media: Vec<crate::social_media::Media>,
 }
 
 impl Shown {

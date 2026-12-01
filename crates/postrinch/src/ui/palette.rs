@@ -21,6 +21,9 @@ pub const LIGHT: &str = r#"
     --accent-ink: #173d84;
     --logo-line: #173d84;
     --mark: #fbe7b0;
+    /* Behind a picture full size, and what is on it. */
+    --scrim: rgba(10, 12, 16, .82);
+    --on-scrim: #ffffff;
     --danger: #a3271d;
     --trouble: #7a3f06;
     --notice-line: #c9d8f3;
@@ -61,6 +64,9 @@ pub const DARK: &str = r#"
     --accent-ink: #b6cdf7;
     --logo-line: #9fbdf3;
     --mark: #5c4a12;
+    /* Behind a picture full size, and what is on it. */
+    --scrim: rgba(10, 12, 16, .82);
+    --on-scrim: #ffffff;
     --danger: #f0897c;
     --trouble: #f0b46a;
     --notice-line: #2f4670;

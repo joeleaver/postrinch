@@ -12,10 +12,18 @@ use postrinch_commands::{Start, ThreadAction};
 /// Gmail's keys act on the open thread (see [`act`]).
 pub fn listen(root: NodeHandle, state: State) {
     on_app_key(move |key: &KeyEventData| {
+        // The question about quitting has the window: nothing under it
+        // steps back or acts on a thread, and Escape answers it.
+        if state.closing.asking.get().is_some() {
+            return false;
+        }
         let in_field = root
             .active_element()
             .and_then(|el| el.tag_name())
             .is_some_and(|t| t == "input" || t == "textarea");
+        if key.is_down() && state.full_key(&key.key) {
+            return true;
+        }
         // Escape in the list's filter box clears it.
         let in_filter = root
             .active_element()
@@ -24,11 +32,6 @@ pub fn listen(root: NodeHandle, state: State) {
         if key.is_down() && in_filter && key.key == "Escape" {
             state.filter_list(String::new());
             return true;
-        }
-        // The question about quitting has the window: nothing under it
-        // steps back or acts on a thread, and Escape answers it.
-        if state.closing.asking.get().is_some() {
-            return false;
         }
         // An open menu's keys are its own: rinch's menus listen for keys
         // as this does, but were registered after it (rinch#3090).
