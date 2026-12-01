@@ -1,26 +1,32 @@
-/* Loads libmpv.so.2 as Postrinch does (dlopen, by path) and plays a file.
+/* Loads the library as an app does (at run time, by path) and plays a file.
  *
  *   harness LIB load
  *   harness LIB picture FILE WIDTH HEIGHT lr|bt    red and blue halves
  *   harness LIB sound FILE                         a tone, by decoding it
  *   harness LIB text FILE                          subtitles change the picture
- *   harness LIB output FILE pulse|none             the sound output chosen
+ *   harness LIB output FILE NAME[,NAME...]         the sound output chosen
  *   harness LIB refuse FILE                        the file must not open
  *   harness LIB protocols                          none of the network's
  *   harness LIB tone FILE SKIP                     a recording has the tone
+ *   harness LIB locale NAME                        mpv needs LC_NUMERIC "C"
+ *   harness LIB hold FILE SIGNAL                   plays, then keeps it open
+ *                                                  until SIGNAL exists
+ *
+ * HARNESS_REFERENCES=yes lets a file name others: what `refuse` must refuse
+ * would play otherwise.
  */
-#include <dlfcn.h>
+#include <locale.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
-#include <unistd.h>
 
 #include <mpv/client.h>
 #include <mpv/render.h>
+
+#include "platform.h"
 
 #define API(X) \
     X(mpv_client_api_version) X(mpv_create) X(mpv_initialize) \
@@ -44,11 +50,11 @@ static void fail(const char *format, ...)
 
 static void load(const char *path)
 {
-    void *lib = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    void *lib = library_open(path);
     if (!lib)
-        fail("%s", dlerror());
+        fail("%s", library_error());
 #define FIND(name) \
-    if (!(p_##name = (__typeof__(p_##name))dlsym(lib, #name))) \
+    if (!(p_##name = (__typeof__(p_##name))library_find(lib, #name))) \
         fail("no %s", #name);
     API(FIND)
 }
@@ -82,7 +88,8 @@ static void start(struct player *p)
     set(p, "sub-auto", "no");
     set(p, "audio-file-auto", "no");
     set(p, "cover-art-auto", "no");
-    set(p, "access-references", "no");
+    const char *references = getenv("HARNESS_REFERENCES");
+    set(p, "access-references", references ? references : "no");
     set(p, "demuxer-lavf-o", "protocol_whitelist=file");
     set(p, "terminal", "no");
     /* These two need scripts, which this build has not. */
@@ -152,13 +159,6 @@ static int draw(struct player *p)
     if (e < 0)
         fail("mpv_render_context_render: %s", p_mpv_error_string(e));
     return 1;
-}
-
-static double now(void)
-{
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return t.tv_sec + t.tv_nsec / 1e9;
 }
 
 /* Plays to the end (or for at most `seconds`); returns the frames drawn. */
@@ -232,7 +232,7 @@ static void picture(const char *file, int w, int h, const char *layout)
 static void measure(const char *file, long skip)
 {
     static int16_t samples[48000 * 30];
-    FILE *f = fopen(file, "rb");
+    FILE *f = file_read(file);
     if (!f || fseek(f, skip, SEEK_SET))
         fail("cannot read %s", file);
     size_t n = fread(samples, 2, sizeof(samples) / 2, f), first = 0;
@@ -263,11 +263,9 @@ static void sound(const char *file)
 {
     struct player p;
     int error;
-    char wav[] = "/tmp/harness-XXXXXX";
-    int fd = mkstemp(wav);
-    if (fd < 0)
+    const char *wav = file_temporary();
+    if (!wav)
         fail("no temporary file");
-    close(fd);
     start(&p);
     set(&p, "ao", "pcm");
     set(&p, "ao-pcm-file", wav);
@@ -283,7 +281,7 @@ static void sound(const char *file)
     stop(&p);
     /* The header is 44 or 68 bytes. */
     measure(wav, 68);
-    unlink(wav);
+    file_delete(wav);
 }
 
 /* Light pixels of the last frame: red and blue have next to no green. */
@@ -314,6 +312,18 @@ static void text(const char *file)
     printf("  %d light pixels of text\n", with);
 }
 
+/* Whether a name is one of a list separated by commas. */
+static int listed(const char *name, const char *list)
+{
+    size_t n = strlen(name);
+    for (const char *at = list; at; at = strchr(at, ',')) {
+        at += *at == ',';
+        if (!strncmp(at, name, n) && (at[n] == ',' || at[n] == 0))
+            return 1;
+    }
+    return 0;
+}
+
 /* mpv chooses the sound output itself, as it does in the app. */
 static void output(const char *file, const char *expected)
 {
@@ -328,7 +338,7 @@ static void output(const char *file, const char *expected)
     printf("  output %s, %d frames, at %.2f s\n", ao ? ao : "none", frames, position);
     if (error)
         fail("%s: %s", file, p_mpv_error_string(error));
-    if (strcmp(ao ? ao : "none", expected))
+    if (!listed(ao ? ao : "none", expected))
         fail("the sound output is %s, not %s", ao ? ao : "none", expected);
     if (frames < 5 || position < 0.2)
         fail("it does not play");
@@ -375,9 +385,47 @@ static void protocols(void)
     stop(&p);
 }
 
-int main(int argc, char **argv)
+static void numeric_locale(const char *name)
 {
-    setvbuf(stdout, NULL, _IOLBF, 0);
+    if (!setlocale(LC_NUMERIC, name))
+        fail("no locale %s", name);
+    if (p_mpv_create())
+        fail("mpv_create works with LC_NUMERIC %s", name);
+    setlocale(LC_NUMERIC, "C");
+    struct player p;
+    start(&p);
+    initialize(&p);
+    stop(&p);
+    printf("  NULL with %s, works with C\n", name);
+}
+
+/* The file stays open at its end (keep-open) until SIGNAL exists. */
+static void hold(const char *file, const char *signal)
+{
+    struct player p;
+    int error;
+    start(&p);
+    set(&p, "ao", "null");
+    initialize(&p);
+    play(&p, file);
+    run(&p, 20, &error);
+    if (error || !p.frame)
+        fail("%s: %s", file, p_mpv_error_string(error));
+    printf("held\n");
+    fflush(stdout);
+    FILE *f;
+    for (int waited = 0; !(f = file_read(signal)); waited++) {
+        if (waited > 600)
+            fail("no %s after a minute", signal);
+        pause_briefly();
+    }
+    fclose(f);
+    stop(&p);
+    printf("  closed\n");
+}
+
+static int harness(int argc, char **argv)
+{
     if (argc < 3)
         fail("usage: harness LIB MODE ...");
     const char *mode = argv[2];
@@ -403,6 +451,10 @@ int main(int argc, char **argv)
         protocols();
     } else if (!strcmp(mode, "tone") && argc == 5) {
         measure(argv[3], atol(argv[4]));
+    } else if (!strcmp(mode, "locale") && argc == 4) {
+        numeric_locale(argv[3]);
+    } else if (!strcmp(mode, "hold") && argc == 5) {
+        hold(argv[3], argv[4]);
     } else {
         fail("unknown mode %s", mode);
     }

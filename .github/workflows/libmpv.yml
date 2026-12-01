@@ -1,7 +1,8 @@
 name: libmpv
 
-# Linux's video library (tools/libmpv/README.md): built, and run in each
-# distribution, only when something that makes it changes.
+# The video library for Linux and Windows (tools/libmpv/README.md): built,
+# and run in each Linux distribution and on Windows, only when something that
+# makes it changes.
 on:
   push:
     branches: [main]
@@ -30,7 +31,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         run: tools/libmpv/build.sh
       - name: Check
-        run: tools/libmpv/check.sh target/libmpv/out/libmpv.so.2
+        run: tools/libmpv/check-linux.sh target/libmpv/out/libmpv.so.2
       - name: Sizes
         shell: bash
         run: tools/libmpv/sizes.sh target/libmpv/out/libmpv.so.2 | tee -a "$GITHUB_STEP_SUMMARY"
@@ -77,3 +78,49 @@ jobs:
         run: |
           chmod +x target/libmpv/out/harness
           tools/libmpv/test/matrix.sh target/libmpv/out target/libmpv/clips ${{ matrix.distro }}
+
+  build-windows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: target/libmpv-windows/out
+          key: libmpv-windows-${{ hashFiles('tools/libmpv/**') }}
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: tools/libmpv/build.sh --windows
+      - name: Check
+        run: tools/libmpv/check-windows.sh target/libmpv-windows/out/libmpv-2.dll
+      - name: Sizes
+        shell: bash
+        run: tools/libmpv/sizes.sh target/libmpv-windows/out/libmpv-2.dll | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libmpv-windows-x86_64
+          path: |
+            target/libmpv-windows/out/libmpv-2.dll
+            target/libmpv-windows/out/licenses
+            target/libmpv-windows/out/harness.exe
+          if-no-files-found: error
+
+  works-windows:
+    name: works (windows)
+    needs: [build, build-windows]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: libmpv-windows-x86_64
+          path: target/libmpv-windows/out
+      - uses: actions/download-artifact@v4
+        with:
+          name: libmpv-clips
+          path: target/libmpv/clips
+      - name: Test
+        shell: pwsh
+        run: tools/libmpv/test/run-windows.ps1 target/libmpv-windows/out target/libmpv/clips
