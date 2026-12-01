@@ -3,14 +3,17 @@
 //! trial that has no client of theirs to do it with.
 
 use ofscp_core::wire::{
-    Content, DmMessageCreate, Follow, Invite, JoinRequest, JoinRequestState, Message,
+    Availability, Content, DmMessageCreate, Follow, Invite, JoinRequest, JoinRequestState, Message,
+    Presence,
 };
+use ofscp_core::ws::{Event, PresenceChanged};
 use ofscp_core::{Actor, DmId, LocalId, ObjectRef, ObjectUri};
 
 use crate::ops::dms;
 use crate::provider::FakeProvider;
 use crate::random;
 use crate::state::invites::{InviteRec, digest};
+use crate::ws::hub::To;
 
 impl FakeProvider {
     /// `actor`, a user here, is called `name`.
@@ -23,6 +26,22 @@ impl FakeProvider {
             .local_user_mut(&self.inner.authority, actor)
             .expect("no such user")
             .display_name = Some(name.to_owned());
+    }
+
+    /// Those following `actor`'s presence are told it is this, as if they
+    /// were connected and had set it (§7.5).
+    pub fn tell_presence(&self, actor: &Actor, availability: Availability) {
+        let event = Event::PresenceUpdate(PresenceChanged {
+            user: actor.clone(),
+            presence: Presence {
+                availability,
+                status: None,
+                last_seen: None,
+                metadata: Vec::new(),
+            },
+        });
+        let to = To::PresenceOf(actor);
+        self.inner.hub.publish(to, &event, None, 1);
     }
 
     /// `from`, a user here or elsewhere, sends `to`, a user here, a private

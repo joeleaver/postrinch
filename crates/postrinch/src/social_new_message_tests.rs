@@ -201,6 +201,15 @@ fn one_cancelled_meanwhile_opens_nothing() {
     state.cancel_message();
     state.message_began(turn, ADA.into(), Ok("dm_zoe".into()));
     assert_eq!(shown(state).as_deref(), Some(BOB));
+    // Typing while one is looked up is choosing another.
+    state.start_message();
+    let turn = ui.turn.get();
+    ui.busy.set(true);
+    state.type_message_to("zo".into());
+    assert!(!ui.busy.get());
+    state.message_began(turn, ADA.into(), Ok("dm_zoe".into()));
+    assert!(ui.picking.get());
+    state.cancel_message();
     // Nor does its failing say anything in the next.
     state.start_message();
     state.message_began(turn, ADA.into(), Err("no".into()));

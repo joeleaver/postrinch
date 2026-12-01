@@ -22,7 +22,6 @@ pub fn social_new_message(state: State) -> NodeHandle {
                 size: "sm",
                 placeholder: "Name or address",
                 spellcheck: false,
-                disabled: {|| ui.busy.get()},
                 value_fn: move || ui.to.get(),
                 oninput: move |v: String| state.type_message_to(v),
                 onsubmit: move || state.begin_message(),
@@ -144,6 +143,7 @@ pub const CSS: &str = r#"
 .snew-to { display: block; }
 .snew-trouble { color: var(--trouble); font-size: 13px; }
 .snew-found { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.snew-found > div + div { border-top: 1px solid var(--line-soft); }
 .snew-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; cursor: pointer; }
 .snew-row b { flex: none; max-width: 50%; font-size: 13px; white-space: nowrap; overflow: hidden; }
 .snew-row:hover { background: var(--row-hover); }

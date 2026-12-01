@@ -44,7 +44,7 @@ pub fn messages_list(state: State) -> NodeHandle {
             if none.get() {
                 div { class: "sdm-none", "Nobody yet." }
             }
-            div { class: "sdm-rows",
+            div { class: "sdm-rows", style: {move || if none.get() { "display: none" } else { "" }},
                 // Keyed by whose it is, so a row stays through what changes in it.
                 for (place, with) in refs.get() {
                     div { key: format!("{}|{}", place.account, place.id),

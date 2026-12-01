@@ -50,7 +50,7 @@ pub struct MessagesUi {
     before: Signal<Option<PlaceRef>>,
     /// Who each account shares groups with, as last read, by account.
     pub mates: Signal<HashMap<String, Vec<Groupmate>>>,
-    /// Counts the picker's openings and closings, so that an answer for an
+    /// Counts what was looked up and given up, so that an answer for an
     /// earlier one opens nothing.
     turn: Signal<u64>,
 }
@@ -82,9 +82,15 @@ impl MessagesUi {
     }
 
     fn reset(self) {
+        self.give_up();
         self.to.set(String::new());
         self.marked.set(None);
         self.trouble.set(None);
+    }
+
+    /// Whoever is being looked up is wanted no more: another is being
+    /// chosen, or nobody.
+    fn give_up(self) {
         self.busy.set(false);
         self.awaited.set(None);
         self.turn.update(|n| *n += 1);
@@ -247,6 +253,7 @@ impl State {
     /// Start it as another account.
     pub fn message_from(self, actor: String) {
         let ui = self.social.messages;
+        ui.give_up();
         ui.marked.set(None);
         ui.trouble.set(None);
         ui.from.set(actor);
@@ -256,6 +263,7 @@ impl State {
     /// Who to write to is typed.
     pub fn type_message_to(self, typed: String) {
         let ui = self.social.messages;
+        ui.give_up();
         ui.marked.set(None);
         ui.trouble.set(None);
         ui.to.set(typed);
@@ -293,6 +301,7 @@ impl State {
         let now = self
             .message_to()
             .and_then(|to| offered.iter().position(|o| o.user == to));
+        ui.give_up();
         let next = match now {
             Some(at) => at.saturating_add_signed(step).min(last),
             None if step > 0 => 0,
@@ -337,7 +346,7 @@ impl State {
         }
     }
 
-    /// The conversation of the picker's `turn`th opening is there, or why
+    /// The conversation looked up at `turn` is there, or why
     /// not. One that was cancelled meanwhile is listed and not opened.
     fn message_began(self, turn: u64, account: String, answer: Result<String, String>) {
         let ui = self.social.messages;

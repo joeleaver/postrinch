@@ -105,7 +105,7 @@ fn pane(state: State) -> NodeHandle {
                 {social_head::social_head(__scope, state)}
             }
             if picking.get() {
-                div { class: "social-view" }
+                ""
             } else if browsing.get() {
                 {social_directory::social_directory(__scope, state)}
             } else if streams.get() {

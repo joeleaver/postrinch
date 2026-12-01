@@ -16,13 +16,14 @@
 //! - `post <text>`: Bob posts it in the group
 //! - `dm <text>`: Bob sends it to Ada privately
 //! - `zoe <text>`: so does Zoe, of the second provider
+//! - `presence <online|away|dnd|offline>`: Bob's is told to be that
 //! - `skew <seconds>`: the provider's clock is that far from this one's
 //! - `refuse on|off`: it refuses every signature, and drops its sockets
 //! - `fail <n>`: it answers the next `n` requests with a failure
 
 use std::path::PathBuf;
 
-use ofscp_core::wire::{JoinPolicy, RoleDefinition, Tier};
+use ofscp_core::wire::{Availability, JoinPolicy, RoleDefinition, Tier};
 use ofscp_core::{Actor, LocalId};
 use postrinch_ofscp_fake::{FakeProvider, root_certificate_pem};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -70,6 +71,15 @@ async fn main() -> std::io::Result<()> {
             ("zoe", _) => {
                 provider.send_private(&zoe, &ada, rest);
             }
+            ("presence", _) => provider.tell_presence(
+                &bob,
+                match rest {
+                    "online" => Availability::Online,
+                    "away" => Availability::Away,
+                    "dnd" => Availability::Dnd,
+                    _ => Availability::Offline,
+                },
+            ),
             ("skew", Some(seconds)) => faults.set_clock_offset(seconds),
             ("refuse", _) => {
                 faults.refuse_signatures(rest == "on");

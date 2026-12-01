@@ -89,7 +89,7 @@ pub const CSS: &str = r#"
 .sperson p.sperson-bio { color: var(--ink); margin: 12px 0; white-space: pre-wrap; }
 .sperson-presence { display: flex; align-items: center; gap: 6px; }
 .sdm-dot.sperson-dot { position: static; border: none; }
-.sperson-copy { margin-top: 10px; }
+.sperson .sperson-copy { display: inline-flex; margin-top: 10px; }
 "#;
 
 #[cfg(test)]
