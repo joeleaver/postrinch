@@ -316,6 +316,7 @@ async fn a_group_home_does_not_list_is_forgotten_on_a_removal() {
 async fn a_followed_channel_of_a_group_forgotten_is_kept_when_refused() {
     let a = Away::new().await;
     a.follow().await;
+    a.sync().await;
     a.known().await;
     a.away.faults().answer_ending("", 403, Some("forbidden"));
     for _ in 0..2 {
