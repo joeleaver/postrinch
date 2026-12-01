@@ -20,7 +20,7 @@ pub enum Error {
     Network {
         /// The provider.
         authority: String,
-        /// What reqwest saw.
+        /// What reqwest saw, without the URL ([`Error::network`]).
         #[source]
         source: reqwest::Error,
     },
@@ -65,7 +65,8 @@ pub enum Error {
         authority: String,
         /// The `3xx` status.
         status: u16,
-        /// Where it pointed.
+        /// The origin it pointed to, when it named one. Not the rest: a
+        /// path sent back may hold a secret, as an invite's does.
         location: Option<String>,
     },
     /// A success status the endpoint does not define.
@@ -136,6 +137,27 @@ pub enum Error {
 }
 
 impl Error {
+    /// What reqwest saw of a request to `authority`. Its URL is left out,
+    /// as it may hold a secret (an invite's token, a media URL's
+    /// signature) and errors are logged and shown.
+    pub(crate) fn network(authority: &str, source: reqwest::Error) -> Self {
+        Self::Network {
+            authority: authority.to_owned(),
+            source: source.without_url(),
+        }
+    }
+
+    /// `authority` redirected with `status` to `location`.
+    pub(crate) fn redirect(authority: String, status: u16, location: Option<&str>) -> Self {
+        Self::Redirect {
+            authority,
+            status,
+            location: location
+                .and_then(|l| url::Url::parse(l).ok())
+                .map(|url| url.origin().ascii_serialization()),
+        }
+    }
+
     /// The provider's problem, when it answered with one.
     pub fn problem(&self) -> Option<&Problem> {
         match self {
@@ -309,6 +331,20 @@ mod tests {
                 p.to_string(),
                 format!("a.example answered {status} {code}: Not now")
             );
+        }
+    }
+
+    #[test]
+    fn a_redirect_tells_no_path() {
+        let to = |location| Error::redirect("a.example".into(), 308, location).to_string();
+        let said = to(Some("https://b.example:8443/api/invites/s3cret/redeem"));
+        assert!(said.contains("https://b.example:8443"), "{said}");
+        for location in [
+            "https://b.example/api/invites/s3cret/redeem",
+            "/api/invites/s3cret/redeem",
+            "//b.example/api/invites/s3cret/redeem",
+        ] {
+            assert!(!to(Some(location)).contains("s3cret"), "{location}");
         }
     }
 }

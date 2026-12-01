@@ -62,10 +62,11 @@ pub(crate) async fn read_capped(
         });
     }
     let mut body = BytesMut::new();
-    while let Some(chunk) = response.chunk().await.map_err(|source| Error::Network {
-        authority: authority.to_owned(),
-        source,
-    })? {
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|source| Error::network(authority, source))?
+    {
         if body.len() + chunk.len() > limit {
             return Err(Error::TooLarge {
                 authority: authority.to_owned(),
