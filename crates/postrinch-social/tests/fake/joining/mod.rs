@@ -188,8 +188,15 @@ async fn a_group_elsewhere_whose_pointer_home_lost_is_listed_again() {
             .is_some()
     );
 
-    // Once the group's provider says Ada is out, it is forgotten.
+    // Ada leaves. `forbidden` may be the provider's policy, so it is kept,
+    // until the provider has shown that it denies by name.
     leave_elsewhere(&h, &away, &group).await;
+    h.social.sync(&h.account()).await.expect("sync");
+    assert_eq!(found(&h, &uri), Some(GroupFound::Member));
+    away.faults().deny_federation(true);
+    h.social.sync(&h.account()).await.expect("sync");
+    away.faults().deny_federation(false);
+    assert_eq!(found(&h, &uri), Some(GroupFound::Member));
     h.social.sync(&h.account()).await.expect("sync");
     assert_eq!(found(&h, &uri), None);
     assert!(pointers(&h).await.is_empty());

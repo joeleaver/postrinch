@@ -236,10 +236,30 @@ impl Problem {
         (400..500).contains(&self.status) && ![401, 408, 429].contains(&self.status)
     }
 
+    /// Whether the answer is `status` with `code` as its own `errorCode`,
+    /// never one inferred from the status (§2.6). What makes a client
+    /// forget something asks this: a proxy's answer has no code, and a
+    /// code not known here may mean anything.
+    pub fn says(&self, status: u16, code: &ErrorCode) -> bool {
+        self.status == status && self.error_code.as_ref() == Some(code)
+    }
+
+    /// Whether the provider's federation policy refuses the caller's
+    /// provider, and says so by name: `403` `federation_denied` (§7.3).
+    pub fn is_federation_denied(&self) -> bool {
+        self.status == 403 && self.error_code.as_ref().is_some_and(is_federation_denied)
+    }
+
     /// Whether the effective code is `code`.
     pub fn is(&self, code: &ErrorCode) -> bool {
         self.effective_code().as_ref() == Some(code)
     }
+}
+
+/// Whether `code` is `federation_denied` (§7.3), which the pinned
+/// `ofscp-core` has no name for yet.
+pub(crate) fn is_federation_denied(code: &ErrorCode) -> bool {
+    code.as_str() == "federation_denied"
 }
 
 /// The registry's general code for a status (§7.3).
@@ -306,6 +326,34 @@ mod tests {
             Some(ErrorCode::NotFound)
         );
         assert_eq!(problem(418, None).effective_code(), None);
+    }
+
+    #[test]
+    fn what_an_answer_says_is_never_inferred() {
+        assert!(problem(404, Some("not_found")).says(404, &ErrorCode::NotFound));
+        for (status, code) in [
+            (404, None),
+            (404, Some("gone_fishing")),
+            (404, Some("forbidden")),
+            (403, Some("not_found")),
+        ] {
+            let p = problem(status, code);
+            assert!(!p.says(404, &ErrorCode::NotFound), "{status} {code:?}");
+        }
+    }
+
+    #[test]
+    fn federation_denied_is_told_by_its_own_code() {
+        let denied = problem(403, Some("federation_denied"));
+        assert!(denied.is_federation_denied());
+        assert!(!denied.says(403, &ErrorCode::Forbidden));
+        for (status, code) in [
+            (403, None),
+            (403, Some("forbidden")),
+            (404, Some("federation_denied")),
+        ] {
+            assert!(!problem(status, code).is_federation_denied());
+        }
     }
 
     #[test]

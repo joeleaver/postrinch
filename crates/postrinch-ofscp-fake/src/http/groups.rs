@@ -131,6 +131,12 @@ async fn members(
     let gid = id(&raw)?;
     let state = inner.state.lock().unwrap();
     let g = viewable(&state, &gid, caller.viewer())?;
+    if let Some(cursors) = inner.faults.lock().unwrap().endless_members {
+        let asked = params.get("cursor").and_then(|c| c.strip_prefix("round-"));
+        let next = asked.map_or(0, |n| (n.parse::<usize>().unwrap_or(0) + 1) % cursors);
+        let next = format!("round-{next}");
+        return ok(&serde_json::json!({ "items": [], "page": { "nextCursor": next } }));
+    }
     ok(&paging::page(
         g.members.values().cloned(),
         &page_query(&params, 50),

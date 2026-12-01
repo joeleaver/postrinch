@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use super::{Reach, Run};
 use crate::uris::{channel_uri, group_uri, parse_channel, parse_group};
-use crate::{SocialError, SocialResult};
+use crate::{SocialError, SocialResult, refused};
 
 /// A place whose newest page a sync fetches.
 pub(crate) struct Target {
@@ -89,7 +89,8 @@ impl Run<'_> {
         for (uri, at) in followed {
             let client = self.client_for(&at.authority);
             let found = client.channel(&at.group, &at.channel).await;
-            match self.reachable(&client, found).await? {
+            let gone = found.as_ref().is_err_and(refused::says_not_found);
+            match self.reachable_unless(&client, found, gone).await? {
                 Reach::Got(channel) => {
                     let group = group_uri(&at.authority, &at.group);
                     self.followed_group(&client, &at.group, &mut followed_groups)
@@ -123,7 +124,8 @@ impl Run<'_> {
 
     /// Keep a group the home provider lists the person in, with its
     /// channels; its URI, or `None` when it is gone or not a group. A
-    /// group whose provider refused the signature is left as it is kept.
+    /// group refused in a way that does not say it is gone (`gone`) is
+    /// left as it is kept.
     pub(super) async fn group(
         &mut self,
         pointer: &GroupPointer,
@@ -138,7 +140,11 @@ impl Run<'_> {
         let uri = group_uri(&authority, &id);
         let client = self.client_for(&authority);
         let found = client.group(&id).await;
-        let group = match self.reachable(&client, found).await? {
+        let gone = match &found {
+            Err(error) => self.is_removal(&client, error).await?,
+            Ok(_) => false,
+        };
+        let group = match self.reachable_unless(&client, found, gone).await? {
             Reach::Got(group) => group,
             Reach::Gone => {
                 self.group_gone(pointer, &uri, followed).await?;
@@ -152,13 +158,11 @@ impl Run<'_> {
         self.keep_group(&uri, &authority, &group, pointer).await?;
         // Only the group's own answer says it is gone (docs/ofscp.md,
         // "Groups on other providers"): a channel list out of reach leaves
-        // the group with no channel readable, and a refused one leaves its
-        // channels as they are kept.
+        // its channels as they are kept.
         let found = client.channels(&id).await;
         let channels = match self.reachable(&client, found).await? {
             Reach::Got(channels) => channels,
-            Reach::Gone => Vec::new(),
-            Reach::Refused => {
+            Reach::Gone | Reach::Refused => {
                 self.spared.insert(uri.clone());
                 Vec::new()
             }

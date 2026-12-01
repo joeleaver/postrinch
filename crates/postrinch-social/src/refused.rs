@@ -67,13 +67,32 @@ pub(crate) fn is_forbidden(error: &Error) -> bool {
     error.problem().is_some_and(|p| p.is(&ErrorCode::Forbidden))
 }
 
-/// Whether `error` says the thing asked for is not there for this
-/// account: a `404`, or a `403` (§11: what the caller may not read).
-/// Such a group or channel is left out of a sync, not a reason to stop it.
+/// Whether `error` says the thing asked for is out of this account's
+/// reach: a `404` or a `403`, whatever its code, but for a signature
+/// refused ([`account_state`]). Such a group or channel is left out of a
+/// sync, not a reason to stop it. It does not say that it is gone: only
+/// [`says_not_found`] and [`says_forbidden`] can.
 pub(crate) fn is_out_of_reach(error: &Error) -> bool {
+    error.problem().is_some_and(|p| {
+        let by_status = matches!(p.status, 403 | 404) && !p.is(&ErrorCode::Unauthorized);
+        by_status || p.is(&ErrorCode::NotFound) || p.is(&ErrorCode::Forbidden)
+    })
+}
+
+/// Whether `error` is a `404` whose `errorCode` is `not_found`, as the
+/// provider itself says it: never one a proxy answered, or one whose code
+/// is not known here.
+pub(crate) fn says_not_found(error: &Error) -> bool {
     error
         .problem()
-        .is_some_and(|p| p.is(&ErrorCode::NotFound) || p.is(&ErrorCode::Forbidden))
+        .is_some_and(|p| p.says(404, &ErrorCode::NotFound))
+}
+
+/// Whether `error` is a `403` whose `errorCode` is `forbidden`.
+pub(crate) fn says_forbidden(error: &Error) -> bool {
+    error
+        .problem()
+        .is_some_and(|p| p.says(403, &ErrorCode::Forbidden))
 }
 
 /// Whether `error`, the answer to revoking a key through `client`, says
