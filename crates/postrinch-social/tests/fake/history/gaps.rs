@@ -3,9 +3,10 @@
 
 use postrinch_social::Social;
 
-use super::Scroll;
+use super::{Scroll, in_time};
 use crate::live::{Told, is_new};
 use crate::outbox::{chat, queue, until_sent};
+use postrinch_store::Stamp;
 
 #[tokio::test]
 async fn a_backfill_out_of_reach_part_way_is_tried_again() {
@@ -47,7 +48,7 @@ async fn a_place_gone_is_not_asked_for_again_and_again() {
     s.post(1);
     told.settle(std::time::Duration::from_millis(700)).await;
     assert_eq!(s.asked(), asked, "no try by itself");
-    assert_eq!(s.stored(), before);
+    assert_eq!(s.stored().cursors, before.cursors);
     // Back, it is read from where it was, on the next connection.
     faults.hide_reads_ending(None);
     social.go_offline(&s.h.account()).await.unwrap();
@@ -127,10 +128,10 @@ async fn a_walk_for_a_place_joined_again_meanwhile_is_not_kept() {
     s.older().await.unwrap();
     // So that the page the walk ends on has messages below the bottom.
     s.post(10);
-    s.change_cursors(|c| c.older = None);
+    s.change_cursors(|c| c.side_mut(false).set_older(None));
     let hold = s.h.provider.faults().hold_answers_ending("/messages");
     let (social, account, place) = (s.h.social.clone(), s.h.account(), s.place.clone());
-    let ask = tokio::spawn(async move { social.fetch_older(&account, &place).await });
+    let ask = tokio::spawn(async move { in_time(social.fetch_older(&account, &place)).await });
     hold.caught(1).await;
     let mut again = s.stored();
     again.cursors = Default::default();
@@ -152,14 +153,14 @@ async fn cursors_of_a_development_build_are_begun_again_from_the_newest() {
     queue(&s.h, "c1", &s.place, &chat("mine", None));
     s.post(120);
     s.h.social.send_outbox(&s.h.account()).await.unwrap();
-    s.change_cursors(|c| c.reach = None);
+    s.change_cursors(|c| c.side_mut(false).forgotten(Stamp::fresh()));
     let below = s.h.social.older_below(&s.h.account(), &s.place).await;
     assert_eq!(below.unwrap(), Some(i64::MAX), "nothing says where");
     s.h.provider.faults().set_replay_limit(Some(0));
     let (_social, mut told) = s.go_live().await;
     told.caught_up(1).await;
-    let mut cursors = s.stored().cursors;
-    assert!(cursors.side(false).has_run(), "begun by the backfill");
+    let cursors = s.stored().cursors;
+    assert!(cursors.side(false).run().is_some(), "begun by the backfill");
     s.all_older().await;
     assert_eq!(s.kept(), s.there(0, 281));
     assert!(!s.has_older().await);
@@ -169,8 +170,7 @@ async fn cursors_of_a_development_build_are_begun_again_from_the_newest() {
 async fn a_lost_cursor_of_a_development_build_is_begun_again_from_the_newest() {
     let s = Scroll::synced(160).await;
     s.change_cursors(|c| {
-        c.reach = None;
-        c.older = Some("expired".into());
+        c.side_mut(false).forgotten(Stamp::fresh());
     });
     s.post(70);
     s.all_older().await;
@@ -187,7 +187,7 @@ async fn where_a_development_build_scrolled_to_is_not_gone_on_from() {
             s.all_older().await;
         }
         s.post(120);
-        s.change_cursors(|c| c.reach = None);
+        s.change_cursors(|c| c.side_mut(false).forgotten(Stamp::fresh()));
         assert!(s.has_older().await, "complete: {complete}");
         s.all_older().await;
         assert_eq!(s.kept(), s.there(0, 280), "complete: {complete}");

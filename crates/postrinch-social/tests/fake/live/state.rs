@@ -182,7 +182,9 @@ async fn a_place_that_cannot_be_backfilled_is_tried_again_without_ending_the_ses
     // No cursor, and its pages refused: it cannot be backfilled for now.
     h.social
         .store()
-        .change_social_place(&h.account(), &place, |p| p.cursors.live = None)
+        .change_social_place(&h.account(), &place, |p| {
+            p.cursors.side_mut(false).lose_resume()
+        })
         .unwrap();
     away.faults().refuse_signatures_ending("/messages");
     let social = h.social.clone().with_live_options(super::options());
@@ -206,7 +208,9 @@ async fn a_place_that_cannot_be_backfilled_is_tried_again_without_ending_the_ses
             .unwrap()
             .unwrap()
             .cursors
-            .live
+            .side(false)
+            .resume()
+            .map(str::to_owned)
     };
     assert_eq!(cursor(&h), None);
 

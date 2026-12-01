@@ -52,7 +52,7 @@ async fn a_backfill_that_fails_part_way_leaves_no_gap() {
 async fn a_cursor_the_provider_no_longer_takes_is_found_again() {
     let s = Scroll::synced(160).await;
     assert_eq!(s.older().await.unwrap().kept, 50);
-    s.change_cursors(|c| c.older = Some("expired".into()));
+    s.change_cursors(|c| c.side_mut(false).set_older(Some("expired")));
     s.all_older().await;
     assert_eq!(s.kept(), s.there(0, 160));
 }
@@ -60,7 +60,7 @@ async fn a_cursor_the_provider_no_longer_takes_is_found_again() {
 #[tokio::test]
 async fn a_lost_cursor_is_found_again_below_a_gap() {
     let s = Scroll::synced(160).await;
-    s.change_cursors(|c| c.older = None);
+    s.change_cursors(|c| c.side_mut(false).set_older(None));
     // Above what is kept, and wider than a page.
     s.post(130);
     s.all_older().await;
@@ -71,7 +71,7 @@ async fn a_lost_cursor_is_found_again_below_a_gap() {
 #[tokio::test]
 async fn a_gap_of_the_same_second_as_what_is_kept_is_not_kept_either() {
     let s = Scroll::synced_in_one_second(160).await;
-    s.change_cursors(|c| c.older = None);
+    s.change_cursors(|c| c.side_mut(false).set_older(None));
     s.post(130);
     s.all_older().await;
     assert_eq!(s.kept(), s.there(130, 160));
@@ -83,14 +83,15 @@ async fn a_newest_page_above_a_gap_does_not_say_where_scrolling_starts() {
     let s = Scroll::synced(160).await;
     let before = s.stored();
     s.change_cursors(|c| {
-        c.older = None;
-        c.live = None;
+        c.side_mut(false).set_older(None);
+        c.side_mut(false).lose_resume();
     });
     s.post(70);
     s.sync().await;
     let cursors = s.stored().cursors;
-    assert_eq!((&cursors.older, &cursors.live), (&None, &None));
-    assert_eq!(cursors.reach, before.cursors.reach);
+    let (side, was) = (cursors.side(false), before.cursors.side(false));
+    assert_eq!((side.older(), side.resume()), (None, None));
+    assert_eq!(side.run(), was.run());
     s.all_older().await;
     let mut expected = s.there(0, 50);
     expected.extend(s.there(70, 160));
@@ -114,7 +115,10 @@ async fn an_ask_goes_on_past_a_page_that_is_here_already() {
             .messages(&s.group, &s.channel, &PageRequest::newest())
             .await
             .unwrap();
-    s.change_cursors(|c| c.older = newest.page.prev_cursor);
+    s.change_cursors(|c| {
+        c.side_mut(false)
+            .set_older(newest.page.prev_cursor.as_deref())
+    });
     let asked = s.asked();
     let page = s.older().await.unwrap();
     assert_eq!((page.kept, page.more), (10, false));

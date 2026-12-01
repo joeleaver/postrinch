@@ -8,7 +8,7 @@ use postrinch_social::{LiveEvent, Social};
 use postrinch_store::SocialPlace;
 use serde_json::json;
 
-use super::until;
+use super::{in_time, until};
 use crate::common::{Home, home, requests_to};
 use crate::live::dms::{away, to};
 use crate::live::{Told, is_new, live, options, user};
@@ -20,13 +20,9 @@ pub fn stored(h: &Home, place: &str) -> SocialPlace {
 }
 
 pub async fn all_older(h: &Home, place: &str) {
-    while h
-        .social
-        .fetch_older(&h.account(), place)
-        .await
-        .unwrap()
-        .more
-    {}
+    let account = h.account();
+    let older = async || h.social.fetch_older(&account, place).await.unwrap();
+    in_time(async { while older().await.more {} }).await;
 }
 
 pub async fn go_live(h: &Home, sessions: usize) -> (Social, Told) {
@@ -167,7 +163,10 @@ async fn an_edit_of_a_message_never_read_is_no_message_here() {
     let edited = |e: &LiveEvent| matches!(e, LiveEvent::Message { id, .. } if id == third.as_str());
     assert!(!told.seen.iter().any(edited));
     assert_eq!(h.messages(&place).len(), 51);
-    assert_ne!(stored(&h, &place).cursors.live, before.cursors.live);
+    assert_ne!(
+        stored(&h, &place).cursors.side(false).resume(),
+        before.cursors.side(false).resume()
+    );
     assert_eq!(
         h.social.older_below(&account, &place).await.unwrap(),
         below,
@@ -233,7 +232,7 @@ async fn an_old_message_here_already_is_not_where_a_lost_cursor_is_found() {
     let asked = requests_to(&h.provider, &format!("/api/dms/{place}/messages")).len();
     store
         .change_social_place(&account, &place, |p| {
-            p.cursors.older = Some("expired".into());
+            p.cursors.side_mut(false).set_older(Some("expired"));
         })
         .unwrap();
     all_older(&h, &place).await;
@@ -301,7 +300,7 @@ async fn a_conversation_begun_while_live_is_backfilled_to_its_beginning() {
         .await
         .unwrap();
     let asked = || requests_to(&h.provider, &path).len();
-    let begun = || stored(&h, &place).cursors.reach.is_some();
+    let begun = || stored(&h, &place).cursors.side(false).is_known();
     until("its beginning known", begun).await;
     assert!(asked() > 0);
     assert!(!h.social.has_older(&account, &place).await.unwrap());
@@ -400,5 +399,9 @@ async fn one_that_came_before_the_place_was_subscribed_hides_no_gap() {
     let (_social, _told) = go_live(&h, 1).await;
     until("the replay", || h.messages(&place).len() >= 13).await;
     assert_eq!(h.messages(&place).len(), 13);
-    assert_ne!(stored(&h, &place).cursors.live, before.live, "replayed");
+    assert_ne!(
+        stored(&h, &place).cursors.side(false).resume(),
+        before.side(false).resume(),
+        "replayed"
+    );
 }

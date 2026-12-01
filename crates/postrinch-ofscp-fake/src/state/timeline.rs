@@ -99,6 +99,11 @@ impl Timeline {
         self.get(id)
     }
 
+    /// The cursor of what came last.
+    pub(crate) fn latest(&self) -> String {
+        self.cursor(self.seq)
+    }
+
     pub(crate) fn messages(&self) -> impl Iterator<Item = &Stored> {
         self.messages.iter()
     }

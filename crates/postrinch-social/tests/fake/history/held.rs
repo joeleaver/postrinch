@@ -4,8 +4,8 @@
 use postrinch_ofscp::ofscp_core::LocalId;
 use postrinch_store::SocialChange;
 
-use super::Scroll;
 use super::races::{edit, like};
+use super::{Scroll, in_time};
 use crate::outbox::{chat, queue};
 
 #[tokio::test]
@@ -19,7 +19,7 @@ async fn a_newest_page_does_not_undo_what_came_while_it_was_on_its_way() {
 
     let hold = s.h.provider.faults().hold_answers_ending("/messages");
     let (other, account) = (s.h.social.clone(), s.h.account());
-    let sync = tokio::spawn(async move { other.sync(&account).await });
+    let sync = tokio::spawn(async move { in_time(other.sync(&account)).await });
     hold.caught(1).await;
     edit(&s, &bob, edited).await;
     bob.delete_message(&s.group, &s.channel, deleted)

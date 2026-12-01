@@ -11,7 +11,7 @@ use crate::outbox::{chat, outbox, queue};
 async fn pages_are_fetched_back_to_the_beginning_and_then_no_more() {
     let s = Scroll::synced(130).await;
     let before = s.stored();
-    assert!(before.cursors.live.is_some() && before.last_activity.is_some());
+    assert!(before.cursors.side(false).resume().is_some() && before.last_activity.is_some());
     assert_eq!(s.kept(), s.there(0, 50));
     let mut told = Told::new(&s.h.social);
 
@@ -160,7 +160,7 @@ async fn a_place_left_and_joined_again_is_read_from_the_newest_again() {
 async fn a_place_whose_messages_were_cleared_is_read_from_the_newest_again() {
     let s = Scroll::synced(60).await;
     assert!(!s.older().await.unwrap().more);
-    let live = s.stored().cursors.live;
+    let live = s.stored().cursors.side(false).resume().map(str::to_owned);
     for id in s.kept() {
         s.h.social
             .store()
@@ -170,7 +170,11 @@ async fn a_place_whose_messages_were_cleared_is_read_from_the_newest_again() {
     assert!(s.has_older().await);
     assert_eq!(s.older().await.unwrap().kept, 50);
     assert_eq!(s.kept(), s.there(0, 50));
-    assert_eq!(s.stored().cursors.live, live, "events resume as before");
+    assert_eq!(
+        s.stored().cursors.side(false).resume(),
+        live.as_deref(),
+        "events resume as before"
+    );
     assert!(!s.older().await.unwrap().more);
     assert_eq!(s.kept(), s.there(0, 60));
 }

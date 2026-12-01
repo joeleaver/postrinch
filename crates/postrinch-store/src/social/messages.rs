@@ -354,37 +354,41 @@ impl Store {
     /// read again from the newest.
     pub fn remove_social_message(&self, account: &str, place: &str, id: &str) -> StoreResult<()> {
         self.social_locked(|| {
-            let gone = self.social_remove(MESSAGE, KEY, &message_key(account, place, id))?;
-            let empty = self
-                .social_where(MESSAGE, "place", &scoped(account, place))?
-                .is_empty();
-            if gone
-                && empty
-                && let Some(mut kept) = self.social_place(account, place)?
+            let key = message_key(account, place, id);
+            let here = self.social_where(MESSAGE, "place", &scoped(account, place))?;
+            // Before the last goes: interrupted between, it is read again.
+            if let [last] = &here[..]
+                && last.str(KEY)? == key
             {
-                kept.cursors.forget_history();
-                self.write_social_place(&kept)?;
+                self.forget_how_far_read(account, place)?;
             }
+            self.social_remove(MESSAGE, KEY, &key)?;
             Ok(())
         })
     }
 
     /// Forget every message of `account`, whether or not its place is
     /// here (a message may come before its place, or be written while the
-    /// account is being removed). Returns how many went.
+    /// account is being removed: that place forgets how far it was read,
+    /// before they go). Returns how many went.
     pub(super) fn remove_social_messages_of(&self, account: &str) -> StoreResult<usize> {
-        let prefix = format!("{}{SEP}", social_account_key(account));
-        let mut ids = Vec::new();
-        for object in self.db.scan_type_projected(MESSAGE, &[KEY])? {
-            let scalars = Fields::new(MESSAGE, object);
-            if scalars.str(KEY)?.starts_with(&prefix) {
-                ids.push(scalars.id());
+        self.social_locked(|| {
+            for place in self.all_social_place_ids(account)? {
+                self.forget_how_far_read(account, &place)?;
             }
-        }
-        for &id in &ids {
-            self.db_delete(MESSAGE, id)?;
-        }
-        Ok(ids.len())
+            let prefix = format!("{}{SEP}", social_account_key(account));
+            let mut ids = Vec::new();
+            for object in self.db.scan_type_projected(MESSAGE, &[KEY])? {
+                let scalars = Fields::new(MESSAGE, object);
+                if scalars.str(KEY)?.starts_with(&prefix) {
+                    ids.push(scalars.id());
+                }
+            }
+            for &id in &ids {
+                self.db_delete(MESSAGE, id)?;
+            }
+            Ok(ids.len())
+        })
     }
 
     /// Forget every message of the place whose key is `place`.

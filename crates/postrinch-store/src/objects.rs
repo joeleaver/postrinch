@@ -143,6 +143,8 @@ impl Store {
     }
 
     pub(crate) fn db_create(&self, type_name: &str, fields: FieldMap) -> StoreResult<u64> {
+        #[cfg(any(test, feature = "faults"))]
+        self.faults.write(type_name)?;
         let owner = gate::owner_in(type_name, &fields).map(str::to_owned);
         self.retrying(owner.as_deref(), || {
             self.db.create(type_name, fields.clone()).map(|o| o.id)
@@ -152,12 +154,16 @@ impl Store {
     pub(crate) fn db_update(&self, type_name: &str, id: u64, fields: FieldMap) -> StoreResult<()> {
         #[cfg(any(test, feature = "faults"))]
         self.faults.check(type_name)?;
+        #[cfg(any(test, feature = "faults"))]
+        self.faults.write(type_name)?;
         self.retrying(None, || {
             self.db.update(type_name, id, fields.clone()).map(drop)
         })
     }
 
     pub(crate) fn db_delete(&self, type_name: &str, id: u64) -> StoreResult<()> {
+        #[cfg(any(test, feature = "faults"))]
+        self.faults.write(type_name)?;
         self.retrying(None, || self.db.delete(type_name, id))
     }
 

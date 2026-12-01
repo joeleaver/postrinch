@@ -81,6 +81,9 @@ impl HeldAnswers {
     }
 }
 
+/// How long [`Hold::caught`] waits.
+const CAUGHT_WITHIN: Duration = Duration::from_secs(60);
+
 /// Answers held back ([`Faults::hold_answers_ending`]), until dropped.
 pub struct Hold {
     held: Arc<HeldAnswers>,
@@ -89,8 +92,16 @@ pub struct Hold {
 
 impl Hold {
     /// Wait until `n` answers in all have been caught.
+    ///
+    /// # Panics
+    /// If they are not for a minute: they were never asked for, or are ones
+    /// that are not held.
     pub async fn caught(&self, n: usize) {
-        let _ = self.held.caught.subscribe().wait_for(|c| *c >= n).await;
+        let mut caught = self.held.caught.subscribe();
+        let caught = caught.wait_for(|c| *c >= n);
+        if tokio::time::timeout(CAUGHT_WITHIN, caught).await.is_err() {
+            panic!("{n} answers to {} were never caught", self.held.suffix);
+        }
     }
 }
 

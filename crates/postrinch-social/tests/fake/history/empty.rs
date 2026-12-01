@@ -17,7 +17,9 @@ use crate::live::{is_new, user};
 async fn an_empty_place_out_of_reach_waits_with_all_it_missed() {
     let s = Scroll::synced(0).await;
     let before = s.stored();
-    assert!(before.cursors.complete && before.cursors.live.is_none());
+    assert!(
+        before.cursors.side(false).is_complete() && before.cursors.side(false).resume().is_none()
+    );
     s.post(70);
     let faults = s.h.provider.faults();
     faults.hide_reads_ending(Some("/messages"));
@@ -38,7 +40,7 @@ async fn an_empty_place_out_of_reach_waits_with_all_it_missed() {
 /// Ada's conversation with Erin at her provider, known to be empty, its
 /// pages answering `404` from then on; and `n` messages written in it, whose
 /// ids are given.
-async fn unwritten(h: &Home, n: usize) -> (Client, String, Vec<String>) {
+pub async fn unwritten(h: &Home, n: usize) -> (Client, String, Vec<String>) {
     let (erin, client) = user(h, "erin").await;
     h.add().await;
     let account = h.account();
@@ -74,9 +76,9 @@ async fn an_empty_conversation_still_not_there_has_all_from_its_first_message_on
     h.provider.faults().hide_reads_ending(None);
     let first = write(&h, &erin, &place, "first").await;
     told.until("hers", |e| is_new(e, &first)).await;
-    let mut cursors = stored(&h, &place).cursors;
-    assert!(cursors.live.is_some(), "it is subscribed");
-    assert!(cursors.side(false).has_run());
+    let cursors = stored(&h, &place).cursors;
+    assert!(cursors.side(false).resume().is_some(), "it is subscribed");
+    assert!(cursors.side(false).run().is_some());
     social.go_offline(&account).await.unwrap();
     for i in 0..120 {
         write(&h, &erin, &place, &format!("later {i}")).await;
@@ -122,7 +124,7 @@ async fn pages_with_no_messages_are_gone_past() {
     let page = s.older().await.unwrap();
     assert_eq!((page.kept, page.more), (40, true));
     assert_eq!(s.asked(), asked + 2, "one of them empty");
-    assert!(s.stored().cursors.side(false).has_run());
+    assert!(s.stored().cursors.side(false).run().is_some());
     s.all_older().await;
     assert_eq!(s.kept(), s.there(110, 50));
     assert!(!s.has_older().await);

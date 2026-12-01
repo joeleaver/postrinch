@@ -8,7 +8,7 @@ use std::sync::Arc;
 use postrinch_ofscp::http::PageRequest;
 use postrinch_ofscp::ofscp_core::Authority;
 use postrinch_ofscp::ofscp_core::wire::MessagesPage;
-use postrinch_store::NewestPage;
+use postrinch_store::{NewestPage, Stamp};
 
 use super::Run;
 use super::message::{Held, Reader, held_by, in_order, keep, marks};
@@ -103,14 +103,9 @@ impl Run<'_> {
                         let Some(page) = page.filter(|page| page.is_here(now)) else {
                             continue;
                         };
-                        // Where events came meanwhile to a side with no
-                        // run, what was missed before them may be above
-                        // the page: it begins none.
-                        let unmoved = p.cursors.resume_of(sent) == asked.resume_of(sent);
-                        let mut side = p.cursors.side(sent);
-                        if unmoved || side.has_run() {
-                            side.newest(page, |id| here.contains(id));
-                        }
+                        let side = p.cursors.side_mut(sent);
+                        let asked = asked.side(sent);
+                        side.newest(asked, page, Stamp::fresh(), |id| here.contains(id));
                     }
                 })?;
                 Ok(sent)

@@ -11,9 +11,11 @@ use postrinch_ofscp::http::{Direction, PageRequest};
 use postrinch_ofscp::ofscp_core::wire::{Message, Paged, Reaction, Timestamp};
 use postrinch_ofscp::ofscp_core::{Actor, Authority};
 use postrinch_store::{
-    Mark, MessagePut, PlaceKind, SocialMessage, SocialPlace, Store, StoreResult, social_account_key,
+    EventOf, Mark, MessagePut, PlaceKind, SideEvent, SocialMessage, SocialPlace, Stamp, Store,
+    StoreResult, social_account_key,
 };
 
+use super::backfill::held_at;
 use super::{LiveEvent, MessageChange};
 use crate::history::{Change, Keeping};
 use crate::sync::message::{Held, Kept, Reader, dm_holder, keep};
@@ -47,20 +49,24 @@ pub(crate) enum Arrival {
     IfKept,
 }
 
-/// Where an event's cursor is from, so a resume starts from it: the
-/// place's host, or, in a conversation with someone on another provider,
-/// that provider, which holds the messages the person sent (§7.4: a
-/// cursor issued by one participant's provider is never valid on the
-/// other's).
+/// What an event that came says of the side its session follows
+/// ([`postrinch_store::Side::event`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Resume {
-    /// The place's host: a channel's provider, or home.
-    Host(String),
-    /// The other participant's provider, by a `dmId` subscription there.
-    Sent(String),
+pub(crate) struct Came {
+    /// Whether that is, in a conversation with someone on another provider,
+    /// that provider's, which holds the messages the person sent, rather
+    /// than the place's host's (§7.4: a cursor issued by one participant's
+    /// provider is never valid on the other's).
+    pub sent: bool,
+    /// Its cursor there.
+    pub cursor: Option<String>,
+    /// What it follows on from; `None` when something may be missing
+    /// before it.
+    pub follows: Option<Stamp>,
 }
 
-/// Keep `message`, which arrived in `place` with `cursor`. When it is the
+/// Keep `message`, which arrived in `place` as `came`, or which a
+/// request was answered with. When it is the
 /// copy of a post of the account's still queued, keeping it settles the
 /// post, which is told as sent ([`sent`]): its copy may arrive on a socket
 /// before the provider's answer.
@@ -68,7 +74,7 @@ pub(crate) async fn message(
     k: &Keeper<'_>,
     place: String,
     message: Message,
-    cursor: Option<Resume>,
+    came: Option<Came>,
     arrival: Arrival,
 ) -> SocialResult<()> {
     let history = Arc::clone(&k.social.history);
@@ -82,7 +88,7 @@ pub(crate) async fn message(
                 place: &place,
                 host: &host,
             };
-            keep_message(store, &reader, message, cursor, arrival, &keeping)
+            keep_message(store, &reader, message, came, arrival, &keeping)
         })
         .await?;
     for event in told {
@@ -98,7 +104,7 @@ pub(crate) fn keep_message(
     store: &Store,
     reader: &Reader<'_>,
     message: Message,
-    cursor: Option<Resume>,
+    came: Option<Came>,
     arrival: Arrival,
     keeping: &Keeping<'_>,
 ) -> StoreResult<Vec<LiveEvent>> {
@@ -115,11 +121,11 @@ pub(crate) fn keep_message(
     let changed = held.message.edited_at.is_some() || held.message.deleted_at.is_some();
     let created = kept.message.created;
     let left =
-        arrival == Arrival::IfKept || (changed && kept_place.cursors.is_below(sent, created));
+        arrival == Arrival::IfKept || (changed && kept_place.cursors.side(sent).is_below(created));
     if existing.is_none() && left {
         let change = Change::Edited(Box::new(held.message));
         keeping.note(&account, reader.place, kept.message.id, change);
-        advance(store, &kept_place, cursor, None)?;
+        happened(store, &kept_place, came, (sent, EventOf::Missing), None)?;
         return Ok(Vec::new());
     }
     if existing.is_none() && is_new_unread(store, &kept_place, &held.message, reader.account)? {
@@ -132,17 +138,12 @@ pub(crate) fn keep_message(
         kept.message.unread = existing.unread;
     }
     let told = write(store, existing.as_ref(), &kept)?;
-    // A post of the person's own has no cursor: what came before it may
-    // be missing, so it is part of no run until its event comes.
-    if let Some(cursor) = cursor {
-        let mark = Mark {
-            at: created,
-            id: kept.message.id,
-        };
-        arrived(store, &kept_place, cursor, mark, sent, changed)?;
-    } else {
-        advance(store, &kept_place, None, Some(created))?;
-    }
+    let mark = Mark {
+        at: created,
+        id: kept.message.id,
+    };
+    let of = (sent, EventOf::Message { mark, changed });
+    happened(store, &kept_place, came, of, Some(created))?;
     Ok(told)
 }
 
@@ -180,7 +181,7 @@ pub(crate) async fn deleted(
     place: String,
     id: String,
     deleted_at: Timestamp,
-    cursor: Option<Resume>,
+    came: Option<Came>,
 ) -> SocialResult<()> {
     let history = Arc::clone(&k.social.history);
     let (actor, host) = (k.actor.clone(), k.host.clone());
@@ -193,7 +194,7 @@ pub(crate) async fn deleted(
                 place: &place,
                 host: &host,
             };
-            keep_deleted(store, &reader, id, deleted_at, cursor, &keeping)
+            keep_deleted(store, &reader, id, deleted_at, came, &keeping)
         })
         .await?;
     for event in told {
@@ -208,7 +209,7 @@ pub(crate) fn keep_deleted(
     reader: &Reader<'_>,
     id: String,
     deleted_at: Timestamp,
-    cursor: Option<Resume>,
+    came: Option<Came>,
     keeping: &Keeping<'_>,
 ) -> StoreResult<Vec<LiveEvent>> {
     let account = reader.account.to_string();
@@ -216,8 +217,9 @@ pub(crate) fn keep_deleted(
         return Ok(Vec::new());
     };
     let Some(existing) = store.social_message(&account, reader.place, &id)? else {
+        let sent = held_at(reader.host, &id) != *reader.host;
         keeping.note(&account, reader.place, id, Change::Deleted(deleted_at));
-        advance(store, &kept_place, cursor, None)?;
+        happened(store, &kept_place, came, (sent, EventOf::Missing), None)?;
         return Ok(Vec::new());
     };
     let Some(mut message) = wire(&existing) else {
@@ -230,7 +232,7 @@ pub(crate) fn keep_deleted(
     let mut kept = keep(reader, &held, existing.unread);
     kept.message.reactions = existing.reactions.clone();
     let told = write(store, Some(&existing), &kept)?;
-    advance(store, &kept_place, cursor, None)?;
+    happened(store, &kept_place, came, (false, EventOf::Other), None)?;
     Ok(told)
 }
 
@@ -373,49 +375,33 @@ fn write(
     Ok(told)
 }
 
-/// [`advance`] to the message `mark`, which the event at `cursor` brought:
-/// it follows on from all that is here of its side, if the cursor is of
-/// that side.
-fn arrived(
+/// Tell `place` that an event came, `of` something of the side of its host,
+/// or of the other provider's, and that a message made at `created` is
+/// here. What a request was answered with is no event: what came before it
+/// may be missing, so it is part of no run until its event comes.
+fn happened(
     store: &Store,
     place: &SocialPlace,
-    cursor: Resume,
-    mark: Mark,
-    sent: bool,
-    changed: bool,
-) -> StoreResult<()> {
-    // Only a conversation is taken to be empty from a `404`.
-    let doubtful = place.kind == PlaceKind::Conversation;
-    let from_there = matches!(cursor, Resume::Sent(_)) == sent;
-    store.change_social_place(&place.account, &place.id, |p| {
-        match cursor {
-            Resume::Host(at) => p.cursors.live = Some(at),
-            Resume::Sent(at) => p.cursors.sent = Some(at),
-        }
-        if from_there {
-            p.cursors.side(sent).arrived(&mark, changed, doubtful);
-        }
-        p.last_activity = p.last_activity.max(Some(mark.at));
-    })?;
-    Ok(())
-}
-
-/// Move the live cursor of `place` that `cursor` is from to it, and its
-/// latest activity to `created`, where given.
-fn advance(
-    store: &Store,
-    place: &SocialPlace,
-    cursor: Option<Resume>,
+    came: Option<Came>,
+    of: (bool, EventOf),
     created: Option<i64>,
 ) -> StoreResult<()> {
-    if cursor.is_none() && created <= place.last_activity {
+    if came.is_none() && created <= place.last_activity {
         return Ok(());
     }
     store.change_social_place(&place.account, &place.id, |p| {
-        match cursor {
-            Some(Resume::Host(at)) => p.cursors.live = Some(at),
-            Some(Resume::Sent(at)) => p.cursors.sent = Some(at),
-            None => {}
+        if let Some(came) = came {
+            let (sent, of) = of;
+            let event = SideEvent {
+                follows: came.follows,
+                cursor: came.cursor,
+                of: if sent == came.sent {
+                    of
+                } else {
+                    EventOf::Other
+                },
+            };
+            p.cursors.side_mut(came.sent).event(event, Stamp::fresh());
         }
         p.last_activity = p.last_activity.max(created);
     })?;
@@ -494,3 +480,7 @@ pub(crate) fn collect(all: &mut Vec<Reaction>, page: Paged<Reaction>) -> Option<
         .next_cursor
         .map(|next| PageRequest::after(next, Direction::Backward))
 }
+
+#[cfg(test)]
+#[path = "apply_tests.rs"]
+mod tests;

@@ -154,7 +154,7 @@ impl<'a> Run<'a> {
             .social
             .blocking(move |store| store.social_place(&account, &place))
             .await?;
-        Ok(kept.is_some_and(|p| p.cursors.live.is_some()))
+        Ok(kept.is_some_and(|p| p.cursors.side(false).resume().is_some()))
     }
 
     /// Move a resumed place's read marker to where the home provider's

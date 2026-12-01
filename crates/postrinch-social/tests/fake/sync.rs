@@ -68,7 +68,10 @@ async fn the_first_sync_keeps_groups_channels_and_newest_pages() {
     assert_eq!(place.group, Some(kept.uri.clone()));
     assert!(!place.followed);
     assert_eq!(place.read_marker.as_deref(), Some(posts[1].id.as_str()));
-    assert!(place.cursors.complete, "one page holds it all");
+    assert!(
+        place.cursors.side(false).is_complete(),
+        "one page holds it all"
+    );
     let unread: Vec<_> = h.messages(&place_id).iter().map(|m| m.unread).collect();
     assert_eq!(unread, [false, false, true], "after the marker");
 
