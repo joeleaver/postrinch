@@ -1,6 +1,6 @@
 //! Messages, after the Social mockup's "Messages" state: the people the
 //! person has private conversations with, the one something was last said
-//! with first, and the head and banner of the conversation beside them.
+//! with first, and the head of the conversation beside them.
 
 use postrinch_commands::SocialConversation;
 use postrinch_model::Timestamp;
@@ -8,7 +8,7 @@ use postrinch_ofscp::ofscp_core::wire::Availability;
 use postrinch_store::PlaceRef;
 use rinch::prelude::*;
 
-use crate::social_messages::{banner, head_line, last_line, presence_class, presence_word, row_to};
+use crate::social_messages::{head_line, last_line, presence_class, presence_word, row_to};
 use crate::social_new_message::off_line;
 use crate::social_stream_shown::{author_names, face_color, initial};
 use crate::social_ui::{is_place, place_ref};
@@ -211,7 +211,7 @@ pub fn face(__scope: &mut RenderScope, state: State, account: &str, with: &str) 
 }
 
 /// Who the conversation is with, over it: their name, address and
-/// presence, and the banner saying who can read it.
+/// presence.
 #[component]
 pub fn conversation_head(state: State) -> NodeHandle {
     let with = Memo::new(move || state.open_conversation().map(|p| (p.place.account, p.name)));
@@ -229,7 +229,6 @@ pub fn conversation_head(state: State) -> NodeHandle {
 #[component]
 fn head_of(state: State, account: String, with: String) -> NodeHandle {
     let face = face(__scope, state, &account, &with);
-    let said = banner(&account, &with);
     let address = author_names(&with).1;
     let sub = {
         let (account, with) = (account.clone(), with.clone());
@@ -281,7 +280,6 @@ fn head_of(state: State, account: String, with: String) -> NodeHandle {
                     }
                 }
             }
-            div { class: "sdm-banner", {said} }
         }
     }
 }
@@ -319,7 +317,6 @@ pub const CSS: &str = r#"
 .sdm-last { flex: 1; min-width: 0; max-height: 38px; font-size: 13px; line-height: 19px; color: var(--muted); overflow: hidden; overflow-wrap: anywhere; }
 .sdm-row.unread .sdm-last { color: var(--ink); font-weight: 600; }
 .sdm-unread { flex: none; padding: 0 6px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 600; }
-.sdm-banner { margin: 10px 14px 0; padding: 8px 12px; border-radius: 8px; font-size: 12.5px; background: var(--accent-tint); color: var(--accent-ink); }
 "#;
 
 #[cfg(test)]
