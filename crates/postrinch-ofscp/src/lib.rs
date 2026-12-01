@@ -30,6 +30,7 @@ mod endpoint;
 mod error;
 pub mod http;
 mod identity;
+mod target;
 mod tls;
 mod transport;
 pub mod ws;

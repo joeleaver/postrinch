@@ -1,10 +1,9 @@
 //! Direct messages over REST (§7.4, §8.3): delivery to the recipient's
 //! home, the caller's conversation pointers and list, and history.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Extension, Router};
@@ -16,7 +15,8 @@ use ofscp_core::{Actor, DmId};
 
 use super::RequestBody;
 use super::groups::id;
-use super::respond::{Caller, Reply, body, json, no_content, ok, optional_body, page_query};
+use super::params::Params;
+use super::respond::{Caller, Reply, body, json, no_content, ok, optional_body};
 use crate::inner::Inner;
 use crate::ops::Made;
 use crate::ops::dms::{self, conversations, is_participant, parse_dm};
@@ -151,13 +151,13 @@ async fn pointer(
 async fn list(
     State(inner): State<Arc<Inner>>,
     Extension(caller): Extension<Caller>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Reply {
     let actor = caller.local(&inner)?;
     let state = inner.state.lock().unwrap();
     let all = conversations(&inner, &state, &actor);
     let tag = format!("dms-{}", actor.handle());
-    ok(&paging::page(all, &page_query(&params, 50), &tag, |c| {
+    ok(&paging::page(all, &params.page(50)?, &tag, |c| {
         Key::time(c.updated_at, c.id.to_string())
     })?)
 }
@@ -209,16 +209,16 @@ async fn history(
     State(inner): State<Arc<Inner>>,
     Extension(caller): Extension<Caller>,
     Path(raw): Path<String>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Reply {
-    dm_page(&inner, &caller, &raw, &page_query(&params, 50), |_| true)
+    dm_page(&inner, &caller, &raw, &params.page(50)?, |_| true)
 }
 
 async fn replies(
     State(inner): State<Arc<Inner>>,
     Extension(caller): Extension<Caller>,
     Path((d, m)): Path<(String, String)>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Reply {
     let parent = id(&m)?;
     let is_reply = move |s: &Stored| {
@@ -227,14 +227,14 @@ async fn replies(
             .as_ref()
             .is_some_and(|r| r.kind == ReferenceKind::Reply && r.id == parent)
     };
-    dm_page(&inner, &caller, &d, &page_query(&params, 50), is_reply)
+    dm_page(&inner, &caller, &d, &params.page(50)?, is_reply)
 }
 
 async fn reactions(
     State(inner): State<Arc<Inner>>,
     Extension(caller): Extension<Caller>,
     Path((d, m)): Path<(String, String)>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Reply {
     let actor = caller.signed()?;
     let (dm, mid) = (parse_dm(&d)?, id(&m)?);
@@ -248,7 +248,7 @@ async fn reactions(
     let tag = format!("rct-{}", mid.as_str());
     ok(&paging::page(
         stored.reactions.iter().cloned(),
-        &page_query(&params, 50),
+        &params.page(50)?,
         &tag,
         |r| Key::made(&r.id),
     )?)

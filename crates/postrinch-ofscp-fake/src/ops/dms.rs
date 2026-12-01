@@ -9,7 +9,7 @@ use ofscp_core::wire::{
 use ofscp_core::ws::{DmConversationEvent, DmMessage, DmReaction, Event, ReactionState};
 use ofscp_core::{Actor, DmId, LocalId};
 
-use super::messages::{apply_update, new_reaction, tombstone};
+use super::messages::{apply_update, check_key, new_reaction, tombstone};
 use super::{Made, attach};
 use crate::inner::Inner;
 use crate::problem::{Outcome, Problem};
@@ -278,6 +278,9 @@ pub(crate) fn react(
         .filter(|r| r.has(actor))
         .and_then(|r| r.timeline.get(id))
         .ok_or_else(|| Problem::not_found("no such message"))?;
+    if add.is_some() {
+        check_key(key)?;
+    }
     let existing = held
         .reactions
         .iter()
