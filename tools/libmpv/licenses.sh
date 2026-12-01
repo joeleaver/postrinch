@@ -60,8 +60,9 @@ else
 fi
 cat >> "$licenses/README.txt" <<'T'
 
-Source: the complete source of all of these, with the scripts that build it,
-is libmpv-sources.tar, offered wherever this library is offered. To use your
+Source: the complete source of everything above but the compiler's runtime,
+with the scripts that build it, is libmpv-sources.tar, offered wherever this
+library is offered. The compiler's runtime is published by its own project. To use your
 own build of the library, put it in place of this one: it is an ordinary
 shared library with mpv's client API.
 T

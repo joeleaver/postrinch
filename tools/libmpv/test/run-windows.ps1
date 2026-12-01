@@ -44,7 +44,34 @@ Check text "$clip\text.mkv"
 Check text "$clip\text.mp4"
 Check protocols
 Check refuse "$clip\text.srt.missing"
-Check refuse 'http://127.0.0.1:9/h264-aac.mp4'
+# A remote URL is refused although a server on it really serves the clip.
+$server = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+$server.Start()
+$port = $server.LocalEndpoint.Port
+$serving = Start-ThreadJob -ArgumentList $server, "$clip\h264-aac.mp4" -ScriptBlock {
+  param($server, $file)
+  $body = [IO.File]::ReadAllBytes($file)
+  $head = [Text.Encoding]::ASCII.GetBytes(
+    "HTTP/1.1 200 OK`r`nContent-Type: video/mp4`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n")
+  try {
+    while ($true) {
+      $client = $server.AcceptTcpClient()
+      $stream = $client.GetStream()
+      $request = [byte[]]::new(8192)
+      $null = $stream.Read($request, 0, $request.Length)
+      $stream.Write($head, 0, $head.Length)
+      $stream.Write($body, 0, $body.Length)
+      $client.Close()
+    }
+  } catch {}
+}
+$url = "http://127.0.0.1:$port/h264-aac.mp4"
+$served = (Invoke-WebRequest -UseBasicParsing $url).RawContentLength
+Write-Output "- the server serves $served bytes at $url"
+if ($served -ne (Get-Item "$clip\h264-aac.mp4").Length) { Write-Output '  FAILED: it does not'; $failed = $true }
+Check refuse $url
+$server.Stop()
+Remove-Job -Force $serving
 # A file that names another is refused; let through, it plays, so the check
 # can fail. mpv reads the file as UTF-8.
 $edl = "$root\clips\reference.edl"
@@ -78,10 +105,20 @@ $signal = "$root\signal"
 $log = "$root\hold.log"
 $hold = Start-Process -FilePath $harness -ArgumentList "`"$lib`"", hold, "`"$clip\held.mp4`"", "`"$signal`"" `
   -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+# Without its handle taken now, PowerShell may not know the exit code later.
+$null = $hold.Handle
 for ($i = 0; $i -lt 300 -and -not (Select-String -Quiet -Path $log -Pattern '^held' -ErrorAction SilentlyContinue); $i++) {
   Start-Sleep -Milliseconds 100
 }
 Write-Output "- hold, then delete the file"
+# mpv has it open: no other program may have it to itself.
+try {
+  [IO.File]::Open("$clip\held.mp4", 'Open', 'Read', 'None').Close()
+  Write-Output '  FAILED: the file is not open'
+  $failed = $true
+} catch {
+  Write-Output '  it is open'
+}
 try {
   Remove-Item "$clip\held.mp4"
   Write-Output "  deleted while open"

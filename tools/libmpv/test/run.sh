@@ -40,6 +40,8 @@ check text /t/clips/text.mkv
 check text /t/clips/text.mp4
 check protocols
 check refuse /t/clips/text.srt.missing
+# Nothing serves this here: `protocols` is what shows there is no network.
+# (run-windows.ps1 serves it for real.)
 check refuse http://127.0.0.1:9/h264-aac.mp4
 # A file that names another is refused; let through, it plays, so the check
 # can fail.
