@@ -71,7 +71,7 @@ impl Social {
                 return Ok(Some(hit));
             }
         }
-        self.fetch_into_cache(&account.actor, &wanted, u64::MAX)
+        self.fetch_into_cache(&account.actor, &wanted, u64::MAX, &|_| {})
             .await
             .map(Some)
     }

@@ -64,6 +64,12 @@ pub struct SocialUi {
     pub accounts: crate::social_accounts::SocialAccountsUi,
     /// All channels, joining groups, and the group panel.
     pub join: crate::social_join::JoinUi,
+    /// The pictures of messages (social_pictures.rs).
+    pub pictures: crate::social_pictures::PicturesUi,
+    /// Messages' files on their way here (social_files.rs).
+    pub files: crate::social_files::FilesUi,
+    /// The picture shown full size.
+    pub full: Signal<Option<crate::social_lightbox::Lightbox>>,
 }
 
 /// What the panel offers to put in a view.
@@ -94,6 +100,9 @@ impl SocialUi {
             stream: crate::social_stream::StreamUi::new(),
             accounts: crate::social_accounts::SocialAccountsUi::new(),
             join: crate::social_join::JoinUi::new(),
+            pictures: crate::social_pictures::PicturesUi::new(),
+            files: crate::social_files::FilesUi::new(),
+            full: Signal::new(None),
         }
     }
 

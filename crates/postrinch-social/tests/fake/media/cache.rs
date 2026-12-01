@@ -132,7 +132,10 @@ async fn a_fetch_may_be_held_to_less_and_the_cache_asked_alone() {
     // Nothing is fetched by asking what is kept.
     let kept = h.social.cached_media(&account, &media).await.unwrap();
     assert!(kept.is_none());
-    let refused = h.social.fetch_media_within(&account, &media, 4095).await;
+    let refused = h
+        .social
+        .fetch_media_within(&account, &media, 4095, &|_| {})
+        .await;
     assert!(
         matches!(refused, Err(SocialError::MediaTooLarge { limit: 4095, .. })),
         "{refused:?}"
@@ -140,21 +143,26 @@ async fn a_fetch_may_be_held_to_less_and_the_cache_asked_alone() {
     assert_eq!(media_fetches(&h.provider), 0);
     // A size claimed too small does not get past it.
     media.size = Some(10);
-    let refused = h.social.fetch_media_within(&account, &media, 4095).await;
+    let refused = h
+        .social
+        .fetch_media_within(&account, &media, 4095, &|_| {})
+        .await;
     assert!(refused.is_err(), "{refused:?}");
     assert_eq!(h.social.store().social_media_cache_size().unwrap(), 0);
 
     media.size = Some(4096);
+    let came = std::sync::Mutex::new(0);
     h.social
-        .fetch_media_within(&account, &media, 4096)
+        .fetch_media_within(&account, &media, 4096, &|here| *came.lock().unwrap() = here)
         .await
         .unwrap();
+    assert_eq!(*came.lock().unwrap(), 4096);
     let fetches = media_fetches(&h.provider);
     let kept = h.social.cached_media(&account, &media).await.unwrap();
     assert_eq!(kept.unwrap().bytes, bytes(9, 4096));
     // What is kept is given whatever the limit: nothing is fetched.
     h.social
-        .fetch_media_within(&account, &media, 1)
+        .fetch_media_within(&account, &media, 1, &|_| {})
         .await
         .unwrap();
     assert_eq!(media_fetches(&h.provider), fetches);

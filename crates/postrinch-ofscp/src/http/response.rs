@@ -52,9 +52,21 @@ fn short_type_name<T>() -> &'static str {
 /// Read `response`'s body, refusing more than `limit` bytes.
 pub(crate) async fn read_capped(
     authority: &str,
-    mut response: reqwest::Response,
+    response: reqwest::Response,
     limit: usize,
 ) -> Result<Bytes> {
+    read_telling(authority, response, limit, &|_, _| {}).await
+}
+
+/// [`read_capped`], telling `told` after each piece how much of it there
+/// is, and how much there is to be where that is said.
+pub(crate) async fn read_telling(
+    authority: &str,
+    mut response: reqwest::Response,
+    limit: usize,
+    told: &(dyn Fn(u64, Option<u64>) + Send + Sync),
+) -> Result<Bytes> {
+    let total = response.content_length();
     if response.content_length().is_some_and(|n| n > limit as u64) {
         return Err(Error::TooLarge {
             authority: authority.to_owned(),
@@ -74,6 +86,7 @@ pub(crate) async fn read_capped(
             });
         }
         body.extend_from_slice(&chunk);
+        told(body.len() as u64, total);
     }
     Ok(body.freeze())
 }

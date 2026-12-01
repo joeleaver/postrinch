@@ -112,6 +112,7 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
         div { class: "sstream-scroll",
             onscroll: move |_: ScrollEvent| {
                 on_scroll.moved();
+                state.social.pictures.look_soon();
                 reads_back(state, loaded, &on_scroll);
                 state.go_back_social(on_scroll.top() < NEAR_TOP);
             },

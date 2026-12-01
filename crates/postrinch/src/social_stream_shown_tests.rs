@@ -46,6 +46,7 @@ fn shown(m: SocialMessage) -> Shown {
         item: item(m),
         html: "<p>hi</p>".into(),
         place: None,
+        media: Vec::new(),
     }
 }
 

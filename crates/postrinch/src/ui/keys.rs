@@ -16,6 +16,9 @@ pub fn listen(root: NodeHandle, state: State) {
             .active_element()
             .and_then(|el| el.tag_name())
             .is_some_and(|t| t == "input" || t == "textarea");
+        if key.is_down() && state.full_key(&key.key) {
+            return true;
+        }
         // Escape in the list's filter box clears it.
         let in_filter = root
             .active_element()
