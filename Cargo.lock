@@ -4200,7 +4200,7 @@ dependencies = [
 [[package]]
 name = "ofscp-core"
 version = "0.1.0"
-source = "git+https://github.com/joeleaver/re-ofscp?rev=d46a5da54ef5de6b0923d623fb44b4760d8b497d#d46a5da54ef5de6b0923d623fb44b4760d8b497d"
+source = "git+https://github.com/joeleaver/re-ofscp?rev=81e8cb176366d4530ceeb7cb50a34f58b56a4940#81e8cb176366d4530ceeb7cb50a34f58b56a4940"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",

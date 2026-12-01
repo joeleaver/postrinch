@@ -271,11 +271,11 @@ provider**, not by provider or group.
   Postrinch keeps no copy of it. New protocol wire types go into it, through re-ofscp's own
   sessions: Postrinch sessions never edit re-ofscp, but hand over a patch or file an issue.
   - Postrinch pins it by rev:
-    `ofscp-core = { git = "https://github.com/joeleaver/re-ofscp", rev = "1ede95513191a6233415609a5987c46cdaeba449" }`
-    (re-ofscp #28, after #26 added the WebSocket frames).
+    `ofscp-core = { git = "https://github.com/joeleaver/re-ofscp", rev = "81e8cb176366d4530ceeb7cb50a34f58b56a4940" }`
+    (re-ofscp v24).
   - That commit holds:
     - identifiers, dmId and signing;
-    - the REST wire types up to spec main 187acb9, spec #24 included;
+    - the REST wire types, the bodies of spec #48 to #50 included;
     - the WebSocket frames, `ofscp_core::ws`.
   - Frame rules (spec #27, merged as spec main 24af593; re-ofscp decision 0016):
     - Sending: every frame is written with `id`, `type`, `ts` and `data`. A command needs a
@@ -559,7 +559,7 @@ CI. Rows marked *spec* depend on the spec changes above, all merged on 2026-11-2
 |---|---|---|
 | 1 | Modes rail for the whole window; the sidebar's Mail \| Calendar switch removed | — |
 | 2 | `postrinch-sync-core` extracted (no behaviour change) | — |
-| 3 | ~~`postrinch-ofscp` core~~: done in re-ofscp as `ofscp-core`, pinned at `1ede955` (*Shared with re-ofscp*); Postrinch's copy (#42) closed unmerged | — |
+| 3 | ~~`postrinch-ofscp` core~~: done in re-ofscp as `ofscp-core` (*Shared with re-ofscp*); Postrinch's copy (#42) closed unmerged | — |
 | 4 | `postrinch-ofscp-fake`, on `ofscp-core` | 3 |
 | 5 | `postrinch-ofscp` transport on `ofscp-core`: signed HTTP, discovery, sign-in and device keys, media upload (*spec*, question 16), WebSocket | 3, 4 |
 | 6 | Store: the social types, a format bump | — |
