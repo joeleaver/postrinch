@@ -1,0 +1,78 @@
+name: libmpv
+
+# Linux's video library (tools/libmpv/README.md): built, and run in each
+# distribution, only when something that makes it changes.
+on:
+  push:
+    branches: [main]
+    paths: ['tools/libmpv/**', '.github/workflows/libmpv.yml']
+  pull_request:
+    paths: ['tools/libmpv/**', '.github/workflows/libmpv.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The same file comes out of the same folder, so its hash names the
+  # result: a change to the tests or the README builds nothing.
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: target/libmpv/out
+          key: libmpv-${{ hashFiles('tools/libmpv/*.sh', 'tools/libmpv/Dockerfile', 'tools/libmpv/sources.txt', 'tools/libmpv/pulse/**', 'tools/libmpv/test/harness.c') }}
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: tools/libmpv/build.sh
+      - name: Check
+        run: tools/libmpv/check.sh target/libmpv/out/libmpv.so.2
+      - name: Sizes
+        run: tools/libmpv/sizes.sh target/libmpv/out/libmpv.so.2 | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libmpv-linux-x86_64
+          path: |
+            target/libmpv/out/libmpv.so.2
+            target/libmpv/out/licenses
+            target/libmpv/out/harness
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libmpv-sources
+          path: target/libmpv/out/libmpv-sources.tar
+          if-no-files-found: error
+      - name: Make the test's clips
+        run: tools/libmpv/test/clips.sh target/libmpv/clips
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libmpv-clips
+          path: target/libmpv/clips
+
+  works:
+    name: works (${{ matrix.distro }})
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [ubuntu, debian, fedora, arch, opensuse]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: libmpv-linux-x86_64
+          path: target/libmpv/out
+      - uses: actions/download-artifact@v4
+        with:
+          name: libmpv-clips
+          path: target/libmpv/clips
+      - name: Test
+        run: |
+          chmod +x target/libmpv/out/harness
+          tools/libmpv/test/matrix.sh target/libmpv/out target/libmpv/clips ${{ matrix.distro }}
