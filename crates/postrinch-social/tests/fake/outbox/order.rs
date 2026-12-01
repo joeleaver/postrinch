@@ -69,7 +69,10 @@ async fn a_refused_change_is_kept_and_holds_back_nothing() {
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].client_id, "e1");
     assert!(kept[0].refused);
-    assert!(kept[0].error.as_deref().is_some_and(|e| e.contains("403")));
+    // In the provider's own words, which say what to do about it.
+    let error = kept[0].error.as_deref().unwrap_or_default();
+    let words = "refused: only the author may edit a message";
+    assert!(error.ends_with(words), "{error}");
 
     // It is not tried again.
     let again = send(&h).await;
