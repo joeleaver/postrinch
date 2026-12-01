@@ -77,6 +77,7 @@ pub fn quit_dialog(state: State, form: Signal<Option<Form>>) -> NodeHandle {
 
 #[cfg(test)]
 mod tests {
+    // The theme gives the dialog and its buttons their widths.
     use rinch::testing::TestApp;
 
     use super::*;
@@ -91,6 +92,7 @@ mod tests {
             let form = Signal::new(None);
             rsx! { div { style { {crate::ui::style::CSS} } {quit_dialog(__scope, state, form)} } }
         })
+        .theme(rinch::ThemeProviderProps::default())
         .size(1000, 700)
         .mount();
         for (what, count) in [(Unfinished::Message, 3), (Unfinished::Event, 2)] {
