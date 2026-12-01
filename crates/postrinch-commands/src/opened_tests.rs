@@ -166,8 +166,8 @@ fn a_copy_a_program_has_open_goes_once_it_is_closed() {
 
 #[test]
 fn a_message_id_makes_a_plain_folder() {
-    assert_eq!(folder_for(&id("../18f3:ab")), "18f3ab");
-    assert_eq!(folder_for(&id("..")), "message");
+    assert_eq!(folder_for("../18f3:ab"), "18f3ab");
+    assert_eq!(folder_for(".."), "message");
 }
 
 #[test]
@@ -226,4 +226,42 @@ fn folders_that_are_links_are_not_followed() {
         assert!(mine.join("18f3ab").exists(), "{at}");
         fs::remove_file(folder).unwrap();
     }
+}
+
+#[test]
+fn a_social_accounts_copies_go_with_it() {
+    let w = world();
+    let keep = |actor: &str, id: &str, name: &str| {
+        w.opened.keep_social(actor, "a.example", id, name, b"bytes")
+    };
+    assert!(keep("ada@a.example", "att_1", "a.pdf").is_err());
+    for actor in ["ada@a.example", "carl@a.example"] {
+        let account = postrinch_store::SocialAccount {
+            actor: actor.into(),
+            state: postrinch_store::SocialAccountState::Active,
+            profile: None,
+            settings: None,
+            key_id: None,
+        };
+        w.store.put_social_account(&account).unwrap();
+    }
+    // Ids told apart by case, or by what a folder cannot say, do not share
+    // a copy, and a name leads nowhere else.
+    let one = keep("ada@a.example", "att_1", "../../a.pdf").unwrap();
+    let two = keep("ada@a.example", "ATT_1", "a.pdf").unwrap();
+    let three = keep("ada@a.example", "../att_1", "a.exe. ").unwrap();
+    let carls = keep("carl@a.example", "att_1", "a.pdf").unwrap();
+    assert!(one != two && one.ends_with("a.pdf"));
+    assert!(three.ends_with("a.exe"));
+    for path in [&one, &two, &three, &carls] {
+        assert!(path.starts_with(&w.opened.folder), "{path:?}");
+        assert!(fs::metadata(path).unwrap().permissions().readonly());
+    }
+    assert_eq!(w.opened.sweep().unwrap(), 0);
+    assert!(one.exists() && carls.exists());
+
+    w.store.remove_social_account("ada@a.example").unwrap();
+    w.opened.sweep().unwrap();
+    assert!(!one.exists() && carls.exists());
+    assert!(keep("ada@a.example", "att_1", "a.pdf").is_err());
 }

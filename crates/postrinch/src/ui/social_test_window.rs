@@ -39,6 +39,7 @@ pub fn minutes(n: i64, minute: i64, author: &str) -> Shown {
         },
         html: "<p>hi</p>".into(),
         place: None,
+        media: Vec::new(),
     }
 }
 
@@ -68,7 +69,7 @@ impl Window {
             let composer = state.social.stream.composer;
             rsx! {
                 div { style: "display: flex; flex-direction: column; height: 400px;",
-                    style { {social_stream::CSS} {social_message::CSS} }
+                    style { {social_stream::CSS} {social_message::CSS} {crate::ui::social_media::CSS} }
                     {social_stream::social_stream(__scope, state, composer)}
                 }
             }

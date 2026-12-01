@@ -19,6 +19,7 @@ use rinch::prelude::*;
 use tokio::runtime::Handle;
 use tokio::sync::broadcast::{self, error::RecvError};
 
+use crate::social_media_sent::note_media;
 use crate::social_people::{People, note_people};
 use crate::social_upload_heard::note_upload;
 
@@ -38,6 +39,9 @@ pub struct SocialLive {
     pub connected: Signal<HashMap<String, BTreeSet<String>>>,
     /// The composers' drafts' files on their way up.
     pub uploads: Signal<Vec<DraftFileUpload>>,
+    /// How far the files of messages being sent are up: bytes sent of all,
+    /// by [`crate::social_media::Media::key`].
+    pub sending: Signal<HashMap<String, (u64, u64)>>,
     /// What is known of people: their names and presence.
     pub people: Signal<People>,
 }
@@ -82,6 +86,7 @@ pub fn run(social: &Social, runtime: &Handle, live: SocialLive) {
         events,
         move |event| {
             note_upload(live.uploads, event, &engine);
+            note_media(live.sending, event);
             note_people(live.people, event, &engine);
             match event {
                 Some(event) => note_session(live, event),

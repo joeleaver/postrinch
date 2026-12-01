@@ -104,6 +104,12 @@ impl Timeline {
         self.cursor(self.seq)
     }
 
+    /// Change every message as kept, saying nothing of it.
+    pub(crate) fn each_mut(&mut self, change: impl FnMut(&mut Message)) {
+        let messages = self.messages.iter_mut().map(|s| &mut s.message);
+        messages.for_each(change);
+    }
+
     pub(crate) fn messages(&self) -> impl Iterator<Item = &Stored> {
         self.messages.iter()
     }

@@ -138,12 +138,38 @@ impl Social {
     /// ([`SocialError::Transport`]): read the message again for a fresh
     /// one (§5.8 *Revocation*).
     pub async fn fetch_media(&self, actor: &str, media: &MediaRef) -> SocialResult<CachedMedia> {
+        self.fetch_media_within(actor, media, u64::MAX, &|_| {})
+            .await
+    }
+
+    /// [`Social::fetch_media`], fetching nothing over `limit` bytes, as it
+    /// claims to be or as it comes ([`SocialError::MediaTooLarge`],
+    /// [`postrinch_ofscp::Error::TooLarge`]), and telling `told` how many
+    /// bytes of it have come.
+    pub async fn fetch_media_within(
+        &self,
+        actor: &str,
+        media: &MediaRef,
+        limit: u64,
+        told: &(dyn Fn(u64) + Send + Sync),
+    ) -> SocialResult<CachedMedia> {
         let account = self.account(&parse_actor(actor)?).await?.actor;
         let _fetching = self.media.fetching.hold(fetch_key(&account, media)).await;
         if let Some(hit) = self.cached(&account, media).await? {
             return Ok(hit);
         }
-        self.fetch_into_cache(&account, media).await
+        self.fetch_into_cache(&account, media, limit, told).await
+    }
+
+    /// `media`'s bytes, if they are in the cache: nothing is fetched, so
+    /// nobody is told it was looked at.
+    pub async fn cached_media(
+        &self,
+        actor: &str,
+        media: &MediaRef,
+    ) -> SocialResult<Option<CachedMedia>> {
+        let account = self.account(&parse_actor(actor)?).await?.actor;
+        self.cached(&account, media).await
     }
 
     /// `media` from the cache, if it is there.
@@ -204,8 +230,11 @@ impl Social {
         &self,
         account: &str,
         media: &MediaRef,
+        limit: u64,
+        told: &(dyn Fn(u64) + Send + Sync),
     ) -> SocialResult<CachedMedia> {
-        let limit = self.media.options.cache_bytes;
+        let cache = self.media.options.cache_bytes;
+        let limit = limit.min(cache);
         if let Some(size) = media.size.filter(|s| *s > limit) {
             return Err(SocialError::MediaTooLarge {
                 url: media.url.clone(),
@@ -213,7 +242,10 @@ impl Social {
                 limit,
             });
         }
-        let fetched = self.transport.fetch_media(&media.url, limit).await?;
+        let fetched = self
+            .transport
+            .fetch_media_telling(&media.url, limit, &|here, _| told(here))
+            .await?;
         let blob = hex(&Sha256::digest(&fetched.bytes));
         if media.sha256().is_some_and(|claimed| claimed != blob) {
             return Err(SocialError::MediaDamaged {
@@ -226,7 +258,7 @@ impl Social {
         let bytes = fetched.bytes;
         let to_cache = bytes.clone();
         let (record, trimmed) = self
-            .blocking(move |store| store.keep_social_media(&record, &to_cache, limit))
+            .blocking(move |store| store.keep_social_media(&record, &to_cache, cache))
             .await?;
         if trimmed.evicted > 0 {
             tracing::debug!(

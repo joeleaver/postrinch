@@ -375,6 +375,14 @@ impl FakeProvider {
         state.uploads.get(attachment).map(|u| u.target.clone())
     }
 
+    /// Give every file here a new capability URL, as a provider whose URLs
+    /// are short-lived does (§5.8 *Revocation*): the old ones are answered
+    /// `404`, and messages read from now on carry the new ones.
+    pub fn renew_media(&self) {
+        let mut state = self.inner.state.lock().unwrap();
+        crate::http::media::renew(&self.inner.base_url(), &mut state);
+    }
+
     /// The notification settings `GET /api/me/notification-settings`
     /// gives `actor` (§10.1); none until set.
     ///

@@ -71,6 +71,7 @@ impl SocialAccountsUi {
             accounts: self.reload,
             connected: self.connected,
             uploads: state.social.stream.uploads,
+            sending: state.social.sending,
             people: state.social.people,
         }
     }
@@ -127,6 +128,12 @@ impl SocialAccountsUi {
                     self.shown.set(None);
                 }
                 self.changed(state);
+                // Its pictures, and the copies other programs were given.
+                state.close_full();
+                state.social.pictures.forget(&actor);
+                if let Some(sync) = crate::actions::sync() {
+                    crate::tidy::after_change(&sync.store, state);
+                }
                 // A removal that fails part way can leave no account to
                 // try again with.
                 let gone = crate::actions::sync()
@@ -148,6 +155,7 @@ impl State {
     pub fn load_accounts(self, ask: impl Fn(Request) + 'static) {
         let reload = self.social.accounts.reload;
         self.social.accounts.load_avatars();
+        self.social.pictures.follow(self.social.accounts.connected);
         rinch::Effect::new(move || {
             self.revision.get();
             reload.get();

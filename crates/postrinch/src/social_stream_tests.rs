@@ -142,6 +142,7 @@ fn with_thread() -> (crate::social_test_world::World, State, MessageAt) {
         item,
         html: String::new(),
         place: None,
+        media: Vec::new(),
     };
     let loaded = Loaded {
         view,

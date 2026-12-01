@@ -81,3 +81,24 @@ fn a_file_joining_a_composer_is_checked_against_the_home_providers_limit() {
             .is_err()
     );
 }
+
+#[test]
+fn a_body_loads_no_picture() {
+    let world = world();
+    let mut m = message(
+        ADA,
+        GENERAL,
+        "m1",
+        1,
+        "bob@home.example",
+        "see ![stage](attachment:att_1) and ![far](https://far.example/p.png)",
+    );
+    m.message["attachments"] = json!([{
+        "id": "att_1", "mime": "image/png", "size": 10, "url": "https://cdn.example/att_1",
+    }]);
+    let shown = world.commands.render_social_body(&m).unwrap().html;
+    assert!(shown.contains("see "), "{shown}");
+    for source in ["<img", "src=", "cdn.example", "data:"] {
+        assert!(!shown.contains(source), "{shown}");
+    }
+}

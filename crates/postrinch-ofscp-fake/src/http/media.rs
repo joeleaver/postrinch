@@ -2,6 +2,7 @@
 //! its URL is a capability URL on this provider, so anyone holding it may
 //! fetch the file, signed or not.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::{Multipart, Path, State};
@@ -12,8 +13,8 @@ use axum::{Extension, Router};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use bytes::Bytes;
-use ofscp_core::wire::{Attachment, ErrorCode, Thumbnail};
-use ofscp_core::{Actor, Authority};
+use ofscp_core::wire::{Attachment, ErrorCode, Message, Thumbnail};
+use ofscp_core::{Actor, Authority, LocalId};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use sha2::{Digest, Sha256};
 
@@ -107,17 +108,14 @@ fn store(inner: &Inner, uploader: &Actor, target: &Authority, part: FilePart) ->
     let mut state = inner.state.lock().unwrap();
     let id = state.ids.next("att_");
     let capability = token(16);
-    let filename = part
-        .filename
-        .clone()
-        .unwrap_or_else(|| id.as_str().to_owned());
     let attachment = Attachment {
         id: id.clone(),
         mime: part.mime,
-        url: format!(
-            "{}/media/{capability}/{}",
-            inner.base_url(),
-            utf8_percent_encode(&filename, NON_ALPHANUMERIC)
+        url: media_url(
+            &inner.base_url(),
+            &capability,
+            part.filename.as_deref(),
+            &id,
         ),
         size: part.bytes.len() as u64,
         filename: part.filename,
@@ -139,6 +137,37 @@ fn store(inner: &Inner, uploader: &Actor, target: &Authority, part: FilePart) ->
         },
     );
     attachment
+}
+
+/// Serve every file by a new capability only, named by its upload and by
+/// the messages carrying it.
+pub(crate) fn renew(base_url: &str, state: &mut crate::state::State) {
+    state.served.clear();
+    let mut urls = HashMap::new();
+    for (id, upload) in &mut state.uploads {
+        let capability = token(16);
+        let attachment = &mut upload.attachment;
+        attachment.url = media_url(base_url, &capability, attachment.filename.as_deref(), id);
+        urls.insert(id.clone(), attachment.url.clone());
+        state.served.insert(capability, id.clone());
+    }
+    let renew = |message: &mut Message| {
+        for attachment in &mut message.attachments {
+            if let Some(url) = urls.get(&attachment.id) {
+                attachment.url.clone_from(url);
+            }
+        }
+    };
+    let channels = state.channels.values_mut().map(|c| &mut c.timeline);
+    let dms = state.dms.values_mut().map(|d| &mut d.timeline);
+    channels.chain(dms).for_each(|t| t.each_mut(renew));
+}
+
+/// `{base}/media/{capability}/{filename}`, the upload's id standing in for
+/// a name.
+fn media_url(base: &str, capability: &str, filename: Option<&str>, id: &LocalId) -> String {
+    let filename = utf8_percent_encode(filename.unwrap_or(id.as_str()), NON_ALPHANUMERIC);
+    format!("{base}/media/{capability}/{filename}")
 }
 
 async fn upload(
@@ -202,8 +231,13 @@ fn inline(mime: &str) -> bool {
 
 async fn serve(
     State(inner): State<Arc<Inner>>,
-    Path((capability, _)): Path<(String, String)>,
+    Path((capability, name)): Path<(String, String)>,
 ) -> Response {
+    let elsewhere = inner.faults.lock().unwrap().redirect_media.clone();
+    if let Some(origin) = elsewhere {
+        let location = format!("{origin}/media/{capability}/{name}");
+        return (StatusCode::FOUND, [(header::LOCATION, location)]).into_response();
+    }
     let state = inner.state.lock().unwrap();
     let Some(upload) = state
         .served

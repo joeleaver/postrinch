@@ -58,7 +58,10 @@ pub fn social_thread(state: State, composer: Composer) -> NodeHandle {
     let on_scroll = scrolled.clone();
     let scroller = rsx! {
         div { class: "sthread-scroll",
-            onscroll: move |_: ScrollEvent| on_scroll.moved(),
+            onscroll: move |_: ScrollEvent| {
+                on_scroll.moved();
+                state.social.pictures.look_soon();
+            },
             for t in thread.get() {
                 div { key: thread_key(t), {messages(__scope, state, t.clone(), composer)} }
             }
