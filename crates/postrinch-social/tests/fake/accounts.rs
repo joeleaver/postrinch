@@ -6,7 +6,7 @@ use postrinch_ofscp_fake::{Authentication, FakeProvider};
 use postrinch_social::{Revocation, SocialError};
 use postrinch_store::SocialAccountState;
 
-use crate::common::{DEVICE, PASSWORD, group_uri, home};
+use crate::common::{DEVICE, PASSWORD, channel_uri, group_uri, home};
 
 #[tokio::test]
 async fn adding_registers_a_key_and_signs_every_request_with_it() {
@@ -66,11 +66,6 @@ async fn a_wrong_password_keeps_nothing() {
 async fn a_provider_without_a_required_read_is_named_and_keeps_nothing() {
     for (path, missing) in [
         ("/api/me", "your account"),
-        (
-            "/api/me/notification-settings",
-            "your notification settings",
-        ),
-        ("/api/me/read-markers", "your read markers"),
         ("/api/me/follows", "the list of channels you follow"),
         ("/api/me/groups", "the list of your groups"),
         ("/api/me/dms", "the list of your private conversations"),
@@ -93,22 +88,78 @@ async fn a_provider_without_a_required_read_is_named_and_keeps_nothing() {
     }
 }
 
-/// A list of groups that stops being offered is no word that the person
-/// left them.
+/// A list that stops being offered is no word that what it listed is gone.
 #[tokio::test]
-async fn groups_are_kept_when_their_list_is_no_longer_offered() {
+async fn everything_is_kept_when_a_required_list_is_no_longer_offered() {
+    for path in ["/api/me/groups", "/api/me/follows", "/api/me/dms"] {
+        let h = home().await;
+        let (bob, group, channel) = h.bob_with_group();
+        h.provider.post_as(&bob, &group, &channel, "hello");
+        h.add().await;
+        let account = h.account();
+        let store = h.social.store();
+        let groups = store.social_groups(&account).unwrap();
+        let places = store.social_places(&account).unwrap();
+        let place = channel_uri(&h.provider, &group, &channel);
+        let messages = h.messages(&place);
+        assert!(!groups.is_empty() && !places.is_empty() && !messages.is_empty());
+        h.provider.faults().hide_reads_ending(Some(path));
+        let error = h.social.sync(&account).await.unwrap_err();
+        assert!(matches!(error, SocialError::NotOffered { .. }), "{error}");
+        assert_eq!(store.social_groups(&account).unwrap(), groups, "{path}");
+        assert_eq!(store.social_places(&account).unwrap(), places, "{path}");
+        assert_eq!(h.messages(&place), messages, "{path}");
+    }
+}
+
+/// A provider may leave out read markers (§7.7) and notification settings
+/// (§10.2): an account there is added and synced all the same.
+#[tokio::test]
+async fn a_provider_without_the_optional_reads_is_used_without_them() {
+    for path in ["/api/me/notification-settings", "/api/me/read-markers"] {
+        let h = home().await;
+        h.provider.faults().hide_reads_ending(Some(path));
+        let (bob, group, channel) = h.bob_with_group();
+        h.provider.post_as(&bob, &group, &channel, "first");
+        h.add().await;
+        h.provider.post_as(&bob, &group, &channel, "second");
+        h.social.sync(&h.account()).await.expect(path);
+        let place = channel_uri(&h.provider, &group, &channel);
+        assert_eq!(h.messages(&place).len(), 2, "{path}");
+    }
+}
+
+/// Where home keeps no read markers a place reads by its own, and
+/// settings kept before stay.
+#[tokio::test]
+async fn what_is_kept_stays_when_the_optional_reads_stop() {
     let h = home().await;
-    h.provider.create_group(&h.ada, "Ada's group");
-    h.add().await;
-    let account = h.account();
-    let before = h.social.store().social_groups(&account).unwrap();
-    assert!(!before.is_empty());
+    let (bob, group, channel) = h.bob_with_group();
+    let place = channel_uri(&h.provider, &group, &channel);
     h.provider
         .faults()
-        .hide_reads_ending(Some("/api/me/groups"));
-    let error = h.social.sync(&account).await.unwrap_err();
-    assert!(matches!(error, SocialError::NotOffered { .. }), "{error}");
-    assert_eq!(h.social.store().social_groups(&account).unwrap(), before);
+        .hide_reads_ending(Some("/api/me/read-markers"));
+    h.provider.post_as(&bob, &group, &channel, "before");
+    h.add().await;
+    let account = h.account();
+    h.provider.post_as(&bob, &group, &channel, "after");
+    h.social.sync(&account).await.unwrap();
+    let unread = |h: &crate::common::Home| -> Vec<_> {
+        h.messages(&place).iter().map(|m| m.unread).collect()
+    };
+    assert_eq!(unread(&h), [false, true], "read when first seen");
+
+    h.provider
+        .faults()
+        .hide_reads_ending(Some("/api/me/notification-settings"));
+    let settings = |h: &crate::common::Home| {
+        let store = h.social.store();
+        store.social_account(&account).unwrap().unwrap().settings
+    };
+    let before = settings(&h);
+    assert!(before.is_some());
+    h.social.sync(&account).await.unwrap();
+    assert_eq!(settings(&h), before);
 }
 
 #[tokio::test]

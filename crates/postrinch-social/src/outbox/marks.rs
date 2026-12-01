@@ -40,8 +40,12 @@ impl Sender<'_> {
         };
         let home = self.client(self.home());
         let moved = home.update_read_markers(&request).await;
-        self.checked(&home, moved).await?;
-        Ok(Outcome::Done)
+        match self.checked(&home, moved).await {
+            // Home keeps no markers (§7.7: it may leave them out), or no
+            // longer has the place or message: read here is all there is.
+            Err(error) if is_not_found(&error) => Ok(Outcome::Done),
+            answer => answer.map(|_| Outcome::Done),
+        }
     }
 
     /// Follow the channel, or stop following it (§7.6), at home; then keep

@@ -199,7 +199,7 @@ async fn authenticate(
 /// The faults that answer a signed request before it is checked:
 /// `refuse_signatures` (a 401 while on, for the paths it names),
 /// `fail_reads` and `fail_next_pages` (a 500 for the reads they name),
-/// `hide_reads` (a 404 for them), then
+/// `hide_reads` (a 404 for them), `no_read_markers` (a 404), then
 /// `fail_next` (one 503 per signed request while it lasts).
 fn take_fault(
     inner: &Inner,
@@ -247,6 +247,11 @@ fn take_fault(
     {
         return Some(Problem::not_found(
             "fault: this is not there (hide_reads, hide_next_pages)",
+        ));
+    }
+    if faults.no_read_markers && path == "/api/me/read-markers" {
+        return Some(Problem::not_found(
+            "fault: no read markers are kept (no_read_markers)",
         ));
     }
     if faults.fail_next == 0 {
