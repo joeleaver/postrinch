@@ -40,6 +40,15 @@ check text /t/clips/text.mkv
 check text /t/clips/text.mp4
 check protocols
 check refuse /t/clips/text.srt.missing
+check refuse http://127.0.0.1:9/h264-aac.mp4
+# A file that names another is refused; let through, it plays, so the check
+# can fail.
+printf '# mpv EDL v0\n/t/clips/h264-aac.mp4\n' > /tmp/reference.edl
+check refuse /tmp/reference.edl
+HARNESS_REFERENCES=yes
+export HARNESS_REFERENCES
+check picture /tmp/reference.edl 320 180 lr
+unset HARNESS_REFERENCES
 
 case "$sound" in
   none)

@@ -6,6 +6,10 @@ out="$1"
 src=/build/src
 licenses="$out/licenses"
 mkdir -p "$licenses"
+case "$TARGET" in
+  linux) library=libmpv.so.2 ;;
+  windows) library=libmpv-2.dll ;;
+esac
 
 # take <project> <license's name> <file>...
 take() {
@@ -19,7 +23,7 @@ take() {
 }
 
 {
-  echo "libmpv.so.2 is mpv's player library, built for Postrinch with the"
+  echo "$library is mpv's player library, built with the"
   echo "libraries below inside it. It has no GPL parts."
   echo
 } > "$licenses/README.txt"
@@ -30,18 +34,31 @@ take fribidi LGPL-2.1-or-later COPYING
 take libass ISC COPYING
 take harfbuzz MIT COPYING
 take freetype "FTL (the FreeType License)" LICENSE.TXT docs/FTL.TXT
-take fontconfig MIT COPYING
-take expat MIT COPYING
+if [[ "$TARGET" == linux ]]; then
+  take fontconfig MIT COPYING
+  take expat MIT COPYING
+fi
 take zlib Zlib LICENSE
 take dav1d BSD-2-Clause COPYING
 take fast_float MIT LICENSE-MIT
 take Vulkan-Headers Apache-2.0 LICENSES/Apache-2.0.txt
-# From the compiler, linked in: GCC's runtime library exception.
-mkdir -p "$licenses/gcc"
-cp /usr/share/doc/libstdc++6/copyright "$licenses/gcc/" 2> /dev/null \
-  || cp /usr/share/doc/gcc-13-base/copyright "$licenses/gcc/"
+# From the compiler, linked in.
+if [[ "$TARGET" == linux ]]; then
+  mkdir -p "$licenses/gcc"
+  cp /usr/share/doc/libstdc++6/copyright "$licenses/gcc/" 2> /dev/null \
+    || cp /usr/share/doc/gcc-13-base/copyright "$licenses/gcc/"
+  echo "gcc (libstdc++, libgcc): GPL-3.0 with the GCC Runtime Library Exception" \
+    >> "$licenses/README.txt"
+else
+  mkdir -p "$licenses/llvm" "$licenses/mingw-w64"
+  cp /opt/llvm-mingw/LICENSE.TXT "$licenses/llvm/"
+  cp /opt/llvm-mingw/x86_64-w64-mingw32/share/mingw32/COPYING* "$licenses/mingw-w64/"
+  {
+    echo "llvm (libc++, libc++abi, libunwind, compiler-rt): Apache-2.0 WITH LLVM-exception"
+    echo "mingw-w64 (its runtime and winpthreads): ZPL-2.1, MIT and others, see its folder"
+  } >> "$licenses/README.txt"
+fi
 cat >> "$licenses/README.txt" <<'T'
-gcc (libstdc++, libgcc): GPL-3.0 with the GCC Runtime Library Exception
 
 Source: the complete source of all of these, with the scripts that build it,
 is libmpv-sources.tar, offered wherever this library is offered. To use your

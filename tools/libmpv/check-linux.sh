@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks what the library asks of the system and what it shows to the app.
-# Usage: check.sh libmpv.so.2
+# Usage: check-linux.sh libmpv.so.2
 set -euo pipefail
 export LC_ALL=C
 lib="$1"
