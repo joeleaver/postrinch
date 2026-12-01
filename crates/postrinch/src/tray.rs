@@ -7,7 +7,7 @@ use std::cell::RefCell;
 
 use rinch::menu::{Menu, MenuItem};
 use rinch::prelude::*;
-use rinch::tray::{TrayError, TrayIcon, TrayIconBuilder, TrayIconImage, TrayResult};
+use rinch::tray::{TrayIcon, TrayIconBuilder, TrayIconImage, TrayResult};
 use rinch::{Effect, untracked};
 
 use crate::closing::OnClose;
@@ -37,17 +37,19 @@ fn tooltip(unread: usize) -> String {
 
 /// Keep the icon as the setting and what is unread say.
 pub fn start(state: State) {
-    Effect::new(move || match state.closing.choice.get() {
-        OnClose::Tray => untracked(|| put_up(state)),
-        OnClose::Quit => {
-            TRAY.with(|t| t.borrow_mut().take());
-            state.closing.tray_here.set(false);
+    Effect::new(move || {
+        match state.closing.choice.get() {
+            OnClose::Tray => untracked(|| put_up(state)),
+            OnClose::Quit => drop(TRAY.with(|t| t.borrow_mut().take())),
         }
+        // Read here, so that this runs again each time a tray comes or goes.
+        let here = TRAY.with(|t| t.borrow().as_ref().is_some_and(|s| s.icon.available()));
+        state.closing.tray_here.set_if_changed(here);
     });
     let unread = Memo::new(move || crate::ui::unread_total(state));
     Effect::new(move || {
         let n = unread.get();
-        // Again when the icon is put up.
+        // Again when there is an icon to see.
         state.closing.tray_here.get();
         TRAY.with(|t| {
             if let Some(shown) = t.borrow().as_ref()
@@ -64,21 +66,10 @@ fn put_up(state: State) {
     if TRAY.with(|t| t.borrow().is_some()) {
         return;
     }
-    let here = match build(state) {
-        Ok(shown) => {
-            TRAY.with(|t| *t.borrow_mut() = Some(shown));
-            true
-        }
-        Err(TrayError::NoHost(e)) => {
-            tracing::info!("closing the window quits: {e}");
-            false
-        }
-        Err(e) => {
-            tracing::warn!("closing the window quits: {e}");
-            false
-        }
-    };
-    state.closing.tray_here.set(here);
+    match build(state) {
+        Ok(shown) => TRAY.with(|t| *t.borrow_mut() = Some(shown)),
+        Err(e) => tracing::warn!("closing the window quits: {e}"),
+    }
 }
 
 fn build(state: State) -> TrayResult<Shown> {
@@ -95,7 +86,6 @@ fn build(state: State) -> TrayResult<Shown> {
         .with_icon(plain.clone())
         .with_menu(menu)
         .on_activate(move || state.bring_forward())
-        .wait_for_host(false)
         .build()?;
     Ok(Shown {
         icon,
