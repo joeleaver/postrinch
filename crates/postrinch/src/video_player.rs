@@ -73,7 +73,8 @@ pub fn player(
         }
     });
     // Where it is, said only once it has sought back to where the earlier
-    // player was (rinch's `seek` sets the position at once): until then
+    // player was (rinch's `seek` sets the position at once, and keeps it
+    // there until libmpv has landed, rinch#3133): until then
     // that place stands, so that a box drawn again meanwhile still starts
     // there, not from the beginning.
     Effect::new(move || {

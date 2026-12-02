@@ -65,9 +65,15 @@ fn the_carried_library_unpacks_and_plays_a_clip() {
     player.pause();
     let state = until(&player, |p| p.state.get() == PlaybackState::Paused);
     assert_eq!(state, PlaybackState::Paused);
+    // A seek while paused gets to the picture there (rinch#3133): `seeking`
+    // stays true until it does, and then the position is the one libmpv
+    // says it landed on, not only the one asked for.
     let at = player.position.get();
     player.seek(at + 0.3);
-    until(&player, |p| p.position.get() > at + 0.25);
+    assert!(player.seeking.get());
+    until(&player, |p| !p.seeking.get());
+    assert!(!player.seeking.get(), "the seek while paused never landed");
+    assert_eq!(player.state.get(), PlaybackState::Paused);
     assert!(
         player.position.get() > at + 0.25,
         "{at} → {}",
