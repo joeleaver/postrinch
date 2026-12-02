@@ -182,10 +182,10 @@ fn apps_and_features_counts_the_video_library_too() {
     std::fs::create_dir_all(library.join("licenses")).unwrap();
     std::fs::write(library.join("libmpv-2.dll"), vec![0u8; 5 * 1024]).unwrap();
     std::fs::write(library.join("licenses").join("mpv"), vec![0u8; 1024]).unwrap();
-    registration::record_size(&s.user(), dir.path()).unwrap();
+    registration::record_size(s.user(), dir.path()).unwrap();
     assert_eq!(size(), 9);
     // No entry is made by it.
     let other = Scratch::new();
-    registration::record_size(&other.user(), dir.path()).unwrap();
+    registration::record_size(other.user(), dir.path()).unwrap();
     assert!(entry(&other, OWN).is_none());
 }

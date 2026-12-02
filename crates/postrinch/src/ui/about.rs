@@ -25,6 +25,7 @@ pub const CSS: &str = r#"
 .status-dot.ready { background: var(--accent); }
 .status-dot.idle { background: var(--muted); }
 .about-hint { max-width: 560px; }
+.about-video { display: flex; flex-direction: column; gap: 18px; }
 .mono { font-family: 'IBM Plex Mono', monospace; font-size: 13px; }
 .update-pill {
     display: flex;

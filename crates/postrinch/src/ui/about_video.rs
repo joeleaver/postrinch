@@ -45,7 +45,7 @@ pub fn about_video(state: State) -> NodeHandle {
         "To play video with your own build of libmpv, start Postrinch with {OWN} set to its full path."
     );
     rsx! {
-        div {
+        div { class: "about-video",
         div { class: "facts",
             span { class: "fact-name", "Video" }
             span { {move || shown.get().0} }
