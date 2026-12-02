@@ -18,7 +18,7 @@ mod calendar_side;
 mod calendar_view;
 mod category_picker;
 mod chooser;
-mod compose;
+pub(crate) mod compose;
 mod compose_close;
 mod compose_files;
 mod event_delete;
@@ -177,7 +177,6 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
     appearance::watch_system(state.system_dark);
     state.load(&commands);
     crate::tray::start(state);
-    let composed = Signal::new(None);
     let brand: SectionRenderer = Rc::new(|__scope| {
         rsx! {
             div { class: "brand",
@@ -228,7 +227,7 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
                 {social_profile::social_profile_dialog(__scope, state)}
                 {social_join::social_join_dialog(__scope, state)}
                 {social_lightbox::social_lightbox(__scope, state)}
-                {compose::compose_dialog(__scope, state, composed)}
+                {compose::compose_dialog(__scope, state)}
                 {general_settings::came_back(__scope, state)}
                 div { class: "window-body",
                     {rail::rail(__scope, state)}
@@ -262,7 +261,7 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
                 {leave_event::leave_event(__scope, state)}
                 {event_delete::event_delete(__scope, state)}
                 {calendar_pane_asks::calendar_pane_asks(__scope, state)}
-                {quit_dialog::quit_dialog(__scope, state, composed)}
+                {quit_dialog::quit_dialog(__scope, state)}
             }
         }
         }

@@ -7,7 +7,6 @@ use rinch::untracked;
 
 use crate::closing::Unfinished;
 use crate::state::State;
-use crate::ui::compose::Form;
 
 fn title(what: Unfinished) -> &'static str {
     match what {
@@ -36,11 +35,12 @@ fn hint(what: Unfinished, subject: &str) -> String {
 /// Over every other dialog: what it asks about may be open in one.
 const ABOVE: i32 = 300;
 
-/// `form` is what the compose dialog holds. The dialog is mounted only
-/// while it asks: Escape goes to the dialog mounted last, which a dialog
-/// of a page opened since the window did would otherwise be.
+/// The dialog is mounted only while it asks: Escape goes to the dialog
+/// mounted last, which a dialog of a page opened since the window did
+/// would otherwise be.
 #[component]
-pub fn quit_dialog(state: State, form: Signal<Option<Form>>) -> NodeHandle {
+pub fn quit_dialog(state: State) -> NodeHandle {
+    let form = state.composer.form;
     let asking = state.closing.asking;
     let stay = move || asking.set(None);
     // Only while the message is open: once it closes, its fields are gone.
@@ -119,8 +119,7 @@ mod tests {
     fn the_buttons_fit_and_only_a_message_can_be_kept() {
         let state = State::with(Settings::default());
         let mut app = TestApp::builder(move |__scope| {
-            let form = Signal::new(None);
-            rsx! { div { style { {crate::ui::style::CSS} } {quit_dialog(__scope, state, form)} } }
+            rsx! { div { style { {crate::ui::style::CSS} } {quit_dialog(__scope, state)} } }
         })
         .theme(rinch::ThemeProviderProps::default())
         .size(1000, 700)
@@ -149,7 +148,6 @@ mod tests {
         let state = State::with(Settings::default());
         let page = Signal::new(false);
         let mut app = TestApp::builder(move |__scope| {
-            let form = Signal::new(None);
             rsx! {
                 div {
                     style { {crate::ui::style::CSS} }
@@ -158,7 +156,7 @@ mod tests {
                             {crate::ui::rule_editor::rule_editor(__scope, state)}
                         }
                     }
-                    {quit_dialog(__scope, state, form)}
+                    {quit_dialog(__scope, state)}
                 }
             }
         })
@@ -199,11 +197,10 @@ mod tests {
     fn a_message_closed_before_is_not_read() {
         let state = State::with(Settings::default());
         let mut app = TestApp::builder(move |__scope| {
-            let form = Signal::new(None);
             rsx! {
                 div {
-                    {crate::ui::compose::compose_dialog(__scope, state, form)}
-                    {quit_dialog(__scope, state, form)}
+                    {crate::ui::compose::compose_dialog(__scope, state)}
+                    {quit_dialog(__scope, state)}
                 }
             }
         })
