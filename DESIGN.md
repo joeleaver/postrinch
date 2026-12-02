@@ -268,7 +268,7 @@ A video in a Social message plays in place (docs/ofscp.md, "Reading"; `design/mo
 - **One's own build.** The LGPL lets the person play with their own libmpv: `POSTRINCH_LIBMPV`, the full path of one, is used instead of the carried one. Settings › About says which library plays, opens its licenses, and opens the release's page, which carries `libmpv-sources.tar`, the source offer.
 - **One plays at a time, in the box clicked.** A message shown both in the stream and in the thread's panel has a box in each, and only the one clicked plays. A video stops when its box leaves the place it is in; a box drawn again in the same place (a reaction redraws its message) takes over its video, which goes on from where it was, playing or paused.
 - **Numbers with a point.** libmpv needs `LC_NUMERIC` to be `C`. The window sets it first thing in `main`, before any thread starts.
-- **Tested:** `libmpv-bundle`'s tests pack, unpack, reuse, refuse damaged and remove old folders; CI's video job builds the window carrying the real library on Linux and on Windows, unpacks it as the app does and plays a clip with the app's player (play, pause, a seek while paused that lands on its picture, the end).
+- **Tested:** `libmpv-bundle`'s tests pack, unpack, reuse, refuse damaged and remove old folders; CI's video job builds the window carrying the real library on Linux and on Windows, unpacks it as the app does and plays a clip with the app's player (play, pause, a seek while paused that rinch says has landed, the end).
 
 ### Safety
 
