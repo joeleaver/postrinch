@@ -5,10 +5,19 @@
 //! until the person saves or discards it in the rule editor.
 
 use postrinch_model::EmailAddress;
-use postrinch_rules::{Proposed, Rule, RuleEdit, RuleSet, gmail, guard};
+use postrinch_rules::{Local, Proposed, Rule, RuleEdit, RuleSet, Settings, gmail, guard};
 use serde::{Deserialize, Serialize};
 
 use crate::{CommandError, CommandResult, Commands};
+
+/// Why an agent's change to a label is not made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LabelHeld {
+    /// The account's rules guard it: only the person renames or deletes it.
+    Guarded,
+    /// The rule uses it, and would be left without it.
+    UsedBy { rule: u32, name: String },
+}
 
 /// A proposed rule and its account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,12 +82,32 @@ impl Commands {
         })?
     }
 
-    /// Whether renaming or deleting the label is the person's to do
-    /// ([`guard::guards_label`]).
-    pub fn rules_guard_label(&self, account: &EmailAddress, label: &str) -> CommandResult<bool> {
+    /// Make an agent's `change` to the label at the provider, renaming it
+    /// or, when `deleting`, deleting it, unless that is the person's to do
+    /// ([`guard::guards_label`]) or, deleting, a rule uses the label. No
+    /// change to the account's rules comes between the check and the
+    /// change's end ([`postrinch_store::Store::change_label`]).
+    pub fn change_label_for_agent<T>(
+        &self,
+        account: &EmailAddress,
+        label: &str,
+        deleting: bool,
+        change: impl FnOnce() -> T,
+    ) -> CommandResult<Result<T, LabelHeld>> {
         self.check(account)?;
-        let (settings, local) = self.store.rules(account)?;
-        Ok(guard::guards_label(&settings, &local, label))
+        let allowed = |settings: &Settings, local: &Local| {
+            if guard::guards_label(settings, local, label) {
+                return Err(LabelHeld::Guarded);
+            }
+            match settings.rules.rules.iter().find(|r| r.uses_label(label)) {
+                Some(rule) if deleting => Err(LabelHeld::UsedBy {
+                    rule: rule.id,
+                    name: rule.name.clone(),
+                }),
+                _ => Ok(()),
+            }
+        };
+        Ok(self.store.change_label(account, allowed, change)?)
     }
 
     /// Keep `rule` for the person to check. Returns the proposal's id.

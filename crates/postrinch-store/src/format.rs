@@ -90,6 +90,7 @@ pub(crate) fn open(root: &Path) -> StoreResult<Store> {
         outbox_cache: Arc::default(),
         thread_lock: Arc::default(),
         rules_lock: Arc::default(),
+        label_changes: Arc::default(),
         account_lock: Arc::default(),
         cursor_lock: Arc::default(),
         social_lock: Arc::default(),

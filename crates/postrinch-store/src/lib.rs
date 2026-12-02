@@ -25,6 +25,7 @@ mod gate;
 mod imap_attempts;
 mod imap_state;
 mod keys;
+mod label_changes;
 mod labels;
 mod leftovers;
 mod mailboxes;
@@ -95,8 +96,13 @@ pub struct Store {
     /// Held while a thread's latest activity is read and written, as sync
     /// stores several messages of one thread at once.
     thread_lock: Arc<Mutex<()>>,
-    /// Held while an account's rules are read and written back.
+    /// Held while an account's rules are read and written back, and while
+    /// a label change reads them (label_changes.rs). Taken before
+    /// `label_changes`.
     rules_lock: Arc<Mutex<()>>,
+    /// The accounts changing a label at the provider, whose rules' writes
+    /// wait until it is done (label_changes.rs).
+    label_changes: Arc<label_changes::LabelChanges>,
     /// Held while an account is added or its removal begins or ends, and
     /// while its IMAP settings are written, or read and written back
     /// (sent_filing.rs). Taken before `outbox_lock` and `referring`.

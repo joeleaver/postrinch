@@ -65,7 +65,7 @@ pub use query::{LabelName, Last, Query, label_matches};
 pub use received_name::received_name;
 pub use reminders::{Due, ReminderRules};
 pub use rules::{AlreadyHere, Matched, RulesPage};
-pub use rules_proposed::{AgentEdit, RuleProposal};
+pub use rules_proposed::{AgentEdit, LabelHeld, RuleProposal};
 pub use rules_run::{AgentAsk, Ran};
 pub use search::{Excerpt, Remote, SearchResults};
 pub use social::*;

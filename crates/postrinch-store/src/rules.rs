@@ -23,13 +23,15 @@ impl Store {
     }
 
     /// Change the account's rules and what is known of them, in one write
-    /// that no other change to them comes between.
+    /// that no other change to them comes between, nor an agent's change
+    /// to one of the account's labels ([`Store::change_label`]): the write
+    /// waits for that to end.
     pub fn update_rules<T>(
         &self,
         account: &EmailAddress,
         change: impl FnOnce(&mut Settings, &mut Local) -> T,
     ) -> StoreResult<T> {
-        let _held = self.rules_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _held = self.hold_rules_for(account)?;
         let (mut settings, mut local) = self.rules(account)?;
         let answer = change(&mut settings, &mut local);
         let key = account.key();

@@ -6,7 +6,7 @@
 //! accounts' only: a calendar call for an IMAP account is refused before
 //! it gets here ([`Commands::check_calendars`]).
 
-use postrinch_commands::Commands;
+use postrinch_commands::{CommandResult, Commands, LabelHeld};
 use postrinch_model::EmailAddress;
 use serde_json::{Value, json};
 
@@ -75,29 +75,28 @@ pub(crate) fn run(
             name,
         } => {
             let name = label_name(&name)?;
-            let (id, _) = user_label(commands, &account, &label)?;
-            not_guarded(commands, &account, &id)?;
+            let (id, old) = user_label(commands, &account, &label)?;
             if let Some((other, _)) = find(commands, &account, &name)?
                 && other != id
             {
                 return Err(format!("{account} already has a label named {name:?}."));
             }
-            remote
-                .ok_or(NO_REMOTE)?
-                .rename_label(&account, &id, &name)?;
+            unheld(
+                commands.change_label_for_agent(&account, &id, false, || {
+                    remote.ok_or(NO_REMOTE)?.rename_label(&account, &id, &name)
+                }),
+                &old,
+            )??;
             Ok(json!({ "label": id, "name": name }))
         }
         Call::DeleteLabel { account, label } => {
             let (id, name) = user_label(commands, &account, &label)?;
-            not_guarded(commands, &account, &id)?;
-            let page = commands.rules_page(&account).map_err(say)?;
-            if let Some(rule) = page.rules.iter().find(|r| r.uses_label(&id)) {
-                return Err(format!(
-                    "Rule {} ({:?}) uses the label {name:?}: change or delete the rule first.",
-                    rule.id, rule.name
-                ));
-            }
-            remote.ok_or(NO_REMOTE)?.delete_label(&account, &id)?;
+            unheld(
+                commands.change_label_for_agent(&account, &id, true, || {
+                    remote.ok_or(NO_REMOTE)?.delete_label(&account, &id)
+                }),
+                &name,
+            )??;
             Ok(json!({ "deleted": id, "name": name }))
         }
         _ => unreachable!("only label calls come here"),
@@ -129,13 +128,16 @@ fn label_name(name: &str) -> Result<String, String> {
     Ok(name)
 }
 
-/// Refuse to rename or delete a label the rules use, where only the person
-/// changes rules.
-fn not_guarded(commands: &Commands, account: &EmailAddress, label: &str) -> Result<(), String> {
-    if commands.rules_guard_label(account, label).map_err(say)? {
-        return Err("Nothing was changed: this account has a rule that forwards mail, asks an agent or keeps mail from spam, or a Gmail filter that forwards or that Postrinch can't read, and its rules use this label, or may (a gmail_search can name any). Only the person renames or deletes it, in Postrinch or Gmail.".into());
+/// What came of an agent's change to the label `name`, or why it was not
+/// made, as the agent reads it.
+fn unheld<T>(answer: CommandResult<Result<T, LabelHeld>>, name: &str) -> Result<T, String> {
+    match answer.map_err(say)? {
+        Ok(made) => Ok(made),
+        Err(LabelHeld::Guarded) => Err("Nothing was changed: this account has a rule that forwards mail, asks an agent or keeps mail from spam, or a Gmail filter that forwards or that Postrinch can't read, and its rules use this label, or may (a gmail_search can name any). Only the person renames or deletes it, in Postrinch or Gmail.".into()),
+        Err(LabelHeld::UsedBy { rule, name: rule_name }) => Err(format!(
+            "Rule {rule} ({rule_name:?}) uses the label {name:?}: change or delete the rule first."
+        )),
     }
-    Ok(())
 }
 
 /// The person's label with this id or name, as (id, name).
