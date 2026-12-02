@@ -40,7 +40,8 @@ pub(super) fn hint(subject: &str, proposed: bool, waiting: bool) -> String {
 
 /// `asking` is the opening of the dialog that closing asks about. The
 /// question shows while that message is the one open, or while another
-/// waits to open over it, and is mounted only while it asks, so that
+/// waits to open over the message open (never with none open, as it
+/// reads that message's form), and is mounted only while it asks, so that
 /// Escape goes to it and not to the dialog under it.
 #[component]
 pub fn close_question(state: State, asking: Signal<Option<u64>>) -> NodeHandle {
