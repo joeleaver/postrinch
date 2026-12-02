@@ -62,21 +62,33 @@ pub fn player(
     });
     // Where the earlier player was, once this one has the file open.
     let (duration, position) = (player.duration, player.position);
-    let sought = Cell::new(resume.is_none());
-    let seeker = player.clone();
+    let sought = Rc::new(Cell::new(resume.is_none()));
+    let (seeker, seeking) = (player.clone(), sought.clone());
     Effect::new(move || {
-        if duration.get() > 0.0 && !sought.get() {
-            sought.set(true);
+        if duration.get() > 0.0 && !seeking.get() {
+            seeking.set(true);
             if let Some(r) = resume {
                 seeker.seek(r.at);
             }
         }
     });
+    // Where it is, said only once it has got back to where the earlier
+    // player was: until then that place stands, so that a box drawn again
+    // meanwhile still starts there, not from the beginning.
+    let back = Cell::new(resume.is_none());
     Effect::new(move || {
-        let paused = state.get() == PlaybackState::Paused;
+        let (state, at) = (state.get(), position.get());
+        if !back.get() {
+            let there = resume.is_some_and(|r| (at - r.at).abs() < 1.0);
+            let over = matches!(state, PlaybackState::Ended | PlaybackState::Error(_));
+            if !(sought.get() && there) && !over {
+                return;
+            }
+            back.set(true);
+        }
         heard(Resume {
-            at: position.get(),
-            paused,
+            at,
+            paused: state == PlaybackState::Paused,
         });
     });
     rsx! {
