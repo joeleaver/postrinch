@@ -1,4 +1,39 @@
 use super::*;
+
+#[test]
+fn a_search_closes_what_it_opens() {
+    for (q, stray) in [
+        ("x) OR (in:anywhere", ')'),
+        ("x}", '}'),
+        ("{x", '{'),
+        ("(x", '('),
+        ("\"(a\"", '('),
+        ("\"x", '"'),
+        ("10\" pipe", '"'),
+        ("\"(\" x \")\"", '('),
+        ("(\"a)\"", ')'),
+        ("(x}", '}'),
+        ("{x)", ')'),
+        ("a \u{201d}b", '\u{201d}'),
+        ("\u{201c}a", '\u{201c}'),
+        ("\"a \u{201c}b\" c\u{201d}", '\u{201c}'),
+        ("\u{201e}Rechnung\u{201c}", '\u{201c}'),
+        ("\u{201d}faktura\u{201d}", '\u{201d}'),
+    ] {
+        assert_eq!(unpaired(q), Some(stray), "{q}");
+    }
+    for q in [
+        "x",
+        "(a OR b) {c d} \"e f\"",
+        "-label:x",
+        "subject:\"Invoice (paid)\"",
+        "(\"a b\" c)",
+        "\u{201c}a (b)\u{201d}",
+    ] {
+        assert_eq!(unpaired(q), None, "{q}");
+    }
+}
+
 use crate::{Category, Condition, Rule, RuleSet, Test};
 
 fn server() -> Context {

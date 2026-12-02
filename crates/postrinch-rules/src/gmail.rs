@@ -309,6 +309,43 @@ fn term(condition: &Condition) -> Option<String> {
     })
 }
 
+/// The first bracket or quote a Gmail search leaves open, or closes without
+/// having opened. Without one it stays one term, put in brackets among
+/// others. Brackets in quotes close there, so that holds whichever quotes
+/// Gmail honours; other languages' pairs („a“, ”a”) are not taken for pairs,
+/// as Gmail doesn't say whether it reads both their ends alike.
+pub fn unpaired(query: &str) -> Option<char> {
+    // The quote open, what closes it, and the brackets open in it.
+    let mut quoted: Option<(char, char, Vec<char>)> = None;
+    let mut outside = Vec::new();
+    for c in query.chars() {
+        let brackets = match &mut quoted {
+            Some((_, _, inside)) => inside,
+            None => &mut outside,
+        };
+        match c {
+            '(' | '{' => brackets.push(c),
+            ')' if brackets.pop() != Some('(') => return Some(c),
+            '}' if brackets.pop() != Some('{') => return Some(c),
+            '"' | '\u{201c}' | '\u{201d}' => match quoted.take() {
+                Some((_, close, _)) if close != c => return Some(c),
+                Some((_, _, inside)) => {
+                    if let Some(open) = inside.last() {
+                        return Some(*open);
+                    }
+                }
+                None if c == '"' => quoted = Some((c, '"', Vec::new())),
+                None if c == '\u{201c}' => quoted = Some((c, '\u{201d}', Vec::new())),
+                None => return Some(c),
+            },
+            _ => {}
+        }
+    }
+    quoted
+        .map(|(open, _, _)| open)
+        .or_else(|| outside.last().copied())
+}
+
 /// An address safe to put in a query as it is.
 fn address(a: &str) -> Option<String> {
     let a = a.trim().to_lowercase();

@@ -188,7 +188,15 @@ fn an_agent_makes_rules_and_proposes_the_ones_that_send() {
         Some("Your bookkeeper wants them")
     );
 
-    // Switched off, then deleted.
+    // Moved, switched off, then deleted.
+    changes.lock().unwrap().clear();
+    client
+        .call(&Call::MoveRule {
+            account: work.clone(),
+            rule_id: id,
+            to: 0,
+        })
+        .unwrap();
     client
         .call(&Call::SetRuleOn {
             account: work.clone(),
@@ -204,6 +212,10 @@ fn an_agent_makes_rules_and_proposes_the_ones_that_send() {
         })
         .unwrap();
     assert!(commands.rules_page(&work).unwrap().rules.is_empty());
+    // Sync is told of each, with something to send.
+    let told = std::mem::take(&mut *changes.lock().unwrap());
+    assert_eq!(told, vec![Changed::Rules(work.clone()); 3]);
+    assert!(store.rules(&work).unwrap().1.dirty);
 
     // Mistakes and other accounts are refused in a sentence.
     let gone = client.call(&Call::DeleteRule {
@@ -314,6 +326,36 @@ fn an_agent_makes_labels_and_runs_rules_over_old_mail() {
         .unwrap();
     assert_eq!(again["made"], false);
     assert_eq!(again["label"], made["label"]);
+    // A name that reads as another, or hides part of itself, is not an
+    // agent's to give; an emoji is.
+    for name in [
+        "Bank\u{200b}ing",
+        "Bank  ing",
+        "Banking/\u{3164}",
+        "Ba\u{fe0f}nking",
+    ] {
+        for call in [
+            Call::CreateLabel {
+                account: work.clone(),
+                name: name.into(),
+            },
+            Call::RenameLabel {
+                account: work.clone(),
+                label: "Banking".into(),
+                name: name.into(),
+            },
+        ] {
+            let refusal = client.call(&call).unwrap_err();
+            assert!(refusal.contains("reads as it is"), "{refusal}");
+        }
+    }
+    let family = client
+        .call(&Call::CreateLabel {
+            account: work.clone(),
+            name: "Family \u{2764}\u{fe0f}".into(),
+        })
+        .unwrap();
+    assert_eq!(family["made"], true);
 
     // A rule on a category, run over every message however old.
     let saved = client

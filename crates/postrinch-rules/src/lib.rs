@@ -9,15 +9,23 @@
 //! on what the compiler leaves to it.
 
 mod category;
+mod edit;
 pub mod gmail;
+pub mod guard;
 pub mod matching;
 mod record;
 mod rule;
+mod shown;
 mod summary;
+pub mod visible;
 mod words;
 
 pub use category::Category;
+pub use edit::RuleEdit;
 pub use record::{Elsewhere, Local, Made, Proposed, Running, Settings};
-pub use rule::{Action, Condition, MARKER_PREFIX, Match, Rule, RuleError, RuleSet, Test, When};
+pub use rule::{
+    Action, Condition, MARKER_PREFIX, Match, Rule, RuleError, RuleSet, Test, When,
+    is_reserved_label,
+};
 pub use summary::summarize;
 pub use words::words;

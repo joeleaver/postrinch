@@ -1,10 +1,11 @@
-//! Rules agents propose. An agent may save a rule that labels, files or
-//! flags mail, but one that forwards mail out of the account or asks an
-//! agent waits here, on this computer, until the person saves or discards
-//! it in the rule editor.
+//! Rules agents change and propose. An agent may change rules as the person
+//! can, except in an account that has or would have a rule that forwards,
+//! asks an agent or keeps mail from spam ([`postrinch_rules::guard`]). There
+//! a saved rule may be proposed instead: it waits here, on this computer,
+//! until the person saves or discards it in the rule editor.
 
 use postrinch_model::EmailAddress;
-use postrinch_rules::{Proposed, Rule};
+use postrinch_rules::{Proposed, Rule, RuleEdit, RuleSet, gmail, guard};
 use serde::{Deserialize, Serialize};
 
 use crate::{CommandError, CommandResult, Commands};
@@ -16,7 +17,70 @@ pub struct RuleProposal {
     pub proposed: Proposed,
 }
 
+/// What became of a change an agent asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AgentEdit {
+    /// Made, to this rule.
+    Done(u32),
+    /// Not made: the person's to make, by saving this rule, which the rule
+    /// editor can show them.
+    Proposable(Rule),
+    /// Not made: the person's to make, in Settings › Rules.
+    Persons,
+}
+
 impl Commands {
+    /// Make a change to the account's rules for an agent, unless it is the
+    /// person's to make ([`guard::agent_may`]). Deciding and changing are
+    /// one step, so no other change comes between. A saved rule stays on or
+    /// off as it is.
+    pub fn edit_rules_for_agent(
+        &self,
+        account: &EmailAddress,
+        mut edit: RuleEdit,
+    ) -> CommandResult<AgentEdit> {
+        self.check(account)?;
+        if let RuleEdit::Save(rule) = &edit {
+            rule.check()
+                .map_err(|e| CommandError::Invalid(e.to_string()))?;
+        }
+        self.store.update_rules(account, |settings, local| {
+            let id = edit.rule();
+            let current = settings.rules.get(id);
+            if id != 0 && current.is_none() {
+                return Err(CommandError::Invalid(format!("{account} has no rule {id}")));
+            }
+            let mut saves = None;
+            if let RuleEdit::Save(rule) = &mut edit {
+                closes_its_searches(rule, current)?;
+                rule.enabled = current.is_none_or(|c| c.enabled);
+                saves = Some(rule.clone());
+            }
+            let mut after = settings.clone();
+            let changed = edit.clone().apply(&mut after);
+            if guard::agent_may(settings, &after, &edit, local) {
+                if let RuleEdit::Save(rule) = &edit {
+                    stops_by_closed_searches(rule)?;
+                }
+                no_open_stop_reaches_further(&settings.rules, &after.rules)?;
+                *settings = after;
+                local.dirty = true;
+                return Ok(AgentEdit::Done(changed));
+            }
+            Ok(saves
+                .filter(Rule::editor_shows)
+                .map_or(AgentEdit::Persons, AgentEdit::Proposable))
+        })?
+    }
+
+    /// Whether renaming or deleting the label is the person's to do
+    /// ([`guard::guards_label`]).
+    pub fn rules_guard_label(&self, account: &EmailAddress, label: &str) -> CommandResult<bool> {
+        self.check(account)?;
+        let (settings, local) = self.store.rules(account)?;
+        Ok(guard::guards_label(&settings, &local, label))
+    }
+
     /// Keep `rule` for the person to check. Returns the proposal's id.
     pub fn propose_rule(
         &self,
@@ -61,3 +125,61 @@ impl Commands {
         Ok(())
     }
 }
+
+/// Refuse a Gmail search an agent writes that doesn't close what it opens,
+/// which could reach out of its place in a filter's query. The person may
+/// write one, and what they wrote may stay.
+fn closes_its_searches(rule: &Rule, current: Option<&Rule>) -> CommandResult<()> {
+    let written =
+        |q: &str| !current.is_some_and(|c| c.gmail_searches().any(|old| old.trim() == q.trim()));
+    let mut new = rule.gmail_searches().filter(|q| written(q));
+    match new.find_map(gmail::unpaired) {
+        Some(c) => Err(CommandError::Invalid(format!(
+            "An agent's gmail_search closes each bracket and quote it opens, as \"…\", “…”, (…) or {{…}}: this one's {c} has no other half."
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// Refuse a stop an agent saves with a Gmail search left open, even one the
+/// person wrote: a stop stands in the filters of the rules after it, which
+/// the search could reach into.
+fn stops_by_closed_searches(rule: &Rule) -> CommandResult<()> {
+    let open = rule
+        .stop
+        .then(|| rule.gmail_searches().find_map(gmail::unpaired));
+    match open.flatten() {
+        Some(c) => Err(CommandError::Invalid(format!(
+            "Nothing was changed: an agent doesn't save a rule with `stop` while one of its gmail_searches has a bracket or quote without its other half, here {c}. Save it without `stop`, or with the search closed, or ask the person to do it in Settings › Rules."
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// Refuse a change that puts a rule after a stop whose Gmail search is left
+/// open, where it wasn't before: switching either on, moving either, or
+/// saving a new rule after the stop. The search stands in the later rule's
+/// filter, and could reach out of its place there. The person's own stop
+/// may stay as it is.
+fn no_open_stop_reaches_further(before: &RuleSet, after: &RuleSet) -> CommandResult<()> {
+    let reach = |set: &RuleSet| -> Vec<(u32, u32)> {
+        let on: Vec<&Rule> = set.rules.iter().filter(|r| r.enabled).collect();
+        let open = |r: &Rule| r.stop && r.gmail_searches().any(|q| gmail::unpaired(q).is_some());
+        let mut pairs = Vec::new();
+        for (i, stop) in on.iter().enumerate().filter(|(_, r)| open(r)) {
+            pairs.extend(on[i + 1..].iter().map(|later| (stop.id, later.id)));
+        }
+        pairs
+    };
+    let was = reach(before);
+    match reach(after).into_iter().find(|pair| !was.contains(pair)) {
+        Some((stop, later)) => Err(CommandError::Invalid(format!(
+            "Nothing was changed: rule {stop} stops, and one of its gmail_searches has a bracket or quote without its other half, which would stand in the Gmail filter of rule {later} after it. An agent doesn't put a rule after such a stop; ask the person to close the search in Settings › Rules."
+        ))),
+        None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+#[path = "rules_proposed_tests.rs"]
+mod tests;

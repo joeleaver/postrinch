@@ -102,6 +102,62 @@ Postrinch otherwise never does without asking. Saving a rule with either
 asks once, in the editor, naming the address; after that it runs unattended
 on the server, as Gmail's own filters do.
 
+**Where any rule forwards, asks an agent or keeps mail from spam, only the
+person changes rules.** One check (`postrinch_rules::guard`) decides it for
+every change an agent asks for, in the same step that makes the change. It
+does not work out what a change would reach: rules act on one another through
+stops, labels, spam and which of them Gmail runs. It asks only whether the
+account has, before or after the change:
+
+- a rule that forwards, asks an agent or never sends to spam, on or off,
+  imported or refused by Gmail or not;
+- a filter made for such a rule that Gmail may still have;
+- a filter made in Gmail itself that forwards, or that Postrinch can't read.
+
+In such an account an agent can't, on its own, make or change any rule, switch
+one on or off, move one or delete one, whatever the rule does; nor rename or
+delete a label that any rule, or filter made in Gmail, names, nor any label at
+all if one of them may search Gmail by label. A rule it saves is proposed, if
+the editor can show it just as it is (it has no words for "not" of some
+conditions, nor for sizes finer than 0.01 MB, and its one-line fields drop line
+breaks, don't show invisible characters, and are narrow: what runs off one
+after a stretch of spaces looks like nothing more, so a value has no space at
+its ends or beside another. Emoji sequences, and joiners that shape Indic or
+Arabic-script words, do show; `postrinch_rules::visible` says which). Nor
+does an agent name a label so. Everything else is refused, with
+a message that the person does it in Settings › Rules. On IMAP, renaming a
+folder no rule uses also renames the folders in it, which a rule may use:
+rules know them by ids the rename keeps, so no rule changes.
+
+One thing is immediate: switching off or deleting the rule that is the only
+reason the account is such a one, as then nothing on forwards, asks or keeps
+from spam. An imported rule whose old filter may still be in Gmail is not.
+
+In every account, an agent can't make, rename or delete a label under
+`[Postrinch]`, which rules are read from and marked with. A Gmail search an
+agent writes closes every bracket and quote it opens ("…", “…”, (…) or {…}): a
+plain rule's search stands, as a stop, in the query of a forwarding rule the
+person makes later. For the same reason an agent saves no stop, new or kept,
+while a search of the rule is left open, even by the person, nor switches on,
+moves or saves a rule so that one comes after such a stop where it didn't
+before. The person's own
+saves are not held to any of this.
+
+Not covered:
+
+- An agent's own changes to mail, and running a rule over mail already here,
+  forward nothing: Gmail forwards only as mail arrives. But the label, star,
+  read state or place in the inbox they give mail can bring it to a rule the
+  person made that asks an agent about such mail.
+- What this computer doesn't know of: forwarding of all mail, set in Gmail's
+  own settings; a filter made in Gmail since they were last listed, or when
+  they can't be; and the filter an imported rule came from, between the
+  person's deleting or changing that rule and the next listing.
+- The check knows this computer's copy of the rules. Any change here that is
+  sent before another computer's was read replaces that one's (the settings
+  message is written whole), so it can undo a rule's switching off there.
+- A proposal is checked when it is made, not again when the person saves it.
+
 ## 3. Splitting a rule
 
 Every rule compiles to one of three shapes:
@@ -255,10 +311,11 @@ carried a nonsense word, all removed afterwards (messages to the trash).
   (`postrinch-agents`' `rule_shape.rs`: `{"test": "from_domain", "value":
   …}`, `{"action": "add_label", "value": "Receipts"}`), labels by name. A
   rule that labels, files or flags mail is saved at once. One that
-  forwards or asks an agent, new or now matching different mail, is only
-  proposed: it waits on this computer (`Local.proposed`), shows in the
-  sidebar beside proposed messages, and opens in the editor with the
-  agent's reason, for the person to save or discard. As in the editor,
+  forwards, asks an agent or keeps mail from spam, and every one in an
+  account that has such a rule (2, Safety), is only proposed: it waits on
+  this computer (`Local.proposed`), shows in the sidebar beside proposed
+  messages, and opens in the editor with the agent's reason, for the person
+  to save or discard. As in the editor,
   forwarding goes only to an address Gmail has verified. `run_rule` runs a
   saved rule now over the last three months, or over every message (for a
   cleanup), in the background past a minute. Conditions include

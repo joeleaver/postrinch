@@ -202,6 +202,18 @@ impl Action {
     pub fn sends_mail(&self) -> bool {
         matches!(self, Action::Forward(_))
     }
+
+    /// Whether it hands mail to an agent.
+    pub fn asks_agent(&self) -> bool {
+        matches!(self, Action::AskAgent { .. })
+    }
+
+    /// Whether it forwards, asks an agent, or keeps mail from spam, which is
+    /// neither forwarded nor asked about: the person's to guard
+    /// ([`crate::guard`]).
+    pub fn is_sensitive(&self) -> bool {
+        self.sends_mail() || self.asks_agent() || *self == Action::NeverSpam
+    }
 }
 
 /// One rule.
@@ -286,6 +298,38 @@ impl Rule {
     pub fn sends_mail(&self) -> bool {
         self.actions.iter().any(Action::sends_mail)
     }
+
+    /// The Gmail searches among its conditions.
+    pub fn gmail_searches(&self) -> impl Iterator<Item = &str> {
+        self.conditions.iter().filter_map(|c| match &c.test {
+            Test::GmailSearch(q) => Some(q.as_str()),
+            _ => None,
+        })
+    }
+
+    /// Whether an action or condition of its names the label.
+    pub fn uses_label(&self, id: &str) -> bool {
+        self.actions
+            .iter()
+            .any(|a| matches!(a, Action::AddLabel(l) if l == id))
+            || self
+                .conditions
+                .iter()
+                .any(|c| matches!(&c.test, Test::HasLabel(l) if l == id))
+    }
+
+    /// Whether any of its actions [is](Action::is_sensitive).
+    pub fn is_sensitive(&self) -> bool {
+        self.actions.iter().any(Action::is_sensitive)
+    }
+}
+
+/// Whether a label's name is one Postrinch keeps for itself: under
+/// [`MARKER_PREFIX`], or what those labels are under, in any case.
+pub fn is_reserved_label(name: &str) -> bool {
+    let name = name.trim().to_lowercase();
+    let prefix = MARKER_PREFIX.to_lowercase();
+    name.starts_with(&prefix) || name == prefix.trim_end_matches('/')
 }
 
 /// The marker label's name for rule `id`.

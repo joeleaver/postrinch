@@ -49,6 +49,8 @@ mod remote_line;
 mod remote_mail;
 mod remote_search;
 mod rule_draft;
+#[cfg(test)]
+mod rule_field_tests;
 mod rule_run_now;
 mod rules;
 mod rules_ui;

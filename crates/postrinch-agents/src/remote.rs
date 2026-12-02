@@ -76,6 +76,7 @@ pub(crate) fn run(
         } => {
             let name = label_name(&name)?;
             let (id, _) = user_label(commands, &account, &label)?;
+            not_guarded(commands, &account, &id)?;
             if let Some((other, _)) = find(commands, &account, &name)?
                 && other != id
             {
@@ -88,8 +89,9 @@ pub(crate) fn run(
         }
         Call::DeleteLabel { account, label } => {
             let (id, name) = user_label(commands, &account, &label)?;
+            not_guarded(commands, &account, &id)?;
             let page = commands.rules_page(&account).map_err(say)?;
-            if let Some(rule) = page.rules.iter().find(|r| uses(r, &id)) {
+            if let Some(rule) = page.rules.iter().find(|r| r.uses_label(&id)) {
                 return Err(format!(
                     "Rule {} ({:?}) uses the label {name:?}: change or delete the rule first.",
                     rule.id, rule.name
@@ -110,7 +112,30 @@ fn label_name(name: &str) -> Result<String, String> {
             "{name:?} is not a label name: give it a name (`Parent/Child` puts it under another)."
         ));
     }
-    Ok(parts.join("/"))
+    if !parts
+        .iter()
+        .all(|p| postrinch_rules::visible::on_one_line(p))
+    {
+        return Err(format!(
+            "{name:?} is not a label name an agent gives: write it with no line breaks, no invisible or formatting characters, and no space beside another, so that it reads as it is."
+        ));
+    }
+    let name = parts.join("/");
+    if postrinch_rules::is_reserved_label(&name) {
+        return Err(format!(
+            "{name:?} is Postrinch's own, as every label under [Postrinch] is: choose another name."
+        ));
+    }
+    Ok(name)
+}
+
+/// Refuse to rename or delete a label the rules use, where only the person
+/// changes rules.
+fn not_guarded(commands: &Commands, account: &EmailAddress, label: &str) -> Result<(), String> {
+    if commands.rules_guard_label(account, label).map_err(say)? {
+        return Err("Nothing was changed: this account has a rule that forwards mail, asks an agent or keeps mail from spam, or a Gmail filter that forwards or that Postrinch can't read, and its rules use this label, or may (a gmail_search can name any). Only the person renames or deletes it, in Postrinch or Gmail.".into());
+    }
+    Ok(())
 }
 
 /// The person's label with this id or name, as (id, name).
@@ -119,7 +144,8 @@ fn find(
     account: &EmailAddress,
     label: &str,
 ) -> Result<Option<(String, String)>, String> {
-    let labels = commands.user_labels(account).map_err(say)?;
+    let mut labels = commands.user_labels(account).map_err(say)?;
+    labels.retain(|l| !postrinch_rules::is_reserved_label(&l.name));
     Ok(labels
         .iter()
         .find(|l| l.provider_id == label)
@@ -140,17 +166,6 @@ fn user_label(
     })
 }
 
-fn uses(rule: &postrinch_rules::Rule, id: &str) -> bool {
-    use postrinch_rules::{Action, Test};
-    rule.actions
-        .iter()
-        .any(|a| matches!(a, Action::AddLabel(l) if l == id))
-        || rule
-            .conditions
-            .iter()
-            .any(|c| matches!(&c.test, Test::HasLabel(l) if l == id))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,5 +176,13 @@ mod tests {
         assert_eq!(label_name("Work / Clients").unwrap(), "Work/Clients");
         assert!(label_name("").is_err());
         assert!(label_name("Work/").is_err());
+    }
+
+    #[test]
+    fn postrinchs_own_labels_are_not_an_agents_to_make() {
+        for name in ["[Postrinch]/Settings", "[postrinch] / r5", " [Postrinch] "] {
+            assert!(label_name(name).unwrap_err().contains("choose another"));
+        }
+        assert!(label_name("[Postrinchy]/x").is_ok());
     }
 }

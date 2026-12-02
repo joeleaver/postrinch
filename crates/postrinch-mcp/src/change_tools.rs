@@ -122,7 +122,7 @@ impl Postrinch {
 
     /// Make a label in an account, in Gmail at once, so change_threads and
     /// save_rule can use it next. Asking for one that is already there
-    /// answers with it.
+    /// answers with it. Names under [Postrinch] are Postrinch's own.
     #[tool(name = "create_label")]
     async fn create_label(
         &self,
@@ -135,7 +135,10 @@ impl Postrinch {
         .await
     }
 
-    /// Rename one of the person's labels; its mail keeps it.
+    /// Rename one of the person's labels; its mail keeps it. Where a rule
+    /// forwards mail, asks an agent or keeps mail from spam, only the person
+    /// renames a label that the account's rules use, or any label if one of
+    /// the rules may search by label (gmail_search).
     #[tool(name = "rename_label")]
     async fn rename_label(
         &self,
@@ -150,7 +153,8 @@ impl Postrinch {
     }
 
     /// Delete one of the person's labels. Its mail stays, without the
-    /// label; this cannot be undone. A label a rule uses is not deleted.
+    /// label; this cannot be undone. A label a rule uses is not deleted, nor
+    /// one that only the person may rename.
     #[tool(name = "delete_label")]
     async fn delete_label(
         &self,
