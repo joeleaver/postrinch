@@ -159,5 +159,6 @@ pub fn file(id: &str) -> TrayItem {
         size: None,
         kind: TrayKind::File,
         thumb: None,
+        hold: None,
     }
 }

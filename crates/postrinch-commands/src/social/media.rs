@@ -3,29 +3,44 @@
 //! provider's limit (§5.8, discovery `capabilities.limits.maxUploadBytes`).
 //! Uploading is the engine's.
 
-use postrinch_store::DraftMedia;
+use postrinch_store::{DraftMedia, KeptHold};
 
 use super::str_at;
 use crate::{CommandError, CommandResult, Commands, mime_for};
 
+/// Bytes kept to be sent: the draft media that names them, and the hold
+/// that keeps them while nothing stored refers to them yet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeptMedia {
+    pub media: DraftMedia,
+    /// Keeps the bytes for as long as it, or a clone of it, is alive,
+    /// whether or not a draft or a queued change refers to them (an edit
+    /// of a sent message has no draft).
+    pub hold: KeptHold,
+}
+
 impl Commands {
     /// Keep bytes that have no file behind them (a pasted picture, a file
     /// dropped from somewhere with no path) until the post that carries
-    /// them is sent: the draft media that names them.
+    /// them is sent, or the [`KeptMedia::hold`] goes with nothing referring
+    /// to them.
     pub fn keep_social_bytes(
         &self,
         name: &str,
         mime: Option<&str>,
         bytes: &[u8],
-    ) -> CommandResult<DraftMedia> {
+    ) -> CommandResult<KeptMedia> {
         if bytes.is_empty() {
             return Err(CommandError::Invalid(format!("{name} is empty.")));
         }
-        let blob = self.store.put_social_kept_bytes(bytes)?;
-        Ok(DraftMedia::Kept {
-            blob,
-            name: name.to_owned(),
-            mime: mime.map(str::to_owned),
+        let hold = self.store.put_held_social_bytes(bytes)?;
+        Ok(KeptMedia {
+            media: DraftMedia::Kept {
+                blob: hold.blob().to_owned(),
+                name: name.to_owned(),
+                mime: mime.map(str::to_owned),
+            },
+            hold,
         })
     }
 
@@ -48,8 +63,8 @@ impl Commands {
 
     /// Keep a picture made here (a pasted one, or a profile picture
     /// cropped) until it is uploaded: the media a draft or a profile
-    /// change names.
-    pub fn keep_social_picture(&self, bytes: &[u8], name: &str) -> CommandResult<DraftMedia> {
+    /// change names, held until that refers to it.
+    pub fn keep_social_picture(&self, bytes: &[u8], name: &str) -> CommandResult<KeptMedia> {
         self.keep_social_bytes(name, Some(mime_for(name)), bytes)
     }
 

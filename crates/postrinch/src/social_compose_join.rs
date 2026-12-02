@@ -223,6 +223,7 @@ pub(crate) fn disk_item(
         size,
         kind,
         thumb,
+        hold: None,
     })
 }
 
@@ -235,13 +236,14 @@ pub(crate) fn kept_item(
     bytes: &[u8],
 ) -> Result<TrayItem, String> {
     let mime = mime_for(name);
-    let media = commands
+    let kept = commands
         .keep_social_bytes(name, Some(mime), bytes)
         .map_err(|e| format!("{name} could not be kept: {e}"))?;
-    fits(commands, account, &media)?;
+    fits(commands, account, &kept.media)?;
     Ok(TrayItem {
         n: 0,
-        media,
+        media: kept.media,
+        hold: Some(kept.hold),
         name: name.to_owned(),
         size: Some(bytes.len() as u64),
         kind: TrayKind::of_mime(mime),

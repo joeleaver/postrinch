@@ -238,6 +238,8 @@ fn item_of(media: DraftMedia) -> TrayItem {
         name: media.file_name().unwrap_or_else(|| "Attachment".into()),
         size: None,
         thumb: None,
+        // The draft refers to its kept bytes.
+        hold: None,
         media,
     }
 }

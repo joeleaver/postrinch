@@ -10,7 +10,8 @@ fn pasted_bytes_are_kept_until_sent_and_empty_ones_refused() {
     let kept = world
         .commands
         .keep_social_bytes("Pasted picture.png", Some("image/png"), b"\x89PNG")
-        .unwrap();
+        .unwrap()
+        .media;
     let DraftMedia::Kept { blob, name, mime } = &kept else {
         panic!("expected kept bytes, got {kept:?}");
     };
@@ -47,11 +48,13 @@ fn a_file_joining_a_composer_is_checked_against_the_home_providers_limit() {
     let fits = world
         .commands
         .keep_social_bytes("ok.txt", None, b"ok")
-        .unwrap();
+        .unwrap()
+        .media;
     let big = world
         .commands
         .keep_social_bytes("notes.txt", None, b"too big")
-        .unwrap();
+        .unwrap()
+        .media;
     // No limit said: anything kept goes.
     assert!(world.commands.check_social_upload(ADA, &big).is_ok());
     world

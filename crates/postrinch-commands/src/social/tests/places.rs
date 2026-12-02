@@ -249,7 +249,8 @@ fn a_profile_change_shows_at_once() {
     let picture = world
         .commands
         .keep_social_picture(b"\x89PNG", "me.png")
-        .unwrap();
+        .unwrap()
+        .media;
     let DraftMedia::Kept { blob, mime, .. } = &picture else {
         panic!("kept: {picture:?}");
     };

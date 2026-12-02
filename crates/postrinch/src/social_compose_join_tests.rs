@@ -149,3 +149,32 @@ fn files_are_made_ready_with_their_size_and_pictures_drawn() {
     assert_eq!(bytes.as_deref(), Some(&b"words"[..]));
     assert_eq!(look(dir.path(), "image/png"), (None, None), "a directory");
 }
+
+#[test]
+fn a_picture_pasted_into_an_edit_is_kept_while_the_edit_is_open() {
+    let w = world();
+    let c = w.c;
+    c.writes("general", Some(to(GENERAL)));
+    c.begin_edit(w.put("m", ADA, 1), "sent".into(), Vec::new());
+    let editing = c.message.get();
+    c.expect(editing);
+    let pasted = kept_item(&w.commands, Some(ADA), "Pasted picture.png", b"\x89PNG").unwrap();
+    let media = pasted.media.clone();
+    c.arrived(editing, Ok(pasted));
+    let collect = || w.store.collect_garbage(std::time::Duration::ZERO).unwrap();
+    // No draft refers to it. Removing an account, this one's or another's,
+    // collects with no grace.
+    collect();
+    assert!(w.commands.check_social_upload(ADA, &media).is_ok());
+    // Kept too while the edit waits in another tab.
+    c.writes("help", Some(to(HELP)));
+    collect();
+    assert!(w.commands.check_social_upload(ADA, &media).is_ok());
+    c.writes("general", Some(to(GENERAL)));
+    assert!(c.tray.with(|t| t.iter().any(|i| i.media == media)));
+
+    // Done editing, nothing holds it.
+    c.clear();
+    assert_eq!(collect(), 1);
+    assert!(w.commands.social_kept_bytes(&media).unwrap().is_none());
+}
