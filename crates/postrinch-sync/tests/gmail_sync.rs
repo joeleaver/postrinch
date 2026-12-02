@@ -15,6 +15,25 @@ use wiremock::{Mock, ResponseTemplate};
 
 /// A full first sync over two pages, then the history since it began.
 async fn first_sync(f: &Fixture) -> SyncReport {
+    mock_two_pages(f).await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&seen);
+    let report = f
+        .sync
+        .sync(&f.me, Arc::new(move |p| log.lock().unwrap().push(p)))
+        .await
+        .unwrap();
+    assert!(seen.lock().unwrap().contains(&Progress::Working {
+        phase: Phase::Headers,
+        done: 2,
+        total: 2
+    }));
+    report
+}
+
+/// An account of two messages, m1 and m2, listed a page each, whose
+/// history after the listing is empty.
+async fn mock_two_pages(f: &Fixture) {
     get(
         &f.server,
         "profile",
@@ -44,20 +63,6 @@ async fn first_sync(f: &Fixture) -> SyncReport {
     mock_raw(&f.server, "m1", &m1_labels, "Engine notes").await;
     mock_raw(&f.server, "m2", &["INBOX"], "Lunch").await;
     mock_history(&f.server, "100", json!({"historyId": "105"})).await;
-
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let log = Arc::clone(&seen);
-    let report = f
-        .sync
-        .sync(&f.me, Arc::new(move |p| log.lock().unwrap().push(p)))
-        .await
-        .unwrap();
-    assert!(seen.lock().unwrap().contains(&Progress::Working {
-        phase: Phase::Headers,
-        done: 2,
-        total: 2
-    }));
-    report
 }
 
 #[tokio::test]
@@ -321,4 +326,26 @@ async fn an_opened_message_downloads_at_once() {
         f.store.undownloaded(&f.me).unwrap(),
         [ProviderMessageId("m1".into())]
     );
+}
+
+/// A message whose writing stopped half way (here, before its content)
+/// is not taken for one already stored: the next full sync fetches it
+/// again, whole, rather than leaving it out of sight for good.
+#[tokio::test]
+async fn a_message_stored_half_way_is_fetched_again() {
+    let mut f = fixture().await;
+    f.sync = f.sync.clone().with_whole_first(1);
+    mock_two_pages(&f).await;
+    let m1 = ProviderMessageId("m1".into());
+    // m1, the newest, comes whole and first.
+    f.store.fail_creates("MessageContent", 1);
+    let quiet = Arc::new(|_| {});
+    assert!(f.sync.sync(&f.me, quiet.clone()).await.is_err());
+    assert!(f.store.has_any_of_message(&f.me, &m1).unwrap());
+    assert!(!f.store.has_message(&f.me, &m1).unwrap());
+
+    f.sync.sync(&f.me, quiet).await.unwrap();
+    let stored = f.store.message(&f.me, &m1).unwrap().expect("m1 is there");
+    assert!(stored.downloaded);
+    assert_eq!(stored.subject(), "Engine notes");
 }

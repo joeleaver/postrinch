@@ -47,13 +47,15 @@ impl GmailSync {
         };
         let labels = Arc::new(RwLock::new(self.refresh_labels(account).await?));
 
+        // What is stored, to remove what Gmail no longer has; and of it,
+        // what need not be fetched again: not a message whose writing
+        // stopped half way, which is fetched again whole.
         let a = account.clone();
-        let stored: HashSet<String> = self
-            .with_store(move |s| s.message_ids(&a))
-            .await?
-            .into_iter()
-            .map(|id| id.0)
-            .collect();
+        let (stored, written) = self
+            .with_store(move |s| Ok((s.message_ids(&a)?, s.written_message_ids(&a)?)))
+            .await?;
+        let stored: HashSet<String> = stored.into_iter().map(|id| id.0).collect();
+        let written: HashSet<String> = written.into_iter().map(|id| id.0).collect();
 
         // Gmail lists newest first. Each page is stored as it arrives, so
         // the inbox fills from the top while older pages are still being
@@ -76,7 +78,7 @@ impl GmailSync {
             let mut whole = Vec::new();
             let mut headers = Vec::new();
             for (i, id) in listed[first..].iter().enumerate() {
-                if stored.contains(id) {
+                if written.contains(id) {
                     continue;
                 }
                 if first + i < self.whole_first {
@@ -88,7 +90,7 @@ impl GmailSync {
             let (whole_count, missing) = (whole.len(), whole.len() + headers.len());
             let total = in_account
                 .max(listed.len())
-                .saturating_sub(stored.len())
+                .saturating_sub(written.len())
                 .max(done + missing);
             let overall = across_pages(progress, done, total);
             let (account_for, whole_labels) = (account.clone(), Arc::clone(&labels));
@@ -130,7 +132,7 @@ impl GmailSync {
         if refresh_existing {
             let existing: Vec<String> = listed
                 .iter()
-                .filter(|id| stored.contains(*id))
+                .filter(|id| written.contains(*id))
                 .cloned()
                 .collect();
             let account_for = account.clone();

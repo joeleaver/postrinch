@@ -246,12 +246,34 @@ impl Store {
     }
 
     /// The provider ids of every message stored for an account, for
-    /// reconciling with the provider's own list after a full sync.
+    /// reconciling with the provider's own list after a full sync: those
+    /// whose writing stopped half way too, so they go when the provider no
+    /// longer has them.
     pub fn message_ids(&self, account: &EmailAddress) -> StoreResult<Vec<ProviderMessageId>> {
+        self.ids_of(TYPE, account)
+    }
+
+    /// The provider ids of the messages stored for an account that are
+    /// there to read ([`Store::has_message`]): those a sync need not fetch
+    /// again.
+    pub fn written_message_ids(
+        &self,
+        account: &EmailAddress,
+    ) -> StoreResult<Vec<ProviderMessageId>> {
+        // A message's content has the message's key, and is written last.
+        self.ids_of(CONTENT, account)
+    }
+
+    /// The provider ids in the keys of an account's objects of `type_name`.
+    fn ids_of(
+        &self,
+        type_name: &'static str,
+        account: &EmailAddress,
+    ) -> StoreResult<Vec<ProviderMessageId>> {
         let prefix = scoped(account, "");
         let mut ids = Vec::new();
-        for object in self.db.scan_type_projected(TYPE, &["key"])? {
-            let key = Fields::new(TYPE, object).str("key")?;
+        for object in self.db.scan_type_projected(type_name, &["key"])? {
+            let key = Fields::new(type_name, object).str("key")?;
             if let Some(id) = key.strip_prefix(&prefix) {
                 ids.push(ProviderMessageId(id.to_owned()));
             }

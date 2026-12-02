@@ -173,7 +173,8 @@ impl Store {
     }
 
     /// Stops the next create of an object of `type_name` before it is
-    /// made, until what this returns is dropped.
+    /// made, until what this returns is dropped. Whichever create of that
+    /// type comes next is the one held, from whatever thread.
     #[cfg(test)]
     pub(crate) fn hold_create(&self, type_name: &str) -> Held {
         let hold = Arc::new(Hold {
