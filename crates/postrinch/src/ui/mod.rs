@@ -17,6 +17,7 @@ mod calendar_view;
 mod category_picker;
 mod chooser;
 mod compose;
+mod compose_close;
 mod compose_files;
 mod event_editor;
 mod event_notes;

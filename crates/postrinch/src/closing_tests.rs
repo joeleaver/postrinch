@@ -14,11 +14,32 @@ fn closing_quits_unless_the_tray_was_chosen_and_is_here() {
 }
 
 #[test]
-fn what_is_unfinished_is_asked_about_only_by_the_tray_choice_without_a_tray() {
+fn what_is_unfinished_is_asked_about_unless_the_window_hides() {
     assert_eq!(close(OnClose::Tray, false, true), Close::Ask);
     assert_eq!(close(OnClose::Tray, true, true), Close::Hide);
-    assert_eq!(close(OnClose::Quit, false, true), Close::Quit);
-    assert_eq!(close(OnClose::Quit, true, true), Close::Quit);
+    assert_eq!(close(OnClose::Quit, false, true), Close::Ask);
+    assert_eq!(close(OnClose::Quit, true, true), Close::Ask);
+}
+
+/// Quitting is the choice, and a message is being written: the window's
+/// × and the desktop's request to close ask about it rather than lose it.
+#[test]
+fn closing_the_window_to_quit_asks_before_losing_a_message() {
+    let s = state();
+    s.composing.set(Some(crate::writing::Compose {
+        draft: postrinch_model::Draft::new(
+            postrinch_model::EmailAddress::parse("ada@example.org").unwrap(),
+        ),
+        proposal: None,
+        title: String::new(),
+        opening: 1,
+    }));
+    assert!(!s.close_requested(), "it asks instead");
+    assert_eq!(s.closing.asking.get(), Some(Unfinished::Message));
+    assert!(
+        s.composing.with(Option::is_some),
+        "the message is still open"
+    );
 }
 
 #[test]

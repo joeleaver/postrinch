@@ -3,12 +3,14 @@
 //! An agent's proposal shows its banner, its reason and who is outside
 //! the account's domain, and goes only when the person presses Send. The
 //! buttons are in the dialog's footer, which stays put as a long draft
-//! scrolls.
+//! scrolls. Closing it any other way (×, Escape, the backdrop) loses
+//! nothing: with something written it asks first (`compose_close.rs`).
 
 use postrinch_model::{Draft, DraftAttachment, EmailAddress, format_mailboxes, parse_mailboxes};
 use rinch::prelude::*;
 
 use crate::state::State;
+use crate::ui::compose_close::close_question;
 use crate::ui::compose_files::{self, attached_files};
 use crate::ui::icons::{Icon, icon};
 use crate::writing::Compose;
@@ -41,20 +43,49 @@ impl Form {
         out.attachments = self.files.get();
         Ok(out)
     }
+
+    /// Whether anything differs from what the form opened with, as typed.
+    pub(super) fn changed(&self) -> bool {
+        let d = &self.draft;
+        self.from.get() != d.account.to_string()
+            || self.to.get() != format_mailboxes(&d.to)
+            || self.cc.get() != format_mailboxes(&d.cc)
+            || self.bcc.get() != format_mailboxes(&d.bcc)
+            || self.subject.get() != d.subject
+            || self.body.get() != d.body
+            || self.files.get() != d.attachments
+    }
+}
+
+/// Send what the open form holds, or keep it as a draft; or say why the
+/// form does not read.
+pub(super) fn send_or_keep(state: State, open: Signal<Option<Form>>, send: bool) {
+    let Some(form) = open.get() else {
+        return;
+    };
+    match form.current() {
+        Ok(d) if send => state.send_composed(d),
+        Ok(d) => state.keep_composed(d),
+        Err(e) => state.compose_error.set(Some(e)),
+    }
+}
+
+/// The dialog's ×, Escape or a click on its backdrop: it closes when
+/// nothing would be lost, and asks first otherwise.
+pub(super) fn close_or_ask(state: State, open: Signal<Option<Form>>, asking: Signal<Option<u64>>) {
+    if open.get().is_some_and(|f| f.changed()) {
+        asking.set(state.composing.with(|c| c.as_ref().map(|c| c.opening)));
+    } else {
+        state.close_composed();
+    }
 }
 
 #[component]
 pub fn compose_dialog(state: State, open: Signal<Option<Form>>) -> NodeHandle {
-    let act = move |send: bool| {
-        let Some(form) = open.get() else {
-            return;
-        };
-        match form.current() {
-            Ok(d) if send => state.send_composed(d),
-            Ok(d) => state.keep_composed(d),
-            Err(e) => state.compose_error.set(Some(e)),
-        }
-    };
+    let act = move |send: bool| send_or_keep(state, open, send);
+    // Which opening of the dialog closing is asking about: a message
+    // opened since is not the one it asked about.
+    let asking: Signal<Option<u64>> = Signal::new(None);
     // The confirming button last, on the right; the rest before it.
     let footer: SectionRenderer = std::rc::Rc::new(move |__scope| {
         rsx! {
@@ -83,9 +114,10 @@ pub fn compose_dialog(state: State, open: Signal<Option<Form>>) -> NodeHandle {
         }
     });
     rsx! {
+        div { class: "compose-dialogs",
         Modal {
             opened_fn: move || state.composing.get().is_some(),
-            onclose: move || state.discard_composed(),
+            onclose: move || close_or_ask(state, open, asking),
             title: "",
             size: "xl",
             // The confirming button last, on the right; the rest before it.
@@ -97,6 +129,8 @@ pub fn compose_dialog(state: State, open: Signal<Option<Form>>) -> NodeHandle {
                     {form(__scope, state, compose.clone(), open)}
                 }
             }
+        }
+        {close_question(__scope, state, open, asking)}
         }
     }
 }
