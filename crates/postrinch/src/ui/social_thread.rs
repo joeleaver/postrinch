@@ -77,8 +77,10 @@ pub fn social_thread(state: State, composer: Composer) -> NodeHandle {
         let Some(now) = Seen::of(written_for(&t), shown) else {
             return;
         };
-        let last = last.replace(Some(now.clone()));
-        match moved(last.as_ref(), &now) {
+        let before = last.take();
+        let moved = moved(before.as_ref(), &now);
+        *last.borrow_mut() = Some(now.after(before));
+        match moved {
             Moved::Opened => scrolled.to_end(),
             Moved::Arrived => scrolled.arrived(newest),
             Moved::Older | Moved::Same => scrolled.stay(),

@@ -19,7 +19,7 @@ use crate::notice_object::{Object, Thing};
 use crate::social_compose::Composer;
 use crate::social_engine;
 use crate::social_stream_older::{Older, Stamp, Wants};
-use crate::social_stream_reach::{Known, Reaches};
+use crate::social_stream_reach::Reaches;
 use crate::social_stream_shown::{Shown, to_mark};
 use crate::state::{State, View};
 
@@ -60,6 +60,11 @@ pub struct StreamUi {
     pub thread_composer: Composer,
     /// A message the person asked to delete, until they confirm.
     pub deleting: Signal<Option<SocialItem>>,
+    /// The last load of the stream failed: what shows may be of what was
+    /// open before, and nothing else may load it again.
+    pub failed: Signal<bool>,
+    /// Asks the stream to load again, each time it changes.
+    pub again: Signal<u64>,
 }
 
 /// A message's open menu: its message may be drawn again meanwhile.
@@ -104,7 +109,7 @@ pub struct StreamAsk {
     /// oldest shown, while the person reads back.
     pub keep: Option<Keep>,
     pub older: Wants,
-    /// The engine, to ask how far back places go; `None` where it doesn't
+    /// What says how far back places go; `None` where the engine doesn't
     /// run (the demo).
     pub reaches: Option<Reaches>,
 }
@@ -169,6 +174,8 @@ impl StreamUi {
             composer: Composer::new(uploads),
             thread_composer: Composer::new(uploads),
             deleting: Signal::new(None),
+            failed: Signal::new(false),
+            again: Signal::new(0),
         }
     }
 
@@ -181,6 +188,7 @@ impl StreamUi {
         self.thread.set(None);
         self.menu.set(None);
         self.kept_unread.set(Vec::new());
+        self.failed.set(false);
     }
 
     /// The oldest message shown, to be kept while the person reads back.
@@ -214,10 +222,10 @@ impl State {
     pub fn load_social_stream(self, ask: impl Fn(Request) + 'static) {
         let shown = Memo::new(move || self.view.get() == View::Social);
         let older = Memo::new(move || self.social.stream.older.with(Older::wants));
-        let known = Known::default();
         Effect::new(move || {
             self.revision.get();
             self.social.changed.get();
+            self.social.stream.again.get();
             if !shown.get() {
                 return;
             }
@@ -236,8 +244,7 @@ impl State {
                 thread: self.social.stream.thread.get(),
                 keep: untracked(|| self.social.stream.keep()),
                 older: older.get(),
-                reaches: crate::actions::sync()
-                    .map(|sync| Reaches::new(sync.social, sync.runtime, known.clone())),
+                reaches: crate::actions::sync().map(|sync| Reaches::new(sync.store)),
             };
             untracked(|| {
                 let loading = self.loading_stream(&ask_for);

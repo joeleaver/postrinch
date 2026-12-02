@@ -37,6 +37,9 @@ impl State {
     /// The stream was loaded, laid out or scrolled, and is near its top or
     /// not: show more of what the store holds, or ask the provider for
     /// older messages once that runs out, when it is time to.
+    ///
+    /// What shows may be of what was open before, as what is open now
+    /// failed to load: that is loaded again instead, once for each failure.
     pub fn go_back_social(self, near_top: bool) {
         let stream = self.social.stream;
         let limit = stream.limit.get();
@@ -45,6 +48,13 @@ impl State {
                 .filter(|l| self.is_open_social(l))
                 .map(|l| stream.older.with(|o| o.step(l, limit, near_top)))
         });
+        if step.is_none() && stream.failed.get() {
+            batch(|| {
+                stream.failed.set(false);
+                stream.again.update(|n| *n += 1);
+            });
+            return;
+        }
         match step {
             Some(Step::ShowMore(limit)) => stream.limit.set(limit),
             Some(Step::Ask(place)) => self.ask_older_social(place),

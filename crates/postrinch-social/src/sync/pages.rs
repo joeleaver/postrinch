@@ -8,7 +8,7 @@ use std::sync::Arc;
 use postrinch_ofscp::http::PageRequest;
 use postrinch_ofscp::ofscp_core::Authority;
 use postrinch_ofscp::ofscp_core::wire::MessagesPage;
-use postrinch_store::{NewestPage, Stamp};
+use postrinch_store::{NewestPage, PlaceCursors, Stamp};
 
 use super::Run;
 use super::message::{Held, Reader, held_by, in_order, keep, marks};
@@ -92,21 +92,8 @@ impl Run<'_> {
                             }
                         }
                     }
-                    // Where the page meets what is here it joins it, and
-                    // events resume from its newest if nothing says from
-                    // where. Each provider holds its own half of a
-                    // conversation's history (§7.4), so each has its own
-                    // place to go back from.
-                    for (sent, page) in [(false, Some(page)), (true, sent_page)] {
-                        // Not a page that is gone again, with its place,
-                        // which was kept again since.
-                        let Some(page) = page.filter(|page| page.is_here(now)) else {
-                            continue;
-                        };
-                        let side = p.cursors.side_mut(sent);
-                        let asked = asked.side(sent);
-                        side.newest(asked, page, Stamp::fresh(), |id| here.contains(id));
-                    }
+                    let pages = [(false, Some(page)), (true, sent_page)];
+                    newest_kept(&mut p.cursors, &asked, pages, now, &here);
                 })?;
                 Ok(sent)
             })
@@ -220,6 +207,32 @@ pub(crate) fn unread(held: &[Held], host: &Authority, marker: &Marker) -> Vec<bo
     }
 }
 
+/// The newest `pages` of a place, of its sides, are kept, the place's
+/// cursors having been `asked` before they were read: `here` was here
+/// before, `now` is. Where a page meets what is here it joins it, and
+/// events resume from its newest if nothing says from where. Each provider
+/// holds its own half of a conversation's history (§7.4), so each has its
+/// own place to go back from.
+fn newest_kept(
+    cursors: &mut PlaceCursors,
+    asked: &PlaceCursors,
+    pages: [(bool, Option<NewestPage>); 2],
+    now: &HashSet<String>,
+    here: &HashSet<String>,
+) {
+    for (sent, page) in pages {
+        // Not a page that is gone again, with its place, which was kept
+        // again since.
+        let Some(page) = page.filter(|page| page.is_here(now)) else {
+            continue;
+        };
+        let side = cursors.side_mut(sent);
+        side.newest(asked.side(sent), page, Stamp::fresh(), |id| {
+            here.contains(id)
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use postrinch_ofscp::ofscp_core::wire::Message;
@@ -283,5 +296,41 @@ mod tests {
             [true, false, true]
         );
         assert_eq!(unread(&p, &a, &Marker::Provider(None)), [true, false, true]);
+    }
+
+    /// A page whose messages went with their place, which was kept again
+    /// before the page's cursors were: nothing is begun of it.
+    #[test]
+    fn a_page_gone_with_its_place_begins_no_run() {
+        let page = || NewestPage {
+            marks: vec![postrinch_store::Mark {
+                at: 1,
+                id: "m1".into(),
+            }],
+            resume: Some("resume".into()),
+            next: Some("older".into()),
+        };
+        let asked = PlaceCursors::default();
+        let none = HashSet::new();
+        let mut cursors = PlaceCursors::default();
+        newest_kept(
+            &mut cursors,
+            &asked,
+            [(false, Some(page())), (true, None)],
+            &none,
+            &none,
+        );
+        assert!(cursors.side(false).run().is_none());
+        assert_eq!(cursors, PlaceCursors::default());
+        // Here, it begins the run.
+        let now = HashSet::from(["m1".to_owned()]);
+        newest_kept(
+            &mut cursors,
+            &asked,
+            [(false, Some(page())), (true, None)],
+            &now,
+            &none,
+        );
+        assert!(cursors.side(false).run().is_some());
     }
 }

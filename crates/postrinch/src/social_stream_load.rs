@@ -25,8 +25,13 @@ pub fn answer(commands: &Commands, state: State, ask: StreamAsk, loading: Attemp
             .as_ref()
             .map_or_else(Vec::new, |r| r.of(places, &ask.older.skip))
     };
-    if let Some(loaded) = loading.ended(load(commands, &ask, reaches)) {
-        state.social.stream.loaded.send(Some(loaded));
+    let stream = state.social.stream;
+    match loading.ended(load(commands, &ask, reaches)) {
+        Some(loaded) => {
+            stream.failed.send(false);
+            stream.loaded.send(Some(loaded));
+        }
+        None => stream.failed.send(true),
     }
 }
 

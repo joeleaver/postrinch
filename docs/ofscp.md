@@ -214,8 +214,9 @@ provider**, not by provider or group.
       asked again until a view or tab is opened.
     - What is being read stays where it is, whatever comes above it or below, and new
       messages push nothing out while the person reads back. Only the person's own new
-      message goes to the end. Opening a view or choosing a tab shows its newest, also when it
-      is the one open already.
+      message goes to the end, and only the first time it shows. Opening a view or choosing a
+      tab shows its newest, also when it is the one open already. One that fails to load
+      leaves what was open before showing, with the error; scrolling it loads the new one again.
     - An account that isn't signed in, and the demo, have nobody to ask.
 - **Lists and a reader** (posts) read like mail. An article has its cover, its title,
   pictures and videos inline, and its replies below.
