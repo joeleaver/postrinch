@@ -226,7 +226,8 @@ impl State {
     /// person's Save writes both. Saved apart, the form's old time would
     /// undo the move, or the move the form's changes. While the form's save
     /// is on its way the event stays where it was: that save is what the
-    /// person asked for, and it closes the form. Whether the form held it.
+    /// person asked for, and it closes the form. Returns whether the form
+    /// took the drop.
     fn move_in_form(self, h: &Happening, when: EventWhen, tz: &TimeZone) -> bool {
         let EventWhen::Times { start, end } = when else {
             return false;

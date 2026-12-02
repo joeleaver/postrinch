@@ -328,6 +328,10 @@ fn dragging_the_event_being_changed_moves_the_form_too() {
     assert_eq!(form_when(s), later, "Save writes the new time");
     assert_eq!(summary(s).as_deref(), Some("a, moved"), "and the change");
     assert!(!asked(s));
+    assert!(
+        s.error.shown().is_none(),
+        "no save of its own to race the form's"
+    );
 }
 
 #[test]
@@ -364,6 +368,7 @@ fn dragging_it_while_its_save_is_on_its_way_leaves_it() {
     s.edit_form(|f| f.busy = true);
     s.drop_event(h("a"), an_hour_later());
     assert_eq!(form_when(s), h("a").event.when, "the save goes as asked");
+    assert!(s.error.shown().is_none(), "and no move of its own races it");
 }
 
 #[test]
