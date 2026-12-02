@@ -325,3 +325,81 @@ fn a_save_that_fails_while_asked_keeps_the_form() {
         "the form stays, saying why"
     );
 }
+
+/// "a" dragged an hour later.
+fn an_hour_later() -> crate::calendar_drag::Moving {
+    crate::calendar_drag::Moving {
+        minutes: 60,
+        days: 0,
+        stretch: false,
+        across: 0.0,
+    }
+}
+
+/// Where the form would save "a", read as the drag reads it.
+fn form_when(s: State) -> EventWhen {
+    let tz = jiff::tz::TimeZone::system();
+    s.calendar
+        .editing
+        .with(|e| e.as_ref().unwrap().draft(&tz).unwrap().when)
+}
+
+#[test]
+fn dragging_the_event_being_changed_moves_the_form_too() {
+    let s = changing();
+    s.drop_event(h("a"), an_hour_later());
+    let tz = jiff::tz::TimeZone::system();
+    let later = crate::calendar_drag::moved(h("a").event.when, an_hour_later(), &tz);
+    assert_eq!(form_when(s), later, "Save writes the new time");
+    assert_eq!(summary(s).as_deref(), Some("a, moved"), "and the change");
+    assert!(!asked(s));
+    assert!(
+        s.error.shown().is_none(),
+        "no save of its own to race the form's"
+    );
+}
+
+#[test]
+fn dragging_it_with_guests_keeps_the_form_s_changes() {
+    let s = State::with(Settings::default());
+    let mut a = h("a");
+    a.event.attendees.push(postrinch_model::Attendee {
+        mailbox: postrinch_model::Mailbox {
+            name: None,
+            address: EmailAddress::parse("ada@example.org").unwrap(),
+        },
+        answer: None,
+    });
+    s.open_event(Some(a.clone()));
+    s.edit_event(&a);
+    s.edit_form(|f| f.notes = "Bring the slides".into());
+    s.drop_event(a.clone(), an_hour_later());
+    let tz = jiff::tz::TimeZone::system();
+    assert_eq!(
+        form_when(s),
+        crate::calendar_drag::moved(a.event.when, an_hour_later(), &tz)
+    );
+    let notes = s
+        .calendar
+        .editing
+        .with(|e| e.as_ref().unwrap().notes.clone());
+    assert_eq!(notes, "Bring the slides");
+    assert!(!asked(s), "nothing to choose between");
+}
+
+#[test]
+fn dragging_it_while_its_save_is_on_its_way_leaves_it() {
+    let s = changing();
+    s.edit_form(|f| f.busy = true);
+    s.drop_event(h("a"), an_hour_later());
+    assert_eq!(form_when(s), h("a").event.when, "the save goes as asked");
+    assert!(s.error.shown().is_none(), "and no move of its own races it");
+}
+
+#[test]
+fn dragging_another_event_leaves_the_form_be() {
+    let s = changing();
+    s.drop_event(h("b"), an_hour_later());
+    assert_eq!(form_when(s), h("a").event.when);
+    assert_eq!(summary(s).as_deref(), Some("a, moved"));
+}
