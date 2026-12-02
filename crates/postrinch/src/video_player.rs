@@ -56,3 +56,7 @@ pub fn player(file: String, failed: std::rc::Rc<dyn Fn(String)>) -> NodeHandle {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "video_player_tests.rs"]
+mod tests;

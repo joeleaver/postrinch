@@ -1,0 +1,86 @@
+name: libmpv build
+
+# Builds the video library for Linux and Windows (tools/libmpv/README.md),
+# its source offer and the test's clips, as artifacts of the calling run:
+# libmpv.yml tests them, ci.yml plays a clip with them from the app's own
+# unpacking, and release.yml carries them inside the window's program. The
+# same file comes out of the same folder, so its hash names the result and a
+# cached one is reused. All of the folder: it is in the source bundle too.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: target/libmpv/out
+          key: libmpv-${{ hashFiles('tools/libmpv/**') }}
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: tools/libmpv/build.sh
+      - name: Check
+        run: tools/libmpv/check-linux.sh target/libmpv/out/libmpv.so.2
+      - name: Sizes
+        shell: bash
+        run: tools/libmpv/sizes.sh target/libmpv/out/libmpv.so.2 | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libmpv-linux-x86_64
+          path: |
+            target/libmpv/out/libmpv.so.2
+            target/libmpv/out/licenses
+            target/libmpv/out/harness
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libmpv-sources
+          path: target/libmpv/out/libmpv-sources.tar
+          if-no-files-found: error
+      - id: clips
+        uses: actions/cache@v4
+        with:
+          path: target/libmpv/clips
+          key: libmpv-clips-${{ hashFiles('tools/libmpv/test/clips.sh') }}
+      - name: Make the test's clips
+        if: steps.clips.outputs.cache-hit != 'true'
+        run: tools/libmpv/test/clips.sh target/libmpv/clips
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libmpv-clips
+          path: target/libmpv/clips
+          if-no-files-found: error
+
+  windows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: target/libmpv-windows/out
+          key: libmpv-windows-${{ hashFiles('tools/libmpv/**') }}
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: tools/libmpv/build.sh --windows
+      - name: Check
+        run: tools/libmpv/check-windows.sh target/libmpv-windows/out/libmpv-2.dll
+      - name: Sizes
+        shell: bash
+        run: tools/libmpv/sizes.sh target/libmpv-windows/out/libmpv-2.dll | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libmpv-windows-x86_64
+          path: |
+            target/libmpv-windows/out/libmpv-2.dll
+            target/libmpv-windows/out/licenses
+            target/libmpv-windows/out/harness.exe
+          if-no-files-found: error

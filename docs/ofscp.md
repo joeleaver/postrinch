@@ -228,8 +228,10 @@ provider**, not by provider or group.
     - One whose address stopped working is asked for once more from the message; gone then, it
       says so. One nothing could be reached for is tried again once a provider answers.
     - Postrinch's own state drawings are `design/mockups/ofscp-media.html`.
-  - Videos are to play in place through `rinch-video` (libmpv); until then a video is a card
-    that opens in the person's player.
+  - A video plays in place through `rinch-video` (libmpv carried by Postrinch), in its box
+    under the message with its file card below, after a click on Play and not before
+    (DESIGN.md, "Video"). Where this copy has no library, a video is its card alone, which
+    opens in the person's player.
   - Other files show as cards (name, size, Save…, Open), downloaded on a click.
   - Media is fetched by its URL, unsigned (attachment URLs are unguessable capability URLs,
     possibly on a CDN or object store, not the provider) and without a Referer, checked against the attachment's
@@ -237,7 +239,8 @@ provider**, not by provider or group.
     are. A URL past its `expiresAt`, or one that stops working, is fetched again from the
     message, since providers may hand out short-lived URLs or revoke a deleted message's
     files.
-  - A video shows its `thumbnail` as the poster until it plays.
+  - A video shows its `thumbnail` as the poster until it plays, fetched as a picture is;
+    nothing is read from the video itself.
 - **Private messages** show presence on each avatar. Messages lists the people beside the
   conversation chosen, the latest first, and has no "All", so what is written always goes to
   the person its head names.
@@ -655,8 +658,9 @@ CI. Rows marked *spec* depend on the spec changes above, all merged on 2026-11-2
 - **In no row yet:** the profile mockup's presence select and "Privacy…" button. Row 14 sends
   the name, the about line and the picture; those two first need the engine to set presence
   and to read and write the privacy settings.
-- **Packaging:** `rinch-video` needs libmpv in every release (Linux, Windows, macOS). This is
-  checked with the release work before PR 17.
+- **Packaging:** libmpv is built by Postrinch (`tools/libmpv/`) for Linux and Windows and
+  carried inside the window's program, so updates bring it (DESIGN.md, "Video"). macOS has
+  none yet, as it has no release.
 - **Rinch issues** (rinch is a git dependency, never edited here): a video node in
   `rinch-editor-core`, and file lists in `rinch-clipboard`.
 
