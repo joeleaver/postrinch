@@ -58,6 +58,8 @@ pub(crate) struct FaultState {
     pub(crate) endless_members: Option<usize>,
     /// The federation policy denies every other provider (§8).
     pub(crate) deny_federation: bool,
+    /// Verified group changes still to answer `429 too_many_requests`.
+    pub(crate) busy_group_changes: u32,
 }
 
 /// Which signed requests are carried out and then left unanswered.
@@ -312,6 +314,15 @@ impl Faults {
     /// whatever the group's policy, as for a person who is banned (§13).
     pub fn refuse_joins(&self, on: bool) {
         self.inner.faults.lock().unwrap().refuse_joins = on;
+    }
+
+    /// Answer the next `n` group changes (a join, an invite's redemption,
+    /// an approval or a leave) `429 too_many_requests` with `Retry-After:
+    /// 1`, as a provider does when the caller already has 16 of that kind
+    /// in flight, or its provider's actors 64. The signature is checked
+    /// first, so its nonce is spent: a retry must be signed afresh.
+    pub fn busy_group_changes(&self, n: u32) {
+        self.inner.faults.lock().unwrap().busy_group_changes = n;
     }
 
     /// Make every WebSocket `authenticate` fail with `error`

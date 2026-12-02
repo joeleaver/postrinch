@@ -375,3 +375,34 @@ fn a_refused_profile_change_is_said_but_not_shown_until_it_is_given_up() {
     assert_eq!(queued.len(), 1);
     assert!(!queued[0].refused);
 }
+
+#[test]
+fn a_name_with_a_control_character_is_refused_before_it_is_queued() {
+    let world = world();
+    // C0, DEL and C1 controls inside a name, as providers refuse them
+    // (§5.1.1); bidirectional marks are not controls.
+    for name in [
+        "Ada\nL.",
+        "Ada\tL.",
+        "Ada\u{7F}",
+        "Ada\u{85}L.",
+        "Ada\u{9F}",
+    ] {
+        let named = ProfileChange {
+            display_name: Some(name.into()),
+            ..ProfileChange::default()
+        };
+        let said = refused(world.commands.change_social_profile(ADA, &named));
+        assert!(said.contains("control character"), "{name:?}: {said}");
+    }
+    let isolated = ProfileChange {
+        display_name: Some("\u{85}\u{2067}Ada\u{2069}\n".into()),
+        ..ProfileChange::default()
+    };
+    let saved = world
+        .commands
+        .change_social_profile(ADA, &isolated)
+        .unwrap();
+    assert_eq!(saved.display_name.as_deref(), Some("\u{2067}Ada\u{2069}"));
+    assert_eq!(world.store.social_outbox(ADA).unwrap().len(), 1);
+}

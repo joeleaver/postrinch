@@ -1,6 +1,6 @@
-//! Sending one request: signing it (§4.4), retrying a `503` with a fresh
-//! signature (§4.5), correcting for the provider's clock, and reading the
-//! answer.
+//! Sending one request: signing it (§4.4), retrying a `503` or a `429`
+//! with a fresh signature (§4.5), correcting for the provider's clock, and
+//! reading the answer.
 
 use bytes::Bytes;
 use ofscp_core::signing::{
@@ -149,11 +149,15 @@ impl super::Provider {
                 return Ok(reply);
             }
             // §4.5: a 503 is retried, signed again with a fresh timestamp
-            // and nonce; resending the same signature can never succeed.
-            if status == 503 {
+            // and nonce; resending the same signature can never succeed. A
+            // 429 is too: the request was not acted on, as when a join, a
+            // redemption or another group change finds the caller with its
+            // share already in flight (`Retry-After: 1`). Its signature was
+            // checked first, so its nonce is spent all the same.
+            if status == 503 || status == 429 {
                 let after = response::retry_after(&reply.headers);
                 if let Some(wait) = options.retry.wait(retry, after) {
-                    tracing::debug!(%authority, ?wait, retry, "503, retrying");
+                    tracing::debug!(%authority, ?wait, retry, status, "retrying");
                     tokio::time::sleep(wait).await;
                     retry += 1;
                     continue;

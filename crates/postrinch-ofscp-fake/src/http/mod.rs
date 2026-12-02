@@ -187,13 +187,16 @@ async fn authenticate(
         body,
     };
     match verify_request(inner, signed).await {
-        Ok(verified) => (
-            Authentication::Verified {
+        Ok(verified) => {
+            let authentication = Authentication::Verified {
                 actor: verified.actor.clone(),
                 key_id: verified.key_id.clone(),
-            },
-            Ok(Caller::Signed(verified)),
-        ),
+            };
+            if let Some(problem) = take_busy(inner, &parts.method, parts.uri.path()) {
+                return (authentication, Err(problem.into_response()));
+            }
+            (authentication, Ok(Caller::Signed(verified)))
+        }
         Err(problem) => (
             Authentication::Rejected {
                 status: problem.status(),
@@ -202,6 +205,37 @@ async fn authenticate(
             Err(problem.into_response()),
         ),
     }
+}
+
+/// The `busy_group_changes` fault, for a verified `method` request to
+/// `path`: a `429` with `Retry-After: 1` while it lasts, for a group
+/// change only.
+fn take_busy(inner: &Inner, method: &axum::http::Method, path: &str) -> Option<Problem> {
+    if method != axum::http::Method::POST || !is_group_change(path) {
+        return None;
+    }
+    let mut faults = inner.faults.lock().unwrap();
+    if faults.busy_group_changes == 0 {
+        return None;
+    }
+    faults.busy_group_changes -= 1;
+    Some(Problem::too_many_requests(
+        "fault: too many group changes in flight (busy_group_changes)",
+        1,
+    ))
+}
+
+/// Whether a `POST` to `path` is a group change that takes one of a
+/// caller's permits: a join, a leave, an approval or an invite's
+/// redemption.
+fn is_group_change(path: &str) -> bool {
+    let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    matches!(
+        segments[..],
+        ["api", "groups", _, "join" | "leave"]
+            | ["api", "groups", _, "requests", _, "approve"]
+            | ["api", "invites", _, "redeem"]
+    )
 }
 
 /// What `answer_ending` has a signed request for `path` answered with.
@@ -337,4 +371,30 @@ async fn read_body(
         }
     }
     Ok(buf.freeze())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_group_change;
+
+    #[test]
+    fn only_joins_leaves_approvals_and_redemptions_are_group_changes() {
+        for path in [
+            "/api/groups/g1/join",
+            "/api/groups/g1/leave",
+            "/api/groups/g1/requests/r1/approve",
+            "/api/invites/t0k3n/redeem",
+        ] {
+            assert!(is_group_change(path), "{path}");
+        }
+        for path in [
+            "/api/groups/g1/channels/c1/messages",
+            "/api/groups/g1/requests/r1/deny",
+            "/api/groups/g1/invites",
+            "/api/groups/join",
+            "/api/me/groups/g1",
+        ] {
+            assert!(!is_group_change(path), "{path}");
+        }
+    }
 }

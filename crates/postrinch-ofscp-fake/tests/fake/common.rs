@@ -221,7 +221,8 @@ pub struct Ws {
     pub challenge: String,
 }
 
-fn connector() -> Connector {
+/// A TLS client configuration that trusts the fakes' certificate.
+pub fn tls_config() -> Arc<rustls::ClientConfig> {
     let mut roots = rustls::RootCertStore::empty();
     roots.add(root_certificate_der().to_vec().into()).unwrap();
     let config = rustls::ClientConfig::builder_with_provider(Arc::new(
@@ -231,7 +232,11 @@ fn connector() -> Connector {
     .unwrap()
     .with_root_certificates(roots)
     .with_no_client_auth();
-    Connector::Rustls(Arc::new(config))
+    Arc::new(config)
+}
+
+fn connector() -> Connector {
+    Connector::Rustls(tls_config())
 }
 
 /// How a socket ended.

@@ -6,9 +6,9 @@
 //!
 //! Every non-success answer is an [`Error::Problem`](crate::Error::Problem),
 //! decoded from problem details (§2.6) and acted on by its effective code.
-//! A `503` is retried with a fresh signature (§4.5); a `401` whose `Date`
-//! shows this machine's clock is off is signed once more on the provider's
-//! time. Redirects are never followed, but by a media fetch
+//! A `503` or a `429` is retried with a fresh signature (§4.5); a `401`
+//! whose `Date` shows this machine's clock is off is signed once more on
+//! the provider's time. Redirects are never followed, but by a media fetch
 //! ([`Transport::fetch_media`](crate::Transport::fetch_media)), which is
 //! not an OFSCP endpoint.
 //!

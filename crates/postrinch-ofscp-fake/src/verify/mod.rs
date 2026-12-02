@@ -7,7 +7,7 @@ pub(crate) mod replay;
 use axum::http::HeaderMap;
 use jiff::Timestamp;
 use ofscp_core::signing::{
-    CanonicalRequest, VerifyingKey, content_digest, headers, verify, ws_canonical_string,
+    CanonicalRequest, VerifyingKey, content_digest, headers, target, verify, ws_canonical_string,
 };
 use ofscp_core::ws::Authenticate;
 use ofscp_core::{Actor, Authority};
@@ -74,7 +74,7 @@ pub(crate) async fn verify_request(
     // 2. A target that URL parsing would change is refused, as §4.4.2
     // *Targets* lets a verifier: a client must sign and send a conforming
     // one, and this fake holds it to that.
-    if !is_conforming(inner.authority.as_str(), req.path, req.query) {
+    if !is_conforming(&inner.authority, req.path, req.query) {
         return Err(Problem::bad_request(
             "the request target is not conforming (§4.4.2 Targets)",
         ));
@@ -165,21 +165,15 @@ pub(crate) async fn verify_ws(
 }
 
 /// Whether the target `path` and `query` (as sent, without the `?`) is
-/// conforming (§4.4.2 *Targets*): `https://` + `authority` + target,
-/// parsed as the URL Standard defines and serialized again, gives the same
-/// path and query, and there is no `#`. Nor a `^` in the path: the current
-/// standard percent-encodes it there, but `url` follows an older one that
-/// leaves it.
-fn is_conforming(authority: &str, path: &str, query: Option<&str>) -> bool {
+/// conforming (§4.4.2 *Targets*), as ofscp-core judges it: parsing
+/// `https://` + `authority` + target as the URL Standard defines leaves
+/// it as it is, and it has no fragment.
+fn is_conforming(authority: &Authority, path: &str, query: Option<&str>) -> bool {
     let target = match query {
         Some(query) => format!("{path}?{query}"),
         None => path.to_owned(),
     };
-    if target.contains('#') || path.contains('^') {
-        return false;
-    }
-    url::Url::parse(&format!("https://{authority}{target}"))
-        .is_ok_and(|url| url.path() == path && url.query() == query)
+    target::is_conforming(authority, &target)
 }
 
 fn parse_timestamp(s: &str) -> Result<Timestamp, Problem> {
@@ -260,11 +254,14 @@ fn signature_matches(key: &VerifyingKey, canonical: &str, signature: &str) -> Re
 
 #[cfg(test)]
 mod tests {
+    use ofscp_core::Authority;
+
     use super::is_conforming;
 
     #[test]
     fn only_a_target_that_parsing_leaves_is_conforming() {
-        let at = |path, query| is_conforming("127.0.0.1:8443", path, query);
+        let authority = Authority::canonicalize("127.0.0.1:8443").unwrap();
+        let at = |path, query| is_conforming(&authority, path, query);
         assert!(at("/api/x/%5E", Some("q=%27&limit=5")));
         assert!(at("/api/me", None));
         assert!(!at("/api/x/reactions/..", None));

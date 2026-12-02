@@ -37,7 +37,10 @@ Spec questions: [docs/research/ofscp-spec-questions.md](research/ofscp-spec-ques
   - Keys never expire. Signing out means revoking your own key; a password reset revokes them
     all.
   - Providers refuse requests more than ±300 s off their clock. A `503` is retried with a
-    fresh signature.
+    fresh signature, and so is a `429`: a join, an invite's redemption or another group
+    change is answered `429 too_many_requests` with `Retry-After: 1` while its caller has 16
+    of that kind in flight (its provider's actors, 64). Both are bounded by the transport's
+    `RetryPolicy`; what is still refused after it goes to the caller with its `Retry-After`.
 - **Federation is driven by the client.** The home provider never relays anything.
   - The client talks straight to whichever provider holds a thing, with the same key: a
     group's channels on the group's provider (REST, plus that provider's own WebSocket); a
@@ -93,9 +96,16 @@ Rust provider, on rhypedb, still being built. In both cases the spec decides beh
   other provider; edits without a time limit), with Forumall following in forumall#30 and #31.
   Also relevant: ofscp#26 (hidden channels answer 404; presence PUT replaces, privacy PUT
   merges), ofscp#28 (`public_key` is the raw 32-byte key, padded base64) and ofscp#59 (a
-  signed request's target must be one URL parsing leaves unchanged, so `Endpoint::https`
-  refuses a `.` or `..` path segment, such as a reaction key, before sending; no endpoint
-  parameter is given twice). Code cites the spec section it implements.
+  signed request's target must be one URL parsing leaves unchanged, or providers answer
+  `400 bad_request` before checking the signature. `Endpoint::https` checks every target
+  with ofscp-core's `signing::target::is_conforming` and refuses, before sending, a `.` or
+  `..` path segment such as a reaction key, any other target parsing would change (a `^`
+  goes as `%5E`, a `'` in a query as `%27`), and a query parameter given twice, which
+  providers also answer `400`). Since re-ofscp v30 providers also refuse, with `400`, a C0,
+  DEL or C1 control character in a name a local user sets (§5.1.1) and adding a reaction
+  whose key is `.` or `..` (§7.1); the commands refuse both up front, with the reason.
+  Every refusal by a provider's federation policy is `403 federation_denied`
+  (`ErrorCode::FederationDenied`). Code cites the spec section it implements.
 - **Where each question stands** is at the end of the questions file, "Oracle answers".
   Notifications for mentions in remote channels are deferred past v0.1 by the spec (§10.1,
   §13), so Postrinch marks them locally only.
@@ -318,11 +328,13 @@ provider**, not by provider or group.
   Postrinch keeps no copy of it. New protocol wire types go into it, through re-ofscp's own
   sessions: Postrinch sessions never edit re-ofscp, but hand over a patch or file an issue.
   - Postrinch pins it by rev:
-    `ofscp-core = { git = "https://github.com/joeleaver/re-ofscp", rev = "81e8cb176366d4530ceeb7cb50a34f58b56a4940" }`
-    (re-ofscp v24).
+    `ofscp-core = { git = "https://github.com/joeleaver/re-ofscp", rev = "ad3f34c464801bdc552531490172957117797b31" }`
+    (re-ofscp v30).
   - That commit holds:
-    - identifiers, dmId and signing;
-    - the REST wire types, the bodies of spec #48 to #50 included;
+    - identifiers, dmId and signing, with conforming request targets
+      (`signing::target`);
+    - the REST wire types, the bodies of spec #48 to #50 included, and the registry's
+      thirteen error codes, `federation_denied` among them;
     - the WebSocket frames, `ofscp_core::ws`.
   - Frame rules (spec #27, merged as spec main 24af593; re-ofscp decision 0016):
     - Sending: every frame is written with `id`, `type`, `ts` and `data`. A command needs a
@@ -675,7 +687,10 @@ CI. Rows marked *spec* depend on the spec changes above, all merged on 2026-11-2
 - **Against the fake provider:**
   - sign-in and key registration, with signatures checked by the fake;
   - reconnect and resume; `truncated` followed by a backfill; duplicate events;
-  - a `503` retried with a fresh signature; close 4003; clock skew;
+  - a `503`, and a group change's `429`, retried with a fresh signature; close 4003; clock
+    skew;
+  - a signed target URL parsing would change, sent as written, refused `400` before the
+    signature is checked;
   - two providers, for a remote group and for a private conversation;
   - the outbox retried after a dropped socket and after a restart;
   - an upload interrupted part-way; media fetched once and then served from the cache.
