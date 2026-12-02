@@ -31,21 +31,23 @@ pub(super) fn hint(subject: &str, proposed: bool) -> String {
     }
 }
 
-/// `asking` is set by closing the dialog. The question is mounted only
-/// while it asks, so that Escape goes to it and not to the dialog under it.
+/// `asking` is the opening of the dialog that closing asks about. The
+/// question shows only while that message is the one open, and is mounted
+/// only while it asks, so that Escape goes to it and not to the dialog
+/// under it.
 #[component]
 pub fn close_question(
     state: State,
     open: Signal<Option<Form>>,
-    asking: Signal<bool>,
+    asking: Signal<Option<u64>>,
 ) -> NodeHandle {
-    let stay = move || asking.set(false);
+    let stay = move || asking.set(None);
     let discard = move || {
-        asking.set(false);
+        asking.set(None);
         state.discard_composed();
     };
     let keep = move || {
-        asking.set(false);
+        asking.set(None);
         send_or_keep(state, open, false);
     };
     let proposed = move || {
@@ -55,7 +57,7 @@ pub fn close_question(
     };
     rsx! {
         div { class: "compose-question",
-        if asking.get() && state.composing.with(Option::is_some) {
+        if asking.get().is_some() && asking.get() == state.composing.with(|c| c.as_ref().map(|c| c.opening)) {
         Modal {
             opened: true,
             z_index: ABOVE_COMPOSE,

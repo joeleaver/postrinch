@@ -72,9 +72,9 @@ pub(super) fn send_or_keep(state: State, open: Signal<Option<Form>>, send: bool)
 
 /// The dialog's ×, Escape or a click on its backdrop: it closes when
 /// nothing would be lost, and asks first otherwise.
-pub(super) fn close_or_ask(state: State, open: Signal<Option<Form>>, asking: Signal<bool>) {
+pub(super) fn close_or_ask(state: State, open: Signal<Option<Form>>, asking: Signal<Option<u64>>) {
     if open.get().is_some_and(|f| f.changed()) {
-        asking.set(true);
+        asking.set(state.composing.with(|c| c.as_ref().map(|c| c.opening)));
     } else {
         state.close_composed();
     }
@@ -83,8 +83,9 @@ pub(super) fn close_or_ask(state: State, open: Signal<Option<Form>>, asking: Sig
 #[component]
 pub fn compose_dialog(state: State, open: Signal<Option<Form>>) -> NodeHandle {
     let act = move |send: bool| send_or_keep(state, open, send);
-    // Whether closing is asking about what was written.
-    let asking = Signal::new(false);
+    // Which opening of the dialog closing is asking about: a message
+    // opened since is not the one it asked about.
+    let asking: Signal<Option<u64>> = Signal::new(None);
     // The confirming button last, on the right; the rest before it.
     let footer: SectionRenderer = std::rc::Rc::new(move |__scope| {
         rsx! {

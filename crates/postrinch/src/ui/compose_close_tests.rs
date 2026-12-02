@@ -184,3 +184,32 @@ fn the_question_names_the_message() {
     assert!(hint("", false).starts_with("The message"));
     assert!(hint("Plans", true).contains("agent\u{2019}s message"));
 }
+
+/// The question is up when another message opens in the dialog, as an
+/// agent's notice can open one: the question was not about it.
+#[test]
+fn a_message_opened_while_asking_is_not_asked_about() {
+    let (_dir, commands, state, mut app) = window();
+    open_new(state, &mut app);
+    write_in_body(&mut app, "Half a thought");
+    app.press_key("Escape");
+    app.settle();
+    assert!(asking(&app));
+    open_proposal(&commands, state, &mut app);
+    assert!(!asking(&app), "the proposal was not asked about");
+    assert_eq!(kinds(&commands), [OutgoingKind::Proposed]);
+}
+
+/// Keep as draft in the question keeps a changed proposal as the person's
+/// draft, and settles the proposal.
+#[test]
+fn keep_as_draft_keeps_a_changed_proposal_and_settles_it() {
+    let (_dir, commands, state, mut app) = window();
+    open_proposal(&commands, state, &mut app);
+    write_in_body(&mut app, "Thanks, Ada.");
+    app.press_key("Escape");
+    app.settle();
+    answer(&mut app, 2);
+    assert!(state.composing.with(Option::is_none));
+    assert_eq!(kinds(&commands), [OutgoingKind::Keep]);
+}
