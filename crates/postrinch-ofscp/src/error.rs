@@ -247,19 +247,13 @@ impl Problem {
     /// Whether the provider's federation policy refuses the caller's
     /// provider, and says so by name: `403` `federation_denied` (§7.3).
     pub fn is_federation_denied(&self) -> bool {
-        self.status == 403 && self.error_code.as_ref().is_some_and(is_federation_denied)
+        self.says(403, &ErrorCode::FederationDenied)
     }
 
     /// Whether the effective code is `code`.
     pub fn is(&self, code: &ErrorCode) -> bool {
         self.effective_code().as_ref() == Some(code)
     }
-}
-
-/// Whether `code` is `federation_denied` (§7.3), which the pinned
-/// `ofscp-core` has no name for yet.
-pub(crate) fn is_federation_denied(code: &ErrorCode) -> bool {
-    code.as_str() == "federation_denied"
 }
 
 /// The registry's general code for a status (§7.3).
@@ -347,6 +341,9 @@ mod tests {
         let denied = problem(403, Some("federation_denied"));
         assert!(denied.is_federation_denied());
         assert!(!denied.says(403, &ErrorCode::Forbidden));
+        // A known code: never read as the status's `forbidden`.
+        assert_eq!(denied.effective_code(), Some(ErrorCode::FederationDenied));
+        assert!(!denied.is(&ErrorCode::Forbidden));
         for (status, code) in [
             (403, None),
             (403, Some("forbidden")),

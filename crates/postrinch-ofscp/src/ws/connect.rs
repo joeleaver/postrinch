@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use ofscp_core::signing::signing_timestamp;
+use ofscp_core::wire::ErrorCode;
 use ofscp_core::ws::{Authenticate, Command, Envelope, Event, WsError};
 use rustls::pki_types::ServerName;
 use tokio::net::TcpStream;
@@ -17,7 +18,6 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use super::connection::{Connection, Events};
 use super::driver::{self, Ids, Parts};
 use super::{CloseReason, ConnectError, WsOptions};
-use crate::error::is_federation_denied;
 use crate::http::Client;
 
 /// The socket the driver owns.
@@ -34,7 +34,7 @@ pub async fn connect(
     let mut ids = Ids::default();
     if let Err(error) = sign_in(&mut socket, client, &options, &mut ids).await {
         if let ConnectError::Refused { error: Some(e), .. } = &error
-            && is_federation_denied(&e.code)
+            && e.code == ErrorCode::FederationDenied
         {
             client.denied().await;
         }

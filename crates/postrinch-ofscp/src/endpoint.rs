@@ -129,7 +129,7 @@ impl Endpoint {
                 name,
             });
         }
-        if !target::is_conforming(&url, path) {
+        if !target::is_conforming(&self.authority, &url, path) {
             return Err(EndpointError::NotConforming {
                 authority: authority(),
             });

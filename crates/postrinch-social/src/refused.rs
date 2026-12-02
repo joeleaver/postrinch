@@ -62,7 +62,10 @@ pub(crate) fn account_state(client: &Client, error: &Error) -> Option<SocialAcco
     })
 }
 
-/// Whether `error` is a `403`: the caller may not see it.
+/// Whether `error` is a `403` that says the caller may not see it: its
+/// code `forbidden`, or none known. A `403 federation_denied` is not one:
+/// it refuses the caller's provider, and says nothing about a membership
+/// or permission (§8 *Authorization*).
 pub(crate) fn is_forbidden(error: &Error) -> bool {
     error.problem().is_some_and(|p| p.is(&ErrorCode::Forbidden))
 }
@@ -102,4 +105,33 @@ pub(crate) fn says_forbidden(error: &Error) -> bool {
 pub(crate) fn key_already_gone(client: &Client, error: &Error) -> bool {
     error.problem().is_some_and(|p| p.is(&ErrorCode::NotFound))
         || account_state(client, error) == Some(SocialAccountState::NeedsSignIn)
+}
+
+#[cfg(test)]
+mod tests {
+    use postrinch_ofscp::Problem;
+
+    use super::*;
+
+    fn refusal(status: u16, code: Option<ErrorCode>) -> Error {
+        Error::Problem(Box::new(Problem {
+            authority: "groups.example".into(),
+            status,
+            error_code: code,
+            title: None,
+            detail: None,
+            retry_after: None,
+        }))
+    }
+
+    #[test]
+    fn forbidden_is_a_permission_and_federation_denied_is_not() {
+        assert!(is_forbidden(&refusal(403, Some(ErrorCode::Forbidden))));
+        assert!(is_forbidden(&refusal(403, None)));
+        let denied = refusal(403, Some(ErrorCode::FederationDenied));
+        assert!(!is_forbidden(&denied));
+        assert!(!says_forbidden(&denied));
+        // Still out of reach: a sync leaves the group out, and keeps it.
+        assert!(is_out_of_reach(&denied));
+    }
 }

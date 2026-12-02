@@ -4,13 +4,17 @@
 //! A signed request's target (its path and query) must be one that URL
 //! parsing (the URL Standard's, which [`url::Url`] implements) leaves
 //! unchanged, with no fragment: then the signer, the provider and anything
-//! between them all see the same target. The URL is built with the parser
-//! and the signature is made over the parsed URL, so what is signed is what
-//! is sent; these checks make sure that is also the target the caller
-//! asked for.
+//! between them all see the same target, and a provider refuses any other
+//! with `400 bad_request` before it checks the signature. The URL is built
+//! with the parser and the signature is made over the parsed URL, so what
+//! is signed is what is sent; these checks make sure that is also the
+//! target the caller asked for, judged by ofscp-core's own
+//! [`target::is_conforming`].
 
 use std::collections::HashSet;
 
+use ofscp_core::Authority;
+use ofscp_core::signing::target;
 use percent_encoding::percent_decode_str;
 use url::Url;
 
@@ -38,19 +42,18 @@ pub(crate) fn repeated_parameter(url: &Url) -> Option<String> {
 }
 
 /// Whether `url`, built from `path`, has a conforming target that is the
-/// one asked for: its path is `path` exactly, it has no fragment, and
-/// parsing its serialization again changes neither its path nor its query.
-///
-/// A `^` in the path does not conform either. The current URL Standard
-/// percent-encodes it there, but [`url`] follows an older one that leaves
-/// it, so parsing alone would let it through; §4.4.2 says to send it as
-/// `%5E` for that very reason.
-pub(crate) fn is_conforming(url: &Url, path: &str) -> bool {
-    if url.path() != path || url.fragment().is_some() || path.contains('^') {
+/// one asked for: its path is `path` exactly, and its target (path and
+/// query) is one ofscp-core finds conforming: no fragment, and parsing
+/// leaves it as it is.
+pub(crate) fn is_conforming(authority: &Authority, url: &Url, path: &str) -> bool {
+    if url.path() != path || url.fragment().is_some() {
         return false;
     }
-    Url::parse(url.as_str())
-        .is_ok_and(|again| again.path() == url.path() && again.query() == url.query())
+    let target = match url.query() {
+        Some(query) => format!("{path}?{query}"),
+        None => path.to_owned(),
+    };
+    target::is_conforming(authority, &target)
 }
 
 #[cfg(test)]
@@ -102,20 +105,26 @@ mod tests {
     }
 
     #[test]
-    fn a_rewritten_path_or_a_fragment_does_not_conform() {
+    fn a_rewritten_target_or_a_fragment_does_not_conform() {
+        let authority = Authority::canonicalize("a.example").unwrap();
         let at = |s| Url::parse(&format!("https://a.example{s}")).unwrap();
-        assert!(is_conforming(&at("/api/x%5E?q=%27"), "/api/x%5E"));
+        let conforms = |url: &Url, path| is_conforming(&authority, url, path);
+        assert!(conforms(&at("/api/x%5E?q=%27"), "/api/x%5E"));
         // Parsing removes the dot segment, or encodes what it may not leave.
-        assert!(!is_conforming(&at("/api/x/../y"), "/api/x/../y"));
-        assert!(!is_conforming(&at("/api/x{y}"), "/api/x{y}"));
-        assert!(!is_conforming(&at("/api/x\\y"), "/api/x\\y"));
-        // `url` leaves a `^` in a path; the current standard does not.
-        assert_eq!(at("/api/x^").path(), "/api/x^");
-        assert!(!is_conforming(&at("/api/x^"), "/api/x^"));
-        // In a query, `^` is left by both, and `'` is encoded by both.
-        assert!(is_conforming(&at("/api/x?q=^"), "/api/x"));
+        assert!(!conforms(&at("/api/x/../y"), "/api/x/../y"));
+        assert!(!conforms(&at("/api/x{y}"), "/api/x{y}"));
+        assert!(!conforms(&at("/api/x\\y"), "/api/x\\y"));
+        assert!(!conforms(&at("/api/x^"), "/api/x^"));
+        // In a query, `^` is left, and `'` is encoded as `%27`: the query
+        // the parser makes conforms, one written with a bare `'` does not.
+        assert!(conforms(&at("/api/x?q=^"), "/api/x"));
+        assert_eq!(at("/api/x?q='").query(), Some("q=%27"));
+        assert!(!target::is_conforming(&authority, "/api/x?q='"));
         // A `?` or `#` in the path given ends the path.
-        assert!(!is_conforming(&at("/api/x?y"), "/api/x?y"));
-        assert!(!is_conforming(&at("/api/x#y"), "/api/x#y"));
+        assert!(!conforms(&at("/api/x?y"), "/api/x?y"));
+        assert!(!conforms(&at("/api/x#y"), "/api/x#y"));
+        let mut fragment = at("/api/x");
+        fragment.set_fragment(Some("y"));
+        assert!(!conforms(&fragment, "/api/x"));
     }
 }

@@ -6,6 +6,7 @@ mod common;
 mod federation;
 mod invites;
 mod media;
+mod raw;
 mod rest;
 mod signing;
 mod targets;

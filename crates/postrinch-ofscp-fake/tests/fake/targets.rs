@@ -3,13 +3,14 @@
 //! (§2.5), and no reaction `key` of `.` or `..` added (§7.1).
 
 use crate::common::{Ws, anonymous, user};
+use crate::raw::send_as_written;
 use ofscp_core::wire::Tier;
 use ofscp_core::ws::{Command, Event, ReactionAdd};
 use postrinch_ofscp_fake::FakeProvider;
 use reqwest::{Method, StatusCode};
 
 #[tokio::test]
-async fn a_signed_target_with_a_bare_caret_is_refused() {
+async fn a_signed_target_parsing_would_change_is_refused_before_the_signature() {
     let p = FakeProvider::start().await.unwrap();
     let alice = user(&p, "alice");
     let group = p.create_group(&alice.actor, "Team");
@@ -21,15 +22,35 @@ async fn a_signed_target_with_a_bare_caret_is_refused() {
         channel.as_str(),
         posted.id.as_str()
     );
-    // reqwest's URL parser leaves `^` in a path, so this is sent, and
-    // signed, as is; the current URL Standard would encode it.
-    let bare = format!("{reactions}/a^b");
-    let r = alice.send(&p, Method::PUT, &bare, None).await;
-    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.json);
-    let encoded = format!("{reactions}/a%5Eb");
-    let r = alice.send(&p, Method::PUT, &encoded, None).await;
+    let messages = format!(
+        "/api/groups/{}/channels/{}/messages",
+        group.as_str(),
+        channel.as_str()
+    );
+    // Each is signed over the target as written, so only the conformance
+    // check can refuse it: the signature itself is good.
+    for target in [
+        format!("{reactions}/a^b"),
+        format!("{reactions}/a{{b}}"),
+        format!("{reactions}/.."),
+        format!("{reactions}/%2e"),
+        format!("{messages}/../messages"),
+        format!("{messages}?x='a'"),
+    ] {
+        let r = send_as_written(&p, &alice, "GET", &target).await;
+        assert_eq!(r.status, 400, "{target}: {}", r.json);
+        assert_eq!(r.json["errorCode"], "bad_request", "{target}");
+        let detail = r.json["detail"].as_str().unwrap_or_default();
+        assert!(detail.contains("not conforming"), "{target}: {detail}");
+    }
+    // Their conforming forms are taken.
+    let r = alice
+        .send(&p, Method::PUT, &format!("{reactions}/a%5Eb"), None)
+        .await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.json);
     assert_eq!(r.json["key"], "a^b");
+    let r = send_as_written(&p, &alice, "GET", &format!("{messages}?x=%27a%27")).await;
+    assert_eq!(r.status, 200, "{}", r.json);
 }
 
 #[tokio::test]
