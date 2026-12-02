@@ -9,6 +9,11 @@ Windows 10 and 11.
     tools/libmpv/build.sh              # Linux; into target/libmpv/out
     tools/libmpv/build.sh --windows    # Windows; into target/libmpv-windows/out
 
+CI builds them with `.github/workflows/libmpv-build.yml`, which the Release
+workflow calls to carry the library inside the window's program
+(`crates/libmpv-bundle`; DESIGN.md, "Video"). For a local build that carries
+it, set `LIBMPV_BUNDLE_DIR` to the `out/` folder.
+
 Both need docker and nothing else, and use at most 8 jobs (`JOBS`). The
 folder is a work folder of their own, given after the system; by default it
 is under `target/` of the current folder. Nothing here depends on anything

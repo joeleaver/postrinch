@@ -77,6 +77,8 @@ pub struct SocialUi {
     pub sending: Signal<HashMap<String, (u64, u64)>>,
     /// The picture shown full size.
     pub full: Signal<Option<crate::social_lightbox::Lightbox>>,
+    /// The video playing, and the library it plays with (social_video.rs).
+    pub video: crate::social_video::VideoUi,
 }
 
 /// What the panel offers to put in a view.
@@ -113,6 +115,7 @@ impl SocialUi {
             files: crate::social_files::FilesUi::new(),
             sending: Signal::new(HashMap::new()),
             full: Signal::new(None),
+            video: crate::social_video::VideoUi::new(),
         }
     }
 

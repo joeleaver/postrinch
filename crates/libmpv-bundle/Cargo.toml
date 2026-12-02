@@ -1,0 +1,18 @@
+[package]
+name = "libmpv-bundle"
+description = "A libmpv built into the program that uses it: packed and compressed at build time, unpacked at run time into a folder named by its hash, checked before it is loaded."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+sha2 = { workspace = true }
+zstd = { workspace = true }
+
+[build-dependencies]
+sha2 = { workspace = true }
+zstd = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

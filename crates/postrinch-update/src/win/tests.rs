@@ -151,6 +151,10 @@ fn the_uninstall_removes_only_what_postrinch_put_in_the_folder() {
     }
     std::fs::create_dir(path(crate::STAGE)).unwrap();
     std::fs::write(path(crate::STAGE).join("ready.json"), "{}").unwrap();
+    let library = path(crate::VIDEO).join("0123456789abcdef0123456789abcdef");
+    std::fs::create_dir_all(library.join("licenses")).unwrap();
+    std::fs::write(library.join("libmpv-2.dll"), "the library").unwrap();
+    std::fs::write(library.join("licenses").join("README.txt"), "x").unwrap();
 
     remove_programs(dir.path()).unwrap();
     assert!(path(crate::MARKER).exists(), "the marker goes last");
@@ -161,4 +165,27 @@ fn the_uninstall_removes_only_what_postrinch_put_in_the_folder() {
         .collect();
     left.sort();
     assert_eq!(left, ["notes.txt", "postrinch.exe"]);
+}
+
+#[test]
+fn apps_and_features_counts_the_video_library_too() {
+    let s = Scratch::new();
+    let dir = install_folder();
+    std::fs::write(dir.path().join("postrinch-cli.exe"), vec![0u8; 3 * 1024]).unwrap();
+    integrate(&s.places, dir.path(), "1.2.3").unwrap();
+    let size = || entry(&s, OWN).unwrap().get_u32("EstimatedSize").unwrap();
+    assert_eq!(size(), 3);
+    let library = dir
+        .path()
+        .join(crate::VIDEO)
+        .join("0123456789abcdef0123456789abcdef");
+    std::fs::create_dir_all(library.join("licenses")).unwrap();
+    std::fs::write(library.join("libmpv-2.dll"), vec![0u8; 5 * 1024]).unwrap();
+    std::fs::write(library.join("licenses").join("mpv"), vec![0u8; 1024]).unwrap();
+    registration::record_size(s.user(), dir.path()).unwrap();
+    assert_eq!(size(), 9);
+    // No entry is made by it.
+    let other = Scratch::new();
+    registration::record_size(other.user(), dir.path()).unwrap();
+    assert!(entry(&other, OWN).is_none());
 }

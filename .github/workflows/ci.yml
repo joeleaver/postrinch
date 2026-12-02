@@ -76,3 +76,52 @@ jobs:
           path: ~/.cache/postrinch/greenmail
           key: greenmail-${{ hashFiles('tools/greenmail.pin') }}
       - run: tools/greenmail-smoke.sh
+
+  # The video library (libmpv-build.yml), cached by its sources' hash.
+  libmpv:
+    uses: ./.github/workflows/libmpv-build.yml
+
+  # The window built as a release builds it, carrying the library; its test
+  # unpacks the library as the app does, loads it from there and plays a
+  # clip with the app's own untrusted player: play, pause, seek, the end
+  # (video_player_tests.rs). With the library's own tests on the real one.
+  video:
+    name: video (${{ matrix.os }})
+    needs: libmpv
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            library: libmpv-linux-x86_64
+          - os: windows-latest
+            library: libmpv-windows-x86_64
+    runs-on: ${{ matrix.os }}
+    env:
+      LIBMPV_BUNDLE_DIR: ${{ github.workspace }}/target/libmpv-bundle
+      LIBMPV_BUNDLE_REQUIRED: 1
+      POSTRINCH_TEST_CLIP: ${{ github.workspace }}/target/libmpv-clips/h264-aac.mp4
+      POSTRINCH_REQUIRE_VIDEO: 1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev \
+            libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.library }}
+          path: target/libmpv-bundle
+      - uses: actions/download-artifact@v4
+        with:
+          name: libmpv-clips
+          path: target/libmpv-clips
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: video
+      - run: cargo test --locked -p libmpv-bundle
+      - run: cargo test --locked -p postrinch video_player -- --nocapture

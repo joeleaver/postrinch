@@ -76,13 +76,19 @@ async fn read_posted(
         .attachments_again(account, &posted.place, &posted.message, posted.created)
         .await
         .map_err(|e| trouble(&e))?;
-    let fresh = again
+    // A video's poster is its attachment's thumbnail.
+    let id = posted.media.id.as_str();
+    let url = again
         .into_iter()
         .flatten()
-        .find(|a| a.id.as_str() == posted.media.id)
+        .find_map(|a| match a.thumbnail {
+            _ if a.id.as_str() == id => Some(a.url),
+            Some(t) if t.id.as_str() == id => Some(t.url),
+            _ => None,
+        })
         .ok_or(Trouble::Gone)?;
     let fresh = MediaRef {
-        url: fresh.url,
+        url,
         ..posted.media.clone()
     };
     fetch(&fresh).await

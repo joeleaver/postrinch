@@ -24,6 +24,9 @@ pub const LIGHT: &str = r#"
     /* Behind a picture full size, and what is on it. */
     --scrim: rgba(10, 12, 16, .82);
     --on-scrim: #ffffff;
+    /* A video's box before it plays, in both themes. */
+    --video-bg: #1b1f2a;
+    --video-bg-2: #34405a;
     --danger: #a3271d;
     --trouble: #7a3f06;
     --notice-line: #c9d8f3;
@@ -67,6 +70,9 @@ pub const DARK: &str = r#"
     /* Behind a picture full size, and what is on it. */
     --scrim: rgba(10, 12, 16, .82);
     --on-scrim: #ffffff;
+    /* A video's box before it plays, in both themes. */
+    --video-bg: #1b1f2a;
+    --video-bg-2: #34405a;
     --danger: #f0897c;
     --trouble: #f0b46a;
     --notice-line: #2f4670;

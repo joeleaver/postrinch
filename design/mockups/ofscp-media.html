@@ -42,9 +42,18 @@ h2 { font-size: 14px; margin: 0; } .why { color: var(--muted); font-size: 12.5px
 .file .k { width: 28px; height: 28px; border-radius: 6px; background: var(--accent-tint); color: var(--accent-ink); display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; flex-shrink: 0; }
 .file .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .file small { color: var(--muted); display: block; } .file small.t { color: var(--trouble); }
 .file .fill { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); }
+.vid { height: 230px; max-width: 420px; border-radius: 8px; margin-top: 6px; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(135deg, #1b1f2a, #34405a); }
+.vid.s2 { background: linear-gradient(135deg, #7a4fc2, #c2417a); } .vid.wait { background: var(--hover); color: var(--muted); flex-direction: column; gap: 8px; text-align: center; padding: 12px; font-size: 12.5px; } .vid.wait b { color: var(--trouble); font-weight: 600; }
+.vid .play { width: 54px; height: 54px; border-radius: 50%; background: rgba(10,12,16,.82); display: flex; align-items: center; justify-content: center; font-size: 22px; cursor: pointer; }
+.vid .vbar { position: absolute; left: 10px; right: 10px; bottom: 8px; display: flex; gap: 8px; align-items: center; font-size: 11.5px; text-shadow: 0 1px 2px #000; } .vid .vbar i { flex: 1; height: 3px; background: rgba(255,255,255,.3); border-radius: 2px; }
+.vid.playing { flex-direction: column; align-items: stretch; background: #000; } .vid .frame { flex: 1; background: linear-gradient(#3a4a6a, #10141c); }
+.vid .ctl { padding: 6px 10px 8px; background: #111; font-size: 12px; } .vid .seek { height: 4px; border-radius: 2px; background: rgba(255,255,255,.2); margin-bottom: 6px; } .vid .seek i { display: block; height: 4px; border-radius: 2px; background: #e94560; }
+.vid .row { display: flex; gap: 12px; align-items: center; } .vid .vol { margin-left: auto; display: flex; align-items: center; gap: 6px; } .vid .vol i { width: 50px; height: 3px; background: rgba(255,255,255,.5); border-radius: 2px; }
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; font-size: 13px; } .facts .fn { color: var(--muted); } .mono { font-family: "IBM Plex Mono", monospace; font-size: 12.5px; overflow-wrap: anywhere; }
+.acts { display: flex; gap: 8px; margin-top: 10px; } .hint { color: var(--muted); font-size: 12.5px; margin: 10px 0 0; }
 </style>
 <div class="sheet">
-<h1>Pictures and files in Social</h1>
+<h1>Pictures, video and files in Social</h1>
 <p class="lead">The states the main mockup leaves out. Every picture loads as it comes near the screen, whoever posted it and whatever its size. A picture's box has its final size from the start, so nothing jumps.</p>
 <div class="scenes">
 
@@ -69,8 +78,31 @@ h2 { font-size: 14px; margin: 0; } .why { color: var(--muted); font-size: 12.5px
 <div class="file"><span class="k">CSV</span><span class="n">bench-results.csv<small class="t">Couldn't download</small></span><button class="btn">Save…</button><button class="btn">Open</button></div>
 <div class="file"><span class="k">CSV</span><span class="n">bench-results.csv<small>No longer available</small></span></div></section>
 
-<section class="scene"><h2>Programs and video</h2><p class="why">A program can only be saved. Video is a card that opens in your player until Postrinch plays it.</p>
-<div class="file"><span class="k">EXE</span><span class="n">install-plugin.exe<small>4.2 MB · a program, so it can only be saved</small></span><button class="btn">Save…</button></div>
+<section class="scene"><h2>Programs</h2><p class="why">A program can only be saved.</p>
+<div class="file"><span class="k">EXE</span><span class="n">install-plugin.exe<small>4.2 MB · a program, so it can only be saved</small></span><button class="btn">Save…</button></div></section>
+
+<section class="scene"><h2>A video, before Play</h2><p class="why">Its poster is the picture its message gives, loaded as pictures are; nothing is read from the video itself. Its card stays under it, to save it or open it in your own player.</p>
+<div class="vid s2"><div class="play">▶</div><div class="vbar">0:00<i></i>1:42</div></div>
 <div class="file"><span class="k">MP4</span><span class="n">rehearsal.mp4<small>21 MB · video</small></span><button class="btn">Save…</button><button class="btn">Open</button></div></section>
+
+<section class="scene"><h2>Downloading, after Play</h2><p class="why">Play downloads it first, along the foot of the box.</p>
+<div class="vid s2"><span class="tag">Downloading 6 of 21 MB</span><div class="bar"><i style="width:29%"></i></div></div>
+<div class="file"><span class="k">MP4</span><span class="n">rehearsal.mp4<small>21 MB · video</small></span><button class="btn">Save…</button><button class="btn">Open</button></div></section>
+
+<section class="scene"><h2>Playing</h2><p class="why">rinch's player and its controls, in the same box. One plays at a time: Play on another stops this one, and so does leaving the place it is in.</p>
+<div class="vid playing"><div class="frame"></div><div class="ctl"><div class="seek"><i style="width:38%"></i></div><div class="row"><span>❚❚</span><span>0:39 / 1:42</span><span class="vol">🔊 <i></i></span></div></div></div>
+<div class="file"><span class="k">MP4</span><span class="n">rehearsal.mp4<small>21 MB · video</small></span><button class="btn">Save…</button><button class="btn">Open</button></div></section>
+
+<section class="scene"><h2>Could not be played</h2><p class="why">Why, in the box: damaged, too large, offline, or what the player said.</p>
+<div class="vid wait"><b>Couldn't play rehearsal.mp4</b>It is not the file its message says: it is damaged.<button class="btn">Try again</button></div>
+<div class="file"><span class="k">MP4</span><span class="n">rehearsal.mp4<small>21 MB · video</small></span><button class="btn">Save…</button><button class="btn">Open</button></div></section>
+
+<section class="scene"><h2>No video here</h2><p class="why">When this copy has no library to play video with, a video is its card alone, as before, and opens in your player.</p>
+<div class="file"><span class="k">MP4</span><span class="n">rehearsal.mp4<small>21 MB · video</small></span><button class="btn">Save…</button><button class="btn">Open</button></div></section>
+
+<section class="scene"><h2>Settings › About: video</h2><p class="why">Below the version and updates: what plays video, its licenses and its source, and how to use your own build.</p>
+<div class="facts"><span class="fn">Video</span><span>mpv's libmpv, LGPL 2.1 or later, carried by Postrinch</span><span class="fn">Unpacked in</span><span class="mono">~/.local/share/postrinch-app/video/3f9c…</span></div>
+<div class="acts"><button class="btn">Licenses</button><button class="btn">Source code</button></div>
+<p class="hint">To play video with your own build of libmpv, start Postrinch with <span class="mono">POSTRINCH_LIBMPV</span> set to its full path.</p></section>
 
 </div></div>
