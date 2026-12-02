@@ -72,19 +72,14 @@ pub fn player(
             }
         }
     });
-    // Where it is, said only once it has got back to where the earlier
-    // player was: until then that place stands, so that a box drawn again
-    // meanwhile still starts there, not from the beginning.
-    let back = Cell::new(resume.is_none());
+    // Where it is, said only once it has sought back to where the earlier
+    // player was (rinch's `seek` sets the position at once): until then
+    // that place stands, so that a box drawn again meanwhile still starts
+    // there, not from the beginning.
     Effect::new(move || {
         let (state, at) = (state.get(), position.get());
-        if !back.get() {
-            let there = resume.is_some_and(|r| (at - r.at).abs() < 1.0);
-            let over = matches!(state, PlaybackState::Ended | PlaybackState::Error(_));
-            if !(sought.get() && there) && !over {
-                return;
-            }
-            back.set(true);
+        if !sought.get() && state != PlaybackState::Ended {
+            return;
         }
         heard(Resume {
             at,
