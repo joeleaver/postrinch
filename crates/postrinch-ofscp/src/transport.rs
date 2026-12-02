@@ -20,7 +20,7 @@ pub struct Options {
     pub read_timeout: Duration,
     /// The largest response body read (uploads go the other way).
     pub max_response_bytes: usize,
-    /// Retrying a `503` (§4.5, §7.3).
+    /// Retrying a `503` or a `429` (§4.5, §7.3).
     pub retry: RetryPolicy,
     /// The `User-Agent`.
     pub user_agent: String,
@@ -39,15 +39,18 @@ impl Default for Options {
     }
 }
 
-/// How a `503 service_unavailable` is retried. The provider may be warming
-/// its replay store after a restart, or unable to fetch the signer's keys
-/// yet (§4.5, §4.6); each retry is signed afresh, as the spec requires.
+/// How a `503 service_unavailable` or a `429 too_many_requests` is
+/// retried. The provider may be warming its replay store after a restart,
+/// unable to fetch the signer's keys yet (§4.5, §4.6), or holding the
+/// caller to its share of the group changes in flight (a join, an invite's
+/// redemption or another change to a group, `Retry-After: 1`); either way
+/// nothing was done. Each retry is signed afresh, as the spec requires.
 #[derive(Debug, Clone)]
 pub struct RetryPolicy {
     /// Retries after the first attempt.
     pub max_retries: u32,
     /// The longest wait for one retry. A `Retry-After` longer than this
-    /// ends the retries, and the caller gets the `503` with its
+    /// ends the retries, and the caller gets the `503` or `429` with its
     /// `retry_after`, to try again later its own way.
     pub max_wait: Duration,
     /// The wait before the first retry when the provider gives no

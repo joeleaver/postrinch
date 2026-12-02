@@ -16,9 +16,9 @@
 //!     bootstrap token (§4.3), a user's published keys (§4.6), and anonymous
 //!     reads (§4.5).
 //!   - [`http::Client`] for everything signed (§4.4), one per (identity,
-//!     provider). It retries a `503` with a fresh signature, follows the
-//!     provider's clock, decodes problem details (§2.6), and uploads media
-//!     with progress (§5.8).
+//!     provider). It retries a `503` or a `429` with a fresh signature,
+//!     follows the provider's clock, decodes problem details (§2.6), and
+//!     uploads media with progress (§5.8).
 //! - [`ws`]: a provider's WebSocket (§7.1): the challenge sign-in, the
 //!   heartbeat, close codes, subscriptions with resume cursors, and replies
 //!   matched to their commands.
