@@ -241,7 +241,10 @@ fn discard_with_something_written_asks_and_keep_writing_keeps_it() {
 
     footer_discard(&mut app);
     answer(&mut app, 0);
-    assert!(state.composing.with(Option::is_none), "discarded once confirmed");
+    assert!(
+        state.composing.with(Option::is_none),
+        "discarded once confirmed"
+    );
     assert!(commands.outgoing().unwrap().is_empty());
 }
 
@@ -261,7 +264,10 @@ fn discard_of_an_unchanged_proposal_asks() {
     open_proposal(&commands, state, &mut app);
     footer_discard(&mut app);
     assert!(asking(&app));
-    assert!(app.text(".compose-question .dialog-hint").contains("waiting for you"));
+    assert!(
+        app.text(".compose-question .dialog-hint")
+            .contains("waiting for you")
+    );
     assert_eq!(kinds(&commands), [OutgoingKind::Proposed]);
     answer(&mut app, 0);
     assert!(kinds(&commands).is_empty(), "discarded, as was asked");

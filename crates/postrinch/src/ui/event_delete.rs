@@ -41,7 +41,11 @@ pub(crate) fn says(h: &Happening) -> (String, String, &'static str) {
             "Delete this time",
         )
     } else {
-        (format!("Delete {name}?"), format!("{told}{FINAL}"), "Delete")
+        (
+            format!("Delete {name}?"),
+            format!("{told}{FINAL}"),
+            "Delete",
+        )
     }
 }
 

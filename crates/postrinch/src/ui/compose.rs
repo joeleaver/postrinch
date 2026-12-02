@@ -84,7 +84,11 @@ pub(super) fn close_or_ask(state: State, open: Signal<Option<Form>>, asking: Sig
 /// would be lost (an unchanged draft stays where it was kept), and asks
 /// first when something was written or the message is an agent's proposal,
 /// which goes with it.
-pub(super) fn discard_or_ask(state: State, open: Signal<Option<Form>>, asking: Signal<Option<u64>>) {
+pub(super) fn discard_or_ask(
+    state: State,
+    open: Signal<Option<Form>>,
+    asking: Signal<Option<u64>>,
+) {
     let proposed = state
         .composing
         .with(|c| c.as_ref().is_some_and(|c| c.proposal.is_some()));

@@ -2,9 +2,7 @@
 //! the event, and the question says what goes and who is told.
 
 use postrinch_commands::Happening;
-use postrinch_model::{
-    Attendee, CalendarEvent, EmailAddress, EventWhen, Mailbox, Timestamp,
-};
+use postrinch_model::{Attendee, CalendarEvent, EmailAddress, EventWhen, Mailbox, Timestamp};
 use rinch::testing::TestApp;
 
 use super::*;
@@ -68,7 +66,10 @@ fn delete_asks_and_keep_it_keeps_the_event() {
 
     state.ask_delete_event();
     app.settle();
-    assert_eq!(app.text(".dialog-title"), "Delete \u{201c}Planning\u{201d}?");
+    assert_eq!(
+        app.text(".dialog-title"),
+        "Delete \u{201c}Planning\u{201d}?"
+    );
     let buttons = app.query_all(".dialog-actions button");
     assert_eq!(buttons.len(), 2);
     let (keep, delete) = (app.bounds(&buttons[0]), app.bounds(&buttons[1]));
@@ -77,9 +78,15 @@ fn delete_asks_and_keep_it_keeps_the_event() {
 
     app.click_on(&buttons[0]);
     app.settle();
-    assert!(app.query_all(".dialog").is_empty(), "Keep it closes the question");
+    assert!(
+        app.query_all(".dialog").is_empty(),
+        "Keep it closes the question"
+    );
     assert!(state.calendar.deleting.with(Option::is_none));
-    assert!(state.calendar.open.with(Option::is_some), "the event is still open");
+    assert!(
+        state.calendar.open.with(Option::is_some),
+        "the event is still open"
+    );
 }
 
 #[test]
@@ -101,7 +108,10 @@ fn the_question_says_who_is_told_and_what_stays() {
     assert_eq!(says(&one).1, "This can\u{2019}t be undone.");
 
     one.event.attendees = vec![guest("me@example.org"), guest("ada@example.org")];
-    assert!(says(&one).1.starts_with("Its guest is told"), "the account is not a guest of its own");
+    assert!(
+        says(&one).1.starts_with("Its guest is told"),
+        "the account is not a guest of its own"
+    );
     one.event.attendees.push(guest("bo@example.org"));
     assert!(says(&one).1.starts_with("Its 2 guests are told"));
 
@@ -112,7 +122,10 @@ fn the_question_says_who_is_told_and_what_stays() {
     assert_eq!(act, "Delete this time");
 
     // Someone else's event, on the account's calendar as a guest.
-    one.event.organizer = Some(Mailbox::new(None, EmailAddress::parse("ada@example.org").unwrap()));
+    one.event.organizer = Some(Mailbox::new(
+        None,
+        EmailAddress::parse("ada@example.org").unwrap(),
+    ));
     let (title, hint, act) = says(&one);
     assert_eq!(title, "Remove \u{201c}Planning\u{201d} from your calendar?");
     assert!(hint.starts_with("Nobody is told."));

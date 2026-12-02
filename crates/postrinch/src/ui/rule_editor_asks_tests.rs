@@ -74,19 +74,29 @@ fn delete_rule_asks_and_cancel_keeps_it() {
         "Delete the rule \u{201c}Receipts\u{201d}?"
     );
     assert!(
-        app.query(".rule-editor-modal.rinch-modal__root--hidden").is_some(),
+        app.query(".rule-editor-modal.rinch-modal__root--hidden")
+            .is_some(),
         "the editor steps aside"
     );
     let buttons = app.query_all(".rule-question .dialog-actions button");
     assert_eq!(buttons.len(), 2);
-    assert!(app.bounds(&buttons[1]).x > app.bounds(&buttons[0]).x, "Delete rule is rightmost");
+    assert!(
+        app.bounds(&buttons[1]).x > app.bounds(&buttons[0]).x,
+        "Delete rule is rightmost"
+    );
     assert_eq!(rules(&commands), 1, "nothing deleted yet");
 
     app.click_on(&buttons[0]);
     app.settle();
     assert!(app.query(".rule-question .dialog").is_none());
-    assert!(state.rules.draft.with(Option::is_some), "the editor is back");
-    assert!(app.query(".rule-editor-modal.rinch-modal__root--hidden").is_none());
+    assert!(
+        state.rules.draft.with(Option::is_some),
+        "the editor is back"
+    );
+    assert!(
+        app.query(".rule-editor-modal.rinch-modal__root--hidden")
+            .is_none()
+    );
     assert_eq!(rules(&commands), 1);
 
     let delete = button(&app, "Delete rule");
@@ -96,15 +106,24 @@ fn delete_rule_asks_and_cancel_keeps_it() {
     app.click_on(&buttons[1]);
     app.settle();
     assert_eq!(rules(&commands), 0, "deleted once confirmed");
-    assert!(state.rules.draft.with(Option::is_none), "and the editor closed");
+    assert!(
+        state.rules.draft.with(Option::is_none),
+        "and the editor closed"
+    );
 }
 
 #[test]
 fn the_questions_name_what_goes() {
     let mut draft = Draft::new();
     assert_eq!(says(RuleAsk::Delete, &draft).0, "Delete this rule?");
-    assert_eq!(says(RuleAsk::Discard, &draft).0, "Discard the agent\u{2019}s proposed rule?");
+    assert_eq!(
+        says(RuleAsk::Discard, &draft).0,
+        "Discard the agent\u{2019}s proposed rule?"
+    );
     draft.id = 3;
-    assert_eq!(says(RuleAsk::Discard, &draft).0, "Discard the agent\u{2019}s proposed change?");
+    assert_eq!(
+        says(RuleAsk::Discard, &draft).0,
+        "Discard the agent\u{2019}s proposed change?"
+    );
     assert_eq!(says(RuleAsk::Discard, &draft).2, "Discard");
 }

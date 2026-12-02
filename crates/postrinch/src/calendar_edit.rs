@@ -376,7 +376,6 @@ impl State {
             }
         });
     }
-
 }
 
 #[cfg(test)]

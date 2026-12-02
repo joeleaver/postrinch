@@ -124,9 +124,12 @@ mod tests {
         ]);
         state.panel.open.set(Some((me(), "work".into())));
         app.settle();
-        state.panel.sharing.set(Sharing::Shares(vec![share(ShareWho::Person(
-            "ada@example.org".into(),
-        ))]));
+        state
+            .panel
+            .sharing
+            .set(Sharing::Shares(vec![share(ShareWho::Person(
+                "ada@example.org".into(),
+            ))]));
         app.settle();
         (state, app)
     }
@@ -143,7 +146,10 @@ mod tests {
         );
         let buttons = app.query_all(".calendar-pane-question .dialog-actions button");
         assert_eq!(buttons.len(), 2);
-        assert!(app.bounds(&buttons[1]).x > app.bounds(&buttons[0]).x, "Stop sharing is rightmost");
+        assert!(
+            app.bounds(&buttons[1]).x > app.bounds(&buttons[0]).x,
+            "Stop sharing is rightmost"
+        );
         assert!(!state.panel.busy.get(), "nothing asked of Google yet");
         app.click_on(&buttons[0]);
         app.settle();
@@ -177,7 +183,10 @@ mod tests {
     fn the_questions_name_the_calendar_and_whom() {
         let stop = PanelAsk::Stop(share(ShareWho::Person("ada@example.org".into())));
         let (title, _, act) = says(&stop, "Work");
-        assert_eq!(title, "Stop sharing \u{201c}Work\u{201d} with ada@example.org?");
+        assert_eq!(
+            title,
+            "Stop sharing \u{201c}Work\u{201d} with ada@example.org?"
+        );
         assert_eq!(act, "Stop sharing");
         let public = PanelAsk::Stop(share(ShareWho::Anyone));
         assert!(says(&public, "Work").0.contains("anyone (it is public)"));
