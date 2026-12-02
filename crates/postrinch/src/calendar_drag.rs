@@ -3,7 +3,8 @@
 //! stretches or shrinks instead. While dragged it shows where it will be.
 //! Let go, an event with nobody else to tell is saved at once; one with
 //! guests opens in the editor at its new time, for the person to save and
-//! tell them, so a drag never sends anyone mail by itself.
+//! tell them, so a drag never sends anyone mail by itself. One already in
+//! the editor moves there, with the person's other changes, for their Save.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -171,9 +172,12 @@ impl State {
     }
 
     /// Put a dragged event where it was let go.
-    fn drop_event(self, mut h: Happening, m: Moving) {
+    pub(crate) fn drop_event(self, mut h: Happening, m: Moving) {
         let tz = TimeZone::system();
         let when = moved(h.event.when, m, &tz);
+        if self.move_in_form(&h, when, &tz) {
+            return;
+        }
         let guests = h
             .event
             .attendees
@@ -215,6 +219,31 @@ impl State {
             attempt.ended(done.map_err(|e| crate::invitations::say(&e)));
             revision.update_send(|n| *n += 1);
         });
+    }
+
+    /// The event dragged is the one in the editor: its new time goes into
+    /// the form, beside whatever else the person changed there, and the
+    /// person's Save writes both. Saved apart, the form's old time would
+    /// undo the move, or the move the form's changes. While the form's save
+    /// is on its way the event stays where it was: that save is what the
+    /// person asked for, and it closes the form. Whether the form held it.
+    fn move_in_form(self, h: &Happening, when: EventWhen, tz: &TimeZone) -> bool {
+        let EventWhen::Times { start, end } = when else {
+            return false;
+        };
+        let held = rinch::untracked(|| {
+            self.calendar
+                .editing
+                .with(|e| e.as_ref().filter(|f| f.changes(h)).map(|f| f.busy))
+        });
+        match held {
+            None => false,
+            Some(true) => true,
+            Some(false) => {
+                self.edit_form(|f| f.put_times(start, end, tz));
+                true
+            }
+        }
     }
 }
 
