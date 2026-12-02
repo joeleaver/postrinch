@@ -313,7 +313,9 @@ fn term(condition: &Condition) -> Option<String> {
 /// having opened. Without one it stays one term, put in brackets among
 /// others. Brackets in quotes close there, so that holds whichever quotes
 /// Gmail honours; other languages' pairs („a“, ”a”) are not taken for pairs,
-/// as Gmail doesn't say whether it reads both their ends alike.
+/// as Gmail doesn't say whether it reads both their ends alike. For the
+/// same reason the quotes only other languages use („ ‟ « » ‹ ›) count as
+/// left open wherever they stand: Gmail may read one as opening a phrase.
 pub fn unpaired(query: &str) -> Option<char> {
     // The quote open, what closes it, and the brackets open in it.
     let mut quoted: Option<(char, char, Vec<char>)> = None;
@@ -327,6 +329,9 @@ pub fn unpaired(query: &str) -> Option<char> {
             '(' | '{' => brackets.push(c),
             ')' if brackets.pop() != Some('(') => return Some(c),
             '}' if brackets.pop() != Some('{') => return Some(c),
+            '\u{201e}' | '\u{201f}' | '\u{ab}' | '\u{bb}' | '\u{2039}' | '\u{203a}' => {
+                return Some(c);
+            }
             '"' | '\u{201c}' | '\u{201d}' => match quoted.take() {
                 Some((_, close, _)) if close != c => return Some(c),
                 Some((_, _, inside)) => {
