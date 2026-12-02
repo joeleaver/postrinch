@@ -170,7 +170,14 @@ impl State {
         self.finish(|c, proposal| c.keep_draft(&draft, proposal));
     }
 
-    /// Close the dialog without sending; an agent's proposal goes too.
+    /// Close the dialog on what it opened with, nothing written: an
+    /// agent's proposal stays in Outgoing, to be opened again.
+    pub fn close_composed(self) {
+        self.composing.set(None);
+    }
+
+    /// Throw away what the dialog holds, which only its Discard does; an
+    /// agent's proposal goes too.
     pub fn discard_composed(self) {
         if let Some(proposal) = self.composing.get().and_then(|c| c.proposal)
             && let Some(commands) = commands()

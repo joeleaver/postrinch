@@ -31,18 +31,18 @@ pub enum OnClose {
 pub enum Close {
     Quit,
     Hide,
-    /// Ask about what is unfinished first: the person who chose the tray
-    /// closes the window expecting to lose nothing, and there is no tray.
+    /// Ask about what is unfinished first: closing the window is not a
+    /// choice to lose what is being written, whatever closing does.
     Ask,
 }
 
-/// Hides only when it was chosen and there is an icon to come back by.
+/// Hides only when it was chosen and there is an icon to come back by;
+/// otherwise quits, once what is unfinished has been asked about.
 pub fn close(choice: OnClose, tray_here: bool, unfinished: bool) -> Close {
     match (choice, tray_here) {
-        (OnClose::Quit, _) => Close::Quit,
         (OnClose::Tray, true) => Close::Hide,
-        (OnClose::Tray, false) if unfinished => Close::Ask,
-        (OnClose::Tray, false) => Close::Quit,
+        _ if unfinished => Close::Ask,
+        _ => Close::Quit,
     }
 }
 
