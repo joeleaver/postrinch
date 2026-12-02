@@ -143,9 +143,9 @@ impl Social {
                 refused: false,
             },
             // The account's own trouble (it must sign in again) or the
-            // engine's: Send tries again.
+            // engine's: what to do is what it says.
             Err(error) => DraftUploadResult::Failed {
-                error: format!("{} {SEND_AGAIN}", crate::said_retried(&error)),
+                error: crate::said(&error),
                 refused: false,
             },
         };
@@ -213,7 +213,7 @@ impl Social {
                 match place.and_then(|p| Target::of(&p, actor)) {
                     Some(target) => target.upload_target(&home),
                     None => {
-                        let error = "Nothing can be sent to this place.".to_owned();
+                        let error = "Nothing can be sent to this place now.".to_owned();
                         return Ok(Err(Failure::Again {
                             error,
                             retry_after: None,
