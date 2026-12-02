@@ -27,7 +27,11 @@ use crate::{SCHEMA, Store, StoreError, StoreResult, blobs};
 /// or to how the store fills it, adding the step to [`UPGRADES`] and keeping
 /// the schema the last release wrote in `format_fixtures/` for the test
 /// that opens such a store.
-pub(crate) const CURRENT: u32 = 4;
+///
+/// Format 5 gained one optional field of `SocialProvider`'s record, with no
+/// step of its own, before it was released: `sends_federation_denied`,
+/// false where it is absent.
+pub(crate) const CURRENT: u32 = 5;
 
 /// A step from one format to the next: what changes, and the change.
 type Upgrade = (u32, &'static str, fn(&Store) -> StoreResult<()>);
@@ -35,12 +39,19 @@ type Upgrade = (u32, &'static str, fn(&Store) -> StoreResult<()>);
 /// The steps that bring an older store up to [`CURRENT`], oldest first, each
 /// from the format it names to the next. A store older than the first is
 /// refused.
-const UPGRADES: &[Upgrade] = &[(
-    3,
-    "social (OFSCP) accounts and what they hold, kept from now on",
-    // The social types are new to the schema and start empty.
-    |_| Ok(()),
-)];
+const UPGRADES: &[Upgrade] = &[
+    (
+        3,
+        "social (OFSCP) accounts and what they hold, kept from now on",
+        // The social types are new to the schema and start empty.
+        |_| Ok(()),
+    ),
+    (
+        4,
+        "how far each side of a social place was read, kept as one",
+        Store::keep_sides_of_places,
+    ),
+];
 
 pub(crate) const INFO: &str = "StoreInfo";
 pub(crate) const INFO_KEY: &str = "store";
@@ -85,9 +96,18 @@ pub(crate) fn open(root: &Path) -> StoreResult<Store> {
         writes: Arc::default(),
         stats: Arc::default(),
         undownloaded: Arc::default(),
-        #[cfg(feature = "faults")]
+        here: Arc::default(),
+        gate: Arc::default(),
+        bound: None,
+        referring: Arc::default(),
+        erase_lock: Arc::default(),
+        collect_lock: Arc::default(),
+        held: Default::default(),
+        #[cfg(any(test, feature = "faults"))]
         faults: Arc::default(),
     };
+    // Nothing is written yet: a newer store is left as it is.
+    store.read_accounts_here()?;
     let key = Value::String(INFO_KEY.into());
     match store.db.find_by_unique(INFO, "key", &key)? {
         Some(info) => {
@@ -113,8 +133,12 @@ pub(crate) fn open(root: &Path) -> StoreResult<Store> {
         None if store.db.count_type("Account")? > 0 => {
             return Err(old("it predates format versions".into()));
         }
-        None => record_format(&store, CURRENT)?,
+        None => {
+            record_format(&store, CURRENT)?;
+            store.has_no_leftovers()?;
+        }
     }
+    store.drop_stale_removals()?;
     // Copies made before rhypedb#27 is fixed: labels and views are found
     // despite it, people are merged here.
     for (what, merged) in [

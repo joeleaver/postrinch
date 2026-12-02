@@ -76,3 +76,58 @@ jobs:
           path: ~/.cache/postrinch/greenmail
           key: greenmail-${{ hashFiles('tools/greenmail.pin') }}
       - run: tools/greenmail-smoke.sh
+
+  # The video library (libmpv-build.yml), cached by its sources' hash.
+  libmpv:
+    uses: ./.github/workflows/libmpv-build.yml
+
+  # The window built as a release builds it, carrying the library; its test
+  # unpacks the library as the app does, loads it from there and plays a
+  # clip with the app's own untrusted player: play, pause, seek, the end
+  # (video_player_tests.rs). With the library's own tests on the real one.
+  video:
+    name: video (${{ matrix.os }})
+    needs: libmpv
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            library: libmpv-linux-x86_64
+          - os: windows-latest
+            library: libmpv-windows-x86_64
+    runs-on: ${{ matrix.os }}
+    # The library and the clip are kept out of `target/`: after a partial
+    # cache match rust-cache cleans it, deleting every file there outside
+    # cargo's own build folders, whatever its age.
+    env:
+      LIBMPV_BUNDLE_REQUIRED: 1
+      POSTRINCH_REQUIRE_VIDEO: 1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev \
+            libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.library }}
+          path: ${{ runner.temp }}/libmpv-bundle
+      - uses: actions/download-artifact@v4
+        with:
+          name: libmpv-clips
+          path: ${{ runner.temp }}/libmpv-clips
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: video
+      - run: cargo test --locked -p libmpv-bundle
+        env:
+          LIBMPV_BUNDLE_DIR: ${{ runner.temp }}/libmpv-bundle
+      - run: cargo test --locked -p postrinch video_player -- --nocapture
+        env:
+          LIBMPV_BUNDLE_DIR: ${{ runner.temp }}/libmpv-bundle
+          POSTRINCH_TEST_CLIP: ${{ runner.temp }}/libmpv-clips/h264-aac.mp4

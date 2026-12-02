@@ -5,9 +5,11 @@ mod dms;
 mod feeds;
 mod groups;
 mod invites;
+mod join_body;
 mod me;
-mod media;
+pub(crate) mod media;
 mod messages;
+mod params;
 mod requests;
 pub(crate) mod respond;
 
@@ -82,7 +84,9 @@ async fn gate(State(inner): State<Arc<Inner>>, request: Request, next: Next) -> 
     let kill = parts.extensions.get::<ConnKill>().cloned();
     let nonce = header_str(&parts.headers, signing_headers::NONCE).map(str::to_owned);
 
-    let (authentication, response) = match read_body(&inner, body, upload, kill.clone()).await {
+    let read = read_body(&inner, body, upload, kill.clone()).await;
+    let sent = read.as_ref().cloned().unwrap_or_default();
+    let (authentication, response) = match read {
         Err(problem) => (Authentication::Unsigned, problem.into_response()),
         Ok(bytes) => {
             let (authentication, caller) = authenticate(&inner, &parts, &bytes).await;
@@ -98,6 +102,12 @@ async fn gate(State(inner): State<Arc<Inner>>, request: Request, next: Next) -> 
         }
     };
     let mut response = response;
+    if matches!(authentication, Authentication::Verified { .. }) {
+        let held = inner.faults.lock().unwrap().hold_answers.clone();
+        if let Some(held) = held {
+            held.pass(&method, &path).await;
+        }
+    }
     // Carried out, but never answered: the connection goes instead.
     let drop = matches!(authentication, Authentication::Verified { .. })
         && inner
@@ -123,6 +133,7 @@ async fn gate(State(inner): State<Arc<Inner>>, request: Request, next: Next) -> 
                 )
             })
             .collect(),
+        body: sent,
         nonce,
         authentication,
         status: response.status().as_u16(),
@@ -158,7 +169,10 @@ async fn authenticate(
             None => (Authentication::Unsigned, Ok(Caller::Anonymous)),
         };
     }
-    if let Some(problem) = take_fault(inner, &parts.method, parts.uri.path()) {
+    if let Some((status, response)) = answer_fault(inner, parts.uri.path()) {
+        return (Authentication::Faulted { status }, Err(response));
+    }
+    if let Some(problem) = take_fault(inner, &parts.method, &parts.uri) {
         let status = problem.status();
         return (
             Authentication::Faulted { status },
@@ -190,11 +204,44 @@ async fn authenticate(
     }
 }
 
+/// What `answer_ending` has a signed request for `path` answered with.
+fn answer_fault(inner: &Inner, path: &str) -> Option<(u16, Response)> {
+    let (_, status, code) = inner
+        .faults
+        .lock()
+        .unwrap()
+        .answer
+        .clone()
+        .filter(|(suffix, ..)| path.ends_with(suffix))?;
+    let http = axum::http::StatusCode::from_u16(status).expect("a status");
+    let response = match code {
+        Some(code) => {
+            let body = serde_json::json!({
+                "type": "about:blank", "status": status, "errorCode": code,
+                "detail": "fault: answered as told (answer_ending)",
+            });
+            let kind = [(header::CONTENT_TYPE, "application/problem+json")];
+            (http, kind, body.to_string()).into_response()
+        }
+        None => (http, "fault: not the provider's own answer").into_response(),
+    };
+    Some((status, response))
+}
+
 /// The faults that answer a signed request before it is checked:
 /// `refuse_signatures` (a 401 while on, for the paths it names),
-/// `fail_reads` (a 500 for the reads it names), then `fail_next` (one 503
-/// per signed request while it lasts).
-fn take_fault(inner: &Inner, method: &axum::http::Method, path: &str) -> Option<Problem> {
+/// `fail_reads` and `fail_next_pages` (a 500 for the reads they name),
+/// `hide_reads` (a 404 for them), then
+/// `fail_next` (one 503 per signed request while it lasts).
+fn take_fault(
+    inner: &Inner,
+    method: &axum::http::Method,
+    uri: &axum::http::Uri,
+) -> Option<Problem> {
+    let path = uri.path();
+    let goes_on = uri
+        .query()
+        .is_some_and(|q| q.split('&').any(|p| p.starts_with("cursor=")));
     let mut faults = inner.faults.lock().unwrap();
     if faults
         .refuse_signatures
@@ -212,6 +259,27 @@ fn take_fault(inner: &Inner, method: &axum::http::Method, path: &str) -> Option<
             .is_some_and(|suffix| path.ends_with(suffix))
     {
         return Some(Problem::internal("fault: reading this fails (fail_reads)"));
+    }
+    if method == axum::http::Method::GET
+        && goes_on
+        && faults
+            .fail_next_pages
+            .as_deref()
+            .is_some_and(|suffix| path.ends_with(suffix))
+    {
+        return Some(Problem::internal(
+            "fault: reading this page fails (fail_next_pages)",
+        ));
+    }
+    if method == axum::http::Method::GET
+        && faults
+            .hide_reads
+            .as_ref()
+            .is_some_and(|(suffix, next)| path.ends_with(suffix) && (goes_on || !next))
+    {
+        return Some(Problem::not_found(
+            "fault: this is not there (hide_reads, hide_next_pages)",
+        ));
     }
     if faults.fail_next == 0 {
         return None;

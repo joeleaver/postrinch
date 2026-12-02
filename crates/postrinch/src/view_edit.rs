@@ -4,23 +4,18 @@
 //! what the view would show, as changed.
 //!
 //! A view's changes keep themselves: each is saved a moment after the
-//! last (`SAVE_AFTER`), and at once when the panel closes or another view
-//! opens. Undo changes puts the view back as it was when the panel
+//! last, and at once when the panel or the window closes or another view
+//! opens (edit_saves.rs). Undo changes puts the view back as it was when the panel
 //! opened. A new view is made once it has a name. A search is a view not
 //! made: the panel changes its search as it goes, and Keep as view makes
 //! it one.
 
-use std::thread;
-use std::time::Duration;
-
 use postrinch_commands::Commands;
 use postrinch_model::{ListOrder, SavedView, Timestamp, ViewCount};
-use rinch::{Effect, batch, untracked};
+use rinch::batch;
 
+use crate::edit_saves::{Saves, save_soon};
 use crate::state::{PAGE, State, View};
-
-/// How long after the last change a view's changes are saved.
-const SAVE_AFTER: Duration = Duration::from_millis(600);
 
 /// What the panel is changing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,8 +38,7 @@ pub struct ViewEdit {
     /// Why its search does not read, or why it could not be kept.
     pub error: Option<String>,
     /// Changes made, and how many of them are saved.
-    changes: u64,
-    saved: u64,
+    pub saves: Saves,
 }
 
 impl ViewEdit {
@@ -54,8 +48,7 @@ impl ViewEdit {
             draft,
             kind,
             error: None,
-            changes: 0,
-            saved: 0,
+            saves: Saves::default(),
         }
     }
 
@@ -107,29 +100,13 @@ fn blank(query: &str) -> SavedView {
 }
 
 impl State {
-    /// Save the panel's changes a moment after the last one.
-    pub fn save_edits_as_they_come(self) {
-        Effect::new(move || {
-            let due = self.save_due.get();
-            let waiting = untracked(|| {
-                self.view_edit.with(|e| {
-                    e.as_ref()
-                        .is_some_and(|e| e.changes == due && e.saved != due)
-                })
-            });
-            if waiting {
-                untracked(|| self.keep_edit());
-            }
-        });
-    }
-
     /// Save the panel's view now, if it changed and can be kept. A new
     /// view, once made, is changed as a view from then on.
-    fn keep_edit(self) {
+    pub(crate) fn keep_edit(self) {
         let Some(mut edit) = self.view_edit.get() else {
             return;
         };
-        if edit.kind == Editing::Search || edit.saved == edit.changes {
+        if edit.kind == Editing::Search || !edit.saves.waiting() {
             return;
         }
         if let Some(why) = edit.trouble() {
@@ -147,7 +124,7 @@ impl State {
         view.query = view.query.trim().to_owned();
         match self.store_view(view) {
             Ok(()) => {
-                edit.saved = edit.changes;
+                edit.saves.all_saved();
                 edit.error = None;
                 let made = edit.kind == Editing::New;
                 if made {
@@ -220,14 +197,14 @@ impl State {
         // A row is a conversation or a message: the open one is neither
         // once that changes.
         let regrouped = edit.draft.rows != rows;
-        edit.changes += 1;
+        let change = edit.saves.change();
         edit.error = Commands::check_query(&edit.draft.query)
             .err()
             .map(|e| e.to_string());
         let search = (edit.kind == Editing::Search && edit.error.is_none())
             .then(|| (edit.draft.query.clone(), edit.draft.accounts.clone()));
         if edit.kind != Editing::Search {
-            self.save_soon(edit.changes);
+            save_soon(self.save_due, change);
         }
         batch(|| {
             if regrouped {
@@ -245,24 +222,14 @@ impl State {
         });
     }
 
-    /// Tell `save_edits_as_they_come` about change `n` after SAVE_AFTER.
-    fn save_soon(self, n: u64) {
-        let due = self.save_due;
-        let timer = thread::Builder::new()
-            .name("view-save".into())
-            .spawn(move || {
-                thread::sleep(SAVE_AFTER);
-                due.update_send(move |d| *d = n);
-            });
-        if let Err(e) = timer {
-            // Kept when the panel closes instead.
-            tracing::warn!("cannot time saving a view: {e}");
-        }
-    }
-
     /// Close the panel, keeping what can be kept of its changes.
     pub fn finish_edit(self) {
         self.keep_edit();
+        if let Some(edit) = self.view_edit.get()
+            && edit.kind != Editing::Search
+        {
+            self.told_kept(&edit.draft.key, &edit.saves, edit.error);
+        }
         batch(|| {
             self.view_edit.set(None);
             self.shown.set(PAGE);
@@ -309,7 +276,7 @@ impl State {
         let Some(edit) = self.view_edit.get() else {
             return;
         };
-        let key = edit.draft.key;
+        let key = edit.draft.key.clone();
         let original = self.views.with(|v| {
             v.iter()
                 .find(|e| e.view.key == key)
@@ -317,7 +284,11 @@ impl State {
         });
         // Closed first, so nothing of it is kept again on the way out.
         self.view_edit.set(None);
-        self.remove_view(&key);
+        if !self.remove_view(&key) {
+            // Still there, as the panel had it.
+            self.view_edit.set(Some(edit));
+            return;
+        }
         match original {
             Some(original) => self
                 .view_edit
@@ -371,5 +342,43 @@ mod tests {
         // A search or a view not made yet is no saved view's, whatever its key.
         assert!(!ViewEdit::new(inbox.clone(), Editing::Search).is_of("inbox"));
         assert!(!ViewEdit::new(inbox, Editing::New).is_of("inbox"));
+    }
+
+    /// A view the store does not have cannot be removed from it.
+    #[test]
+    fn a_view_that_could_not_be_removed_stays_with_its_panel() {
+        let dir = tempfile::tempdir().unwrap();
+        let commands = Commands::new(postrinch_store::Store::open(dir.path()).unwrap());
+        let view = commands.new_view("Mine", "from:ann").unwrap();
+        commands.save_view(&view).unwrap();
+        let loaded = commands.views().unwrap();
+        let mine = loaded
+            .iter()
+            .find(|e| e.view.key == view.key)
+            .unwrap()
+            .clone();
+        commands.remove_view(&mine.view.key).unwrap();
+        crate::actions::init(std::rc::Rc::new(commands), None);
+
+        let state = State::with(crate::appearance::Settings::default());
+        state.views.set(loaded);
+        state.open_view.set(mine.view.key.clone());
+        let mut edit = ViewEdit::new(mine.view.clone(), Editing::View);
+        edit.draft.name = "Mine, changed".into();
+        state.view_edit.set(Some(edit.clone()));
+        state.remove_edited();
+        let told = state.error.shown().expect("it was not removed");
+        assert!(told.trouble);
+        assert!(state.views.with(|v| v.contains(&mine)), "still listed");
+        assert_eq!(state.open_view.get(), mine.view.key, "and open");
+        assert_eq!(state.view_edit.get(), Some(edit), "as the panel had it");
+
+        let commands = crate::actions::commands().unwrap();
+        commands.save_view(&mine.view).unwrap();
+        state.remove_edited();
+        assert!(state.error.shown().is_none(), "it is removed now");
+        assert!(state.views.with(|v| !v.contains(&mine)));
+        assert_eq!(state.open_view.get(), crate::views::FIRST);
+        assert_eq!(state.view_edit.get(), None);
     }
 }

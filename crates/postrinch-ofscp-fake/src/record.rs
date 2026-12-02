@@ -1,5 +1,6 @@
 //! The log of HTTP requests a provider received, for tests to inspect.
 
+use bytes::Bytes;
 use ofscp_core::Actor;
 
 /// How a request was authenticated, or why it was not (§4.5).
@@ -29,6 +30,9 @@ pub struct RecordedRequest {
     pub query: Option<String>,
     /// Every header, names lowercased, in the order received.
     pub headers: Vec<(String, String)>,
+    /// The body exactly as sent; empty when none was, or when it could not
+    /// be read whole.
+    pub body: Bytes,
     /// `X-OFSCP-Nonce`, when sent.
     pub nonce: Option<String>,
     pub authentication: Authentication,

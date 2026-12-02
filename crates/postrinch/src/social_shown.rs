@@ -172,17 +172,19 @@ fn providers(places: &[SocialPlaceInfo]) -> Vec<String> {
 /// The provider a place is on.
 pub fn place_provider(info: &SocialPlaceInfo) -> String {
     let place = &info.place;
-    let from_uri = |uri: &str| {
-        uri.strip_prefix("https://")
-            .and_then(|rest| rest.split(['/', '?', '#']).next())
-            .filter(|a| !a.is_empty())
-            .map(str::to_ascii_lowercase)
-    };
     match place.kind {
-        PlaceKind::Channel => from_uri(place.group.as_deref().unwrap_or(&place.id)),
+        PlaceKind::Channel => uri_provider(place.group.as_deref().unwrap_or(&place.id)),
         PlaceKind::Conversation => None,
     }
     .unwrap_or_else(|| account_domain(&place.account))
+}
+
+/// The provider a group's or channel's URI names.
+pub fn uri_provider(uri: &str) -> Option<String> {
+    uri.strip_prefix("https://")
+        .and_then(|rest| rest.split(['/', '?', '#']).next())
+        .filter(|a| !a.is_empty())
+        .map(str::to_ascii_lowercase)
 }
 
 /// The domain of an account (`handle@domain`).
@@ -201,15 +203,20 @@ pub fn shows_tabs(entry: &SocialViewEntry, places: &[SocialPlaceInfo]) -> bool {
 }
 
 /// The tab chosen, while it still is one: the view shows tabs and the
-/// place is still among its places. Else "All".
+/// place is still among its places. Else "All". All channels and Messages
+/// have no tabs, but their tab is the channel opened, or the conversation.
 pub fn chosen_tab(
     entry: &SocialViewEntry,
     places: &[SocialPlaceInfo],
     tab: Option<&PlaceRef>,
 ) -> Option<PlaceRef> {
     let tab = tab?;
-    (shows_tabs(entry, places) && places.iter().any(|p| crate::social_ui::is_place(p, tab)))
-        .then(|| tab.clone())
+    let may_choose = shows_tabs(entry, places)
+        || matches!(
+            entry.built_in,
+            Some(BuiltInView::AllChannels | BuiltInView::Messages)
+        );
+    (may_choose && places.iter().any(|p| crate::social_ui::is_place(p, tab))).then(|| tab.clone())
 }
 
 /// Whether a view's tabs say which group each place is in: when its

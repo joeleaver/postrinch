@@ -18,7 +18,7 @@ use reqwest::Method;
 use super::Client;
 use super::messages::Posted;
 use super::path::{PageRequest, Query, path};
-use super::send::{Auth, Call};
+use super::send::Call;
 use crate::Result;
 
 impl Client {
@@ -28,10 +28,7 @@ impl Client {
     pub async fn send_dm(&self, dm_id: &DmId, message: &DmMessageCreate) -> Result<Posted> {
         let path = path("/api/federation/dms/{}/messages", &[dm_id.as_str()]);
         let call = Call::new(Method::POST, path).json(message)?;
-        let reply = self
-            .provider()
-            .execute(Auth::Signed(self.identity()), call)
-            .await?;
+        let reply = self.call(call).await?;
         Posted::from_reply(&reply)
     }
 

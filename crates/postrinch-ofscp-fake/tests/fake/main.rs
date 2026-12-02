@@ -8,4 +8,5 @@ mod invites;
 mod media;
 mod rest;
 mod signing;
+mod targets;
 mod ws;

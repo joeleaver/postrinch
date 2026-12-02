@@ -13,12 +13,13 @@
 
 mod link;
 mod manage;
+mod members;
 
 use std::sync::Arc;
 
 use postrinch_ofscp::http::{Client, JoinOutcome};
 use postrinch_ofscp::ofscp_core::LocalId;
-use postrinch_ofscp::ofscp_core::wire::{JoinPolicy, Tier};
+use postrinch_ofscp::ofscp_core::wire::{JoinCreate, JoinPolicy, Tier};
 use postrinch_ofscp::{Error, Identity};
 use postrinch_store::{GroupFound, SocialAccount, SocialGroup, social_account_key};
 
@@ -29,6 +30,7 @@ use crate::{Social, SocialError, SocialResult, parse_actor, refused};
 
 pub use link::InviteLink;
 pub use manage::{GroupInvite, MadeInvite, MakeInvite, PendingRequest};
+pub use members::Groupmate;
 
 /// A group joined.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,7 +91,17 @@ impl Social {
     /// for its managers (asking again is the same request); one that takes
     /// members by invite only is refused as such where it can be read, and
     /// any other refusal is [`SocialError::JoinRefused`].
-    pub async fn join_group(&self, actor: &str, group: &str) -> SocialResult<JoinAnswer> {
+    ///
+    /// `message` is a note to the managers who read the request; an open
+    /// group's provider ignores it. How long it may be is the provider's
+    /// to say (§5.7): one it will not take is its `400`, whose reason the
+    /// error gives, and asks nothing.
+    pub async fn join_group(
+        &self,
+        actor: &str,
+        group: &str,
+        message: Option<&str>,
+    ) -> SocialResult<JoinAnswer> {
         let actor = parse_actor(actor)?;
         let (authority, group_id) =
             parse_group_uri(group).ok_or_else(|| SocialError::NotAGroup(group.to_owned()))?;
@@ -98,7 +110,10 @@ impl Social {
         let identity = self.identity(&account).await?;
         let client = self.client(&identity, &authority);
         let uri = group_uri(&authority, &group_id);
-        let outcome = match client.join(&group_id).await {
+        let body = JoinCreate {
+            message: message.map(str::to_owned),
+        };
+        let outcome = match client.join(&group_id, &body).await {
             Err(error) if status(&error) == Some(403) => {
                 return Err(self
                     .join_refused(&identity, &client, &group_id, &error)

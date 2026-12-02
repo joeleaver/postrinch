@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+libmpv-bundle = { workspace = true }
 postrinch-agents = { workspace = true }
 postrinch-commands = { workspace = true }
 postrinch-discover = { workspace = true }
@@ -28,16 +29,22 @@ dirs = "7"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 jiff = "0.2"
 open = "5"
+png = "0.18"
+rand = "0.10"
 reqwest = { version = "0.13", features = ["blocking"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
-rinch = { workspace = true, features = ["desktop", "gpu", "components", "theme", "clipboard", "html", "file-dialogs", "notifications"] }
+rinch = { workspace = true, features = ["desktop", "gpu", "components", "theme", "clipboard", "html", "file-dialogs", "notifications", "system-tray", "video"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 tracing = { workspace = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
+# LC_NUMERIC set to "C" before anything else runs, as libmpv needs.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
 winresource = "0.1"
@@ -51,7 +58,8 @@ debug = ["rinch/debug"]
 [dev-dependencies]
 # Paused time, for the engine events' coalescing (social_engine).
 tokio = { version = "1", features = ["rt-multi-thread", "time", "test-util"] }
-# The harness that drives the window's own fields, without a window.
+# The window's own fields and the stream's scrolling, laid out without a
+# window (rule_field_tests.rs, ui/social_scroll_tests.rs).
 rinch = { workspace = true, features = ["testing"] }
 postrinch-mailtest = { path = "../postrinch-mailtest" }
 tempfile = { workspace = true }

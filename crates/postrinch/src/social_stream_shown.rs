@@ -1,0 +1,360 @@
+//! How a stream reads, after the Social mockup's stream and thread: the
+//! messages oldest first under a line for each day, a run of one author's
+//! messages under one name, the time each was written, "N replies", who
+//! wrote it, and what the person may do to it. Pure, so it is tested
+//! without a window (social_stream_shown_tests.rs).
+
+use crate::social_stream::MessageAt;
+use jiff::Zoned;
+use jiff::tz::TimeZone;
+use postrinch_commands::SocialItem;
+use postrinch_store::{ReactionSum, SocialMessage, social_account_key};
+
+/// Messages by one author this close together read as one run.
+const RUN_MS: i64 = 5 * 60_000;
+
+/// A message as the loader hands it to the stream: its body cleaned and
+/// ready to show, and, in a view's "All", the place it is in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shown {
+    pub item: SocialItem,
+    /// The body as HTML (`postrinch-render`'s social `render`).
+    pub html: String,
+    /// "Group › # channel" in a view of several places; `None` otherwise.
+    pub place: Option<String>,
+    /// The pictures and files under the body.
+    pub media: Vec<crate::social_media::Media>,
+}
+
+impl Shown {
+    pub fn message(&self) -> &SocialMessage {
+        &self.item.message
+    }
+
+    /// A key that changes whenever what the message shows does, so a
+    /// keyed list draws it again then and only then.
+    pub fn key(&self) -> String {
+        // Nothing shows whether it is read, which showing it changes.
+        let mut item = self.item.clone();
+        item.message.unread = false;
+        let m = &item.message;
+        let all = serde_json::to_string(&item).unwrap_or_else(|_| format!("{item:?}"));
+        let place = self.place.as_deref().unwrap_or_default();
+        format!(
+            "{}|{}|{}|{}|{}|{place}",
+            m.account,
+            m.place,
+            m.id,
+            hash(&all),
+            hash(&self.html)
+        )
+    }
+}
+
+/// One line of a stream: a day's heading, or a message, `cont` when it
+/// goes on a run of its author's and so shows no name or face.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Row {
+    Day(String),
+    Message { shown: Box<Shown>, cont: bool },
+}
+
+impl Row {
+    pub fn key(&self) -> String {
+        match self {
+            Row::Day(day) => format!("day|{day}"),
+            Row::Message { shown, cont } => format!("{}|{cont}", shown.key()),
+        }
+    }
+}
+
+/// The stream's rows for `shown`, oldest first: a day's heading before
+/// the first message of each day, and each message marked as going on the
+/// one before when the same author wrote both in the same place within a
+/// few minutes.
+pub fn rows(shown: &[Shown], now: &Zoned) -> Vec<Row> {
+    let tz = now.time_zone();
+    let mut out = Vec::with_capacity(shown.len() + 4);
+    let mut last: Option<(&SocialMessage, jiff::civil::Date)> = None;
+    for s in shown {
+        let m = s.message();
+        let Some(day) = date_of(m.created, tz) else {
+            continue;
+        };
+        let new_day = last.is_none_or(|(_, d)| d != day);
+        if new_day {
+            out.push(Row::Day(day_heading(day, now)));
+        }
+        let cont = !new_day
+            && last.is_some_and(|(prev, _)| {
+                same_author(prev, m)
+                    && prev.place == m.place
+                    && !prev.deleted
+                    && !m.deleted
+                    && m.created.saturating_sub(prev.created) <= RUN_MS
+            });
+        out.push(Row::Message {
+            shown: Box::new(s.clone()),
+            cont,
+        });
+        last = Some((m, day));
+    }
+    out
+}
+
+/// A day's heading: Today, Yesterday, the weekday and date this year, and
+/// with the year before that.
+pub fn day_heading(day: jiff::civil::Date, now: &Zoned) -> String {
+    let today = now.date();
+    if day == today {
+        "Today".into()
+    } else if today.yesterday().is_ok_and(|y| y == day) {
+        "Yesterday".into()
+    } else if day.year() == today.year() {
+        day.strftime("%A %-d %B").to_string()
+    } else {
+        day.strftime("%A %-d %B %Y").to_string()
+    }
+}
+
+/// When a message was written, as a stream shows it under its day: the
+/// time alone.
+pub fn time_of(created: i64, tz: &TimeZone) -> String {
+    zoned(created, tz)
+        .map(|at| at.strftime("%H:%M").to_string())
+        .unwrap_or_default()
+}
+
+/// When a message was written, where no day's heading says which day: a
+/// thread's first message. "16:10" today, "Yesterday 16:10", "Mon 16:10"
+/// this week, then the date.
+pub fn when_of(created: i64, now: &Zoned) -> String {
+    let Some(at) = zoned(created, now.time_zone()) else {
+        return String::new();
+    };
+    let (day, today) = (at.date(), now.date());
+    let time = at.strftime("%H:%M");
+    if day == today {
+        time.to_string()
+    } else if today.yesterday().is_ok_and(|y| y == day) {
+        format!("Yesterday {time}")
+    } else if day < today && today.since(day).is_ok_and(|s| s.get_days() < 7) {
+        format!("{} {time}", at.strftime("%a"))
+    } else if day.year() == today.year() {
+        format!("{} {time}", at.strftime("%-d %b"))
+    } else {
+        format!("{} {time}", at.strftime("%-d %b %Y"))
+    }
+}
+
+/// A message's author as a stream names them: the handle, bold, then the
+/// whole address (`@handle@domain`). Without a profile to give a display
+/// name, the handle is the name.
+pub fn author_names(actor: &str) -> (String, String) {
+    let actor = actor.trim_start_matches('@');
+    let handle = actor.split_once('@').map_or(actor, |(h, _)| h);
+    (handle.to_owned(), format!("@{actor}"))
+}
+
+/// The letter on an author's face, until avatars come in.
+pub fn initial(actor: &str) -> String {
+    author_names(actor)
+        .0
+        .chars()
+        .find(|c| c.is_alphanumeric())
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_else(|| "?".into())
+}
+
+/// One of the window's avatar colours for an author, the same each time.
+pub fn face_color(actor: &str) -> &'static str {
+    const COLORS: [&str; 6] = [
+        "#2456b8", "#2f8a55", "#7a4fc2", "#c2621a", "#c2417a", "#1d7f8c",
+    ];
+    let key = social_account_key(actor);
+    let n = key
+        .bytes()
+        .fold(0usize, |n, b| n.wrapping_mul(31).wrapping_add(b as usize));
+    COLORS[n % COLORS.len()]
+}
+
+/// "N replies" under a message that has some; nothing for none.
+pub fn replies_line(replies: usize) -> Option<String> {
+    match replies {
+        0 => None,
+        1 => Some("1 reply".into()),
+        n => Some(format!("{n} replies")),
+    }
+}
+
+/// Whether the account wrote the message.
+pub fn is_mine(m: &SocialMessage) -> bool {
+    social_account_key(&m.author) == social_account_key(&m.account)
+}
+
+/// Whether ✎ is offered: the person's own message, sent and not deleted,
+/// while its provider still takes edits (§7.1: until `editUntil`, or
+/// always when it has none).
+pub fn may_edit(item: &SocialItem, now_ms: i64) -> bool {
+    let m = &item.message;
+    item.posted
+        && !m.deleted
+        && is_mine(m)
+        && m.kind == "message"
+        && edit_until(m).is_none_or(|until| until > now_ms)
+}
+
+/// When the message's provider stops taking edits to it.
+fn edit_until(m: &SocialMessage) -> Option<i64> {
+    m.message
+        .pointer("/permissions/editUntil")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|s| s.parse::<jiff::Timestamp>().ok())
+        .map(|t| t.as_millisecond())
+}
+
+/// Whether the message was changed after it was written.
+pub fn edited(m: &SocialMessage) -> bool {
+    m.message.get("editedAt").is_some_and(|v| !v.is_null())
+}
+
+/// A body with "(edited)" after its last words, as the mockup shows it: in
+/// the last paragraph when the body ends with one, else on its own line.
+pub fn with_edited(html: String) -> String {
+    const NOTE: &str = "<span class=\"smsg-edited\">(edited)</span>";
+    let body = html.trim_end();
+    for end in ["</p>", "</div>"] {
+        if let Some(inside) = body.strip_suffix(end) {
+            return format!("{inside} {NOTE}{end}");
+        }
+    }
+    format!("{body}<p>{NOTE}</p>")
+}
+
+/// The text a message was written in, to edit it: its content as sent.
+pub fn written_text(m: &SocialMessage) -> String {
+    m.message
+        .pointer("/content/text")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// What a message or change still on its way says beside the time: that
+/// it is being sent, or why its provider refused it.
+pub fn pending_line(item: &SocialItem) -> Option<String> {
+    let pending = item.pending.as_ref()?;
+    if pending.refused {
+        return Some(match &pending.error {
+            Some(why) => format!("Not sent: {why}"),
+            None => "Not sent.".into(),
+        });
+    }
+    if !item.posted {
+        return Some(match pending.attempts {
+            0 => "Sending…".into(),
+            _ => "Sending… (trying again)".into(),
+        });
+    }
+    None
+}
+
+/// The change that its provider refused, to give it up.
+pub fn refused_change(item: &SocialItem) -> Option<&str> {
+    item.pending
+        .as_ref()
+        .filter(|p| p.refused)
+        .map(|p| p.client_id.as_str())
+}
+
+/// Whether Delete… is offered: the person's own message, unless it is gone
+/// or a post its provider refused, which is given up instead.
+pub fn may_delete(item: &SocialItem) -> bool {
+    let m = &item.message;
+    is_mine(m) && !m.deleted && (item.posted || refused_change(item).is_none())
+}
+
+/// A message by what stays the same from its sending on: the person's own
+/// by the id it was queued with, as its provider gives it another.
+pub fn lasting(item: &SocialItem) -> MessageAt {
+    let m = &item.message;
+    let mut at = MessageAt::of(item);
+    if is_mine(m)
+        && let Some(id) = m.message.get("clientMessageId").and_then(|v| v.as_str())
+    {
+        at.id = id.to_owned();
+    }
+    at
+}
+
+/// The newest message shown in each place that is still unread: what
+/// showing them marks read, by account, place and message.
+pub fn to_mark<'a>(
+    shown: impl IntoIterator<Item = &'a SocialItem>,
+    kept_unread: &[MessageAt],
+) -> Vec<(String, String, String)> {
+    let mut newest: Vec<(String, String, &SocialMessage)> = Vec::new();
+    for item in shown {
+        let m = &item.message;
+        if !item.posted || !m.unread {
+            continue;
+        }
+        let account = social_account_key(&m.account);
+        // A place's marker takes everything before it with it, so one
+        // message kept unread keeps its place as it is.
+        if kept_unread
+            .iter()
+            .any(|k| k.place == m.place && social_account_key(&k.account) == account)
+        {
+            continue;
+        }
+        match newest
+            .iter_mut()
+            .find(|(a, p, _)| *a == account && *p == m.place)
+        {
+            Some((_, _, kept)) => {
+                if (m.created, &m.id) > (kept.created, &kept.id) {
+                    *kept = m;
+                }
+            }
+            None => newest.push((account, m.place.clone(), m)),
+        }
+    }
+    newest
+        .into_iter()
+        .map(|(a, p, m)| (a, p, m.id.clone()))
+        .collect()
+}
+
+/// A reaction's chip: its emoji and count.
+pub fn reaction_text(r: &ReactionSum) -> String {
+    format!("{} {}", r.key, r.count)
+}
+
+/// The reactions offered by ☺: the common ones, as a chat offers first.
+pub const QUICK_REACTIONS: [&str; 6] = ["👍", "❤", "😂", "🎉", "🔥", "👀"];
+
+fn same_author(a: &SocialMessage, b: &SocialMessage) -> bool {
+    social_account_key(&a.author) == social_account_key(&b.author)
+}
+
+fn zoned(ms: i64, tz: &TimeZone) -> Option<Zoned> {
+    jiff::Timestamp::from_millisecond(ms)
+        .ok()
+        .map(|t| t.to_zoned(tz.clone()))
+}
+
+fn date_of(ms: i64, tz: &TimeZone) -> Option<jiff::civil::Date> {
+    zoned(ms, tz).map(|z| z.date())
+}
+
+fn hash(s: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    s.hash(&mut h);
+    h.finish()
+}
+
+#[cfg(test)]
+#[path = "social_stream_shown_tests.rs"]
+mod tests;

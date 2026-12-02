@@ -3,12 +3,13 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "0.1.38"
+version = "0.1.41"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/joeleaver/postrinch"
 
 [workspace.dependencies]
+libmpv-bundle = { path = "crates/libmpv-bundle" }
 postrinch-agents = { path = "crates/postrinch-agents" }
 postrinch-commands = { path = "crates/postrinch-commands" }
 postrinch-discover = { path = "crates/postrinch-discover" }
@@ -26,14 +27,16 @@ postrinch-update = { path = "crates/postrinch-update" }
 
 # rinch, from its repository's main branch: rinch-html (HtmlView, the
 # cleaner) and rinch-visual-test's html-compare came in with rinch#2213,
-# rinch-html's `Policy::allow` (OFSCP bodies) with rinch#3094.
+# rinch-html's `Policy::allow` (OFSCP bodies) with rinch#3094,
+# `TrayIcon::available` with rinch#3117, rinch-video's libmpv loaded from
+# an app's own path and its untrusted players with rinch#3116.
 rinch = { git = "https://github.com/joeleaver/rinch.git" }
 rinch-html = { git = "https://github.com/joeleaver/rinch.git" }
 rinch-visual-test = { git = "https://github.com/joeleaver/rinch.git" }
 
 # The OFSCP protocol core, shared with Joe's provider (docs/ofscp.md,
-# "Shared with re-ofscp"): re-ofscp #37, with `MessageReference.provider`.
-ofscp-core = { git = "https://github.com/joeleaver/re-ofscp", rev = "17268431b14b4a1bc21a803e31e2230e7cdac0cf" }
+# "Shared with re-ofscp"): re-ofscp v24, with `JoinCreate`.
+ofscp-core = { git = "https://github.com/joeleaver/re-ofscp", rev = "81e8cb176366d4530ceeb7cb50a34f58b56a4940" }
 
 # rhypedb v0.2.1: link-peer ordering (rhypedb#52, #55) and the
 # generation-race fix for relation copies (rhypedb#54, #56). The

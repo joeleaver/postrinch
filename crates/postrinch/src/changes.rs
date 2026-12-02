@@ -12,22 +12,27 @@
 use std::cell::OnceCell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, SendError, Sender};
 use std::thread;
 
 use postrinch_commands::{Commands, MessageRef, ThreadAction, ThreadRef, ThreadRow};
 use postrinch_model::{SystemLabel, ThreadSummary};
 use tokio::sync::Notify;
 
+use crate::notice_board::Attempt;
+use crate::notice_object::{Object, Thing};
 use crate::reading::AfterMove;
 use crate::state::State;
 use crate::ui::list::{RowId, id_of, row_ids};
+
+/// What the person is told when the changes thread is not running.
+const OFF: &str = "Changes cannot be made.";
 
 /// The newest action the changes thread has made, by its number.
 static MADE: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
-    static CHANGES: OnceCell<Sender<Change>> = const { OnceCell::new() };
+    static CHANGES: OnceCell<Sender<Asked>> = const { OnceCell::new() };
 }
 
 /// An action, numbered in the order the person took them, on whole
@@ -49,6 +54,9 @@ impl Change {
     }
 }
 
+/// A change, and its attempt to be made.
+type Asked = (Change, Attempt);
+
 /// The newest action made in the store; a load that begins after reading
 /// this shows every action up to it.
 pub fn made() -> u64 {
@@ -69,15 +77,16 @@ pub fn start(commands: Commands, state: State, send: Option<Arc<Notify>>) {
         }),
         Err(e) => state
             .error
-            .set(Some(format!("Changes cannot be made: {e}"))),
+            .start_unasked("start the changes thread", "")
+            .failed(format!("Changes cannot be made: {e}")),
     }
 }
 
-fn serve(commands: &Commands, state: State, send: Option<&Notify>, rx: &Receiver<Change>) {
+fn serve(commands: &Commands, state: State, send: Option<&Notify>, rx: &Receiver<Asked>) {
     while let Ok(first) = rx.recv() {
         let mut batch = vec![first];
         batch.extend(rx.try_iter());
-        for change in batch {
+        for (change, attempt) in batch {
             let threads: Vec<ThreadRef> = change
                 .rows
                 .iter()
@@ -92,12 +101,10 @@ fn serve(commands: &Commands, state: State, send: Option<&Notify>, rx: &Receiver
             let made = commands
                 .act(&threads, &change.action)
                 .and_then(|()| commands.act_messages(&messages, &change.action));
-            if let Err(e) = made {
+            if let Err(e) = &made {
                 tracing::error!("{:?} failed: {e}", change.action);
-                state
-                    .error
-                    .send(Some(format!("That change was not made: {e}")));
             }
+            attempt.ended(made.map_err(|e| format!("That change was not made: {e}")));
             MADE.store(change.number, Ordering::Release);
         }
         if let Some(send) = send {
@@ -112,13 +119,24 @@ impl State {
     /// once, made in the background. When it takes the open row out of the
     /// list, what opens next follows the person's setting.
     pub fn act(self, rows: Vec<RowId>, action: ThreadAction) {
+        self.error.drop_said();
+        self.change(rows, action);
+    }
+
+    /// [`act`](Self::act), when it is Postrinch's own doing: marking read
+    /// what has been open a while.
+    pub fn change(self, rows: Vec<RowId>, action: ThreadAction) {
         if rows.is_empty() {
             return;
         }
         let sender = CHANGES.with(|c| c.get().cloned());
+        let attempt = self.error.start_each_unasked(
+            "change mail",
+            rows.iter()
+                .map(|row| Object::new(format!("{action:?} {row:?}")).of(Thing::account(&row.0))),
+        );
         let Some(sender) = sender else {
-            self.error.set(Some("Changes cannot be made.".into()));
-            return;
+            return attempt.failed(OFF);
         };
         let leaving = removes(&action, &self.listing());
         let number = self.pending.with(|p| p.last().map_or(made(), |c| c.number)) + 1;
@@ -138,8 +156,8 @@ impl State {
         if let Some(next) = next {
             self.select(next);
         }
-        if sender.send(change).is_err() {
-            self.error.set(Some("Changes cannot be made.".into()));
+        if let Err(SendError((_, attempt))) = sender.send((change, attempt)) {
+            attempt.failed(OFF);
         }
     }
 

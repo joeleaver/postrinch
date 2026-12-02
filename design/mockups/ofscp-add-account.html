@@ -49,6 +49,7 @@ body { margin: 0; background: var(--panel); color: var(--ink); font: 14px/1.45 "
 .page h1 { grid-column: 1 / -1; margin: 0; font-size: 18px; }
 .list { display: flex; flex-direction: column; gap: 4px; }
 .acct { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 8px; cursor: default; }
+.acct[hidden] { display: none; }
 .acct.on { background: var(--accent-tint); }
 .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
 .acct .a { display: block; font-weight: 600; font-size: 13px; }
@@ -128,6 +129,7 @@ body { margin: 0; background: var(--panel); color: var(--ink); font: 14px/1.45 "
     <div class="list">
       <div class="acct"><span class="dot" style="background:#2456b8"></span><span><span class="a">joe@joeleaver.com</span><span class="s">Google · Signed in</span></span></div>
       <div class="acct" id="newAcct" hidden><span class="dot" style="background:#7a4fc2"></span><span><span class="a">@joe@forumall.app</span><span class="s" id="newAcctState">OFSCP · Connected</span></span></div>
+      <p class="hint" id="newAcctHint" hidden>Private messages on social accounts aren't end-to-end encrypted: your provider and the other person's can read them.</p>
       <div class="add"><button class="btn" data-go="choose">Add account…</button></div>
     </div>
     <div class="detail" id="detail"></div>
@@ -204,7 +206,7 @@ const states = {
   },
   done: {
     label: '5 · Added',
-    note: 'The account is listed with the mail accounts, and Social appears beside Mail and Calendar. Groups on other providers are found from the account\'s follows and messages; one the spec gives no way to find is joined again from its invite link (a spec question).',
+    note: 'The account is listed with the mail accounts, and Social appears beside Mail and Calendar. Groups on other providers are found from the account\'s follows and messages; one the spec gives no way to find is joined again from its invite link (a spec question). Under the social accounts, one line says who can read their private messages: once, and only while there is such an account.',
     dialog: null, added: true, detail: () => ofscpDetail('ok'),
   },
   skew: {
@@ -233,6 +235,7 @@ const states = {
   again: {
     label: 'Sign in again',
     note: 'Signing in again makes a new key; the old one is already gone.',
+    added: true, troubled: true, detail: () => ofscpDetail('trouble'),
     dialog: `
       <h2>Sign in again</h2><p class="sub">@joe@forumall.app</p>
       <div class="field"><label>Password</label><input type="password" value=""></div>
@@ -244,7 +247,7 @@ const order = Object.keys(states);
 function show(name) {
   const st = states[name];
   document.getElementById('note').textContent = st.note;
-  document.getElementById('newAcct').hidden = !st.added;
+  document.getElementById('newAcct').hidden = document.getElementById('newAcctHint').hidden = !st.added;
   document.getElementById('newAcctState').textContent = st.troubled ? 'OFSCP · Needs to sign in' : 'OFSCP · Connected';
   document.getElementById('newAcctState').className = st.troubled ? 's trouble' : 's';
   document.getElementById('detail').innerHTML = st.detail ? st.detail() : gmailDetail;

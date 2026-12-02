@@ -99,6 +99,17 @@ impl Timeline {
         self.get(id)
     }
 
+    /// The cursor of what came last.
+    pub(crate) fn latest(&self) -> String {
+        self.cursor(self.seq)
+    }
+
+    /// Change every message as kept, saying nothing of it.
+    pub(crate) fn each_mut(&mut self, change: impl FnMut(&mut Message)) {
+        let messages = self.messages.iter_mut().map(|s| &mut s.message);
+        messages.for_each(change);
+    }
+
     pub(crate) fn messages(&self) -> impl Iterator<Item = &Stored> {
         self.messages.iter()
     }
@@ -149,6 +160,21 @@ impl Timeline {
         match limit {
             Some(limit) if events.len() > limit => Replay::Truncated,
             _ => Replay::Events(events),
+        }
+    }
+
+    /// Take the timeline's newest `n` messages out of `page`, whose `next`
+    /// stays. Its `prev` marks its first item, and goes with the last.
+    pub(crate) fn leave_out_newest(&self, page: &mut Paged<Message>, n: usize) {
+        let newest = &self.messages[self.messages.len().saturating_sub(n)..];
+        let left = |m: &Message| !newest.iter().any(|s| s.message.id == m.id);
+        page.items.retain(left);
+        if n > 0 {
+            page.page.prev_cursor = page
+                .items
+                .first()
+                .and_then(|m| self.index.get(&m.id))
+                .map(|&at| self.cursor(self.messages[at].seq));
         }
     }
 

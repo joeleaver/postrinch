@@ -43,6 +43,21 @@ pub(crate) fn record_version(user: &Key, version: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Say `dir`'s size in each Apps & features entry there is; make none.
+pub(crate) fn record_size(user: &Key, dir: &Path) -> Result<(), String> {
+    for name in [SETUP, OWN] {
+        let path = key_path(name);
+        let key = match user.options().read().write().open(&path) {
+            Ok(key) => key,
+            Err(e) if not_found(&e) => continue,
+            Err(e) => return Err(format!("opening HKCU\\{path}: {e}")),
+        };
+        key.set_u32("EstimatedSize", size_kib(dir))
+            .map_err(|e| format!("writing the size to HKCU\\{path}: {e}"))?;
+    }
+    Ok(())
+}
+
 /// Make (or bring up to date) the zip install's entry for `dir`.
 pub(crate) fn register(user: &Key, dir: &Path, version: &str) -> Result<(), String> {
     let path = key_path(OWN);
@@ -85,12 +100,29 @@ pub(crate) fn deregister(user: &Key) -> Result<(), String> {
     }
 }
 
-/// The three programs' size, in KiB as Apps & features reads it.
-fn size_kib(dir: &Path) -> u32 {
-    let bytes: u64 = crate::PROGRAMS
+/// The three programs' size and the video library's, in KiB as Apps &
+/// features reads it.
+pub(crate) fn size_kib(dir: &Path) -> u32 {
+    let programs: u64 = crate::PROGRAMS
         .iter()
         .filter_map(|name| std::fs::metadata(dir.join(crate::exe(name))).ok())
         .map(|m| m.len())
         .sum();
+    let bytes = programs + folder_size(&dir.join(crate::VIDEO));
     u32::try_from(bytes / 1024).unwrap_or(u32::MAX)
+}
+
+/// What the files under `folder` come to; links are not followed.
+fn folder_size(folder: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|entry| match entry.file_type() {
+            Ok(t) if t.is_dir() => folder_size(&entry.path()),
+            Ok(t) if t.is_file() => entry.metadata().map(|m| m.len()).unwrap_or(0),
+            _ => 0,
+        })
+        .sum()
 }

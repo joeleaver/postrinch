@@ -20,7 +20,7 @@ pub enum Error {
     Network {
         /// The provider.
         authority: String,
-        /// What reqwest saw.
+        /// What reqwest saw, without the URL ([`Error::network`]).
         #[source]
         source: reqwest::Error,
     },
@@ -65,7 +65,8 @@ pub enum Error {
         authority: String,
         /// The `3xx` status.
         status: u16,
-        /// Where it pointed.
+        /// The origin it pointed to, when it named one. Not the rest: a
+        /// path sent back may hold a secret, as an invite's does.
         location: Option<String>,
     },
     /// A success status the endpoint does not define.
@@ -136,6 +137,27 @@ pub enum Error {
 }
 
 impl Error {
+    /// What reqwest saw of a request to `authority`. Its URL is left out,
+    /// as it may hold a secret (an invite's token, a media URL's
+    /// signature) and errors are logged and shown.
+    pub(crate) fn network(authority: &str, source: reqwest::Error) -> Self {
+        Self::Network {
+            authority: authority.to_owned(),
+            source: source.without_url(),
+        }
+    }
+
+    /// `authority` redirected with `status` to `location`.
+    pub(crate) fn redirect(authority: String, status: u16, location: Option<&str>) -> Self {
+        Self::Redirect {
+            authority,
+            status,
+            location: location
+                .and_then(|l| url::Url::parse(l).ok())
+                .map(|url| url.origin().ascii_serialization()),
+        }
+    }
+
     /// The provider's problem, when it answered with one.
     pub fn problem(&self) -> Option<&Problem> {
         match self {
@@ -207,10 +229,37 @@ impl Problem {
         }
     }
 
+    /// Whether the provider refuses the request for what it asks: a `4xx`,
+    /// but for `401` (a signature another provider could not check yet:
+    /// home is the key's judge), `408` and `429`, which pass.
+    pub fn is_refusal(&self) -> bool {
+        (400..500).contains(&self.status) && ![401, 408, 429].contains(&self.status)
+    }
+
+    /// Whether the answer is `status` with `code` as its own `errorCode`,
+    /// never one inferred from the status (§2.6). What makes a client
+    /// forget something asks this: a proxy's answer has no code, and a
+    /// code not known here may mean anything.
+    pub fn says(&self, status: u16, code: &ErrorCode) -> bool {
+        self.status == status && self.error_code.as_ref() == Some(code)
+    }
+
+    /// Whether the provider's federation policy refuses the caller's
+    /// provider, and says so by name: `403` `federation_denied` (§7.3).
+    pub fn is_federation_denied(&self) -> bool {
+        self.status == 403 && self.error_code.as_ref().is_some_and(is_federation_denied)
+    }
+
     /// Whether the effective code is `code`.
     pub fn is(&self, code: &ErrorCode) -> bool {
         self.effective_code().as_ref() == Some(code)
     }
+}
+
+/// Whether `code` is `federation_denied` (§7.3), which the pinned
+/// `ofscp-core` has no name for yet.
+pub(crate) fn is_federation_denied(code: &ErrorCode) -> bool {
+    code.as_str() == "federation_denied"
 }
 
 /// The registry's general code for a status (§7.3).
@@ -229,13 +278,19 @@ fn code_for_status(status: u16) -> Option<ErrorCode> {
     })
 }
 
+/// As the person reads it: a refusal in the provider's own words, when it
+/// gave any. What else there is (the status, the code) is for the log.
 impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = self.detail.as_ref().or(self.title.as_ref());
+        if let Some(text) = text.filter(|_| self.is_refusal()) {
+            return write!(f, "{} refused: {text}", self.authority);
+        }
         write!(f, "{} answered {}", self.authority, self.status)?;
         if let Some(code) = &self.error_code {
             write!(f, " {code}")?;
         }
-        if let Some(text) = self.detail.as_ref().or(self.title.as_ref()) {
+        if let Some(text) = text {
             write!(f, ": {text}")?;
         }
         Ok(())
@@ -274,12 +329,70 @@ mod tests {
     }
 
     #[test]
+    fn what_an_answer_says_is_never_inferred() {
+        assert!(problem(404, Some("not_found")).says(404, &ErrorCode::NotFound));
+        for (status, code) in [
+            (404, None),
+            (404, Some("gone_fishing")),
+            (404, Some("forbidden")),
+            (403, Some("not_found")),
+        ] {
+            let p = problem(status, code);
+            assert!(!p.says(404, &ErrorCode::NotFound), "{status} {code:?}");
+        }
+    }
+
+    #[test]
+    fn federation_denied_is_told_by_its_own_code() {
+        let denied = problem(403, Some("federation_denied"));
+        assert!(denied.is_federation_denied());
+        assert!(!denied.says(403, &ErrorCode::Forbidden));
+        for (status, code) in [
+            (403, None),
+            (403, Some("forbidden")),
+            (404, Some("federation_denied")),
+        ] {
+            assert!(!problem(status, code).is_federation_denied());
+        }
+    }
+
+    #[test]
     fn it_reads_well() {
         let mut p = problem(403, Some("forbidden"));
         p.detail = Some("Not permitted to post".into());
-        assert_eq!(
-            p.to_string(),
-            "a.example answered 403 forbidden: Not permitted to post"
-        );
+        assert_eq!(p.to_string(), "a.example refused: Not permitted to post");
+    }
+
+    #[test]
+    fn a_refusal_without_words_and_a_failure_say_the_status() {
+        let silent = problem(403, Some("forbidden"));
+        assert_eq!(silent.to_string(), "a.example answered 403 forbidden");
+        for (status, code) in [
+            (401, "unauthorized"),
+            (429, "too_many_requests"),
+            (503, "service_unavailable"),
+        ] {
+            let mut p = problem(status, Some(code));
+            p.detail = Some("Not now".into());
+            assert!(!p.is_refusal());
+            assert_eq!(
+                p.to_string(),
+                format!("a.example answered {status} {code}: Not now")
+            );
+        }
+    }
+
+    #[test]
+    fn a_redirect_tells_no_path() {
+        let to = |location| Error::redirect("a.example".into(), 308, location).to_string();
+        let said = to(Some("https://b.example:8443/api/invites/s3cret/redeem"));
+        assert!(said.contains("https://b.example:8443"), "{said}");
+        for location in [
+            "https://b.example/api/invites/s3cret/redeem",
+            "/api/invites/s3cret/redeem",
+            "//b.example/api/invites/s3cret/redeem",
+        ] {
+            assert!(!to(Some(location)).contains("s3cret"), "{location}");
+        }
     }
 }

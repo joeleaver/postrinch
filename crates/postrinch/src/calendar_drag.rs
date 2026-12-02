@@ -186,9 +186,11 @@ impl State {
             self.calendar.editing.set(Some(Form::of(&h, &tz)));
             return;
         }
+        let attempt = self
+            .error
+            .start("move an event", crate::calendar_ui::event_object(&h));
         let Some(handle) = sync() else {
-            self.error.set(Some(crate::invitations::OFF.into()));
-            return;
+            return attempt.failed(crate::invitations::OFF);
         };
         // Shown where it was put at once.
         let (account, id) = (h.account.clone(), h.event.id.clone());
@@ -202,14 +204,12 @@ impl State {
         });
         let mut draft = EventDraft::of(&h.event, &h.account);
         draft.time_zone = tz.iana_name().map(str::to_owned);
-        let (error, revision) = (self.error, self.revision);
+        let revision = self.revision;
         std::thread::spawn(move || {
             let done = handle.on_calendar(&account, async |sync| {
                 sync.change_event(&account, &id, &draft).await
             });
-            if let Err(e) = done {
-                error.send(Some(crate::invitations::say(&e)));
-            }
+            attempt.ended(done.map_err(|e| crate::invitations::say(&e)));
             revision.update_send(|n| *n += 1);
         });
     }

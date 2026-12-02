@@ -12,10 +12,18 @@ use postrinch_commands::{Start, ThreadAction};
 /// Gmail's keys act on the open thread (see [`act`]).
 pub fn listen(root: NodeHandle, state: State) {
     on_app_key(move |key: &KeyEventData| {
+        // The question about quitting has the window: nothing under it
+        // steps back or acts on a thread, and Escape answers it.
+        if state.closing.asking.get().is_some() {
+            return false;
+        }
         let in_field = root
             .active_element()
             .and_then(|el| el.tag_name())
             .is_some_and(|t| t == "input" || t == "textarea");
+        if key.is_down() && state.full_key(&key.key) {
+            return true;
+        }
         // Escape in the list's filter box clears it.
         let in_filter = root
             .active_element()
@@ -63,11 +71,17 @@ fn step(state: State, by: isize) -> bool {
     true
 }
 
-/// Step back: out of Settings, out of the view panel (its changes kept), out of a
+/// Step back: out of Settings; in Social, out of the panel open in the right
+/// pane; in Mail, out of the view panel (both panels' changes kept), out of a
 /// search, or close the open thread.
 fn back(state: State) -> bool {
     if state.view.get() == View::Settings {
         state.view.set(View::Mail);
+    } else if state.view.get() == View::Social {
+        return state.escape_social_panel();
+    } else if state.view.get() != View::Mail {
+        // Mail's panel, search and open thread are not shown: they stay.
+        return false;
     } else if state.view_edit.get().is_some() {
         state.finish_edit();
     } else if state.search.get().is_some() {

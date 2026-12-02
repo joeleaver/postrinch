@@ -42,7 +42,7 @@
 
 mod content;
 mod marks;
-mod outcome;
+pub(crate) mod outcome;
 mod profile;
 pub(crate) mod run;
 mod send;

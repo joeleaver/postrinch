@@ -39,15 +39,47 @@ fn a_wrong_password_goes_back_to_the_step_that_asked_for_it() {
         actor: "joe@forumall.app".into(),
     };
     assert_eq!(
-        sign_in_failed(SocialStep::Again, &wrong),
+        sign_in_failed(SocialStep::Again, &wrong, false),
         Failed::On {
             step: SocialStep::Again,
             error: "The handle or password is wrong.".into()
         }
     );
-    let other = sign_in_failed(SocialStep::Found, &SocialError::Task("lost".into()));
+    let other = sign_in_failed(SocialStep::Found, &SocialError::Task("lost".into()), false);
     assert!(
         matches!(other, Failed::On { step: SocialStep::Found, error } if error.contains("lost"))
+    );
+}
+
+#[test]
+fn what_fails_after_the_password_was_taken_is_not_called_signing_in() {
+    let said = |error: &SocialError, signed_in| match sign_in_failed(
+        SocialStep::Found,
+        error,
+        signed_in,
+    ) {
+        Failed::On { step, error } => {
+            assert_eq!(step, SocialStep::Found);
+            error
+        }
+        other => panic!("{other:?}"),
+    };
+    let missing = SocialError::NotOffered {
+        domain: "forumall.app".into(),
+        what: "the list of your groups",
+    };
+    assert_eq!(
+        said(&missing, true),
+        "forumall.app signed you in, but doesn't offer the list of your groups, so Postrinch can't use it yet."
+    );
+    let lost = SocialError::Task("lost".into());
+    assert_eq!(
+        said(&lost, true),
+        "Signing in worked, but adding the account failed: a background task failed: lost"
+    );
+    assert_eq!(
+        said(&lost, false),
+        "Signing in failed: a background task failed: lost"
     );
 }
 
@@ -57,7 +89,10 @@ fn a_clock_refused_goes_to_the_clock_step() {
         actor: "joe@forumall.app".into(),
         state: SocialAccountState::ClockSkewed,
     };
-    assert_eq!(sign_in_failed(SocialStep::Found, &skewed), Failed::Skew);
+    assert_eq!(
+        sign_in_failed(SocialStep::Found, &skewed, true),
+        Failed::Skew
+    );
 }
 
 #[test]

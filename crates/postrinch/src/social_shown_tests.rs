@@ -32,6 +32,8 @@ fn channel(group: &str, group_name: &str, name: &str, object: Value) -> SocialPl
         unread: 0,
         mentions: 0,
         may_post: vec![ContentKind::Chat],
+        may_reply: Vec::new(),
+        may_reply_to: None,
         may_react: true,
         pending: None,
     }
@@ -330,6 +332,16 @@ fn built_in_views_have_no_tabs() {
     ];
     assert!(!shows_tabs(&built_in(BuiltInView::Messages), &places));
     assert!(!shows_tabs(&built_in(BuiltInView::Mentions), &places));
+    // Messages shows the conversation chosen, while it is there.
+    let mira = crate::social_ui::place_ref(&places[0]);
+    let messages = built_in(BuiltInView::Messages);
+    assert_eq!(
+        chosen_tab(&messages, &places, Some(&mira)),
+        Some(mira.clone())
+    );
+    assert_eq!(chosen_tab(&messages, &places[1..], Some(&mira)), None);
+    let mentions = built_in(BuiltInView::Mentions);
+    assert_eq!(chosen_tab(&mentions, &places, Some(&mira)), None);
 }
 
 #[test]

@@ -109,25 +109,19 @@ impl super::Provider {
                     );
                     watch::send_upload(request.body(body), sent, watch, &authority).await?
                 }
-                _ => request.send().await.map_err(|source| Error::Network {
-                    authority: authority.clone(),
-                    source,
-                })?,
+                _ => request
+                    .send()
+                    .await
+                    .map_err(|source| Error::network(&authority, source))?,
             };
             if let Some(date) = response.headers().get(DATE).and_then(|d| d.to_str().ok()) {
                 self.clock().observe_date(date);
             }
             let status = response.status().as_u16();
             if response.status().is_redirection() {
-                return Err(Error::Redirect {
-                    authority,
-                    status,
-                    location: response
-                        .headers()
-                        .get(LOCATION)
-                        .and_then(|l| l.to_str().ok())
-                        .map(str::to_owned),
-                });
+                let location = response.headers().get(LOCATION);
+                let location = location.and_then(|l| l.to_str().ok());
+                return Err(Error::redirect(authority, status, location));
             }
             let headers = response.headers().clone();
             let limit = options.max_response_bytes;
@@ -182,13 +176,11 @@ impl super::Provider {
         }
     }
 
+    /// The URL `call` goes to, its target conforming (§4.4.2 *Targets*);
+    /// it is signed and sent as it is.
     fn url(&self, call: &Call<'_>) -> Result<Url> {
-        let mut url = self.endpoint().https(&call.path)?;
-        if !call.query.is_empty() {
-            url.query_pairs_mut()
-                .extend_pairs(call.query.pairs().iter().map(|(k, v)| (*k, v.as_str())));
-        }
-        Ok(url)
+        let query = call.query.pairs().iter().map(|(k, v)| (*k, v.as_str()));
+        Ok(self.endpoint().https(&call.path, query)?)
     }
 
     fn build(

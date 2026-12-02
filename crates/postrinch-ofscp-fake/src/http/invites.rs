@@ -3,10 +3,9 @@
 //! The token is in the answer that makes the invite and nowhere else;
 //! the fake keeps only its SHA-256.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::routing::{delete, post};
 use axum::{Extension, Router};
 use bytes::Bytes;
@@ -14,7 +13,8 @@ use ofscp_core::wire::{Invite, InviteCreateRequest, InviteCreateResponse, Invite
 use ofscp_core::{Actor, LocalId};
 
 use super::groups::{admit, announce_member, id};
-use super::respond::{Caller, Reply, created, no_content, ok, optional_body, page_query};
+use super::params::Params;
+use super::respond::{Caller, Reply, created, no_content, ok, optional_body};
 use crate::inner::Inner;
 use crate::ops::paging::{self, Key};
 use crate::problem::{Outcome, Problem};
@@ -125,22 +125,24 @@ async fn list_invites(
     State(inner): State<Arc<Inner>>,
     Extension(caller): Extension<Caller>,
     Path(raw): Path<String>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Reply {
     let actor = caller.signed()?.clone();
     let gid = id(&raw)?;
     let state = inner.state.lock().unwrap();
     managed(&state, &gid, &actor)?;
+    let now = inner.now();
     // Oldest first, by `createdAt` and then id (re-ofscp#43), so paging
-    // backward gives the newest first.
+    // backward gives the newest first. Expired ones are left out, as
+    // re-ofscp leaves them.
     let list = state
         .invites
         .values()
-        .filter(|r| r.invite.group_id == gid)
+        .filter(|r| r.invite.group_id == gid && !r.expired(now))
         .map(|r| r.invite.clone());
     ok(&paging::page(
         list,
-        &page_query(&params, 50),
+        &params.page(50)?,
         &format!("inv-{}", gid.as_str()),
         |i| Key::time(i.created_at, i.id.as_str()),
     )?)

@@ -2,10 +2,12 @@
 
 mod accounts;
 mod draft_uploads;
+mod history;
 mod media;
 mod messages;
 mod outbox;
 mod places;
+mod removals;
 mod writing;
 
 use serde_json::json;

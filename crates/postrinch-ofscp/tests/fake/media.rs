@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use bytes::Bytes;
 use postrinch_ofscp::Error;
 use postrinch_ofscp::http::{MediaUpload, Progress, ProgressFn, Source};
+use postrinch_ofscp_fake::FakeProvider;
 
 use crate::common::world;
 
@@ -94,4 +95,34 @@ async fn an_upload_is_fetched_back_unsigned_by_its_url() {
         matches!(refused, Err(Error::MediaUrl { .. })),
         "{refused:?}"
     );
+}
+
+#[tokio::test]
+async fn a_file_kept_elsewhere_is_fetched_there_without_saying_from_where() {
+    let w = world().await;
+    let upload = picture(2_000);
+    let attachment = w.alice.upload(&upload, None).await.expect("an upload");
+    // The other host has no such file: what it was asked is the matter.
+    let other = FakeProvider::start().await.unwrap();
+    w.provider.faults().redirect_media(Some(&other.base_url()));
+    let result = crate::common::transport()
+        .fetch_media(&attachment.url, 2_000)
+        .await;
+    assert!(matches!(result, Err(Error::Problem(_))), "{result:?}");
+    let asked = other.requests();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    // The address it came from is a capability (§5.8), and the fetch is
+    // nobody's in particular.
+    for header in ["referer", "signature", "authorization", "cookie"] {
+        assert_eq!(asked[0].header(header), None, "{header}");
+    }
+
+    // Only to another https address.
+    let plain = other.base_url().replacen("https:", "http:", 1);
+    w.provider.faults().redirect_media(Some(&plain));
+    let refused = crate::common::transport()
+        .fetch_media(&attachment.url, 2_000)
+        .await;
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(other.requests().len(), 1);
 }

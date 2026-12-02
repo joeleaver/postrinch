@@ -44,7 +44,10 @@ async fn a_message_posted_while_live_is_kept_unread_and_told() {
         .social_place(&h.account(), &place)
         .unwrap()
         .unwrap();
-    assert!(stored.cursors.live.is_some(), "the cursor moved on");
+    assert!(
+        stored.cursors.side(false).resume().is_some(),
+        "the cursor moved on"
+    );
     assert_eq!(stored.last_activity, Some(kept[0].created));
 }
 

@@ -1,0 +1,108 @@
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Social Media States</title>
+<!--
+  Mockup: the states of pictures and files in Social that ofscp-social.html
+  does not show (docs/ofscp.md, plan row 17). Every box has its size before
+  its picture arrives, so nothing moves when it does. Colours are the
+  window's own (crates/postrinch/src/ui/palette.rs).
+-->
+<style>
+/* Layout: a sheet of small scenes, each one state, as it sits in the stream. */
+:root { --surface:#fff; --panel:#f4f5f7; --ink:#16181d; --ink-2:#3a3f4a; --muted:#5b6170; --faint:#8a909c; --line:#dfe2e7; --field:#d4d8de; --hover:#eaecef;
+  --accent:#2456b8; --accent-tint:#e6eefb; --accent-ink:#173d84; --trouble:#7a3f06; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --surface:#16181d; --panel:#1d2026; --ink:#e7e9ee; --ink-2:#c4c8d0; --muted:#949aa6; --faint:#6b717d; --line:#2d3139; --field:#3a3f49; --hover:#2a2e36;
+  --accent:#6f9cf0; --accent-tint:#1f2d48; --accent-ink:#b6cdf7; --trouble:#f0b46a; color-scheme: dark; } }
+:root[data-theme="dark"] { --surface:#16181d; --panel:#1d2026; --ink:#e7e9ee; --ink-2:#c4c8d0; --muted:#949aa6; --faint:#6b717d; --line:#2d3139; --field:#3a3f49; --hover:#2a2e36;
+  --accent:#6f9cf0; --accent-tint:#1f2d48; --accent-ink:#b6cdf7; --trouble:#f0b46a; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--panel); color: var(--ink); font: 14px/1.45 "IBM Plex Sans", "Inter", system-ui, sans-serif; padding-block: 24px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.sheet { max-width: 1180px; margin: 0 auto; }
+h1 { font-size: 22px; margin: 0 0 4px; } .lead { color: var(--muted); margin: 0 0 20px; max-width: 65ch; }
+.scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 500px), 1fr)); gap: 18px; align-items: start; }
+.scene { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+h2 { font-size: 14px; margin: 0; } .why { color: var(--muted); font-size: 12.5px; margin: 0 0 8px; }
+.msg { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 10px; padding: 6px 0; }
+.av { width: 34px; height: 34px; border-radius: 50%; color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 13px; }
+.who { font-size: 13px; } .who span, .who time { color: var(--faint); margin-left: 5px; font-size: 12px; }
+.bubble { background: var(--accent-tint); border-radius: 8px; padding: 5px 10px; width: fit-content; }
+.media { display: grid; gap: 4px; margin-top: 6px; max-width: 460px; } .media.two { grid-template-columns: 1fr 1fr; }
+.pic { height: 220px; border-radius: 8px; position: relative; overflow: hidden; cursor: zoom-in; } .two .pic { height: 160px; }
+.s1 { background: linear-gradient(#8fb3e3, #f7d9a8 55%, #4d6b3c 56%, #2f4a28); } .s2 { background: linear-gradient(135deg, #7a4fc2, #c2417a); }
+.s3 { background: linear-gradient(#cfe0f5, #6f9cf0); } .s4 { background: linear-gradient(#e3f3d6, #2f8a55); }
+.wait { background: var(--hover); color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; padding: 12px; font-size: 12.5px; cursor: default; }
+.wait b { color: var(--ink-2); font-weight: 600; } .wait.trouble b { color: var(--trouble); }
+.more { position: absolute; inset: 0; background: rgba(10,12,16,.55); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 600; }
+.btn { font: inherit; font-size: 12.5px; padding: 4px 11px; border-radius: 6px; border: 1px solid var(--field); background: var(--surface); color: var(--ink); cursor: pointer; }
+.btn.filled { background: var(--accent); border-color: var(--accent); color: #fff; } :root[data-theme="dark"] .btn.filled { color: #10131a; }
+.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bar { position: absolute; left: 10px; right: 10px; bottom: 10px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.45); } .bar i { display: block; height: 4px; border-radius: 2px; background: #fff; }
+.tag { position: absolute; left: 10px; bottom: 20px; color: #fff; font-size: 12px; text-shadow: 0 1px 2px #000; }
+.file { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; width: fit-content; max-width: 100%; background: var(--surface); margin-top: 6px; position: relative; overflow: hidden; }
+.file .k { width: 28px; height: 28px; border-radius: 6px; background: var(--accent-tint); color: var(--accent-ink); display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; flex-shrink: 0; }
+.file .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .file small { color: var(--muted); display: block; } .file small.t { color: var(--trouble); }
+.file .fill { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); }
+.vid { height: 230px; max-width: 420px; border-radius: 8px; margin-top: 6px; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(135deg, #1b1f2a, #34405a); }
+.vid.s2 { background: linear-gradient(135deg, #7a4fc2, #c2417a); } .vid.wait { background: var(--hover); color: var(--muted); flex-direction: column; gap: 8px; text-align: center; padding: 12px; font-size: 12.5px; } .vid.wait b { color: var(--trouble); font-weight: 600; }
+.vid .play { width: 54px; height: 54px; border-radius: 50%; background: rgba(10,12,16,.82); display: flex; align-items: center; justify-content: center; font-size: 22px; cursor: pointer; }
+.vid .vbar { position: absolute; left: 10px; right: 10px; bottom: 8px; display: flex; gap: 8px; align-items: center; font-size: 11.5px; text-shadow: 0 1px 2px #000; } .vid .vbar i { flex: 1; height: 3px; background: rgba(255,255,255,.3); border-radius: 2px; }
+.vid.playing { flex-direction: column; align-items: stretch; background: #000; } .vid .frame { flex: 1; background: linear-gradient(#3a4a6a, #10141c); }
+.vid .ctl { padding: 6px 10px 8px; background: #111; font-size: 12px; } .vid .seek { height: 4px; border-radius: 2px; background: rgba(255,255,255,.2); margin-bottom: 6px; } .vid .seek i { display: block; height: 4px; border-radius: 2px; background: #e94560; }
+.vid .row { display: flex; gap: 12px; align-items: center; } .vid .vol { margin-left: auto; display: flex; align-items: center; gap: 6px; } .vid .vol i { width: 50px; height: 3px; background: rgba(255,255,255,.5); border-radius: 2px; }
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; font-size: 13px; } .facts .fn { color: var(--muted); } .mono { font-family: "IBM Plex Mono", monospace; font-size: 12.5px; overflow-wrap: anywhere; }
+.acts { display: flex; gap: 8px; margin-top: 10px; } .hint { color: var(--muted); font-size: 12.5px; margin: 10px 0 0; }
+</style>
+<div class="sheet">
+<h1>Pictures, video and files in Social</h1>
+<p class="lead">The states the main mockup leaves out. Every picture loads as it comes near the screen, whoever posted it and whatever its size. A picture's box has its final size from the start, so nothing jumps.</p>
+<div class="scenes">
+
+<section class="scene"><h2>Only a file or picture, in Messages</h2><p class="why">No text, so no bubble.</p>
+<div class="msg"><div class="av" style="background:#2456b8">J</div><div><div class="who"><b>Joe</b><time>16:02</time></div><div class="media"><div class="pic s1"></div></div></div></div>
+<div class="msg"><div class="av" style="background:#2456b8">J</div><div><div class="who"><b>Joe</b><time>16:04</time></div><div class="bubble">And the notes:</div><div class="file"><span class="k">PDF</span><span class="n">setlist.pdf<small>182 KB</small></span><button class="btn">Save…</button><button class="btn">Open</button></div></div></div></section>
+
+<section class="scene"><h2>Loading</h2><p class="why">A still box. Progress shows only if it takes more than a moment.</p><div class="media"><div class="pic wait">Loading stage.jpg · 840 KB</div></div></section>
+
+<section class="scene"><h2>Could not be loaded</h2><p class="why">Offline, the same box: it loads by itself once back online.</p><div class="media two"><div class="pic wait trouble"><b>Couldn't load stage.jpg</b><button class="btn">Try again</button></div><div class="pic wait"><b>stage.jpg</b>Loads when you are online</div></div></section>
+
+<section class="scene"><h2>Gone, or not a picture</h2><p class="why">The provider no longer has it; or Postrinch cannot draw it, and it is a file like another.</p><div class="media two"><div class="pic wait"><b>stage.jpg</b>No longer available</div><div class="pic wait"><div class="file"><span class="k">JPG</span><span class="n">stage.jpg<small>840 KB</small></span><button class="btn">Save…</button></div></div></div></section>
+
+<section class="scene"><h2>Three, four and more</h2><p class="why">Two to a row. From the fifth on, the fourth says how many more; full size steps through them all.</p><div class="media two"><div class="pic s1"></div><div class="pic s2"></div><div class="pic s3"></div><div class="pic s4"><div class="more">+3</div></div></div></section>
+
+<section class="scene"><h2>Still uploading</h2><p class="why">Your own, from your copy on disk, before it is sent.</p><div class="media"><div class="pic s1"><span class="tag">Uploading 40%</span><div class="bar"><i style="width:40%"></i></div></div></div>
+<div class="file"><span class="k">ZIP</span><span class="n">stems.zip<small>Uploading 12 of 64 MB</small></span><i class="fill" style="width:19%"></i></div></section>
+
+<section class="scene"><h2>Files</h2><p class="why">A file downloads only on your click. Names are shown plainly, with hidden characters taken out.</p>
+<div class="file"><span class="k">CSV</span><span class="n">bench-results.csv<small>14 KB</small></span><button class="btn">Save…</button><button class="btn">Open</button></div>
+<div class="file"><span class="k">CSV</span><span class="n">bench-results.csv<small>Downloading 6 of 14 MB</small></span><i class="fill" style="width:42%"></i></div>
+<div class="file"><span class="k">CSV</span><span class="n">bench-results.csv<small class="t">Couldn't download</small></span><button class="btn">Save…</button><button class="btn">Open</button></div>
+<div class="file"><span class="k">CSV</span><span class="n">bench-results.csv<small>No longer available</small></span></div></section>
+
+<section class="scene"><h2>Programs</h2><p class="why">A program can only be saved.</p>
+<div class="file"><span class="k">EXE</span><span class="n">install-plugin.exe<small>4.2 MB · a program, so it can only be saved</small></span><button class="btn">Save…</button></div></section>
+
+<section class="scene"><h2>A video, before Play</h2><p class="why">Its poster is the picture its message gives, loaded as pictures are; nothing is read from the video itself. Its card stays under it, to save it or open it in your own player.</p>
+<div class="vid s2"><div class="play">▶</div><div class="vbar">0:00<i></i>1:42</div></div>
+<div class="file"><span class="k">MP4</span><span class="n">rehearsal.mp4<small>21 MB · video</small></span><button class="btn">Save…</button><button class="btn">Open</button></div></section>
+
+<section class="scene"><h2>Downloading, after Play</h2><p class="why">Play downloads it first, along the foot of the box.</p>
+<div class="vid s2"><span class="tag">Downloading 6 of 21 MB</span><div class="bar"><i style="width:29%"></i></div></div>
+<div class="file"><span class="k">MP4</span><span class="n">rehearsal.mp4<small>21 MB · video</small></span><button class="btn">Save…</button><button class="btn">Open</button></div></section>
+
+<section class="scene"><h2>Playing</h2><p class="why">rinch's player and its controls, in the same box. One plays at a time: Play on another stops this one, and so does leaving the place it is in.</p>
+<div class="vid playing"><div class="frame"></div><div class="ctl"><div class="seek"><i style="width:38%"></i></div><div class="row"><span>❚❚</span><span>0:39 / 1:42</span><span class="vol">🔊 <i></i></span></div></div></div>
+<div class="file"><span class="k">MP4</span><span class="n">rehearsal.mp4<small>21 MB · video</small></span><button class="btn">Save…</button><button class="btn">Open</button></div></section>
+
+<section class="scene"><h2>Could not be played</h2><p class="why">Why, in the box: damaged, too large, offline, or what the player said.</p>
+<div class="vid wait"><b>Couldn't play rehearsal.mp4</b>It is not the file its message says: it is damaged.<button class="btn">Try again</button></div>
+<div class="file"><span class="k">MP4</span><span class="n">rehearsal.mp4<small>21 MB · video</small></span><button class="btn">Save…</button><button class="btn">Open</button></div></section>
+
+<section class="scene"><h2>No video here</h2><p class="why">When this copy has no library to play video with, a video is its card alone, as before, and opens in your player.</p>
+<div class="file"><span class="k">MP4</span><span class="n">rehearsal.mp4<small>21 MB · video</small></span><button class="btn">Save…</button><button class="btn">Open</button></div></section>
+
+<section class="scene"><h2>Settings › About: video</h2><p class="why">Below the version and updates: what plays video, its licenses and its source, and how to use your own build.</p>
+<div class="facts"><span class="fn">Video</span><span>mpv's libmpv, LGPL 2.1 or later, carried by Postrinch</span><span class="fn">Unpacked in</span><span class="mono">~/.local/share/postrinch-app/video/3f9c…</span></div>
+<div class="acts"><button class="btn">Licenses</button><button class="btn">Source code</button></div>
+<p class="hint">To play video with your own build of libmpv, start Postrinch with <span class="mono">POSTRINCH_LIBMPV</span> set to its full path.</p></section>
+
+</div></div>

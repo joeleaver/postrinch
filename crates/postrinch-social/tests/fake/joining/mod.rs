@@ -2,6 +2,7 @@
 //! providers, asking to join, and what a sync makes of both.
 
 mod manage;
+mod members;
 mod repair;
 
 use std::sync::Arc;
@@ -188,8 +189,15 @@ async fn a_group_elsewhere_whose_pointer_home_lost_is_listed_again() {
             .is_some()
     );
 
-    // Once the group's provider says Ada is out, it is forgotten.
+    // Ada leaves. `forbidden` may be the provider's policy, so it is kept,
+    // until the provider has shown that it denies by name.
     leave_elsewhere(&h, &away, &group).await;
+    h.social.sync(&h.account()).await.expect("sync");
+    assert_eq!(found(&h, &uri), Some(GroupFound::Member));
+    away.faults().deny_federation(true);
+    h.social.sync(&h.account()).await.expect("sync");
+    away.faults().deny_federation(false);
+    assert_eq!(found(&h, &uri), Some(GroupFound::Member));
     h.social.sync(&h.account()).await.expect("sync");
     assert_eq!(found(&h, &uri), None);
     assert!(pointers(&h).await.is_empty());
@@ -238,7 +246,7 @@ async fn an_open_group_lets_ada_in_at_once() {
     h.add().await;
     let (_, group, channel) = bobs_group(&h, JoinPolicy::Open).await;
     let uri = group_uri(&h.provider, &group);
-    let answer = h.social.join_group(&h.account(), &uri).await.unwrap();
+    let answer = h.social.join_group(&h.account(), &uri, None).await.unwrap();
     let JoinAnswer::Joined(joined) = answer else {
         panic!("joined: {answer:?}");
     };
@@ -264,7 +272,7 @@ async fn asking_waits_and_a_sync_finds_ada_let_in() {
     let (bob, group, channel) = bobs_group(&h, JoinPolicy::Request).await;
     let uri = group_uri(&h.provider, &group);
     for _ in 0..2 {
-        let answer = h.social.join_group(&h.account(), &uri).await.unwrap();
+        let answer = h.social.join_group(&h.account(), &uri, None).await.unwrap();
         assert!(matches!(answer, JoinAnswer::Asked { .. }), "{answer:?}");
     }
     assert_eq!(h.provider.join_requests(&group).len(), 1, "one request");
@@ -288,12 +296,44 @@ async fn asking_waits_and_a_sync_finds_ada_let_in() {
 }
 
 #[tokio::test]
+async fn a_message_goes_with_asking_and_one_too_long_asks_nothing() {
+    let h = home().await;
+    h.add().await;
+    let (_, group, _) = bobs_group(&h, JoinPolicy::Request).await;
+    let uri = group_uri(&h.provider, &group);
+    let join = async |message: &str| h.social.join_group(&h.account(), &uri, Some(message)).await;
+    let too_long = join(&"é".repeat(501)).await.unwrap_err();
+    assert!(
+        too_long
+            .to_string()
+            .contains("`message` is longer than 500 characters"),
+        "{too_long}"
+    );
+    assert!(h.provider.join_requests(&group).is_empty(), "nothing asked");
+    assert_eq!(found(&h, &uri), None);
+
+    for message in ["I build granular synths.", "Another one"] {
+        let answer = join(message).await.unwrap();
+        assert!(matches!(answer, JoinAnswer::Asked { .. }), "{answer:?}");
+    }
+    let requests = h.provider.join_requests(&group);
+    let messages: Vec<_> = requests.iter().map(|r| r.message.as_deref()).collect();
+    assert_eq!(messages, [Some("I build granular synths.")]);
+
+    // An open group takes the person in whatever the message.
+    h.provider
+        .configure_group(&group, |g| g.join_policy = JoinPolicy::Open);
+    let answer = join(&"é".repeat(501)).await.unwrap();
+    assert!(matches!(answer, JoinAnswer::Joined(_)), "{answer:?}");
+}
+
+#[tokio::test]
 async fn an_invite_only_group_refuses_asking() {
     let h = home().await;
     h.add().await;
     let (_, group, _) = bobs_group(&h, JoinPolicy::Invite).await;
     let uri = group_uri(&h.provider, &group);
-    let refused = h.social.join_group(&h.account(), &uri).await;
+    let refused = h.social.join_group(&h.account(), &uri, None).await;
     assert!(
         matches!(&refused, Err(SocialError::InviteOnly { group }) if *group == uri),
         "{refused:?}"
@@ -301,7 +341,7 @@ async fn an_invite_only_group_refuses_asking() {
     assert_eq!(found(&h, &uri), None);
     let not_a_group = h
         .social
-        .join_group(&h.account(), "https://x.example/")
+        .join_group(&h.account(), "https://x.example/", None)
         .await;
     assert!(matches!(not_a_group, Err(SocialError::NotAGroup(_))));
 }
@@ -317,12 +357,12 @@ async fn a_refusal_that_is_not_the_invite_policy_does_not_say_it_is() {
     for policy in [JoinPolicy::Open, JoinPolicy::Request] {
         h.provider
             .configure_group(&group, |g| g.join_policy = policy.clone());
-        let answer = h.social.join_group(&h.account(), &uri).await;
+        let answer = h.social.join_group(&h.account(), &uri, None).await;
         assert!(refused(&answer), "{answer:?}");
     }
     // Refused, and not read either: nobody can tell why.
     h.provider.configure_group(&group, |g| g.tier = Tier::Group);
-    let answer = h.social.join_group(&h.account(), &uri).await;
+    let answer = h.social.join_group(&h.account(), &uri, None).await;
     assert!(refused(&answer), "{answer:?}");
     assert_eq!(found(&h, &uri), None);
 }

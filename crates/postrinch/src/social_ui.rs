@@ -5,16 +5,17 @@
 //! (social_load.rs); the person's changes go through the `social/`
 //! commands (social_actions.rs).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use postrinch_commands::{
-    HOME, SocialGroupInfo, SocialPlaceInfo, SocialViewEntry, SocialViewTally,
+    HOME, SocialConversation, SocialGroupInfo, SocialPlaceInfo, SocialViewEntry, SocialViewTally,
 };
 use postrinch_store::PlaceRef;
 use rinch::prelude::*;
 use rinch::{Effect, untracked};
 
 use crate::loader::Request;
+use crate::notice_object::Thing;
 use crate::social_edit::SocialEdit;
 use crate::social_load::Ask;
 use crate::social_shown::{GroupMark, chosen_tab};
@@ -34,20 +35,50 @@ pub struct SocialUi {
     /// The open view's places, its tabs, with the id of the view they are
     /// of (the view open when they were loaded).
     pub places: Signal<(String, Vec<SocialPlaceInfo>)>,
+    /// The private conversations, as Messages lists them; `None` until they
+    /// are loaded.
+    pub conversations: Signal<Option<Vec<SocialConversation>>>,
+    /// What is known of the people of the conversations (social_people.rs).
+    pub people: Signal<crate::social_people::People>,
+    /// What else Messages shows (social_new_message.rs).
+    pub messages: crate::social_new_message::MessagesUi,
     /// The tab chosen: a place, or `None` for All.
     pub tab: Signal<Option<PlaceRef>>,
     /// The view being changed or made in the panel.
     pub edit: Signal<Option<SocialEdit>>,
+    /// The panel's change whose moment to be saved has come.
+    pub edit_due: Signal<u64>,
+    /// Whose 🔔 ▾ is open in the panel, if any's is.
+    pub bell: Signal<Option<String>>,
     /// Every group and place known, for the panel's chips and to add.
     pub choices: Signal<Choices>,
+    /// Every place there is, for the notices about one that is gone.
+    pub here: Signal<HashSet<Thing>>,
+    /// Every group there is, joined and not, for the same.
+    pub groups_here: Signal<HashSet<Thing>>,
     /// Bumped by each change made here, so what is shown loads again.
     pub changed: Signal<u64>,
     /// Unread messages that get through their places' notices, for the
     /// rail's badge: loaded with the notices (notify.rs), Social shown or
     /// not.
     pub noticed: Signal<usize>,
+    /// The open view's stream and thread (social_stream.rs).
+    pub stream: crate::social_stream::StreamUi,
     /// The social accounts in Settings: adding them, their profiles.
     pub accounts: crate::social_accounts::SocialAccountsUi,
+    /// All channels, joining groups, and the group panel.
+    pub join: crate::social_join::JoinUi,
+    /// The pictures of messages (social_pictures.rs).
+    pub pictures: crate::social_pictures::PicturesUi,
+    /// Messages' files on their way here (social_files.rs).
+    pub files: crate::social_files::FilesUi,
+    /// How far the files of messages being sent are up: bytes sent of all,
+    /// by [`crate::social_media::Media::key`].
+    pub sending: Signal<HashMap<String, (u64, u64)>>,
+    /// The picture shown full size.
+    pub full: Signal<Option<crate::social_lightbox::Lightbox>>,
+    /// The video playing, and the library it plays with (social_video.rs).
+    pub video: crate::social_video::VideoUi,
 }
 
 /// What the panel offers to put in a view.
@@ -65,12 +96,26 @@ impl SocialUi {
             groups: Signal::new(HashMap::new()),
             open: Signal::new(HOME.to_owned()),
             places: Signal::new((String::new(), Vec::new())),
+            conversations: Signal::new(None),
+            people: Signal::new(HashMap::new()),
+            messages: crate::social_new_message::MessagesUi::new(),
             tab: Signal::new(None),
             edit: Signal::new(None),
+            edit_due: Signal::new(0),
+            bell: Signal::new(None),
             choices: Signal::new(Choices::default()),
+            here: Signal::new(HashSet::new()),
+            groups_here: Signal::new(HashSet::new()),
             changed: Signal::new(0),
             noticed: Signal::new(0),
+            stream: crate::social_stream::StreamUi::new(),
             accounts: crate::social_accounts::SocialAccountsUi::new(),
+            join: crate::social_join::JoinUi::new(),
+            pictures: crate::social_pictures::PicturesUi::new(),
+            files: crate::social_files::FilesUi::new(),
+            sending: Signal::new(HashMap::new()),
+            full: Signal::new(None),
+            video: crate::social_video::VideoUi::new(),
         }
     }
 
@@ -173,6 +218,8 @@ mod tests {
             unread: 0,
             mentions: 0,
             may_post: Vec::new(),
+            may_reply: Vec::new(),
+            may_reply_to: None,
             may_react: true,
             pending: None,
         }

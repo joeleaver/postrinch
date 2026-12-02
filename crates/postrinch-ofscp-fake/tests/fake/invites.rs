@@ -3,7 +3,7 @@
 //! rules the spec gives.
 
 use crate::common::{User, user};
-use ofscp_core::wire::{JoinPolicy, JoinRequestState};
+use ofscp_core::wire::{JoinPolicy, JoinRequestState, RoleDefinition};
 use ofscp_core::{Actor, LocalId};
 use postrinch_ofscp_fake::FakeProvider;
 use reqwest::{Method, StatusCode};
@@ -18,6 +18,15 @@ fn team(p: &FakeProvider) -> (User, User, LocalId, LocalId) {
     let channel = p.create_channel(&group, "general");
     p.add_member(&group, &bob.actor, "member");
     (alice, bob, group, channel)
+}
+
+/// A role of a group's own.
+fn role(name: &str) -> RoleDefinition {
+    RoleDefinition {
+        name: name.into(),
+        color: None,
+        label: None,
+    }
 }
 
 async fn invite(p: &FakeProvider, by: &User, group: &LocalId, body: Value) -> (StatusCode, Value) {
@@ -104,12 +113,21 @@ async fn an_invite_keeps_to_the_groups_roles_channels_and_its_makers_rights() {
         (&bob, json!({}), StatusCode::FORBIDDEN),
         // An admin may hand out admin, as the owner may.
         (&dan, json!({"role": "admin"}), StatusCode::CREATED),
-        (&alice, json!({"role": "moderator"}), StatusCode::CREATED),
+        // A role of the group's own is one only once its catalogue lists it.
+        (
+            &alice,
+            json!({"role": "moderator"}),
+            StatusCode::BAD_REQUEST,
+        ),
     ];
     for (by, body, expected) in cases {
         let (status, json) = invite(&p, by, &group, body.clone()).await;
         assert_eq!(status, expected, "{body} → {json}");
     }
+
+    p.configure_group(&group, |g| g.roles = Some(vec![role("moderator")]));
+    let (status, json) = invite(&p, &alice, &group, json!({"role": "moderator"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{json}");
 
     // The subset rule (§5.7): a manager without `moderate` cannot grant it.
     p.configure_group(&group, |g| {
@@ -127,6 +145,7 @@ async fn redeeming_admits_once_per_use_and_refuses_what_is_spent_or_gone() {
     let (alice, _, group, channel) = team(&p);
     let carol = user(&p, "carol");
     let erin = user(&p, "erin");
+    p.configure_group(&group, |g| g.roles = Some(vec![role("moderator")]));
     let (_, made) = invite(
         &p,
         &alice,
@@ -161,6 +180,26 @@ async fn redeeming_admits_once_per_use_and_refuses_what_is_spent_or_gone() {
     let (_, expired) = invite(&p, &alice, &group, json!({"expiresAt": past.to_string()})).await;
     let expired = expired["token"].as_str().unwrap();
     assert_eq!(redeem(&p, &erin, expired).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn expired_invites_are_left_out_of_the_listing() {
+    let p = FakeProvider::start().await.unwrap();
+    let (alice, _, group, _) = team(&p);
+    let at = |secs| p.now() + jiff::SignedDuration::from_secs(secs);
+    for expires in [-60, 3600] {
+        let body = json!({"expiresAt": at(expires).to_string()});
+        invite(&p, &alice, &group, body).await;
+    }
+    let path = format!("/api/groups/{}/invites", group.as_str());
+    let kept: Vec<String> = p
+        .invites(&group)
+        .into_iter()
+        .filter(|i| i.expires_at.is_some_and(|e| e > p.now()))
+        .map(|i| i.id.as_str().to_owned())
+        .collect();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(walk(&p, &alice, &path, 5).await, [kept]);
 }
 
 #[tokio::test]
@@ -284,7 +323,14 @@ async fn a_join_takes_no_body_or_a_string_message_but_not_null() {
     });
     let join = format!("/api/groups/{}/join", group.as_str());
     let carol = user(&p, "carol");
-    let refused = [json!({"message": null}), json!({"message": 3}), json!([])];
+    let refused = [
+        json!({"message": null}),
+        json!({"message": 3}),
+        json!({"message": "é".repeat(501)}),
+        json!([]),
+        json!(["Hello"]),
+        json!(null),
+    ];
     for body in &refused {
         let r = carol.send(&p, Method::POST, &join, Some(body)).await;
         assert_eq!(r.status, StatusCode::BAD_REQUEST, "{body}: {}", r.json);
@@ -315,6 +361,61 @@ async fn a_join_takes_no_body_or_a_string_message_but_not_null() {
             ("frank".to_owned(), Some("Hello there".to_owned())),
         ]
     );
+}
+
+#[tokio::test]
+async fn only_a_join_that_asks_reads_what_its_json_body_says() {
+    let p = FakeProvider::start().await.unwrap();
+    let (alice, _, group, _) = team(&p);
+    let join = format!("/api/groups/{}/join", group.as_str());
+    let carol = user(&p, "carol");
+    let off_schema = json!({"message": null});
+    let send = async |who: &User| who.send(&p, Method::POST, &join, Some(&off_schema)).await;
+    let policy = |to: JoinPolicy| p.configure_group(&group, |g| g.join_policy = to);
+
+    // White space and what is not JSON are refused on every join, before
+    // the policy or a membership is looked at.
+    policy(JoinPolicy::Invite);
+    for raw in [&b" "[..], b"hello", b"{\"message\":\"\xff\"}"] {
+        for who in [&alice, &carol] {
+            let r = who
+                .send_raw(
+                    &p,
+                    Method::POST,
+                    &join,
+                    raw.to_vec(),
+                    Some("application/json"),
+                    crate::common::Tweak::default(),
+                )
+                .await;
+            assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.json);
+        }
+    }
+
+    // A member, and an invite-only or open group, ignore it.
+    assert_eq!(send(&alice).await.status, StatusCode::OK);
+    policy(JoinPolicy::Invite);
+    assert_eq!(send(&carol).await.status, StatusCode::FORBIDDEN);
+
+    // Asking checks it, also while a request is waiting.
+    p.configure_group(&group, |g| g.tier = ofscp_core::wire::Tier::Public);
+    policy(JoinPolicy::Request);
+    let asked = carol.send(&p, Method::POST, &join, None).await;
+    assert_eq!(asked.status, StatusCode::ACCEPTED);
+    assert_eq!(send(&carol).await.status, StatusCode::BAD_REQUEST);
+    policy(JoinPolicy::Open);
+    assert_eq!(send(&carol).await.status, StatusCode::CREATED);
+
+    // A missing group is missing, whatever is sent.
+    let gone = carol
+        .send(
+            &p,
+            Method::POST,
+            "/api/groups/grp_none/join",
+            Some(&off_schema),
+        )
+        .await;
+    assert_eq!(gone.status, StatusCode::NOT_FOUND);
 }
 
 /// The ids of a listing walked backward `limit` at a time, page by page.

@@ -94,7 +94,7 @@ impl GmailSync {
         account: &EmailAddress,
         calendar: &str,
     ) -> SyncResult<(usize, usize)> {
-        let rest_key = format!("{}\u{1f}{calendar}", account.key());
+        let rest_key = format!("{}\u{1f}{calendar}", self.store.name_as_added(account));
         if self.resting(&rest_key) {
             return Ok((0, 0));
         }

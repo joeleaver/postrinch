@@ -2,10 +2,9 @@
 //! §7.2). A post here follows the same order of checks and idempotency as
 //! the WebSocket's `message.create`.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, put};
 use axum::{Extension, Router};
@@ -14,7 +13,8 @@ use ofscp_core::wire::{MessageCreate, MessageUpdate, ReactionPut, ReferenceKind,
 
 use super::RequestBody;
 use super::groups::id;
-use super::respond::{Caller, Reply, body, json, no_content, ok, optional_body, page_query};
+use super::params::Params;
+use super::respond::{Caller, Reply, body, json, no_content, ok, optional_body};
 use crate::inner::Inner;
 use crate::ops::Made;
 use crate::ops::messages::{self, check_readable};
@@ -55,7 +55,9 @@ fn timeline_page(
     let mut state = inner.state.lock().unwrap();
     check_readable(&mut state, &gid, &cid, caller.viewer())?;
     let c = state.channels.get(&cid).expect("checked readable");
-    let page = c.timeline.page(query, keep)?;
+    let mut page = c.timeline.page(query, keep)?;
+    let left_out = inner.faults.lock().unwrap().leave_out_newest;
+    c.timeline.leave_out_newest(&mut page, left_out);
     ok(&ofscp_core::wire::Paged {
         items: page
             .items
@@ -70,9 +72,9 @@ async fn history(
     State(inner): State<Arc<Inner>>,
     Extension(caller): Extension<Caller>,
     Path((g, c)): Path<(String, String)>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Reply {
-    timeline_page(&inner, &caller, &g, &c, &page_query(&params, 50), |_| true)
+    timeline_page(&inner, &caller, &g, &c, &params.page(50)?, |_| true)
 }
 
 /// `POST …/messages` (§7.1 *Sending messages*): `201` with a new
@@ -96,7 +98,7 @@ async fn replies(
     State(inner): State<Arc<Inner>>,
     Extension(caller): Extension<Caller>,
     Path((g, c, m)): Path<Ids3>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Reply {
     let parent = id(&m)?;
     {
@@ -118,7 +120,7 @@ async fn replies(
             .as_ref()
             .is_some_and(|r| r.kind == ReferenceKind::Reply && r.id == parent)
     };
-    timeline_page(&inner, &caller, &g, &c, &page_query(&params, 50), is_reply)
+    timeline_page(&inner, &caller, &g, &c, &params.page(50)?, is_reply)
 }
 
 async fn edit(
@@ -154,7 +156,7 @@ async fn reactions(
     State(inner): State<Arc<Inner>>,
     Extension(caller): Extension<Caller>,
     Path((g, c, m)): Path<Ids3>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Reply {
     let (gid, cid, mid) = (id(&g)?, id(&c)?, id(&m)?);
     let mut state = inner.state.lock().unwrap();
@@ -167,7 +169,7 @@ async fn reactions(
     let tag = format!("rct-{}", mid.as_str());
     ok(&paging::page(
         stored.reactions.iter().cloned(),
-        &page_query(&params, 50),
+        &params.page(50)?,
         &tag,
         |r| Key::made(&r.id),
     )?)

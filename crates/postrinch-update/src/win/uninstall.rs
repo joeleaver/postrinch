@@ -12,7 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::PCWSTR;
 
 use super::{Places, deintegrate, registration, wide};
-use crate::{MARKER, PROGRAMS, STAGE, exe, install_dir, managed_dir};
+use crate::{MARKER, PROGRAMS, STAGE, VIDEO, exe, install_dir, managed_dir};
 
 /// The running `postrinch.exe` cannot be deleted, but it can be moved: it
 /// goes to the temporary folder under this name. A per-user uninstall
@@ -95,13 +95,16 @@ pub(crate) fn remove_programs(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The rest of what the install and the updater put in `dir`, the marker
-/// among it, but the running window.
+/// The rest of what the install, the updater and the window put in `dir`
+/// (a staged update, the video library, the marker), but the running
+/// window.
 pub(crate) fn remove_files(dir: &Path) -> Result<(), String> {
-    let stage = dir.join(STAGE);
-    if stage.exists() {
-        crate::busy::retry(|| std::fs::remove_dir_all(&stage))
-            .map_err(|e| format!("removing {}: {e}", stage.display()))?;
+    for folder in [STAGE, VIDEO] {
+        let folder = dir.join(folder);
+        if folder.exists() {
+            crate::busy::retry(|| std::fs::remove_dir_all(&folder))
+                .map_err(|e| format!("removing {}: {e}", folder.display()))?;
+        }
     }
     let entries = std::fs::read_dir(dir).map_err(|e| format!("reading {}: {e}", dir.display()))?;
     for entry in entries.flatten() {

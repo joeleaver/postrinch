@@ -15,7 +15,12 @@ const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'~');
 
 /// `template` with each `{}` replaced by the next of `segments`,
-/// percent-encoded.
+/// percent-encoded. A segment that is `.` or `..` stays as it is: no
+/// encoding keeps URL parsing from resolving it, so the request is refused
+/// when its URL is made ([`EndpointError::DotSegment`]), before anything
+/// is sent (§4.4.2 *Targets*).
+///
+/// [`EndpointError::DotSegment`]: crate::EndpointError::DotSegment
 pub fn path(template: &str, segments: &[&str]) -> String {
     let mut out = String::with_capacity(template.len() + 16 * segments.len());
     let mut parts = template.split("{}");
@@ -95,7 +100,11 @@ impl PageRequest {
     }
 }
 
-/// A query string, as `name=value` pairs in the order given.
+/// A query string, as `name=value` pairs in the order given. A name given
+/// twice is refused when the request's URL is made
+/// ([`EndpointError::RepeatedParameter`], §2.5), before anything is sent.
+///
+/// [`EndpointError::RepeatedParameter`]: crate::EndpointError::RepeatedParameter
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Query(Vec<(&'static str, String)>);
 
@@ -127,10 +136,6 @@ impl Query {
     pub(crate) fn pairs(&self) -> &[(&'static str, String)] {
         &self.0
     }
-
-    pub(crate) fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
 }
 
 #[cfg(test)]
@@ -161,6 +166,17 @@ mod tests {
     }
 
     #[test]
+    fn what_url_parsing_would_rewrite_is_encoded() {
+        // `^` must go as `%5E` (§4.4.2); `\` would become `/`, and `{`,
+        // `}`, `` ` ``, `?`, `#` and `%` would change or end the path.
+        assert_eq!(
+            path("/reactions/{}", &["^'{}`\\?#% "]),
+            "/reactions/%5E%27%7B%7D%60%5C%3F%23%25%20"
+        );
+        assert_eq!(path("/reactions/{}", &["%2e"]), "/reactions/%252e");
+    }
+
+    #[test]
     fn paging_becomes_a_query() {
         let q = PageRequest::after("abc", Direction::Forward)
             .limit(20)
@@ -173,6 +189,6 @@ mod tests {
                 ("limit", "20".into())
             ]
         );
-        assert!(PageRequest::newest().query().is_empty());
+        assert!(PageRequest::newest().query().pairs().is_empty());
     }
 }

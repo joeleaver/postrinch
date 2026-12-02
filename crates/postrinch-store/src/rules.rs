@@ -55,7 +55,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path()).unwrap();
         let me = EmailAddress::parse("me@example.com").unwrap();
+        store
+            .put_account(&postrinch_model::Account::new(
+                me.clone(),
+                postrinch_model::Provider::Google,
+            ))
+            .unwrap();
         let other = EmailAddress::parse("other@example.com").unwrap();
+        store
+            .put_account(&postrinch_model::Account::new(
+                other.clone(),
+                postrinch_model::Provider::Google,
+            ))
+            .unwrap();
         assert_eq!(store.rules(&me).unwrap(), Default::default());
         store
             .update_rules(&me, |s, l| {

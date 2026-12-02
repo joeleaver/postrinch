@@ -55,6 +55,12 @@ impl InviteLink {
         &self.token
     }
 
+    /// `text` without the link's token, which a provider may have put in
+    /// its words.
+    pub fn kept_out_of(&self, text: &str) -> String {
+        text.replace(&self.token, "\u{2026}")
+    }
+
     /// The link, to copy and share.
     pub fn url(&self) -> String {
         format!("https://{}{PREFIX}{}", self.provider, self.token)
@@ -103,6 +109,15 @@ mod tests {
         ] {
             assert!(InviteLink::parse(text).is_none(), "{text:?}");
         }
+    }
+
+    #[test]
+    fn words_about_a_link_leave_its_token_out() {
+        let link = InviteLink::parse("https://forumall.app/invite/s3cret").unwrap();
+        assert_eq!(
+            link.kept_out_of("no invite s3cret (https://forumall.app/invite/s3cret)"),
+            "no invite \u{2026} (https://forumall.app/invite/\u{2026})"
+        );
     }
 
     #[test]

@@ -23,17 +23,24 @@ mod calendar_proposals;
 mod calendar_shares;
 mod calendar_ui;
 mod changes;
+mod closing;
 mod conversations;
 mod dates;
+mod edit_saves;
 mod imap_folders;
 mod imap_settings_run;
 mod import_thunderbird;
+mod instance;
 mod invitations;
 mod links;
 mod loader;
 mod menus;
+mod notice_board;
+mod notice_gone;
+mod notice_object;
 mod notices;
 mod notify;
+mod off_window;
 mod pictures;
 mod reading;
 mod recent;
@@ -50,21 +57,60 @@ mod social_accounts;
 mod social_actions;
 mod social_add;
 mod social_add_flow;
+mod social_ask;
 mod social_avatars;
+mod social_compose;
+mod social_compose_draft;
+mod social_compose_held;
+mod social_compose_join;
+mod social_compose_upload;
 mod social_crop;
+mod social_directory;
 mod social_edit;
 mod social_engine;
+mod social_files;
+mod social_invites;
+mod social_invites_shown;
+mod social_join;
+mod social_keep;
+mod social_lightbox;
 mod social_load;
+mod social_marks;
+mod social_media;
+mod social_media_decode;
+mod social_media_fetch;
+mod social_media_sent;
+mod social_messages;
+mod social_new_message;
 mod social_notify;
+mod social_paste;
+mod social_people;
+mod social_pictures;
 mod social_profile;
+mod social_send;
 mod social_shown;
+mod social_stream;
+mod social_stream_load;
+mod social_stream_older;
+mod social_stream_post;
+mod social_stream_reach;
+mod social_stream_shown;
+#[cfg(test)]
+mod social_test_world;
 mod social_ui;
+mod social_upload_heard;
+mod social_video;
+mod social_write;
 mod spelling;
 mod state;
 mod sync;
 mod sync_start;
+mod tidy;
+mod tray;
 mod ui;
 mod update;
+mod video_library;
+mod video_player;
 mod view_edit;
 mod views;
 mod writing;
@@ -84,6 +130,8 @@ const FONTS: &[AppFont] = &[
 ];
 
 fn main() -> ExitCode {
+    // Before any thread: libmpv needs numbers written with a point.
+    video_library::numeric_locale_c();
     attach_parent_console();
     // Before anything else: a window restarted into an update waits here
     // for the one it replaces to let go of the store.
@@ -140,6 +188,11 @@ fn main() -> ExitCode {
     let store = match Store::open(&data_dir) {
         Ok(store) => store,
         Err(e) => {
+            // Postrinch runs already, perhaps closed to the tray: it shows
+            // its window, which is what starting it is for.
+            if instance::show_running(&data_dir) {
+                return ExitCode::SUCCESS;
+            }
             eprintln!(
                 "postrinch: cannot open the store at {}: {e}",
                 data_dir.display()
@@ -156,6 +209,16 @@ fn main() -> ExitCode {
         ..Default::default()
     };
     let state = state::State::new();
+    let shown = instance::listen(&data_dir, move |token, shown| {
+        rinch::run_on_main_thread(move || {
+            state.bring_forward_with(token);
+            // One that stopped waiting is not told.
+            let _ = shown.send(());
+        });
+    });
+    if let Err(e) = shown {
+        tracing::warn!("a second start cannot show this window: {e}");
+    }
     let window = WindowProps {
         title: "Postrinch".into(),
         width: 1440,
@@ -165,6 +228,7 @@ fn main() -> ExitCode {
         transparent: true,
         menu_in_titlebar: true,
         app_id: Some("postrinch".into()),
+        on_close_requested: Some(std::sync::Arc::new(move || state.close_requested())),
         icon: Some(include_bytes!("../assets/icons/postrinch-256.png")),
         ..Default::default()
     };

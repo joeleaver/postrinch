@@ -5,8 +5,6 @@
 //! passed the check, and a password or OAuth grant is kept only then, so
 //! a failed check leaves an account already here exactly as it was.
 
-use std::time::Duration;
-
 use postrinch_model::{Account, EmailAddress, ImapSettings, Provider};
 use tokio::sync::oneshot;
 
@@ -238,25 +236,24 @@ impl ImapSync {
         .await
     }
 
-    /// Removes an IMAP account and its mail from this computer: lets go
-    /// of its connections and any busy server's wait, signs it out (an
-    /// OAuth grant given back where the provider takes it back) and
-    /// forgets its secret, then removes it from the store. Returns how
-    /// many objects went.
+    /// Removes an IMAP account, and all the store keeps for it, from this
+    /// computer: signs it out (an OAuth grant given back where the provider
+    /// takes it back) and forgets its secret, lets no more be written for
+    /// it, lets go of its connections (waiting for what runs over them) and
+    /// any busy server's wait, then deletes what the store has. Returns how
+    /// many raw messages and attached files were deleted.
     pub async fn remove_account(
         &self,
         oauth: &ImapOAuth,
         account: &EmailAddress,
     ) -> SyncResult<usize> {
-        self.disconnect(account).await;
-        self.busy.forget(account);
         oauth.sign_out(account).await?;
         let a = account.clone();
-        self.with_store(move |s| {
-            s.remove_account(&a)?;
-            s.collect_garbage(Duration::ZERO)
-        })
-        .await
+        self.with_store(move |s| s.begin_removal(&a)).await?;
+        self.disconnect(account).await;
+        self.busy.forget(account);
+        let a = account.clone();
+        self.with_store(move |s| s.finish_removal(&a)).await
     }
 }
 

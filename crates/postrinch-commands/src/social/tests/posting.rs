@@ -261,6 +261,18 @@ fn the_group_and_channel_say_who_may_post_what() {
             .may_post
             .is_empty()
     );
+    let info = world.commands.social_place(ADA, GENERAL).unwrap();
+    assert!(info.takes_reply(ContentKind::Chat, "memo"));
+    assert!(!info.takes_reply(ContentKind::Chat, "message"));
+    assert!(!info.takes_reply(ContentKind::Memo, "memo"));
+    // Replies only, to anything: the composer under a thread still shows.
+    world.channel_permissions(
+        GENERAL,
+        json!({ "replyOnly": ["guest"], "post:message": ["guest"] }),
+    );
+    let info = world.commands.social_place(ADA, GENERAL).unwrap();
+    assert!(info.may_post.is_empty());
+    assert!(info.takes_reply(ContentKind::Chat, "message"));
 
     // The owner may do everything.
     world.group_permissions(GROUP, None, json!({ "post": [] }));

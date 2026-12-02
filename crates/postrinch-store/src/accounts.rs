@@ -1,6 +1,7 @@
 use postrinch_model::{Account, AccountState, EmailAddress, ImapSettings, Provider};
 
 use crate::codec::{Fields, FieldsBuilder};
+use crate::removal_record::a_mark;
 use crate::{Store, StoreError, StoreResult};
 
 const TYPE: &str = "Account";
@@ -40,6 +41,7 @@ impl Store {
     /// Add an account, or replace what is stored about it. Its labels,
     /// messages and sync position are kept.
     pub fn put_account(&self, account: &Account) -> StoreResult<()> {
+        self.clear_leftovers_of(&account.address.key())?;
         let _held = self.account_lock.lock().unwrap_or_else(|e| e.into_inner());
         self.write_account(account)
     }
@@ -55,6 +57,7 @@ impl Store {
         address: &EmailAddress,
         change: impl FnOnce(Option<Account>) -> Account,
     ) -> StoreResult<Account> {
+        self.clear_leftovers_of(&address.key())?;
         let _held = self.account_lock.lock().unwrap_or_else(|e| e.into_inner());
         let account = change(self.account(address)?);
         self.write_account(&account)?;
@@ -79,9 +82,13 @@ impl Store {
         Ok(Some(account))
     }
 
-    /// [`Store::put_account`], the account lock held by the caller.
+    /// [`Store::put_account`], the account lock held by the caller, who
+    /// has cleared what a new one would find left of it.
     fn write_account(&self, account: &Account) -> StoreResult<()> {
         let key = account.address.key();
+        if self.here().erasing(&key) {
+            return Err(StoreError::BeingRemoved(account.address.clone()));
+        }
         let fields = || {
             FieldsBuilder::new()
                 .str("key", key.clone())
@@ -91,25 +98,56 @@ impl Store {
                 .json("state", &account.state)
                 .opt_json("imap", account.imap.as_ref())
         };
-        self.upsert(TYPE, "key", &key, fields().build(), fields().build())?;
+        let new = if self.here().has(&key) {
+            fields()
+        } else {
+            self.leftovers_to_tidy(&key)?;
+            let mut before = self.removals_of(&key)?.into_iter();
+            let untidied = before.find(|r| r.may_tidy(&[])).map(|r| r.account);
+            let new = fields().u64("mark", a_mark());
+            match untidied {
+                Some(account) => new.u64("untidied", account),
+                None => new,
+            }
+        };
+        self.upsert(TYPE, "key", &key, new.build(), fields().build())?;
+        self.here_mut().added(&key);
         Ok(())
     }
 
+    /// The account, unless it is not here or being removed.
     pub fn account(&self, address: &EmailAddress) -> StoreResult<Option<Account>> {
+        if !self.is_here(address) {
+            return Ok(None);
+        }
         self.find(TYPE, "key", &address.key())?
             .as_ref()
             .map(decode)
             .transpose()
     }
 
-    /// Every account, in the order they were added.
+    /// Every account, in the order they were added, but those being removed.
     pub fn accounts(&self) -> StoreResult<Vec<Account>> {
         let mut objects = self.db.scan_type(TYPE)?;
         objects.sort_by_key(|o| o.id);
-        objects
-            .into_iter()
-            .map(|o| decode(&Fields::new(TYPE, o)))
-            .collect()
+        let mut accounts: Vec<Account> = Vec::new();
+        for object in objects {
+            let (id, account) = (object.id, decode(&Fields::new(TYPE, object))?);
+            if !self.is_here(&account.address) {
+                continue;
+            }
+            let key = account.address.key();
+            let Some(i) = accounts.iter().position(|a| a.address.key() == key) else {
+                accounts.push(account);
+                continue;
+            };
+            // One deleted that has come back (removal_record.rs): the one
+            // its key finds is the account.
+            if self.find(TYPE, "key", &key)?.is_some_and(|f| f.id() == id) {
+                accounts[i] = account;
+            }
+        }
+        Ok(accounts)
     }
 
     pub fn set_account_state(
@@ -170,17 +208,6 @@ impl Store {
         Ok(out)
     }
 
-    /// Remove an account with its labels, threads, messages and IMAP
-    /// folder state (the relations cascade). Raw messages stay in the blob
-    /// store; [`Store::collect_garbage`] removes them.
-    pub fn remove_account(&self, address: &EmailAddress) -> StoreResult<()> {
-        let id = self.account_id(address)?;
-        self.remove_calendars(address)?;
-        self.remove_proposed_answers(address)?;
-        self.db_delete(TYPE, id)?;
-        Ok(())
-    }
-
     /// Forget an account's mail but keep the account, its labels and its
     /// sign-in: every thread and message goes and the sync cursor (an IMAP
     /// account's position in each folder, and the copies it knew) is
@@ -204,6 +231,7 @@ impl Store {
     }
 
     pub(crate) fn account_id(&self, address: &EmailAddress) -> StoreResult<u64> {
+        self.may_write(&self.here(), Some(&address.key()))?;
         self.find(TYPE, "key", &address.key())?
             .map(|f| f.id())
             .ok_or_else(|| StoreError::UnknownAccount(address.clone()))

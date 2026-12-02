@@ -6,9 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use postrinch_ofscp::ofscp_core::ws::Subscribe;
 use postrinch_ofscp::ofscp_core::{DmId, LocalId};
 use postrinch_ofscp::ws::RequestError;
-use postrinch_store::PlaceKind;
+use postrinch_store::{PlaceKind, Stamp};
 
-use super::backfill::backfill;
+use super::backfill::{Filled, backfill};
 use super::session::{Live, ends_session};
 use crate::SocialResult;
 use crate::conversations::sent_provider;
@@ -44,10 +44,12 @@ impl Scope {
     }
 }
 
-/// A place the provider hosts, with the cursor it resumes from.
+/// A place the provider hosts, with the cursor its side there resumes from,
+/// and the stamp it had then.
 struct Hosted {
     scope: Scope,
     cursor: Option<String>,
+    stamp: Stamp,
 }
 
 impl Live<'_> {
@@ -58,10 +60,15 @@ impl Live<'_> {
     pub(crate) async fn resubscribe(&mut self) -> SocialResult<Vec<String>> {
         let hosted = self.hosted().await?;
         let dropped: Vec<LocalId> = self
-            .subscribed
-            .keys()
-            .filter(|id| !hosted.contains_key(*id))
-            .cloned()
+            .following
+            .all()
+            .filter(|(id, follows)| {
+                // Subscribed anew also where what it followed on from is no
+                // longer what is known of the place.
+                let hosted = hosted.get(id);
+                hosted.is_none_or(|hosted| *follows != Some(hosted.stamp))
+            })
+            .map(|(id, _)| id.clone())
             .collect();
         if !dropped.is_empty() {
             match self.conn.unsubscribe(dropped.clone()).await {
@@ -73,12 +80,12 @@ impl Live<'_> {
                 Err(error) => return Err(error.into()),
             }
             for id in &dropped {
-                self.subscribed.remove(id);
+                self.following.let_go(id);
             }
         }
         let new: Vec<(&LocalId, &Hosted)> = hosted
             .iter()
-            .filter(|(id, _)| !self.subscribed.contains_key(*id) && !self.revoked.contains(*id))
+            .filter(|(id, _)| self.following.scope(id).is_none() && !self.revoked.contains(*id))
             .collect();
         let mut to_backfill = Vec::new();
         let batch = self.cx.social.live.options.subscribe_batch.max(1);
@@ -113,25 +120,38 @@ impl Live<'_> {
             let truncated: BTreeSet<LocalId> =
                 ack.truncated.unwrap_or_default().into_iter().collect();
             for id in ack.channels {
+                self.following.answered(&id);
                 let Some(found) = hosted.get(&id) else {
                     continue;
                 };
-                if found.cursor.is_none() || truncated.contains(&id) {
+                let gap = found.cursor.is_none() || truncated.contains(&id);
+                if gap {
                     to_backfill.push((id.clone(), found.scope.clone()));
                 } else {
                     // Its cursor is from before any gap, and the replay
                     // from it is whole.
                     self.unfilled.remove(found.scope.place());
                 }
-                self.subscribed.insert(id, found.scope.clone());
+                let follows = (!gap).then_some(found.stamp);
+                self.following.subscribe(id, found.scope.clone(), follows);
             }
         }
         let mut backfilled = Vec::new();
         for (id, scope) in to_backfill {
             match backfill(self.cx, &scope).await {
-                Ok(_) => {
+                Ok(Filled::Whole(stamp)) => {
                     self.unfilled.remove(scope.place());
+                    if let Some(stamp) = stamp {
+                        self.following.follow(&id, stamp);
+                    }
                     backfilled.push(scope.place().to_owned());
+                }
+                // Not subscribed, so no event moves it past what is missing
+                // (`Live::arrival`), until a refresh or a connection tries
+                // again.
+                Ok(Filled::Gone) => {
+                    self.unfilled.remove(scope.place());
+                    self.let_go(id).await?;
                 }
                 Err(error) if ends_session(&error) => return Err(error),
                 // Left unsubscribed and unfilled, so no event (a private
@@ -142,16 +162,22 @@ impl Live<'_> {
                 Err(error) => {
                     tracing::warn!(provider = %self.cx.authority, place = %scope.place(), %error, "not backfilled");
                     self.unfilled.insert(scope.place().to_owned());
-                    self.subscribed.remove(&id);
                     self.retry_later();
-                    match self.conn.unsubscribe(vec![id]).await {
-                        Ok(_) | Err(RequestError::Rejected(_)) => {}
-                        Err(error) => return Err(error.into()),
-                    }
+                    self.let_go(id).await?;
                 }
             }
         }
         Ok(backfilled)
+    }
+
+    /// Unsubscribe a place, so that it is subscribed again from where it
+    /// was.
+    async fn let_go(&mut self, id: LocalId) -> SocialResult<()> {
+        self.following.let_go(&id);
+        match self.conn.unsubscribe(vec![id]).await {
+            Ok(_) | Err(RequestError::Rejected(_)) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
     }
 
     /// Try the places that wait for a backfill again after the longest
@@ -176,7 +202,15 @@ impl Live<'_> {
             .await?;
         let mut hosted = BTreeMap::new();
         for place in places {
-            let cursor = place.cursors.live.clone();
+            let hosts = |scope: Scope| {
+                let sent = matches!(scope, Scope::Sent { .. });
+                let side = place.cursors.side(sent);
+                Hosted {
+                    cursor: side.resume().map(str::to_owned),
+                    stamp: side.stamp(),
+                    scope,
+                }
+            };
             match place.kind {
                 PlaceKind::Channel => {
                     let Some(at) = parse_channel_uri(&place.id) else {
@@ -186,21 +220,21 @@ impl Live<'_> {
                         continue;
                     }
                     let scope = Scope::Channel {
-                        place: place.id,
+                        place: place.id.clone(),
                         group: at.group,
                         channel: at.channel.clone(),
                     };
-                    hosted.insert(at.channel, Hosted { scope, cursor });
+                    hosted.insert(at.channel, hosts(scope));
                 }
                 PlaceKind::Conversation if self.cx.is_home() => {
                     let (Ok(dm), Ok(id)) = (DmId::parse(&place.id), LocalId::new(&place.id)) else {
                         continue;
                     };
                     let scope = Scope::Conversation {
-                        place: place.id,
+                        place: place.id.clone(),
                         dm,
                     };
-                    hosted.insert(id, Hosted { scope, cursor });
+                    hosted.insert(id, hosts(scope));
                 }
                 PlaceKind::Conversation
                     if sent_provider(&place, &me).as_ref() == Some(&self.cx.authority) =>
@@ -208,12 +242,11 @@ impl Live<'_> {
                     let (Ok(dm), Ok(id)) = (DmId::parse(&place.id), LocalId::new(&place.id)) else {
                         continue;
                     };
-                    let cursor = place.cursors.sent.clone();
                     let scope = Scope::Sent {
-                        place: place.id,
+                        place: place.id.clone(),
                         dm,
                     };
-                    hosted.insert(id, Hosted { scope, cursor });
+                    hosted.insert(id, hosts(scope));
                 }
                 PlaceKind::Conversation => {}
             }

@@ -5,7 +5,7 @@ use postrinch_ofscp::ofscp_core::wire::{DmConversation, Member, Reaction};
 use postrinch_ofscp::ofscp_core::ws::{Event, TypingState, Unsubscribed};
 use postrinch_ofscp::ofscp_core::{Actor, DmId, LocalId};
 
-use super::apply::{self, Arrival, Resume, collect};
+use super::apply::{self, Arrival, Came, collect};
 use super::session::{End, Live, ends_session};
 use super::{LiveEvent, markers, notices};
 use crate::sync::Run;
@@ -34,22 +34,22 @@ impl Live<'_> {
         match event {
             Event::MessageCreated(m) => {
                 let place = self.channel(&m.group_id, &m.channel_id);
-                let (arrival, cursor) = self.arrival(&place, Arrival::Any, host(m.cursor));
-                apply::message(&self.cx.keeper(), place, *m.message, cursor, arrival).await?;
+                let (arrival, came) = self.arrival(&place, Arrival::Any, m.cursor);
+                apply::message(&self.cx.keeper(), place, *m.message, Some(came), arrival).await?;
             }
             Event::MessageUpdated(m) => {
                 let place = self.channel(&m.group_id, &m.channel_id);
-                let (arrival, cursor) = self.arrival(&place, Arrival::IfKept, host(m.cursor));
-                apply::message(&self.cx.keeper(), place, *m.message, cursor, arrival).await?;
+                let (arrival, came) = self.arrival(&place, Arrival::IfKept, m.cursor);
+                apply::message(&self.cx.keeper(), place, *m.message, Some(came), arrival).await?;
             }
             Event::MessageDeleted(d) => {
                 let place = self.channel(&d.group_id, &d.channel_id);
                 let id = d.message_id.to_string();
-                let (_, cursor) = self.arrival(&place, Arrival::IfKept, host(d.cursor));
+                let (_, came) = self.arrival(&place, Arrival::IfKept, d.cursor);
                 let at = d
                     .deleted_at
                     .unwrap_or_else(|| self.cx.client().provider().clock().now());
-                apply::deleted(&self.cx.keeper(), place, id, at, cursor).await?;
+                apply::deleted(&self.cx.keeper(), place, id, at, Some(came)).await?;
             }
             Event::ReactionAdded(r) => {
                 let message = local_id(r.reaction.reference.id.as_str())?;
@@ -62,8 +62,8 @@ impl Live<'_> {
             }
             Event::ChannelTyping(t) => {
                 let place = self
-                    .subscribed
-                    .get(&t.channel_id)
+                    .following
+                    .scope(&t.channel_id)
                     .map(|s| s.place().to_owned());
                 if let Some(place) = place {
                     self.typing(place, &t.user, &t.state);
@@ -72,8 +72,8 @@ impl Live<'_> {
             Event::DmMessage(d) if home => {
                 let place = d.dm_id.to_string();
                 self.know_conversation(&d.dm_id).await?;
-                let (arrival, cursor) = self.arrival(&place, Arrival::Any, host(d.cursor));
-                apply::message(&self.cx.keeper(), place, *d.message, cursor, arrival).await?;
+                let (arrival, came) = self.arrival(&place, Arrival::Any, d.cursor);
+                apply::message(&self.cx.keeper(), place, *d.message, Some(came), arrival).await?;
             }
             Event::DmConversation(c) if home => self.keep_conversation(&c.conversation).await?,
             Event::DmReaction(r) if home => self.dm_reactions(&r.dm_id, &r.message_id).await?,
@@ -100,6 +100,7 @@ impl Live<'_> {
                 notices::created(self.cx, n.notification).await?;
             }
             Event::ReadUpdated(r) if home => markers::read_updated(self.cx, r.markers).await?,
+            Event::Subscribed(ack) => self.following.reached(&ack),
             Event::Unsubscribed(u) => self.unsubscribed(u),
             Event::Error(error) => {
                 tracing::warn!(provider = %self.cx.authority, code = %error.code, %error.message, "the provider reported an error");
@@ -174,13 +175,21 @@ impl Live<'_> {
         &self,
         place: &str,
         arrival: Arrival,
-        cursor: Option<Resume>,
-    ) -> (Arrival, Option<Resume>) {
+        cursor: Option<String>,
+    ) -> (Arrival, Came) {
+        // Private messages come subscribed or not (§7.4). Where the place is
+        // not (subscribing was refused, or it was out of reach), or was not
+        // yet, something before this one may be missing: it is kept, and is
+        // no place to resume from.
+        let came = |follows, cursor| Came {
+            sent: self.following.is_sent(place),
+            cursor,
+            follows,
+        };
         if self.unfilled.contains(place) {
-            (Arrival::IfKept, None)
-        } else {
-            (arrival, cursor)
+            return (Arrival::IfKept, came(None, None));
         }
+        (arrival, came(self.following.at(place), cursor))
     }
 
     /// Make sure the conversation `dm` is kept, reading it from home if it
@@ -241,7 +250,7 @@ impl Live<'_> {
     fn unsubscribed(&mut self, unsubscribed: Unsubscribed) {
         for id in unsubscribed.channels {
             tracing::info!(provider = %self.cx.authority, channel = %id, reason = ?unsubscribed.reason, "unsubscribed by the provider");
-            self.subscribed.remove(&id);
+            self.following.let_go(&id);
             self.revoked.insert(id);
         }
     }
@@ -254,11 +263,6 @@ impl Live<'_> {
             typing: *state == TypingState::Start,
         });
     }
-}
-
-/// An event cursor of the place's host.
-fn host(cursor: Option<String>) -> Option<Resume> {
-    cursor.map(Resume::Host)
 }
 
 /// A message's id as a reaction names it.

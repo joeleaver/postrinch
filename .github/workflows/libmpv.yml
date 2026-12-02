@@ -1,0 +1,63 @@
+name: libmpv
+
+# The video library for Linux and Windows (tools/libmpv/README.md): built,
+# and run in each Linux distribution and on Windows, only when something that
+# makes it changes.
+on:
+  push:
+    branches: [main]
+    paths: ['tools/libmpv/**', '.github/workflows/libmpv.yml', '.github/workflows/libmpv-build.yml']
+  pull_request:
+    paths: ['tools/libmpv/**', '.github/workflows/libmpv.yml', '.github/workflows/libmpv-build.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The library, its sources and the clips (libmpv-build.yml).
+  build:
+    uses: ./.github/workflows/libmpv-build.yml
+
+  works:
+    name: works (${{ matrix.distro }})
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [ubuntu, debian, fedora, arch, opensuse]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: libmpv-linux-x86_64
+          path: target/libmpv/out
+      - uses: actions/download-artifact@v4
+        with:
+          name: libmpv-clips
+          path: target/libmpv/clips
+      - name: Test
+        run: |
+          chmod +x target/libmpv/out/harness
+          tools/libmpv/test/matrix.sh target/libmpv/out target/libmpv/clips ${{ matrix.distro }}
+
+  works-windows:
+    name: works (windows)
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: libmpv-windows-x86_64
+          path: target/libmpv-windows/out
+      - uses: actions/download-artifact@v4
+        with:
+          name: libmpv-clips
+          path: target/libmpv/clips
+      - name: Test
+        shell: pwsh
+        run: tools/libmpv/test/run-windows.ps1 target/libmpv-windows/out target/libmpv/clips

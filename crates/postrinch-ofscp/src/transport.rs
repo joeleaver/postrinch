@@ -116,6 +116,9 @@ impl Transport {
             .redirect(reqwest::redirect::Policy::limited(
                 crate::http::fetch::MAX_REDIRECTS,
             ))
+            // A media URL is a capability: the host it redirects to is not
+            // told it.
+            .referer(false)
             .build()
             .map_err(|e| Error::Tls(crate::TlsError::new(e)))?;
         Ok(Self {

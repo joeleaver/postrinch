@@ -1,9 +1,10 @@
 //! Live sessions (the plan's PR 9): sockets to each provider, reconnects,
 //! resumes and backfills, and what arrives on them.
 
-mod dms;
+pub mod dms;
 mod dms_resume;
 mod faults;
+mod people;
 mod state;
 mod timeline;
 
@@ -27,6 +28,11 @@ pub fn options() -> LiveOptions {
     }
 }
 
+/// How long an engine may tell nothing before what is waited for is given up.
+const QUIET: Duration = Duration::from_secs(15);
+/// The longest anything is waited for.
+const LONGEST: Duration = Duration::from_secs(120);
+
 /// What a live engine told, read as it comes.
 pub struct Told {
     events: broadcast::Receiver<LiveEvent>,
@@ -43,20 +49,25 @@ impl Told {
         }
     }
 
-    /// Wait for the first event `wanted` matches, failing after a while.
+    /// Wait for the first event `wanted` matches, failing once nothing has
+    /// been told for [`QUIET`], or after [`LONGEST`] however much was. A
+    /// slow disk makes a long catch-up take more than any one wait's worth.
     pub async fn until(&mut self, what: &str, wanted: impl Fn(&LiveEvent) -> bool) -> LiveEvent {
         let waiting = async {
             loop {
-                let event = self.events.recv().await.expect("the engine is alive");
+                let event = tokio::time::timeout(QUIET, self.events.recv())
+                    .await
+                    .ok()?
+                    .expect("the engine is alive");
                 self.seen.push(event.clone());
                 if wanted(&event) {
-                    return event;
+                    return Some(event);
                 }
             }
         };
-        match tokio::time::timeout(Duration::from_secs(15), waiting).await {
-            Ok(event) => event,
-            Err(_) => panic!("no {what}; told {:#?}", self.seen),
+        match tokio::time::timeout(LONGEST, waiting).await {
+            Ok(Some(event)) => event,
+            _ => panic!("no {what}; told {:#?}", self.seen),
         }
     }
 

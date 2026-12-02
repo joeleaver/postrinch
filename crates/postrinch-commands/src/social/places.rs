@@ -3,8 +3,8 @@
 //! messages (§10.2).
 
 use postrinch_store::{
-    ContentKind, GroupFound, Notices, PlaceKind, SocialChange, SocialGroup, SocialPlace,
-    social_account_key,
+    ContentKind, GroupFound, GroupRef, Notices, PlaceKind, PlaceRef, SocialChange, SocialGroup,
+    SocialPlace, social_account_key,
 };
 use serde::{Deserialize, Serialize};
 
@@ -27,9 +27,25 @@ pub struct SocialPlaceInfo {
     /// The kinds the account may start a thread with here (§5.2.1); empty
     /// where it may only reply, or not post at all.
     pub may_post: Vec<ContentKind>,
+    /// The kinds the account may answer a message with here (§5.2.1).
+    pub may_reply: Vec<ContentKind>,
+    /// The types of the messages it may answer: `None` for any.
+    pub may_reply_to: Option<Vec<String>>,
     pub may_react: bool,
     /// The last change to the place still on its way, if any.
     pub pending: Option<SocialPending>,
+}
+
+impl SocialPlaceInfo {
+    /// Whether the account may answer a message of type `of` here with a
+    /// `kind`.
+    pub fn takes_reply(&self, kind: ContentKind, of: &str) -> bool {
+        self.may_reply.contains(&kind)
+            && self
+                .may_reply_to
+                .as_ref()
+                .is_none_or(|types| types.iter().any(|t| t == of))
+    }
 }
 
 /// A group as the view panel shows it.
@@ -53,6 +69,42 @@ impl Commands {
             for place in self.places_by_name(&account.actor)? {
                 out.push(self.place_info(place)?);
             }
+        }
+        Ok(out)
+    }
+
+    /// Every place of every account this caller sees: its account and id alone.
+    pub fn social_place_refs(&self) -> CommandResult<Vec<PlaceRef>> {
+        let mut out = Vec::new();
+        for account in self.store.social_accounts()? {
+            if !self.sees_social(&account.actor) {
+                continue;
+            }
+            let places = self.store.social_places(&account.actor)?;
+            out.extend(places.into_iter().map(|p| PlaceRef {
+                account: p.account,
+                id: p.id,
+            }));
+        }
+        Ok(out)
+    }
+
+    /// Every group of every account this caller sees, joined or not: its
+    /// account and URI, and how it was found.
+    pub fn social_group_refs(&self) -> CommandResult<Vec<(GroupRef, GroupFound)>> {
+        let mut out = Vec::new();
+        for account in self.store.social_accounts()? {
+            if !self.sees_social(&account.actor) {
+                continue;
+            }
+            let groups = self.store.social_groups(&account.actor)?;
+            out.extend(groups.into_iter().map(|g| {
+                let at = GroupRef {
+                    account: g.account,
+                    uri: g.uri,
+                };
+                (at, g.found)
+            }));
         }
         Ok(out)
     }
@@ -232,6 +284,8 @@ impl Commands {
             unread: unread.len(),
             mentions: unread.iter().filter(|m| m.mentions_me).count(),
             may_post: standing.kinds(),
+            may_reply: standing.reply_kinds(),
+            may_reply_to: standing.answerable(),
             may_react: standing.may_react(),
             pending,
             place,

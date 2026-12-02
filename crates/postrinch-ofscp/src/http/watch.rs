@@ -88,10 +88,7 @@ pub(crate) async fn send_upload(
     loop {
         tokio::select! {
             response = &mut send => {
-                return response.map_err(|source| Error::Network {
-                    authority: authority.to_owned(),
-                    source,
-                });
+                return response.map_err(|source| Error::network(authority, source));
             }
             _ = tick.tick() => {
                 let stall = watch.check(sent.load(Ordering::Relaxed), Instant::now());

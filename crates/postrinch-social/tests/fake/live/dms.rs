@@ -243,7 +243,7 @@ async fn reactions_edits_and_deletes_on_sent_messages_arrive_live() {
         .social_place(&h.account(), &place)
         .unwrap()
         .unwrap();
-    assert!(kept.cursors.sent.is_some());
+    assert!(kept.cursors.side(true).resume().is_some());
     assert_eq!(h.messages(&place).len(), 2);
 }
 
@@ -409,9 +409,12 @@ async fn each_providers_history_is_gone_back_through_on_its_own() {
         .social_place(&h.account(), &away.dm.to_string())
         .unwrap()
         .expect("the conversation");
-    let c = &kept.cursors;
-    assert!(c.complete && c.older.is_none(), "home holds one: {c:?}");
-    assert!(!c.sent_complete && c.older_sent.is_some(), "{c:?}");
+    let (home, sent) = (kept.cursors.side(false), kept.cursors.side(true));
+    assert!(
+        home.is_complete() && home.older().is_none(),
+        "home holds one: {home:?}"
+    );
+    assert!(!sent.is_complete() && sent.older().is_some(), "{sent:?}");
     assert_eq!(
         h.messages(&away.dm.to_string()).len(),
         51,

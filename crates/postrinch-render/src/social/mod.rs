@@ -82,6 +82,10 @@ pub struct Options {
     /// person asks, or a setting of theirs says so). A picture already in the
     /// blob store (a `data:` URL) is shown either way.
     pub pictures: bool,
+    /// Show a Markdown body's line breaks as they were written (CommonMark
+    /// leaves that to the renderer), as chat does; else a line that goes on
+    /// is joined with a space, as an article's should be.
+    pub line_breaks: bool,
 }
 
 /// A body, ready to show.
@@ -190,11 +194,16 @@ pub fn render(body: &Body, options: Options) -> Rendered {
     let html = match Format::of(body.mime) {
         Format::Plain => plain(body.text, &mut finishing),
         Format::Markdown => html::render(
-            &markdown::to_html(body.text),
+            &markdown::to_html(body.text, options.line_breaks),
             html::Source::Markdown,
             &mut finishing,
         ),
         Format::Html => html::render(body.text, html::Source::Html, &mut finishing),
+    };
+    let html = if shows_nothing(&html) {
+        String::new()
+    } else {
+        html
     };
     Rendered {
         html,
@@ -202,6 +211,23 @@ pub fn render(body: &Body, options: Options) -> Rendered {
         placed: finishing.placed,
         pictures_held: finishing.held.len(),
     }
+}
+
+/// Whether nothing of `html`, as rendered here, is to be seen: no text, and
+/// nothing that shows without any.
+fn shows_nothing(html: &str) -> bool {
+    let mut text = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some((before, tag)) = rest.split_once('<') {
+        text.push_str(before);
+        let name = tag.split(|c: char| !c.is_ascii_alphanumeric()).next();
+        if matches!(name, Some("img" | "hr")) {
+            return false;
+        }
+        rest = tag.split_once('>').map_or("", |(_, after)| after);
+    }
+    text.push_str(rest);
+    text.replace("&nbsp;", "").trim().is_empty()
 }
 
 /// A `text/plain` body: as it is (its line breaks and runs of spaces kept,
@@ -218,7 +244,18 @@ fn plain(text: &str, finishing: &mut Finishing) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::Format;
+    use super::{Format, shows_nothing};
+
+    #[test]
+    fn what_shows_nothing() {
+        let blank = ["", "<div style=\"a: b\"></div>", "<p>&nbsp;\u{a0}\n</p>"];
+        for html in blank {
+            assert!(shows_nothing(html), "{html:?}");
+        }
+        for html in ["<p>a</p>", "a", "<p><img src=\"a\"></p>", "<hr>"] {
+            assert!(!shows_nothing(html), "{html:?}");
+        }
+    }
 
     #[test]
     fn formats_by_mime() {

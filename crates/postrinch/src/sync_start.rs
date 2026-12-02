@@ -68,7 +68,7 @@ impl SyncHandle {
         call: impl AsyncFnOnce(&GmailSync) -> SyncResult<T>,
     ) -> SyncResult<T> {
         self.runtime
-            .block_on(async { call(self.mail.calendar(account).await?).await })
+            .block_on(async { call(&self.mail.calendar(account).await?).await })
     }
 }
 

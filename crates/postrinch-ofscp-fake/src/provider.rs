@@ -11,7 +11,8 @@ use ofscp_core::wire::{
     Availability, Channel, ChannelType, Content, Group, Invite, JoinPolicy, JoinRequest,
     JoinRequestState, Member, Message, MessageCreate, NotificationSetting, Tier,
 };
-use ofscp_core::{Actor, Authority, LocalId};
+use ofscp_core::ws::{DmMessage, Event};
+use ofscp_core::{Actor, Authority, DmId, LocalId};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
@@ -23,11 +24,12 @@ use crate::record::RecordedRequest;
 use crate::state::groups::{ChannelRec, GroupRec, OWNER, effective_permissions};
 use crate::state::timeline::Timeline;
 use crate::state::{DeviceKey, User};
+use crate::ws::hub::To;
 
 /// One fake OFSCP provider on a loopback port, serving HTTPS and the
 /// WebSocket with the crate's test certificate. Dropping it shuts it down.
 pub struct FakeProvider {
-    inner: Arc<Inner>,
+    pub(crate) inner: Arc<Inner>,
     task: JoinHandle<()>,
 }
 
@@ -338,6 +340,25 @@ impl FakeProvider {
             .into_inner()
     }
 
+    /// Send `to`, a user here, a copy of `message`, held by the other
+    /// participant's provider, with the cursor of what is held here of the
+    /// conversation: whichever provider sends a private message's copy, it
+    /// is the recipient's that holds it (§7.4).
+    ///
+    /// # Panics
+    /// If nothing is held here of it.
+    pub fn send_copy(&self, to: &Actor, dm: &DmId, message: &Message) {
+        let state = self.inner.state.lock().unwrap();
+        let rec = state.dms.get(dm).expect("a conversation held here");
+        let event = Event::DmMessage(DmMessage {
+            dm_id: dm.clone(),
+            cursor: Some(rec.timeline.latest()),
+            message: Box::new(message.clone()),
+        });
+        let to = To::Actors(std::slice::from_ref(to), None);
+        self.inner.hub.publish(to, &event, None, 1);
+    }
+
     /// The messages a channel holds, oldest first, tombstones included.
     pub fn messages(&self, group: &LocalId, channel: &LocalId) -> Vec<Message> {
         let state = self.inner.state.lock().unwrap();
@@ -352,6 +373,14 @@ impl FakeProvider {
     pub fn upload_target(&self, attachment: &LocalId) -> Option<Authority> {
         let state = self.inner.state.lock().unwrap();
         state.uploads.get(attachment).map(|u| u.target.clone())
+    }
+
+    /// Give every file here a new capability URL, as a provider whose URLs
+    /// are short-lived does (§5.8 *Revocation*): the old ones are answered
+    /// `404`, and messages read from now on carry the new ones.
+    pub fn renew_media(&self) {
+        let mut state = self.inner.state.lock().unwrap();
+        crate::http::media::renew(&self.inner.base_url(), &mut state);
     }
 
     /// The notification settings `GET /api/me/notification-settings`

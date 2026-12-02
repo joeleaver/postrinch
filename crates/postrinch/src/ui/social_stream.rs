@@ -1,0 +1,368 @@
+//! The open view's stream, after the Social mockup: its messages oldest at
+//! the top under day headings, a person's run of messages under one face,
+//! the composer at the foot, and files dropped on it joining the
+//! composer's tray. It opens at the newest; scrolled near its top, or too
+//! short to scroll, it shows a page more, from the store and then from its
+//! places' providers, with a line at its top while one is asked or could
+//! not be.
+
+use std::cell::{Cell, RefCell};
+use std::hash::{Hash, Hasher};
+
+use postrinch_commands::{MESSAGES, SocialPlaceInfo};
+use postrinch_store::PlaceKind;
+use rinch::prelude::*;
+use rinch::{Effect, untracked};
+
+use crate::social_compose::{Composer, WriteTo};
+use crate::social_stream::{Loaded, MessageAt};
+use crate::social_stream_older::Line;
+use crate::social_stream_post::{post_choices, posts_to};
+use crate::social_stream_shown::{Row, Shown, lasting, rows};
+use crate::social_ui::{is_place, place_ref};
+use crate::state::State;
+use crate::ui::social_composer::{Target, Targets, social_composer};
+use crate::ui::social_message::{Context, social_message};
+use crate::ui::social_messages;
+use crate::ui::social_scroll::{Moved, Scrolled, Seen, moved, sent_now};
+
+/// How near its top, in pixels, the stream is scrolled before it shows a
+/// page more.
+const NEAR_TOP: f64 = 120.0;
+
+/// The stream of the open view, when it is loaded.
+pub fn shown_stream(state: State) -> Memo<Option<Loaded>> {
+    Memo::new(move || {
+        let open = state.social.open.get();
+        let loaded = state
+            .social
+            .stream
+            .loaded
+            .get()
+            .filter(|l| l.view == open)?;
+        // In Messages only the conversation the head names, so that what is
+        // written goes to the person it names.
+        let shown = state.social.open_tab();
+        let other = shown.is_none() || loaded.tab != shown;
+        (open != MESSAGES || !other).then_some(loaded)
+    })
+}
+
+#[component]
+pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
+    let loaded = shown_stream(state);
+    let places = Memo::new(move || loaded.get().map(|l| l.places).unwrap_or_default());
+    let tab = Memo::new(move || loaded.get().and_then(|l| l.tab));
+    let default = Memo::new(move || {
+        let l = loaded.get()?;
+        let chosen = state
+            .social
+            .stream
+            .posting_to
+            .with(|to| to.get(&written_for(&l)).cloned());
+        posts_to(&l.places, l.tab.as_ref(), chosen.as_ref()).map(|p| target_of(state, p))
+    });
+    let targets = Targets::new(composer, default, move |to| {
+        let name = places
+            .get()
+            .iter()
+            .find(|p| is_place(p, &to.place))
+            .map(|p| state.social_place_label(p));
+        named(
+            to.clone(),
+            name.unwrap_or_else(|| "a place not in this view".into()),
+        )
+    });
+    let target = targets.target;
+    let off = Memo::new(move || {
+        let to = tab.get()?;
+        state.message_off(&to.account).map(|_| to)
+    });
+    let mounted = Memo::new(move || targets.mounted.get() && off.get().is_none());
+    let choices = Memo::new(move || post_choices(&places.get(), tab.get().as_ref()));
+    let rows = Memo::new(move || {
+        loaded
+            .get()
+            .map(|l| rows(&l.messages, &crate::dates::now()))
+            .unwrap_or_default()
+    });
+    Effect::new(move || {
+        if let Some(l) = loaded.get() {
+            let to = default.get().map(|t| t.to);
+            untracked(|| composer.writes(&written_for(&l), to));
+        }
+    });
+    let end = rsx! { div { class: "sstream-end" } };
+    let scrolled = Scrolled::new(end.clone());
+    let on_scroll = scrolled.clone();
+    let load = Signal::new(0);
+    let loads = Memo::new(move || vec![load.get()]);
+    let row_list = rsx! {
+        div { class: "sstream-rows",
+            for row in rows.get() {
+                let id = row_id(&row);
+                div { key: row_key(row, &places.get()), id: id,
+                    {row_node(__scope, state, row.clone(), composer, places)}
+                }
+            }
+        }
+    };
+    let on_laid_out = scrolled.clone();
+    let scroller = rsx! {
+        div { class: "sstream-scroll",
+            onscroll: move |_: ScrollEvent| {
+                on_scroll.moved();
+                state.social.pictures.look_soon();
+                reads_back(state, loaded, &on_scroll);
+                state.go_back_social(on_scroll.top() < NEAR_TOP);
+            },
+            {older_line(__scope, state, loaded)}
+            {row_list.clone()}
+            for n in loads.get() {
+                div { key: n, {load_mark(__scope, state, on_laid_out.clone())} }
+            }
+            {end}
+        }
+    };
+    scrolled.list_is(&scroller);
+    scrolled.hold(&row_list);
+    keep_place(state, loaded, load, scrolled);
+    rsx! {
+        div { class: "sstream",
+            onfiledragenter: move || composer.dragging.set(mounted.get()),
+            onfiledragleave: move || composer.dragging.set(false),
+            ondropfiles: move |dropped: Vec<rinch::file::LocalFile>| {
+                composer.dragging.set(false);
+                if mounted.get() {
+                    composer.attach(dropped);
+                }
+            },
+            {scroller}
+            div { class: "sdrop",
+                style: {move || if composer.dragging.get() { "" } else { "display: none" }},
+                div { class: "sdrop-card",
+                    div { class: "sdrop-arrow", "\u{21e9}" }
+                    b { {move || drop_line(composer, target)} }
+                    if state.social.stream.thread.get().is_some() {
+                        span { class: "sdrop-hint", "Drop on the thread to attach to a reply instead." }
+                    }
+                }
+            }
+            if mounted.get() {
+                {social_composer(__scope, state, composer, target, choices)}
+            }
+            for to in off.get() {
+                div { key: to.id.clone(), {social_messages::composer_off(__scope, state, to.clone())} }
+            }
+        }
+    }
+}
+
+/// One row: a day's heading, or a message.
+#[component]
+fn row_node(
+    state: State,
+    row: Row,
+    composer: Composer,
+    places: Memo<Vec<SocialPlaceInfo>>,
+) -> NodeHandle {
+    match row {
+        Row::Day(day) => rsx! { div { class: "sday", {day} } },
+        Row::Message { shown, cont } => {
+            let context = Context {
+                may_react: untracked(|| may_react(&places.get(), &shown)),
+                private: untracked(|| is_private(&places.get(), &shown)),
+                in_thread: false,
+            };
+            social_message(
+                __scope,
+                state,
+                (*shown).clone(),
+                cont,
+                None,
+                composer,
+                context,
+            )
+        }
+    }
+}
+
+/// The line at the stream's top about older messages. Its room is there
+/// for as long as there may be some, so that it comes and goes without
+/// moving anything.
+#[component]
+fn older_line(state: State, loaded: Memo<Option<Loaded>>) -> NodeHandle {
+    let whole = Memo::new(move || loaded.get().is_some_and(|l| l.whole));
+    let may_ask = Memo::new(move || loaded.get().is_some_and(|l| l.ask.is_some() && !l.older));
+    let line = Memo::new(move || {
+        let line = state.social.stream.older.with(|o| o.line());
+        line.filter(|_| whole.get())
+    });
+    rsx! {
+        div { class: "sstream-older",
+            style: {move || if line.get().is_some() || may_ask.get() { "" } else { "display: none" }},
+            span { {move || line.get().map(Line::text).unwrap_or_default()} }
+            if line.get() == Some(Line::Failed { retry: true }) {
+                button { class: "social-btn", onclick: move || state.retry_older_social(), "Try again" }
+            }
+        }
+    }
+}
+
+/// A mark made anew for each load of the stream, so that its first layout
+/// is told even when nothing in it moved: then the stream is put where it
+/// belongs, and goes further back if what it shows is too little.
+#[component]
+fn load_mark(state: State, scrolled: Scrolled) -> NodeHandle {
+    let mark = rsx! { div { class: "sstream-mark" } };
+    let bounds = mark.bounds_signal();
+    let told = Cell::new(false);
+    Effect::new(move || {
+        let laid_out = bounds.with(|b| b.width > 0.0);
+        if laid_out && !told.replace(true) {
+            untracked(|| {
+                scrolled.settle();
+                state.go_back_social(scrolled.top() < NEAR_TOP);
+            });
+        }
+    });
+    mark
+}
+
+/// Keep the stream scrolled to what it should show (social_scroll.rs), and
+/// count its loads in `load`.
+fn keep_place(state: State, loaded: Memo<Option<Loaded>>, load: Signal<u64>, scrolled: Scrolled) {
+    let last: RefCell<Option<(Seen, Vec<Shown>)>> = RefCell::new(None);
+    Effect::new(move || {
+        let Some(l) = loaded.get() else { return };
+        untracked(|| load.update(|n| *n += 1));
+        let now = seen(&l);
+        let before = last.replace(now.clone().map(|seen| (seen, l.messages.clone())));
+        let (Some(now), Some(newest)) = (now, l.messages.last()) else {
+            return;
+        };
+        match moved(before.as_ref().map(|(seen, _)| seen), &now) {
+            Moved::Opened => scrolled.to_end(),
+            Moved::Arrived => {
+                if before.is_some_and(|(_, shown)| sent_now(newest, &shown)) {
+                    scrolled.to_end();
+                } else {
+                    scrolled.stay();
+                }
+            }
+            // What is in sight stays there.
+            Moved::Older => {}
+            Moved::Same => scrolled.stay(),
+        }
+        untracked(|| reads_back(state, loaded, &scrolled));
+    });
+}
+
+/// Note whether the person reads back in the stream. What was open before
+/// stays up until what is open now is loaded, and says nothing of it.
+fn reads_back(state: State, loaded: Memo<Option<Loaded>>, scrolled: &Scrolled) {
+    if loaded.get().is_some_and(|l| state.is_open_social(&l)) {
+        let back = !scrolled.at_end();
+        state.social.stream.reading_back.set(back);
+    }
+}
+
+/// What a stream is of, and its messages; `None` when it shows none. Opened
+/// again it is another, so that it goes to its newest.
+fn seen(l: &Loaded) -> Option<Seen> {
+    let of = format!("{}|{}", l.at.showing(), written_for(l));
+    Seen::of(of, &l.messages)
+}
+
+/// A place the composer posts to.
+fn target_of(state: State, p: &SocialPlaceInfo) -> Target {
+    let to = WriteTo {
+        place: place_ref(p),
+        reply_to: None,
+    };
+    named(to, state.social_place_label(p))
+}
+
+fn named(to: WriteTo, label: String) -> Target {
+    Target {
+        to,
+        placeholder: format!("Message {label}"),
+        label,
+    }
+}
+
+/// What the card shown while files are dragged over says.
+fn drop_line(composer: Composer, target: Memo<Option<Target>>) -> String {
+    if composer.editing.get().is_some() {
+        return "Drop to attach to the message you are editing".into();
+    }
+    target
+        .get()
+        .map(|t| format!("Drop to attach to {}", t.label))
+        .unwrap_or_default()
+}
+
+/// Changes whenever what a row shows or offers does.
+fn row_key(row: &Row, places: &[SocialPlaceInfo]) -> String {
+    match row {
+        Row::Day(_) => row.key(),
+        Row::Message { shown, .. } => format!("{}|{}", row.key(), may_react(places, shown)),
+    }
+}
+
+/// What the stream is of, which its composer writes for: a view's tab.
+fn written_for(l: &Loaded) -> String {
+    match &l.tab {
+        Some(tab) => format!("{}|{}|{}", l.view, tab.account, tab.id),
+        None => l.view.clone(),
+    }
+}
+
+/// Whether `shown`'s place takes reactions.
+pub fn may_react(places: &[SocialPlaceInfo], shown: &Shown) -> bool {
+    place_of(places, shown).is_some_and(|p| p.may_react)
+}
+
+/// Whether `shown` is in a private conversation.
+fn is_private(places: &[SocialPlaceInfo], shown: &Shown) -> bool {
+    place_of(places, shown).is_some_and(|p| p.place.kind == PlaceKind::Conversation)
+}
+
+fn place_of<'a>(places: &'a [SocialPlaceInfo], shown: &Shown) -> Option<&'a SocialPlaceInfo> {
+    let m = shown.message();
+    places
+        .iter()
+        .find(|p| p.place.id == m.place && p.place.account.eq_ignore_ascii_case(&m.account))
+}
+
+/// A message's row's element id; a day's has none.
+pub(super) fn row_id(row: &Row) -> String {
+    match row {
+        Row::Day(_) => String::new(),
+        Row::Message { shown, .. } => anchor(&lasting(&shown.item)),
+    }
+}
+
+/// An element id for a message, the same however it changes.
+fn anchor(at: &MessageAt) -> String {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    at.hash(&mut h);
+    format!("smsg-{:x}", h.finish())
+}
+
+pub const CSS: &str = r#"
+.sstream { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.sstream-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 14px; }
+.sstream-end { height: 1px; }
+.sstream-older { display: flex; align-items: center; justify-content: center; gap: 10px; height: 36px; font-size: 12px; color: var(--faint); }
+.sday { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--faint); margin: 10px 0 6px; }
+.sday::before, .sday::after { content: ""; flex: 1; height: 1px; background: var(--line-soft); }
+.sdrop { position: absolute; left: 0; top: 0; right: 0; bottom: 0; margin: 6px; background: var(--accent-tint); border: 2px dashed var(--accent); border-radius: 8px; display: flex; align-items: center; justify-content: center; z-index: 5; }
+.sdrop-card { background: var(--surface); border-radius: 12px; padding: 22px 30px; display: flex; flex-direction: column; align-items: center; gap: 4px; box-shadow: 0 12px 32px rgba(0,0,0,.18); color: var(--accent-ink); }
+.sdrop-arrow { font-size: 30px; }
+.sdrop-hint { font-size: 12px; opacity: .8; }
+"#;
+
+#[cfg(test)]
+#[path = "social_stream_tests.rs"]
+mod tests;

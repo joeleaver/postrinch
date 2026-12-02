@@ -11,12 +11,13 @@ use postrinch_model::{EmailAddress, ImapSettings};
 use postrinch_sync::imap::{ImapSecret, NewSignIn, OAuthProvider, sign_in_cancel};
 use rinch::prelude::*;
 
-use crate::actions::{Notice, sync};
+use crate::actions::sync;
 use crate::add_account::{AddForm, Kind, ServerForm, Step, Way};
 use crate::add_account_flow::{Outcome, look_up, outcome};
 use crate::add_account_run_end::RunEnd;
 use crate::add_account_runs::{Answer, Run, cancel_browser, done_text, keep_canceller};
 use crate::import_thunderbird::{Import, Listing};
+use crate::notice_board::Attempt;
 use crate::state::{SettingsSection, State, View};
 
 /// How an add signs in, once the form is checked.
@@ -309,6 +310,7 @@ impl AddUi {
             let done = outcome(result, &settings, &found, from);
             if matches!(done, Outcome::Done(_)) {
                 sync.accounts_changed();
+                crate::tidy::after_change(&sync.store, state);
             }
             end.end(done);
         });
@@ -340,15 +342,16 @@ impl AddUi {
     /// The end of `run`, which comes however its task ends, and is
     /// shown on the window's thread.
     fn run_end(self, state: State, run: Run) -> RunEnd {
+        let attempt = state.notice.start(run.action(), run.object());
         RunEnd::new(run, move |run, done| {
-            rinch::run_on_main_thread(move || self.ended(state, &run, done));
+            rinch::run_on_main_thread(move || self.ended(state, &run, done, attempt));
         })
     }
 
     /// `run` ended with `done`, or without an answer (its task panicked
     /// or was dropped): the dialog shows it if the person is still
     /// waiting on it there, and a notice says it otherwise.
-    fn ended(self, state: State, run: &Run, done: Option<Outcome>) {
+    fn ended(self, state: State, run: &Run, done: Option<Outcome>, attempt: Attempt) {
         // An add that stopped part way may have changed the accounts.
         if !matches!(done, Some(Outcome::Failed { .. } | Outcome::Cancelled)) {
             state.revision.update(|n| *n += 1);
@@ -358,18 +361,19 @@ impl AddUi {
             None => self.unanswered(run),
         };
         match answer {
-            Answer::Dialog(done) => self.finish(state, run, done),
-            Answer::Away(Some(notice)) => state.notice.set(Some(notice)),
+            Answer::Dialog(done) => self.finish(state, run, done, attempt),
+            Answer::Away(Some(notice)) => attempt.told(notice),
             Answer::Away(None) => {}
         }
     }
 
     /// `run`'s answer, in the dialog the person is waiting in.
-    fn finish(self, state: State, run: &Run, done: Outcome) {
+    fn finish(self, state: State, run: &Run, done: Outcome, attempt: Attempt) {
         match done {
             Outcome::Done(account) => {
                 // An imported account goes on to the next one's turn.
                 if self.imported(&account.address) {
+                    attempt.done();
                     return;
                 }
                 self.close();
@@ -377,10 +381,7 @@ impl AddUi {
                 state.view.set(View::Settings);
                 state.settings_section.set(SettingsSection::Accounts);
                 state.account_shown.set(Some(account.address.clone()));
-                state.notice.set(Some(Notice {
-                    text: done_text(run),
-                    trouble: false,
-                }));
+                attempt.said(done_text(run));
             }
             Outcome::Failed { step, error } => {
                 // The servers panel opened from the found step goes back

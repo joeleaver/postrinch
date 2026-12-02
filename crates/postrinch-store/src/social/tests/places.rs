@@ -66,7 +66,7 @@ fn places_change_as_they_are_and_followed_ones_list_by_activity() {
     let changed = store
         .change_social_place(ADA, GENERAL, |p| {
             p.last_activity = Some(10);
-            p.cursors.live = Some("c9".into());
+            p.cursors.side_mut(false).refused(Stamp::fresh());
             p.read_marker = Some("m9".into());
         })
         .unwrap()

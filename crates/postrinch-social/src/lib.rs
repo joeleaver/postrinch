@@ -66,10 +66,15 @@
 //! ([`Social::approve_join_request`]). A sync writes again the pointer at
 //! home that a group joined elsewhere is missing, and keeps a group asked
 //! to join as the person's once they are let in.
+//!
+//! Scrolling back past what is kept of a place fetches the page older than
+//! it ([`Social::fetch_older`]; docs/ofscp.md, Decision 8).
 
 mod accounts;
 mod conversations;
+mod denials;
 mod error;
+mod history;
 mod joining;
 mod keys;
 mod live;
@@ -77,6 +82,7 @@ mod locks;
 mod media;
 mod outbox;
 mod paging;
+mod people;
 mod refused;
 mod sync;
 mod uris;
@@ -91,13 +97,15 @@ use tokio::sync::OwnedMutexGuard;
 
 pub use accounts::{Added, Found, Removed, Revocation};
 pub use error::{SocialError, SocialResult};
+pub use history::OlderPage;
 pub use joining::{
-    GroupInvite, InviteLink, JoinAnswer, Joined, MadeInvite, MakeInvite, PendingRequest,
+    GroupInvite, Groupmate, InviteLink, JoinAnswer, Joined, MadeInvite, MakeInvite, PendingRequest,
 };
 pub use keys::DeviceKeys;
 pub use live::{LiveEvent, LiveOptions, MessageChange, SessionStatus};
 pub use media::{CachedMedia, MediaOptions, MediaRef, UploadProgress};
 pub use outbox::{DraftFileUpload, DraftUploadState, Sent};
+pub use people::Person;
 pub use postrinch_sync_core::Keychain;
 pub use sync::Synced;
 
@@ -119,6 +127,10 @@ pub struct Social {
     live: Arc<live::Registry>,
     /// Uploads running now, fetches running now, and how media is cached.
     media: Arc<media::Media>,
+    /// Pages of older messages on their way.
+    history: Arc<history::History>,
+    /// Other people's profiles, as last read.
+    people: Arc<people::People>,
 }
 
 impl Social {
@@ -142,6 +154,8 @@ impl Social {
             passes: locks::Locks::default(),
             live: Arc::new(live::Registry::new(LiveOptions::default())),
             media: Arc::default(),
+            history: Arc::default(),
+            people: Arc::default(),
         }
     }
 
@@ -245,10 +259,12 @@ impl Social {
         })
     }
 
-    /// `identity`'s signed client for the provider at `authority`.
+    /// `identity`'s signed client for the provider at `authority`, which
+    /// remembers that the provider sends `federation_denied` once it has.
     fn client(&self, identity: &Arc<Identity>, authority: &Authority) -> Client {
         self.transport
             .client(Arc::clone(identity), Endpoint::new(authority.clone()))
+            .heard_by(Arc::new(denials::Denials::new(self.store.clone())))
     }
 
     /// The keychain entry kept for `actor`.

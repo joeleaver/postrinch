@@ -4,8 +4,10 @@
 mod accounts;
 mod common;
 mod errors;
+mod history;
 mod joining;
 mod live;
 mod media;
 mod outbox;
+mod removal;
 mod sync;

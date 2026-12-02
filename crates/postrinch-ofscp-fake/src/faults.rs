@@ -26,6 +26,18 @@ pub(crate) struct FaultState {
     pub(crate) refuse_signatures: Option<String>,
     /// Signed `GET`s whose path ends with this are answered `500`.
     pub(crate) fail_reads: Option<String>,
+    /// Signed `GET`s whose path ends with this and that carry a `cursor`
+    /// (pages after a list's first) are answered `500`.
+    pub(crate) fail_next_pages: Option<String>,
+    /// Signed `GET`s whose path ends with the first are answered `404`:
+    /// only those that carry a `cursor`, where the second is true.
+    pub(crate) hide_reads: Option<(String, bool)>,
+    /// What a resume replays is not sent.
+    pub(crate) withhold_replays: bool,
+    /// How many of a channel's newest messages its pages leave out.
+    pub(crate) leave_out_newest: usize,
+    /// Answers to hold back, once they are worked out.
+    pub(crate) hold_answers: Option<Arc<HeldAnswers>>,
     /// `POST /api/media` drops its connection after this many body bytes.
     pub(crate) cut_uploads_after: Option<usize>,
     /// `POST /api/media` bodies are read at this many bytes a second.
@@ -34,8 +46,18 @@ pub(crate) struct FaultState {
     pub(crate) drop_answers: Option<DropAnswers>,
     /// `GET /api/groups/{groupId}` leaves out the caller's `membership`.
     pub(crate) omit_membership: bool,
+    /// `GET /media/…` is answered `302` to the same path on this origin.
+    pub(crate) redirect_media: Option<String>,
     /// Every join of someone not yet a member is answered `403`.
     pub(crate) refuse_joins: bool,
+    /// Signed requests whose path ends with this are answered with this
+    /// status and `errorCode`.
+    pub(crate) answer: Option<(String, u16, Option<String>)>,
+    /// Member lists never end: each page's cursor leads back to one of
+    /// this many.
+    pub(crate) endless_members: Option<usize>,
+    /// The federation policy denies every other provider (§8).
+    pub(crate) deny_federation: bool,
 }
 
 /// Which signed requests are carried out and then left unanswered.
@@ -45,6 +67,62 @@ pub(crate) struct DropAnswers {
     pub(crate) suffix: String,
     /// How many more.
     pub(crate) left: u32,
+}
+
+/// The answers a [`Hold`] holds back.
+#[derive(Debug)]
+pub(crate) struct HeldAnswers {
+    suffix: String,
+    /// How many were caught.
+    caught: tokio::sync::watch::Sender<usize>,
+    released: tokio::sync::watch::Sender<bool>,
+}
+
+impl HeldAnswers {
+    /// Wait here until released, with the answer to a signed `method`
+    /// request to `path`, if it is one to hold.
+    pub(crate) async fn pass(&self, method: &str, path: &str) {
+        if method != "GET" || !path.ends_with(&self.suffix) {
+            return;
+        }
+        self.caught.send_modify(|n| *n += 1);
+        // It ends only by the release: the sender is this, and stays.
+        let _ = self.released.subscribe().wait_for(|done| *done).await;
+    }
+}
+
+/// How long [`Hold::caught`] waits.
+const CAUGHT_WITHIN: Duration = Duration::from_secs(60);
+
+/// Answers held back ([`Faults::hold_answers_ending`]), until dropped.
+pub struct Hold {
+    held: Arc<HeldAnswers>,
+    inner: Arc<Inner>,
+}
+
+impl Hold {
+    /// Wait until `n` answers in all have been caught.
+    ///
+    /// # Panics
+    /// If they are not for a minute: they were never asked for, or are ones
+    /// that are not held.
+    pub async fn caught(&self, n: usize) {
+        let mut caught = self.held.caught.subscribe();
+        let caught = caught.wait_for(|c| *c >= n);
+        if tokio::time::timeout(CAUGHT_WITHIN, caught).await.is_err() {
+            panic!("{n} answers to {} were never caught", self.held.suffix);
+        }
+    }
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        let mut faults = self.inner.faults.lock().unwrap();
+        faults
+            .hold_answers
+            .take_if(|now| Arc::ptr_eq(now, &self.held));
+        self.held.released.send_replace(true);
+    }
 }
 
 impl FaultState {
@@ -88,6 +166,12 @@ impl Faults {
     /// the `Date` header and every timestamp the provider writes.
     pub fn set_clock_offset(&self, secs: i64) {
         self.inner.clock.set_offset(SignedDuration::from_secs(secs));
+    }
+
+    /// Stop this provider's clock, or (`false`) run it again: all it writes
+    /// while it is stopped is of the same second. The `Date` header runs on.
+    pub fn stop_clock(&self, stop: bool) {
+        self.inner.clock.stop(stop);
     }
 
     /// Revoke a device key as `DELETE /api/auth/device-keys/{keyId}` does
@@ -136,12 +220,85 @@ impl Faults {
         self.inner.faults.lock().unwrap().refuse_signatures = Some(suffix.to_owned());
     }
 
+    /// Answer every **signed** request whose path ends with `suffix`
+    /// `status`, with `code` as its `errorCode`; without one, as a proxy in
+    /// front of the provider would: no problem details at all. It stays
+    /// until [`Faults::answer_as_usual`].
+    pub fn answer_ending(&self, suffix: &str, status: u16, code: Option<&str>) {
+        self.inner.faults.lock().unwrap().answer =
+            Some((suffix.to_owned(), status, code.map(str::to_owned)));
+    }
+
+    /// Turn [`Faults::answer_ending`] off.
+    pub fn answer_as_usual(&self) {
+        self.inner.faults.lock().unwrap().answer = None;
+    }
+
+    /// Member lists come in pages that never end, with nobody on them: the
+    /// cursor of each leads round `cursors` of them, so `1` gives back the
+    /// cursor it was asked with. `None` to stop.
+    pub fn endless_members(&self, cursors: Option<usize>) {
+        self.inner.faults.lock().unwrap().endless_members = cursors;
+    }
+
+    /// Deny federation with every other provider (§8 *Authorization*):
+    /// their users' signed requests, and their `authenticate`, are answered
+    /// `403 federation_denied` before the signature is checked.
+    pub fn deny_federation(&self, on: bool) {
+        self.inner.faults.lock().unwrap().deny_federation = on;
+    }
+
     /// Answer every signed `GET` whose path ends with `suffix` `500
     /// internal_error`, as a provider failing to read one place, until
     /// `None`. Unlike a `503` it is not retried; unlike a `401` it says
     /// nothing about the key.
     pub fn fail_reads_ending(&self, suffix: Option<&str>) {
         self.inner.faults.lock().unwrap().fail_reads = suffix.map(str::to_owned);
+    }
+
+    /// As [`Faults::fail_reads_ending`], for only the reads that go on
+    /// from a `cursor`: a list's first page is read, and those after it
+    /// fail.
+    pub fn fail_next_pages_ending(&self, suffix: Option<&str>) {
+        self.inner.faults.lock().unwrap().fail_next_pages = suffix.map(str::to_owned);
+    }
+
+    /// Answer `404` to signed `GET`s whose path ends with `suffix`, as when
+    /// the person may no longer read what is there; `None` to stop.
+    pub fn hide_reads_ending(&self, suffix: Option<&str>) {
+        self.inner.faults.lock().unwrap().hide_reads = suffix.map(|s| (s.to_owned(), false));
+    }
+
+    /// Answer `404` to signed `GET`s whose path ends with `suffix` for a
+    /// page after the first (they carry a `cursor`); `None` to stop.
+    pub fn hide_next_pages_ending(&self, suffix: Option<&str>) {
+        self.inner.faults.lock().unwrap().hide_reads = suffix.map(|s| (s.to_owned(), true));
+    }
+
+    /// Leave a channel's newest `n` messages out of its pages, which go
+    /// past them all the same, as a provider does with messages the reader
+    /// may not see: a page of them alone has no messages, and a `next`.
+    /// Events still bring them.
+    pub fn leave_out_newest(&self, n: usize) {
+        self.inner.faults.lock().unwrap().leave_out_newest = n;
+    }
+
+    /// Work out the answers to signed `GET`s whose path ends with
+    /// `suffix`, and hold them back until what is given back is dropped:
+    /// an answer says how things were when its request came, and arrives
+    /// after what happens meanwhile. Replaces an earlier hold, which goes
+    /// on holding what it caught.
+    pub fn hold_answers_ending(&self, suffix: &str) -> Hold {
+        let held = Arc::new(HeldAnswers {
+            suffix: suffix.to_owned(),
+            caught: tokio::sync::watch::Sender::new(0),
+            released: tokio::sync::watch::Sender::new(false),
+        });
+        self.inner.faults.lock().unwrap().hold_answers = Some(Arc::clone(&held));
+        Hold {
+            held,
+            inner: Arc::clone(&self.inner),
+        }
     }
 
     /// Leave the caller's `membership` out of every group read, as a
@@ -171,6 +328,12 @@ impl Faults {
         self.inner.faults.lock().unwrap().replay_limit = limit;
     }
 
+    /// Send no replay after the `subscribed` ack, as where the connection
+    /// fails before it.
+    pub fn withhold_replays(&self, on: bool) {
+        self.inner.faults.lock().unwrap().withhold_replays = on;
+    }
+
     /// Deliver every timeline event twice.
     pub fn duplicate_events(&self, on: bool) {
         self.inner.faults.lock().unwrap().duplicate_events = on;
@@ -193,6 +356,13 @@ impl Faults {
     /// body have arrived: an upload interrupted part-way.
     pub fn cut_uploads_after(&self, bytes: Option<usize>) {
         self.inner.faults.lock().unwrap().cut_uploads_after = bytes;
+    }
+
+    /// Answer every `GET` of a file with a redirect to the same path on
+    /// `origin` (`https://host:port`), as a provider that keeps its files
+    /// at another host does (§5.8).
+    pub fn redirect_media(&self, origin: Option<&str>) {
+        self.inner.faults.lock().unwrap().redirect_media = origin.map(str::to_owned);
     }
 
     /// Read `POST /api/media` bodies at most `bytes_per_sec`. The client

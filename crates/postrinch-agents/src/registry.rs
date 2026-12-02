@@ -267,6 +267,26 @@ impl Agents {
         Ok(())
     }
 
+    /// Take accounts that were removed from what agents see: an agent that
+    /// saw only those then sees none. Returns whether any agent saw one.
+    pub fn forget_accounts(
+        &mut self,
+        gone: impl Fn(&EmailAddress) -> bool,
+    ) -> Result<bool, RegistryError> {
+        let mut changed = false;
+        for agent in &mut self.agents {
+            if let Reach::Only(accounts) = &mut agent.reach {
+                let before = accounts.len();
+                accounts.retain(|a| !gone(a));
+                changed |= accounts.len() != before;
+            }
+        }
+        if changed {
+            self.save()?;
+        }
+        Ok(changed)
+    }
+
     /// Record where Postrinch put an agent's entry.
     pub fn set_setup(&mut self, id: &str, setup: Option<Setup>) -> Result<(), RegistryError> {
         if let Some(agent) = self.agents.iter_mut().find(|a| a.id == id) {
@@ -408,5 +428,33 @@ mod tests {
 
         agents.remove("Claude Desktop").unwrap().unwrap();
         assert!(Agents::load(&path).unwrap().find_by_key(&key).is_none());
+    }
+
+    #[test]
+    fn a_removed_account_goes_from_what_agents_see() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("agents.json");
+        let mut agents = Agents::load(&path).unwrap();
+        let [gone, here] =
+            ["gone@example.org", "here@example.org"].map(|a| EmailAddress::parse(a).unwrap());
+        let both = Reach::Only(vec![gone.clone(), here.clone()]);
+        agents.create("Both", both).unwrap();
+        agents
+            .create("One", Reach::Only(vec![gone.clone()]))
+            .unwrap();
+        agents.create("All", Reach::Every).unwrap();
+        assert!(agents.forget_accounts(|a| *a == gone).unwrap());
+        assert!(!agents.forget_accounts(|a| *a == gone).unwrap());
+
+        let again = Agents::load(&path).unwrap();
+        let reach: Vec<_> = again.list().iter().map(|a| a.reach.clone()).collect();
+        // Never every account, which an agent that saw one was not given.
+        let expected = [
+            Reach::Only(vec![here]),
+            Reach::Only(Vec::new()),
+            Reach::Every,
+        ];
+        assert_eq!(reach, expected);
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("gone@"));
     }
 }

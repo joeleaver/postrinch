@@ -18,9 +18,9 @@
 //! [`FakeProvider::create_channel`]), not created or changed over REST.
 //! Invites (§5.6) and join requests (§5.7) are served, and their lists
 //! are paged per §7.2: by `createdAt` and `requestedAt`, newest first,
-//! ties broken by id, and pending requests only. A join takes no body or
-//! an object whose optional `message` is a string, and keeps it on the
-//! request (re-ofscp#43).
+//! ties broken by id; invites not expired, and pending requests only. A
+//! join takes no body or any JSON; one that asks takes a `JoinCreate`,
+//! its message at most 500 characters, and keeps it on the request.
 //! Contacts, privacy and notification settings, push, webhooks, calls, discovery, guests,
 //! account recovery and pre-signed uploads are not served (`404`).
 
@@ -33,13 +33,14 @@ mod problem;
 mod provider;
 mod random;
 mod record;
+mod seed;
 mod server;
 mod state;
 mod tls;
 mod verify;
 mod ws;
 
-pub use faults::Faults;
+pub use faults::{Faults, Hold};
 pub use provider::FakeProvider;
 pub use record::{Authentication, RecordedRequest};
 pub use tls::{root_certificate_der, root_certificate_pem};

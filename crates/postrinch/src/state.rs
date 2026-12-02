@@ -12,11 +12,12 @@ use postrinch_model::EmailAddress;
 use rinch::prelude::*;
 use rinch::{Effect, batch};
 
-use crate::actions::Notice;
 use crate::appearance::{Appearance, Settings, is_dark, system_prefers_dark};
 use crate::changes::Change;
 use crate::conversations::{OpenInFull, Opened, Order, ShowMail};
 use crate::loader::{self, Request};
+use crate::notice_board::NoticeBoard;
+use crate::notice_object::{Object, Thing};
 use crate::reading::{AfterMove, MarkRead};
 use crate::recent;
 use crate::sync::AccountSync;
@@ -43,6 +44,7 @@ pub enum View {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsSection {
     Accounts,
+    General,
     Reading,
     Notifications,
     Labels,
@@ -156,7 +158,7 @@ pub struct State {
     /// The account the person asked to remove, until they confirm.
     pub removing: Signal<Option<EmailAddress>>,
     /// What an account action wants the person to know.
-    pub notice: Signal<Option<Notice>>,
+    pub notice: NoticeBoard,
     /// Why agents cannot connect, when they cannot.
     pub agents_off: Signal<Option<String>>,
     /// The agents, read while Settings › Agents is open.
@@ -182,8 +184,9 @@ pub struct State {
     pub outgoing: Signal<Vec<postrinch_commands::Queued>>,
     /// Why sync is not running, when it is not.
     pub sync_off: Signal<Option<String>>,
-    /// The last thing that went wrong loading, for the window to say.
-    pub error: Signal<Option<String>>,
+    /// What the title bar says: what went wrong until it goes right, and
+    /// what a success had to say.
+    pub error: NoticeBoard,
     /// Where keeping the installed app current stands.
     pub update: Signal<crate::update::UpdateStatus>,
     /// A newer version downloaded and verified, waiting for a restart.
@@ -192,6 +195,8 @@ pub struct State {
     pub rules: crate::rules_ui::RulesUi,
     /// The add-account dialog.
     pub adding: crate::add_account_run::AddUi,
+    /// What closing the window does, and the tray.
+    pub closing: crate::closing::Closing,
     /// An IMAP account's settings: its folders, signing in again.
     pub imap: crate::imap_settings_run::ImapUi,
     /// The invitations the reader shows.
@@ -207,8 +212,13 @@ pub struct State {
 }
 
 impl State {
+    /// The window's state, as the person's settings file has it.
     pub fn new() -> Self {
-        let settings = Settings::load();
+        Self::with(Settings::load())
+    }
+
+    /// The state with `settings`.
+    pub fn with(settings: Settings) -> Self {
         Self {
             sidebar: Signal::new(None),
             views: Signal::new(Vec::new()),
@@ -261,7 +271,7 @@ impl State {
             accounts: Signal::new(Vec::new()),
             account_shown: Signal::new(None),
             removing: Signal::new(None),
-            notice: Signal::new(None),
+            notice: NoticeBoard::new(),
             agents_off: Signal::new(None),
             agent_list: Signal::new(Vec::new()),
             agent_dialog: Signal::new(None),
@@ -274,7 +284,7 @@ impl State {
             compose_error: Signal::new(None),
             outgoing: Signal::new(Vec::new()),
             sync_off: Signal::new(None),
-            error: Signal::new(None),
+            error: NoticeBoard::new(),
             update: Signal::new(crate::update::UpdateStatus::NotInstalled),
             update_ready: Signal::new(None),
             rules: crate::rules_ui::RulesUi::new(),
@@ -284,13 +294,11 @@ impl State {
             calendar: crate::calendar_ui::CalendarUi::new(&settings),
             panel: crate::calendar_panel::Panel::new(),
             social: crate::social_ui::SocialUi::new(),
+            closing: crate::closing::Closing::new(settings.on_close),
             notices: crate::notify::Notices::new(settings.notices.clone()),
         }
     }
 
-    /// Keep what is shown loaded: the sidebar and the folder's threads
-    /// whenever sync changes the store or another folder is chosen, and
-    /// the open thread whenever it changes or sync does.
     /// Keep what is shown loaded, through the loader: the sidebar and the
     /// folder's threads whenever sync changes the store or another folder
     /// is chosen, the open thread and the search likewise, and Settings'
@@ -299,19 +307,20 @@ impl State {
         let loader = match loader::start(commands.clone(), self) {
             Ok(loader) => loader,
             Err(e) => {
-                self.error.set(Some(e));
+                self.error.start_unasked("start loading", "").failed(e);
                 return;
             }
         };
         let ask = move |request: Request| {
-            if loader.send(request).is_err() {
-                tracing::error!("the loader has stopped");
+            if let Err(e) = loader.send(request) {
+                tracing::error!("{e}");
             }
         };
+        self.watch_gone();
         // The views at once, so the first list can load.
-        match commands.views() {
-            Ok(views) => self.views.set(views),
-            Err(e) => self.error.set(Some(e.to_string())),
+        let loading = self.error.start_unasked(loader::LOAD_VIEWS, "");
+        if let Some(views) = loading.ended(commands.views()) {
+            self.views.set(views);
         }
         // Only when what it shows changes, not whenever the views reload.
         let shown_view = Memo::new(move || self.shown_view());
@@ -336,7 +345,9 @@ impl State {
             if let Some(page) = recent::want(key) {
                 self.page.set(page);
             }
+            let of = Object::new(view.key.clone()).of(Thing::List(view.key.clone()));
             lists(Request::Lists {
+                loading: self.error.start_unasked("load a list", of),
                 view,
                 shown: self.shown.get(),
                 grouping,
@@ -344,6 +355,11 @@ impl State {
         });
         self.load_calendar(ask.clone());
         self.load_social(ask.clone());
+        self.load_social_stream(ask.clone());
+        self.keep_conversation();
+        self.watch_messages();
+        self.learn_social_people();
+        self.count_social_asking();
         self.watch_calendar_panel();
         self.watch_notices(ask.clone());
         self.load_accounts(ask.clone());
@@ -373,7 +389,7 @@ impl State {
         Effect::new(move || {
             self.revision.get();
             search(Request::Search {
-                query: self.search.get(),
+                query: self.search.get().map(|query| self.searching(query)),
                 accounts: self.search_accounts.get(),
                 grouping: grouping.get(),
             });
@@ -389,9 +405,11 @@ impl State {
         Effect::new(move || {
             self.revision.get();
             if self.labelling.get()
-                && let Some((account, _, _)) = self.selected.get()
+                && let Some((account, thread, _)) = self.selected.get()
             {
-                labels(Request::Labels(account));
+                let of = Object::account(&account).of(Thing::thread(&account, &thread));
+                let loading = self.error.start_unasked("load the labels", of);
+                labels(Request::Labels(account, loading));
             }
         });
         Effect::new(move || {
@@ -400,29 +418,14 @@ impl State {
                 thread: self
                     .selected
                     .get()
-                    .map(|(account, thread, _)| (account, thread)),
+                    .map(|(account, thread, _)| self.opening(account, thread)),
                 pictures: Box::new(crate::pictures::Pictures {
                     messages: self.pictures_shown.get(),
                     senders: self.pictures_from.get(),
                 }),
             });
         });
-        // An open thread's messages known only by their headers download
-        // at once: the person is reading them.
-        Effect::new(move || {
-            let Some(thread) = self.thread.get() else {
-                return;
-            };
-            let waiting: Vec<_> = thread
-                .messages
-                .iter()
-                .filter(|m| !m.downloaded)
-                .map(|m| m.id.clone())
-                .collect();
-            if !waiting.is_empty() {
-                self.download_now(thread.summary.account.clone(), waiting);
-            }
-        });
+        self.download_open();
         Effect::new(move || crate::actions::finished(&self.downloaded.get()));
         self.watch_remote();
     }
@@ -476,10 +479,9 @@ impl State {
         self.appearance.set(appearance);
         let mut settings = Settings::load();
         settings.appearance = appearance;
-        if let Err(e) = settings.save() {
-            self.error
-                .set(Some(format!("The appearance was not saved: {e}")));
-        }
+        let attempt = self.error.start("choose the appearance", "");
+        let saved = settings.save();
+        attempt.ended(saved.map_err(|e| format!("The appearance was not saved: {e}")));
     }
 
     /// Keep the panes' widths for next time.

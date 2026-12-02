@@ -6,12 +6,12 @@ use std::collections::HashSet;
 use postrinch_ofscp::http::{Client, PageRequest};
 use postrinch_ofscp::ofscp_core::wire::{Channel, DmConversation, Group, GroupPointer};
 use postrinch_ofscp::ofscp_core::{Authority, DmId, LocalId};
-use postrinch_store::{GroupFound, PlaceKind, SocialGroup, SocialPlace};
+use postrinch_store::{GroupFound, PlaceKind, SocialGroup, SocialPlace, StoreError};
 use serde_json::Value;
 
 use super::{Reach, Run};
-use crate::SocialResult;
 use crate::uris::{channel_uri, group_uri, parse_channel, parse_group};
+use crate::{SocialError, SocialResult, refused};
 
 /// A place whose newest page a sync fetches.
 pub(crate) struct Target {
@@ -52,7 +52,9 @@ impl Run<'_> {
     /// Keep the groups and places, and give the places to fetch pages for.
     pub(super) async fn places(&mut self) -> SocialResult<Vec<Target>> {
         let home = self.home.clone();
-        let follows = self.checked(&home, home.follows().await).await?;
+        let follows = self
+            .offered("the list of channels you follow", home.follows().await)
+            .await?;
         let home_authority = self.identity.actor().domain().clone();
         let mut followed: Vec<(String, crate::uris::ChannelAt)> = follows
             .follows
@@ -62,7 +64,9 @@ impl Run<'_> {
             .collect();
         let followed_uris: HashSet<String> = followed.iter().map(|(uri, _)| uri.clone()).collect();
 
-        let pointers = self.checked(&home, home.my_groups().await).await?;
+        let pointers = self
+            .offered("the list of your groups", home.my_groups().await)
+            .await?;
         let mut targets = Vec::new();
         let mut groups = HashSet::new();
         for pointer in &pointers.groups {
@@ -85,12 +89,14 @@ impl Run<'_> {
         for (uri, at) in followed {
             let client = self.client_for(&at.authority);
             let found = client.channel(&at.group, &at.channel).await;
-            match self.reachable(&client, found).await? {
+            let gone = found.as_ref().is_err_and(refused::says_not_found);
+            match self.reachable_unless(&client, found, gone).await? {
                 Reach::Got(channel) => {
                     let group = group_uri(&at.authority, &at.group);
                     self.followed_group(&client, &at.group, &mut followed_groups)
                         .await?;
-                    targets.push(self.channel(client, &group, &channel, true).await?);
+                    let kept = self.channel(client, &group, &channel, true).await;
+                    targets.extend(self.readable(kept)?);
                 }
                 Reach::Refused => {
                     // Kept as it is, and so is the group it is kept under.
@@ -104,17 +110,22 @@ impl Run<'_> {
         let channels = targets.iter().map(|t| t.place.clone()).collect();
         self.forget_places(&channels).await?;
         let conversations = self
-            .checked(&home, home.conversations(&PageRequest::newest()).await)
+            .offered(
+                "the list of your private conversations",
+                home.conversations(&PageRequest::newest()).await,
+            )
             .await?;
         for conversation in &conversations.items {
-            targets.push(self.conversation(conversation).await?);
+            let kept = self.conversation(conversation).await;
+            targets.extend(self.readable(kept)?);
         }
         Ok(targets)
     }
 
     /// Keep a group the home provider lists the person in, with its
     /// channels; its URI, or `None` when it is gone or not a group. A
-    /// group whose provider refused the signature is left as it is kept.
+    /// group refused in a way that does not say it is gone (`gone`) is
+    /// left as it is kept.
     pub(super) async fn group(
         &mut self,
         pointer: &GroupPointer,
@@ -129,7 +140,11 @@ impl Run<'_> {
         let uri = group_uri(&authority, &id);
         let client = self.client_for(&authority);
         let found = client.group(&id).await;
-        let group = match self.reachable(&client, found).await? {
+        let gone = match &found {
+            Err(error) => self.is_removal(&client, error).await?,
+            Ok(_) => false,
+        };
+        let group = match self.reachable_unless(&client, found, gone).await? {
             Reach::Got(group) => group,
             Reach::Gone => {
                 self.group_gone(pointer, &uri, followed).await?;
@@ -143,13 +158,11 @@ impl Run<'_> {
         self.keep_group(&uri, &authority, &group, pointer).await?;
         // Only the group's own answer says it is gone (docs/ofscp.md,
         // "Groups on other providers"): a channel list out of reach leaves
-        // the group with no channel readable, and a refused one leaves its
-        // channels as they are kept.
+        // its channels as they are kept.
         let found = client.channels(&id).await;
         let channels = match self.reachable(&client, found).await? {
             Reach::Got(channels) => channels,
-            Reach::Gone => Vec::new(),
-            Reach::Refused => {
+            Reach::Gone | Reach::Refused => {
                 self.spared.insert(uri.clone());
                 Vec::new()
             }
@@ -157,10 +170,10 @@ impl Run<'_> {
         for channel in &channels {
             let place = channel_uri(&authority, &channel.group_id, &channel.id);
             let is_followed = followed.contains(&place);
-            targets.push(
-                self.channel(client.clone(), &uri, channel, is_followed)
-                    .await?,
-            );
+            let kept = self
+                .channel(client.clone(), &uri, channel, is_followed)
+                .await;
+            targets.extend(self.readable(kept)?);
         }
         Ok(Some(uri))
     }
@@ -197,6 +210,19 @@ impl Run<'_> {
             .await?;
         self.synced.groups += 1;
         Ok(())
+    }
+
+    /// What was `kept` to fetch, unless what is here of the place does not
+    /// read: that is left as it is, and the sync goes on without it.
+    fn readable(&mut self, kept: SocialResult<Target>) -> SocialResult<Option<Target>> {
+        match kept {
+            Err(SocialError::Store(error @ StoreError::Corrupt { .. })) => {
+                tracing::warn!(%error, "a place that does not read is left out of the sync");
+                self.synced.skipped += 1;
+                Ok(None)
+            }
+            kept => kept.map(Some),
+        }
     }
 
     /// Keep a channel as a place, and give it to fetch.

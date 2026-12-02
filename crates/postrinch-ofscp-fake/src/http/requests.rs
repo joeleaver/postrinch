@@ -2,17 +2,17 @@
 //! the group's managers or moderators. Approving makes a `member`,
 //! whoever approves, and the subset rule does not apply.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::routing::{get, post};
 use axum::{Extension, Router};
 use ofscp_core::wire::{JoinPolicy, JoinRequest, JoinRequestState};
 use ofscp_core::{Actor, LocalId};
 
 use super::groups::{admit, announce_member, id};
-use super::respond::{Caller, Reply, no_content, ok, page_query};
+use super::params::Params;
+use super::respond::{Caller, Reply, no_content, ok};
 use crate::inner::Inner;
 use crate::ops::paging::{self, Key};
 use crate::problem::{Outcome, Problem};
@@ -56,7 +56,7 @@ async fn list(
     State(inner): State<Arc<Inner>>,
     Extension(caller): Extension<Caller>,
     Path(raw): Path<String>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Reply {
     let actor = caller.signed()?.clone();
     let gid = id(&raw)?;
@@ -71,7 +71,7 @@ async fn list(
         .cloned();
     ok(&paging::page(
         list,
-        &page_query(&params, 50),
+        &params.page(50)?,
         &format!("jrq-{}", gid.as_str()),
         |r| Key::time(r.requested_at, r.id.as_str()),
     )?)

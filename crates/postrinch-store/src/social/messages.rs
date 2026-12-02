@@ -74,7 +74,7 @@ impl Store {
     /// of, if it is one, returning its client id. The client id is matched
     /// only on the account's own messages: others choose theirs, and may
     /// choose the same.
-    fn settle_own_post(&self, message: &SocialMessage) -> StoreResult<Option<String>> {
+    pub(super) fn settle_own_post(&self, message: &SocialMessage) -> StoreResult<Option<String>> {
         let account = social_account_key(&message.account);
         if social_account_key(&message.author) != account {
             return Ok(None);
@@ -90,7 +90,7 @@ impl Store {
         Ok(settled.then(|| client_id.to_owned()))
     }
 
-    fn write_social_message(
+    pub(super) fn write_social_message(
         &self,
         message: &SocialMessage,
         search_text: &str,
@@ -226,6 +226,23 @@ impl Store {
             .collect()
     }
 
+    /// A place's newest message, replies among them.
+    pub fn social_last_message(
+        &self,
+        account: &str,
+        place: &str,
+    ) -> StoreResult<Option<SocialMessage>> {
+        let mut last = None;
+        for scalars in self.social_where(MESSAGE, "place", &scoped(account, place))? {
+            let at = (scalars.datetime("created")?, scalars.str(KEY)?);
+            if last.as_ref().is_none_or(|(newest, _)| *newest < at) {
+                last = Some((at, scalars));
+            }
+        }
+        let found = self.decode_social_messages(last.into_iter().map(|(_, s)| s), 1)?;
+        Ok(found.into_iter().next())
+    }
+
     /// How many of a place's messages are unread.
     pub fn social_unread_count(&self, account: &str, place: &str) -> StoreResult<usize> {
         let mut unread = 0;
@@ -349,28 +366,46 @@ impl Store {
     }
 
     /// Forget a message for good (its content goes with it). A message its
-    /// provider deleted is kept, marked [`SocialMessage::deleted`].
+    /// provider deleted is kept, marked [`SocialMessage::deleted`]. A place
+    /// left with none forgets how far back its history was read: it is
+    /// read again from the newest.
     pub fn remove_social_message(&self, account: &str, place: &str, id: &str) -> StoreResult<()> {
-        self.social_remove(MESSAGE, KEY, &message_key(account, place, id))?;
-        Ok(())
+        self.social_locked(|| {
+            let key = message_key(account, place, id);
+            let here = self.social_where(MESSAGE, "place", &scoped(account, place))?;
+            // Before the last goes: interrupted between, it is read again.
+            if let [last] = &here[..]
+                && last.str(KEY)? == key
+            {
+                self.forget_how_far_read(account, place)?;
+            }
+            self.social_remove(MESSAGE, KEY, &key)?;
+            Ok(())
+        })
     }
 
     /// Forget every message of `account`, whether or not its place is
     /// here (a message may come before its place, or be written while the
-    /// account is being removed). Returns how many went.
+    /// account is being removed: that place forgets how far it was read,
+    /// before they go). Returns how many went.
     pub(super) fn remove_social_messages_of(&self, account: &str) -> StoreResult<usize> {
-        let prefix = format!("{}{SEP}", social_account_key(account));
-        let mut ids = Vec::new();
-        for object in self.db.scan_type_projected(MESSAGE, &[KEY])? {
-            let scalars = Fields::new(MESSAGE, object);
-            if scalars.str(KEY)?.starts_with(&prefix) {
-                ids.push(scalars.id());
+        self.social_locked(|| {
+            for place in self.all_social_place_ids(account)? {
+                self.forget_how_far_read(account, &place)?;
             }
-        }
-        for &id in &ids {
-            self.db_delete(MESSAGE, id)?;
-        }
-        Ok(ids.len())
+            let prefix = format!("{}{SEP}", social_account_key(account));
+            let mut ids = Vec::new();
+            for object in self.db.scan_type_projected(MESSAGE, &[KEY])? {
+                let scalars = Fields::new(MESSAGE, object);
+                if scalars.str(KEY)?.starts_with(&prefix) {
+                    ids.push(scalars.id());
+                }
+            }
+            for &id in &ids {
+                self.db_delete(MESSAGE, id)?;
+            }
+            Ok(ids.len())
+        })
     }
 
     /// Forget every message of the place whose key is `place`.

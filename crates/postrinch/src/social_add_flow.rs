@@ -100,7 +100,9 @@ pub fn look_up_failed(handle: &str, error: &SocialError) -> Failed {
 
 /// Where signing in's failure leaves the person: `back` is the step that
 /// asked for the password (the provider found, or signing in again).
-pub fn sign_in_failed(back: SocialStep, error: &SocialError) -> Failed {
+/// `signed_in` is whether the provider had taken the password: what failed
+/// then is what came after it.
+pub fn sign_in_failed(back: SocialStep, error: &SocialError, signed_in: bool) -> Failed {
     let error = match error {
         SocialError::Unusable {
             state: SocialAccountState::ClockSkewed,
@@ -108,6 +110,12 @@ pub fn sign_in_failed(back: SocialStep, error: &SocialError) -> Failed {
         } => return Failed::Skew,
         SocialError::WrongPassword { .. } => "The handle or password is wrong.".to_owned(),
         SocialError::AlreadyAdded(actor) => format!("{} is already added.", shown_actor(actor)),
+        SocialError::NotOffered { domain, what } if signed_in => format!(
+            "{domain} signed you in, but doesn't offer {what}, so Postrinch can't use it yet."
+        ),
+        other if signed_in => {
+            format!("Signing in worked, but adding the account failed: {other}")
+        }
         other => format!("Signing in failed: {other}"),
     };
     Failed::On { step: back, error }

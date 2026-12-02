@@ -114,7 +114,7 @@ async fn a_restart_resumes_at_both_providers_from_the_kept_cursors() {
         .unwrap()
         .unwrap();
     assert!(
-        kept.cursors.live.is_some() && kept.cursors.sent.is_some(),
+        kept.cursors.side(false).resume().is_some() && kept.cursors.side(true).resume().is_some(),
         "{:?}",
         kept.cursors
     );

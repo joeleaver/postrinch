@@ -13,11 +13,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use postrinch_ofscp::{Options, Tls, Transport};
-use postrinch_social::{Keychain, LiveEvent, Social};
+use postrinch_social::{DraftFileUpload, Keychain, LiveEvent, Social};
 use postrinch_store::Store;
 use rinch::prelude::*;
 use tokio::runtime::Handle;
 use tokio::sync::broadcast::{self, error::RecvError};
+
+use crate::social_media_sent::note_media;
+use crate::social_people::{People, note_people};
+use crate::social_upload_heard::note_upload;
 
 /// The least time between two tellings of the window.
 const SETTLE: Duration = Duration::from_millis(300);
@@ -33,6 +37,13 @@ pub struct SocialLive {
     /// The providers each account's sessions are signed in to, by actor
     /// lower-cased.
     pub connected: Signal<HashMap<String, BTreeSet<String>>>,
+    /// The composers' drafts' files on their way up.
+    pub uploads: Signal<Vec<DraftFileUpload>>,
+    /// How far the files of messages being sent are up: bytes sent of all,
+    /// by [`crate::social_media::Media::key`].
+    pub sending: Signal<HashMap<String, (u64, u64)>>,
+    /// What is known of people: their names and presence.
+    pub people: Signal<People>,
 }
 
 /// What an event asks of the window.
@@ -73,9 +84,14 @@ pub fn run(social: &Social, runtime: &Handle, live: SocialLive) {
     let engine = social.clone();
     runtime.spawn(listen(
         events,
-        move |event| match event {
-            Some(event) => note_session(live, event),
-            None => note_sessions(live, &engine),
+        move |event| {
+            note_upload(live.uploads, event, &engine);
+            note_media(live.sending, event);
+            note_people(live.people, event, &engine);
+            match event {
+                Some(event) => note_session(live, event),
+                None => note_sessions(live, &engine),
+            }
         },
         move |told| tell(live, told),
     ));
@@ -229,6 +245,8 @@ pub fn told_by(event: &LiveEvent) -> Told {
         | LiveEvent::Read { .. }
         | LiveEvent::Notification { .. }
         | LiveEvent::Place { .. }
+        // No news, but the open stream may show it.
+        | LiveEvent::Older { .. }
         | LiveEvent::NotSent { place: Some(_), .. }
         | LiveEvent::Sent { place: Some(_), .. } => social,
         // A change of no place: the profile, or a group's notices.
@@ -241,7 +259,9 @@ pub fn told_by(event: &LiveEvent) -> Told {
         },
         LiveEvent::Connected { .. }
         | LiveEvent::Disconnected { .. }
+        // People are kept apart (social_people.rs).
         | LiveEvent::Presence { .. }
+        | LiveEvent::Person { .. }
         | LiveEvent::Typing { .. }
         // An upload's progress, and a draft's file's end, are the composer's
         // to show, not a reload.

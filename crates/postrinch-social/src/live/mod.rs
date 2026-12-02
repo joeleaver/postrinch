@@ -35,6 +35,7 @@ mod account;
 pub(crate) mod apply;
 mod backfill;
 mod events;
+mod following;
 pub(crate) mod markers;
 mod notices;
 mod presence;
@@ -55,6 +56,7 @@ use tokio::sync::{broadcast, mpsc};
 use tokio::task::JoinHandle;
 
 pub(crate) use account::Control;
+pub(crate) use backfill::{Walk, held_at};
 pub(crate) use presence::Presences;
 
 use crate::{Social, SocialResult, parse_actor};
@@ -149,6 +151,9 @@ pub enum LiveEvent {
         user: String,
         presence: Presence,
     },
+    /// What is known of someone changed ([`crate::Social::person`]): their
+    /// profile was read. Kept in memory only.
+    Person { account: String, user: String },
     /// Someone started or stopped typing in a place.
     Typing {
         account: String,
@@ -169,6 +174,15 @@ pub enum LiveEvent {
     /// A draft's file finished going up, or failed
     /// ([`crate::Social::upload_draft_media`]).
     DraftUpload(crate::DraftFileUpload),
+    /// Older messages of a place were kept by scrolling back
+    /// ([`crate::Social::fetch_older`]), in any window: a list that shows
+    /// the place reads them from the newest of them back. They are no
+    /// news: no [`LiveEvent::Message`] tells them.
+    Older {
+        account: String,
+        place: String,
+        page: crate::OlderPage,
+    },
     /// A queued change was not sent: it is tried again later, or, when
     /// `refused`, its provider refused it for good and it waits for the
     /// person to give it up.

@@ -39,6 +39,17 @@ impl Transport {
     /// read timeout; the whole fetch has no limit, so a large video can
     /// come over a slow line.
     pub async fn fetch_media(&self, url: &str, limit: u64) -> Result<FetchedMedia> {
+        self.fetch_media_telling(url, limit, &|_, _| {}).await
+    }
+
+    /// [`Transport::fetch_media`], telling `told` as the file comes how
+    /// many bytes are here, and of how many where its host says.
+    pub async fn fetch_media_telling(
+        &self,
+        url: &str,
+        limit: u64,
+        told: &(dyn Fn(u64, Option<u64>) + Send + Sync),
+    ) -> Result<FetchedMedia> {
         let parsed = url::Url::parse(url).map_err(|_| Error::MediaUrl {
             url: url.to_owned(),
             reason: "it does not read as a URL",
@@ -59,10 +70,7 @@ impl Transport {
             .get(parsed)
             .send()
             .await
-            .map_err(|source| Error::Network {
-                authority: authority.clone(),
-                source,
-            })?;
+            .map_err(|source| Error::network(&authority, source))?;
         let status = response.status().as_u16();
         let headers = response.headers().clone();
         if !(200..300).contains(&status) {
@@ -80,7 +88,7 @@ impl Transport {
             return Err(response::problem(&reply));
         }
         let limit = usize::try_from(limit).unwrap_or(usize::MAX);
-        let bytes = response::read_capped(&authority, response, limit).await?;
+        let bytes = response::read_telling(&authority, response, limit, told).await?;
         let mime = headers
             .get(CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())

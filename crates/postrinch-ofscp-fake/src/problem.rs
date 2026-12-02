@@ -3,6 +3,9 @@
 
 use ofscp_core::wire::ErrorCode;
 
+/// A registry code (§7.3) the pinned ofscp-core does not name yet.
+const FEDERATION_DENIED: &str = "federation_denied";
+
 /// Why a request or command was refused. Boxed, so the `Err` side of an
 /// [`Outcome`] stays one pointer wide; its fields read through `Deref`.
 #[derive(Debug, Clone, PartialEq)]
@@ -50,6 +53,11 @@ impl Problem {
         Self::new(ErrorCode::Forbidden, detail)
     }
 
+    /// The refusal of the federation policy, and no other (§8).
+    pub(crate) fn federation_denied(detail: impl Into<String>) -> Self {
+        Self::new(ErrorCode::from(FEDERATION_DENIED), detail)
+    }
+
     pub(crate) fn not_found(detail: impl Into<String>) -> Self {
         Self::new(ErrorCode::NotFound, detail)
     }
@@ -71,6 +79,9 @@ impl Problem {
 
     /// The HTTP status the registry pairs with the code.
     pub(crate) fn status(&self) -> u16 {
+        if self.code.as_str() == FEDERATION_DENIED {
+            return 403;
+        }
         self.code.status().unwrap_or(500)
     }
 }
