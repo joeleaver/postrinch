@@ -261,7 +261,13 @@ impl Store {
         account: &EmailAddress,
     ) -> StoreResult<Vec<ProviderMessageId>> {
         // A message's content has the message's key, and is written last.
-        self.ids_of(CONTENT, account)
+        // Only those whose message is there too: never a content its
+        // message's removal left.
+        let messages: std::collections::HashSet<ProviderMessageId> =
+            self.ids_of(TYPE, account)?.into_iter().collect();
+        let mut ids = self.ids_of(CONTENT, account)?;
+        ids.retain(|id| messages.contains(id));
+        Ok(ids)
     }
 
     /// The provider ids in the keys of an account's objects of `type_name`.
