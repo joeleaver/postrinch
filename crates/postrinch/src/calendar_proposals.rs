@@ -25,11 +25,14 @@ impl State {
             EventChange::Save { event, draft } => {
                 let mut form = Form::of_draft(account.clone(), event.clone(), draft.clone(), &tz);
                 form.proposal = Some(p.clone());
-                self.calendar.open.set(None);
-                self.calendar.editing.set(Some(form));
+                self.leave_edit(crate::calendar_leave::Leave::Edit {
+                    form: Box::new(form),
+                    close: true,
+                });
             }
             EventChange::Delete { event, .. } | EventChange::Answer { event, .. } => {
-                self.calendar.editing.set(None);
+                // It opens once loaded, asking then about a change being
+                // made.
                 self.calendar
                     .pending
                     .set(Some((account.clone(), event.clone())));

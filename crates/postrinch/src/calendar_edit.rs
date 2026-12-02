@@ -11,6 +11,7 @@ use postrinch_model::{
 };
 
 use crate::actions::sync;
+use crate::calendar_leave::Leave;
 use crate::calendar_ui::today;
 use crate::state::State;
 
@@ -42,7 +43,15 @@ pub struct Form {
     pub busy: bool,
     /// The agent's proposal it came from, settled when it is saved.
     pub proposal: Option<postrinch_model::EventProposal>,
+    /// Which opening of the editor this is, so a save that ends after the
+    /// form was left changes only its own.
+    pub opening: u64,
+    /// The form as it opened, to tell whether the person changed it.
+    begun: Option<Box<Form>>,
 }
+
+/// Counts the editor's openings, for [`Form::opening`].
+static OPENINGS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 impl Form {
     /// A new event on `day`, at the next hour when that is today, else at
@@ -70,13 +79,54 @@ impl Form {
             error: None,
             busy: false,
             proposal: None,
+            opening: OPENINGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            begun: None,
         }
+        .begin()
+    }
+
+    /// Take the form as it is now as how it opened.
+    fn begin(mut self) -> Self {
+        self.begun = None;
+        self.begun = Some(Box::new(self.clone()));
+        self
+    }
+
+    /// Whether leaving the form would lose what the person did in it: a
+    /// field changed since it opened, or a save not finished yet.
+    pub fn unsaved(&self) -> bool {
+        let Some(begun) = &self.begun else {
+            return true;
+        };
+        // Not the person's doing: what saving and its answer change, and
+        // an agent's proposal dismissed from the form.
+        let now = Form {
+            error: None,
+            busy: false,
+            proposal: begun.proposal.clone(),
+            opening: begun.opening,
+            begun: None,
+            ..self.clone()
+        };
+        self.busy || now != **begun
     }
 
     /// An event as it is, to change.
     pub fn of(h: &Happening, tz: &TimeZone) -> Self {
         let d = EventDraft::of(&h.event, &h.account);
         Self::of_draft(h.account.clone(), Some(h.event.id.clone()), d, tz)
+    }
+
+    /// `h` dragged to `when`: the move is the person's change, not how
+    /// the form opened, so leaving it asks.
+    pub fn moved(h: &Happening, when: EventWhen, tz: &TimeZone) -> Self {
+        let was = Self::of(h, tz);
+        let mut there = h.clone();
+        there.event.when = when;
+        Self {
+            begun: was.begun,
+            ..Self::of(&there, tz)
+        }
     }
 
     /// An event as a draft says it: an agent's, to check.
@@ -118,7 +168,7 @@ impl Form {
                 }
             }
         }
-        form
+        form.begin()
     }
 
     /// The event the form says, read in `tz`; or why not, in a sentence.
@@ -213,6 +263,23 @@ fn of(d: Date) -> Day {
     }
 }
 
+/// Settle the editor's form `opening` once its save ends: closed when
+/// saved, told why not when not. Another form, opened since, is left be.
+pub(crate) fn saved(editing: &mut Option<Form>, opening: u64, done: Result<(), String>) {
+    if editing.as_ref().is_none_or(|f| f.opening != opening) {
+        return;
+    }
+    match done {
+        Ok(()) => *editing = None,
+        Err(why) => {
+            if let Some(f) = editing {
+                f.busy = false;
+                f.error = Some(why);
+            }
+        }
+    }
+}
+
 fn date(d: Day) -> Option<Date> {
     Date::new(d.year, d.month, d.day).ok()
 }
@@ -233,14 +300,19 @@ impl State {
         };
         attempt.done();
         let form = Form::new(account.clone(), info.id.clone(), self.calendar.day.get());
-        self.calendar.open.set(None);
-        self.calendar.editing.set(Some(form));
+        self.leave_edit(Leave::Edit {
+            form: Box::new(form),
+            close: true,
+        });
     }
 
+    /// Change `h`, the event open: it shows again once the editor closes.
     pub fn edit_event(self, h: &Happening) {
-        self.calendar
-            .editing
-            .set(Some(Form::of(h, &TimeZone::system())));
+        let form = Form::of(h, &TimeZone::system());
+        self.leave_edit(Leave::Edit {
+            form: Box::new(form),
+            close: false,
+        });
     }
 
     /// Change the form as the person types.
@@ -288,17 +360,14 @@ impl State {
                     {
                         tracing::warn!("settling an agent's event: {e}");
                     }
-                    editing.send(None);
+                    let opening = form.opening;
+                    editing.update_send(move |f| saved(f, opening, Ok(())));
                     revision.update_send(|n| *n += 1);
                 }
                 Err(e) => {
                     let why = crate::invitations::say(&e);
-                    editing.update_send(move |f| {
-                        if let Some(f) = f {
-                            f.busy = false;
-                            f.error = Some(why);
-                        }
-                    });
+                    let opening = form.opening;
+                    editing.update_send(move |f| saved(f, opening, Err(why)));
                 }
             }
         });

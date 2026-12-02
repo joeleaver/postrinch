@@ -31,6 +31,7 @@ mod label_edit;
 mod label_new;
 mod label_picker;
 mod labels;
+mod leave_event;
 pub(crate) mod list;
 mod list_bar;
 mod list_head;
@@ -254,6 +255,7 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
                         {settings::settings(__scope, state)}
                     }
                 }
+                {leave_event::leave_event(__scope, state)}
                 {quit_dialog::quit_dialog(__scope, state, composed)}
             }
         }
