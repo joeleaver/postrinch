@@ -112,6 +112,48 @@ fn delete_rule_asks_and_cancel_keeps_it() {
     );
 }
 
+/// An agent's proposed rule: Discard asks, Cancel keeps it open, and the
+/// question's Discard closes it.
+#[test]
+fn discarding_a_proposal_asks_first() {
+    let (_dir, _commands, state, mut app) = window();
+    let mut draft = Draft::new();
+    draft.proposal = Some(crate::rule_draft::FromAgent {
+        id: 7,
+        agent: "An agent".into(),
+        reason: None,
+    });
+    state.rules.edit(me(), draft);
+    app.settle();
+    let discard = button(&app, "Discard");
+    app.click_on(&discard);
+    app.settle();
+    assert_eq!(
+        app.text(".rule-question .dialog-title"),
+        "Discard the agent\u{2019}s proposed rule?"
+    );
+    let buttons = app.query_all(".rule-question .dialog-actions button");
+    app.click_on(&buttons[0]);
+    app.settle();
+    assert!(
+        state
+            .rules
+            .draft
+            .with(|d| d.as_ref().is_some_and(|d| d.proposal.is_some()))
+    );
+
+    let discard = button(&app, "Discard");
+    app.click_on(&discard);
+    app.settle();
+    let buttons = app.query_all(".rule-question .dialog-actions button");
+    app.click_on(&buttons[1]);
+    app.settle();
+    assert!(
+        state.rules.draft.with(Option::is_none),
+        "discarded once confirmed"
+    );
+}
+
 #[test]
 fn the_questions_name_what_goes() {
     let mut draft = Draft::new();

@@ -17,11 +17,20 @@ pub(crate) fn says(h: &Happening) -> (String, String, &'static str) {
     let name = format!("\u{201c}{}\u{201d}", summary(h));
     const FINAL: &str = "This can\u{2019}t be undone.";
     if !organizes(h) {
-        return (
-            format!("Remove {name} from your calendar?"),
-            format!("Nobody is told. {FINAL}"),
-            "Remove",
-        );
+        // A guest takes off the time open, as an organizer deletes it.
+        return if h.event.repeating {
+            (
+                format!("Remove this time of {name} from your calendar?"),
+                format!("The other times stay. Nobody is told. {FINAL}"),
+                "Remove",
+            )
+        } else {
+            (
+                format!("Remove {name} from your calendar?"),
+                format!("Nobody is told. {FINAL}"),
+                "Remove",
+            )
+        };
     }
     let guests = h
         .event

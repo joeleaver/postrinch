@@ -75,8 +75,6 @@ fn writable(state: State, h: &Happening) -> bool {
         .any(|(a, c)| *a == h.account && c.id == h.event.calendar && c.writable)
 }
 
-/// Whether the account organizes the event (or nobody does), so may
-/// change it; a guest may only answer it, or take it off its calendar.
 /// The other events the open one overlaps that make the person busy.
 fn clashes(state: State, h: &Happening) -> Vec<String> {
     let EventWhen::Times { start, end } = h.event.when else {

@@ -27,7 +27,14 @@ pub(crate) fn says(ask: &PanelAsk, calendar: &str) -> (String, String, &'static 
     match ask {
         PanelAsk::Stop(share) => (
             format!("Stop sharing {name} with {}?", with_whom(share)),
-            "They no longer see it. Sharing it again later emails them again.".to_owned(),
+            match &share.who {
+                ShareWho::Person(_) | ShareWho::Group(_) => {
+                    "They no longer see it. Sharing it again later emails them again."
+                }
+                ShareWho::Domain(_) => "It is no longer shared with everyone there.",
+                ShareWho::Anyone => "It is no longer public.",
+            }
+            .to_owned(),
             "Stop sharing",
         ),
         PanelAsk::Remove => (
@@ -156,6 +163,40 @@ mod tests {
         assert!(app.query(".calendar-pane-question .dialog").is_none());
         assert!(state.panel.asking.with(Option::is_none));
         assert!(state.panel.error.with(Option::is_none), "nothing was tried");
+    }
+
+    /// Stop sharing in the question asks Google (here, with no sync, it
+    /// fails and says so); Remove does the same for a calendar shared with
+    /// the account.
+    #[test]
+    fn confirming_does_what_was_asked() {
+        let (state, mut app) = window();
+        app.click_on(".cal-share-stop");
+        app.settle();
+        let buttons = app.query_all(".calendar-pane-question .dialog-actions button");
+        app.click_on(&buttons[1]);
+        app.settle();
+        assert!(app.query(".calendar-pane-question .dialog").is_none());
+        assert!(
+            state.panel.error.with(Option::is_some),
+            "the stop was tried"
+        );
+
+        state.panel.error.set(None);
+        state.ask_panel(PanelAsk::Remove);
+        app.settle();
+        assert_eq!(
+            app.text(".calendar-pane-question .dialog-title"),
+            "Remove \u{201c}Work\u{201d} from your calendars?"
+        );
+        let buttons = app.query_all(".calendar-pane-question .dialog-actions button");
+        app.click_on(&buttons[1]);
+        app.settle();
+        assert!(state.panel.asking.with(Option::is_none));
+        assert!(
+            state.panel.error.with(Option::is_some),
+            "the removal was tried"
+        );
     }
 
     /// A question about one calendar goes when another opens.

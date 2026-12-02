@@ -83,6 +83,7 @@ fn delete_asks_and_keep_it_keeps_the_event() {
         "Keep it closes the question"
     );
     assert!(state.calendar.deleting.with(Option::is_none));
+    assert_eq!(state.error.shown(), None, "no delete was tried");
     assert!(
         state.calendar.open.with(Option::is_some),
         "the event is still open"
@@ -121,7 +122,17 @@ fn the_question_says_who_is_told_and_what_stays() {
     assert!(hint.contains("The other times stay."));
     assert_eq!(act, "Delete this time");
 
-    // Someone else's event, on the account's calendar as a guest.
+    // Someone else's event, on the account's calendar as a guest: one
+    // time of it, then a single one.
+    one.event.organizer = Some(Mailbox::new(
+        None,
+        EmailAddress::parse("ada@example.org").unwrap(),
+    ));
+    assert_eq!(
+        says(&one).0,
+        "Remove this time of \u{201c}Planning\u{201d} from your calendar?"
+    );
+    one.event.repeating = false;
     one.event.organizer = Some(Mailbox::new(
         None,
         EmailAddress::parse("ada@example.org").unwrap(),
@@ -132,18 +143,20 @@ fn the_question_says_who_is_told_and_what_stays() {
     assert_eq!(act, "Remove");
 }
 
-/// Confirming hands the event to the delete (here, with no sync, it fails
-/// and says so) and closes the question.
+/// Confirming hands the event to the delete, which, with no sync here,
+/// fails and says so; the question closes either way.
 #[test]
-fn confirming_closes_the_question() {
+fn confirming_deletes_and_closes_the_question() {
     let state = State::with(Settings::default());
     let mut app = window(state);
     state.open_event(Some(h()));
     state.ask_delete_event();
     app.settle();
     let buttons = app.query_all(".dialog-actions button");
+    assert_eq!(state.error.shown(), None, "nothing tried yet");
     app.click_on(&buttons[1]);
     app.settle();
     assert!(app.query_all(".dialog").is_empty());
     assert!(state.calendar.deleting.with(Option::is_none));
+    assert!(state.error.shown().is_some(), "the delete was tried");
 }
