@@ -8,7 +8,8 @@
 #   tools/batch.sh 96 97 99    batches just these
 #
 # A PR is batched only if it is open, targets main, carries the label, its
-# latest `batch-ready <sha>` comment names its current head (so a commit
+# latest `batch-ready <sha>` comment by the account running this (the one
+# that marks PRs) names its current head (so a commit
 # pushed after the review is never batched unreviewed), and CI's run on that
 # head finished green with every other check. One that isn't, or that
 # conflicts with the PRs before it, is left out and named.
@@ -22,6 +23,9 @@ repo_root=$(git rev-parse --show-toplevel)
 cd "$repo_root"
 
 marker_re='^batch-ready [0-9a-f]{40}$'
+# Only a marker this account wrote counts: the repository is public, so
+# anyone, a PR's own author included, can write a comment that looks like one.
+me=$(gh api user --jq .login)
 
 if [ "${1:-}" = mark ]; then
   n=${2:?usage: tools/batch.sh mark <pr>}
@@ -51,12 +55,13 @@ not_ready() {
     { echo "targets $(jq -r .baseRefName <<<"$info"), not main"; return; }
   [ "$(jq -r '[.labels[].name] | index("batch-ready") != null' <<<"$info")" = true ] ||
     { echo "not labelled batch-ready"; return; }
-  marked=$(jq -r --arg re "$marker_re" \
-    '[.comments[].body | select(test($re))] | last // "" | sub("^batch-ready "; "")' <<<"$info")
+  marked=$(jq -r --arg re "$marker_re" --arg me "$me" \
+    '[.comments[] | select(.author.login == $me) | .body | select(test($re))]
+     | last // "" | sub("^batch-ready "; "")' <<<"$info")
   [ "$marked" = "$head" ] ||
     { echo "marked ready at ${marked:-no head}, but its head is now $head"; return; }
   ci=$(gh run list --workflow ci.yml --commit "$head" --event pull_request --limit 1 \
-    --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"')
+    --json status,conclusion --jq '.[0] // empty | "\(.status) \(.conclusion)"')
   [ "$ci" = "completed success" ] || { echo "CI on its head: ${ci:-not run}"; return; }
   jq -e '[.statusCheckRollup[] | (.conclusion // .state // "")]
          | all(. == "SUCCESS" or . == "SKIPPED" or . == "NEUTRAL")' <<<"$info" >/dev/null ||

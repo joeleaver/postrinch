@@ -17,7 +17,8 @@ against Linux's 6) runs once per batch instead of once per pull request.
    Don't merge it yourself. Your part is done; say so and stop waiting.
 
 A commit pushed after that comment is not batched: the script batches a PR
-only at the head its latest `batch-ready <sha>` comment names. After a fix,
+only at the head named by the latest `batch-ready <sha>` comment written by
+the account that runs the batch (anyone can comment on this public repo). After a fix,
 get it reviewed (if it needs a review) and mark it again. A PR must target
 `main`; one stacked on another branch is not batched.
 
