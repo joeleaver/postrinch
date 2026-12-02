@@ -417,20 +417,7 @@ fn redeem_answer<T>(
 
 /// What the person is told of `error`.
 pub fn trouble(error: &SocialError) -> String {
-    match error {
-        SocialError::InviteUsedUp => {
-            "This invite has been used up. Ask whoever sent it for a new one.".to_owned()
-        }
-        SocialError::InviteNotValid => {
-            "This invite has expired or was revoked. Ask whoever sent it for a new one.".to_owned()
-        }
-        SocialError::InviteOnly { .. } => "This group takes members by invite only.".to_owned(),
-        SocialError::JoinRefused { detail, .. } => match detail {
-            Some(detail) => format!("This group does not let you join: {detail}"),
-            None => "This group does not let you join.".to_owned(),
-        },
-        other => other.to_string(),
-    }
+    postrinch_social::said(error)
 }
 
 #[cfg(test)]

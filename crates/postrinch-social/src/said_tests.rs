@@ -1,0 +1,180 @@
+use std::time::Duration;
+
+use postrinch_ofscp::ofscp_core::wire::ErrorCode;
+use postrinch_ofscp::{Error, Problem};
+use postrinch_store::SocialAccountState;
+
+use super::*;
+
+fn answer(status: u16, code: Option<&str>, detail: Option<&str>) -> SocialError {
+    let mut problem = Problem {
+        authority: "groups.example".into(),
+        status,
+        error_code: code.map(ErrorCode::from),
+        title: None,
+        detail: detail.map(str::to_owned),
+        retry_after: None,
+    };
+    if status == 429 {
+        problem.retry_after = Some(Duration::from_secs(120));
+    }
+    SocialError::Transport(Error::Problem(Box::new(problem)))
+}
+
+#[test]
+fn a_refusal_says_what_was_refused_in_the_provider_s_words() {
+    assert_eq!(
+        said(&answer(
+            403,
+            Some("forbidden"),
+            Some("Only admins post here")
+        )),
+        "groups.example does not allow this: “Only admins post here”."
+    );
+    // A proxy's answer: no problem details, the status alone.
+    assert_eq!(
+        said(&answer(403, None, None)),
+        "groups.example does not allow this."
+    );
+    assert_eq!(
+        said(&answer(404, Some("not_found"), None)),
+        "groups.example no longer has this; it may have been deleted."
+    );
+    assert_eq!(
+        said(&answer(413, Some("payload_too_large"), None)),
+        "This is larger than groups.example takes."
+    );
+}
+
+#[test]
+fn a_federation_refusal_is_told_apart_from_a_permission() {
+    let text = said(&answer(403, Some("federation_denied"), Some("policy")));
+    assert_eq!(
+        text,
+        "groups.example does not take requests from your provider, so this cannot reach it \
+         from your account."
+    );
+    // The code alone tells it, never the status.
+    assert!(!said(&answer(403, Some("forbidden"), None)).contains("your provider"));
+}
+
+#[test]
+fn a_busy_provider_says_when_to_try_again() {
+    // A group change answered 429 after the transport's own retries.
+    assert_eq!(
+        said(&answer(429, Some("too_many_requests"), Some("slow down"))),
+        "groups.example is busy just now. Try again in 2 minutes."
+    );
+    assert_eq!(
+        said(&answer(503, None, None)),
+        "groups.example is busy just now. Try again in a while."
+    );
+    assert_eq!(
+        said(&answer(500, Some("internal_error"), Some("stack trace"))),
+        "groups.example had a problem and could not do this just now. Try again in a while."
+    );
+    assert_eq!(
+        said(&answer(502, None, None)),
+        "groups.example had a problem and could not do this just now. Try again in a while."
+    );
+}
+
+#[test]
+fn a_change_tried_again_by_itself_does_not_ask_the_person_to() {
+    assert_eq!(
+        said_retried(&answer(429, Some("too_many_requests"), None)),
+        "groups.example is busy just now."
+    );
+    assert_eq!(
+        said_retried(&answer(500, None, None)),
+        "groups.example had a problem and could not do this just now."
+    );
+}
+
+#[test]
+fn a_timeout_is_not_a_refusal() {
+    assert_eq!(
+        said(&answer(408, None, None)),
+        "groups.example took too long to answer. Try again in a while."
+    );
+}
+
+#[test]
+fn the_provider_s_full_stop_is_not_doubled() {
+    assert_eq!(
+        said(&answer(
+            403,
+            Some("forbidden"),
+            Some("Only admins post here.")
+        )),
+        "groups.example does not allow this: “Only admins post here.”"
+    );
+}
+
+#[test]
+fn try_again_rounds_up() {
+    let in_secs = |s| try_again(Some(Duration::from_secs(s)), Retry::ByThem);
+    assert_eq!(in_secs(5), " Try again in a minute.");
+    assert_eq!(in_secs(61), " Try again in 2 minutes.");
+    assert_eq!(in_secs(7200), " Try again in 2 hours.");
+}
+
+#[test]
+fn an_account_that_cannot_sign_says_what_to_do() {
+    let signed_out = SocialError::Unusable {
+        actor: "ada@home.example".into(),
+        state: SocialAccountState::NeedsSignIn,
+    };
+    assert_eq!(
+        said(&signed_out),
+        "@ada@home.example is signed out. Sign in again."
+    );
+    let gone = SocialError::NoAccount("ada@home.example".into());
+    assert_eq!(
+        said(&gone),
+        "@ada@home.example is no longer on this computer."
+    );
+}
+
+#[test]
+fn every_error_reads_as_sentences() {
+    let errors = [
+        answer(400, Some("bad_request"), Some("x")),
+        answer(401, Some("unauthorized"), None),
+        answer(409, Some("conflict"), None),
+        answer(418, None, None),
+        SocialError::InviteUsedUp,
+        SocialError::Task("boom".into()),
+        SocialError::NotAGroup("x".into()),
+    ];
+    for error in errors {
+        let text = said(&error);
+        let first = text.chars().next().unwrap();
+        assert!(
+            first.is_uppercase() || first == '@' || text.starts_with("groups."),
+            "{text}"
+        );
+        assert!(text.ends_with('.'), "{text}");
+        assert!(!text.contains("boom"), "{text}");
+    }
+}
+
+#[test]
+fn a_fragment_kept_by_an_older_version_reads_as_a_sentence() {
+    assert_eq!(
+        sentence("its place is no longer kept"),
+        "Its place is no longer kept."
+    );
+    assert_eq!(sentence("Done."), "Done.");
+    // A sentence that begins with a provider's domain is one already.
+    assert_eq!(
+        sentence("groups.example does not allow this."),
+        "groups.example does not allow this."
+    );
+    assert_eq!(sentence("  "), "");
+    // A fragment that begins with a domain keeps its case.
+    assert_eq!(
+        sentence("forumall.app refused: no"),
+        "forumall.app refused: no."
+    );
+}

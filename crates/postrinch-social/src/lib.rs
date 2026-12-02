@@ -84,6 +84,7 @@ mod outbox;
 mod paging;
 mod people;
 mod refused;
+mod said;
 mod sync;
 mod uris;
 
@@ -107,6 +108,7 @@ pub use media::{CachedMedia, MediaOptions, MediaRef, UploadProgress};
 pub use outbox::{DraftFileUpload, DraftUploadState, Sent};
 pub use people::Person;
 pub use postrinch_sync_core::Keychain;
+pub use said::{said, said_of, said_retried, sentence};
 pub use sync::Synced;
 
 /// The social engine: the store, the transport every provider is reached

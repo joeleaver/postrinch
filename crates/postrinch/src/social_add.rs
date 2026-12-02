@@ -14,6 +14,7 @@ use crate::social_add_flow::{
     Failed, SocialStep, domain_of, handle_typed, look_up_failed, shown_actor, sign_in_failed,
     sign_up_page, skew_text,
 };
+use crate::social_said::said;
 use crate::state::State;
 
 /// The dialog's state.
@@ -202,9 +203,11 @@ impl SocialAddUi {
                         domain_of(&actor),
                         offset,
                     ),
-                    Ok((Err(e), _)) => {
-                        attempt.failed(format!("{} was not added: {e}", shown_actor(&actor)))
-                    }
+                    Ok((Err(e), _)) => attempt.failed(format!(
+                        "{} was not added. {}",
+                        shown_actor(&actor),
+                        said(&e)
+                    )),
                     Err(e) if here => self.failed(
                         Failed::On {
                             step: SocialStep::Found,
@@ -213,7 +216,7 @@ impl SocialAddUi {
                         "",
                         0,
                     ),
-                    Err(e) => attempt.failed(format!("{} was not added: {e}", shown_actor(&actor))),
+                    Err(e) => attempt.failed(format!("{} was not added. {e}", shown_actor(&actor))),
                 }
             },
         );
@@ -253,9 +256,9 @@ impl SocialAddUi {
             move |answer| {
                 state.social.accounts.changed(state);
                 if !self.current(generation) {
-                    let done = answer.and_then(|(done, _)| done.map_err(|e| e.to_string()));
+                    let done = answer.and_then(|(done, _)| done.map_err(|e| said(&e)));
                     attempt.ended(done.map_err(|e| {
-                        format!("{} was not signed in again: {e}", shown_actor(&actor))
+                        format!("{} was not signed in again. {e}", shown_actor(&actor))
                     }));
                     return;
                 }
@@ -292,8 +295,10 @@ impl SocialAddUi {
         match sign_up_page(provider) {
             Some(page) => {
                 if let Err(e) = open::that_detached(&page) {
-                    self.error
-                        .set(Some(format!("The browser could not be opened: {e}")));
+                    self.error.set(Some(crate::social_said::logged(
+                        &e,
+                        "The browser could not be opened.",
+                    )));
                 }
             }
             None => self.error.set(Some(format!(

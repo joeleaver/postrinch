@@ -253,23 +253,23 @@ impl Social {
         };
         let entry = match self.kept_key(actor).await {
             Ok(entry) => entry,
-            Err(e) => return Revocation::Failed(e.to_string()),
+            Err(e) => return not_revoked(&e, crate::said(&e)),
         };
         let identity = match entry.map(|e| crate::keys::identity_from(actor, key_id, &e)) {
             Some(Ok(Some(identity))) => Arc::new(identity),
             // Without its private key, the key cannot sign its revocation.
             Some(Ok(None)) | None => {
-                return Revocation::Failed(format!(
-                    "this computer no longer has the key {key_id}; revoke it from another device"
-                ));
+                return Revocation::Failed(
+                    "This computer no longer has the key it signed with.".into(),
+                );
             }
-            Some(Err(e)) => return Revocation::Failed(e.to_string()),
+            Some(Err(e)) => return not_revoked(&e, crate::said(&e)),
         };
         let home = self.client(&identity, actor.domain());
         match home.sign_out().await {
             Ok(()) => Revocation::Revoked,
             Err(e) if refused::key_already_gone(&home, &e) => Revocation::AlreadyGone,
-            Err(e) => Revocation::Failed(e.to_string()),
+            Err(e) => not_revoked(&e, crate::said_of(&e)),
         }
     }
 
@@ -325,4 +325,11 @@ impl Social {
             None => Ok(()),
         }
     }
+}
+
+/// A key that could not be revoked: `error` for the log, `said` for the
+/// person.
+fn not_revoked(error: &dyn std::fmt::Display, said: String) -> Revocation {
+    tracing::warn!(%error, "this computer's key could not be revoked");
+    Revocation::Failed(said)
 }

@@ -164,8 +164,10 @@ impl Social {
             Ok(attachment) => attachment,
             Err(error) => return Ok(Err(failure_of(error)?)),
         };
-        Ok(serde_json::to_value(&attachment)
-            .map_err(|e| Failure::Refused(format!("the uploaded attachment does not encode: {e}"))))
+        Ok(serde_json::to_value(&attachment).map_err(|e| {
+            tracing::warn!(%e, "an uploaded attachment does not encode");
+            Failure::Refused("What the provider gave back for the file could not be kept.".into())
+        }))
     }
 
     /// The upload of `media`; why not, when it can never be made (the
@@ -181,11 +183,13 @@ impl Social {
                     .await?;
                 match bytes {
                     Some(bytes) => Source::Bytes(bytes.into()),
-                    None => return Ok(Err(format!("{name} is no longer kept here"))),
+                    None => {
+                        return Ok(Err(format!("{name} is no longer kept here. Add it again.")));
+                    }
                 }
             }
             DraftMedia::Uploaded { .. } => {
-                return Ok(Err(format!("{name} is uploaded already")));
+                return Ok(Err(format!("{name} is uploaded already.")));
             }
         };
         Ok(Ok(MediaUpload::new(source, name, media.mime())))

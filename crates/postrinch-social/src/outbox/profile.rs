@@ -30,7 +30,9 @@ impl Social {
             Uploaded::Not(outcome) => return Ok(Some(outcome)),
         };
         let SocialChange::Profile(asked) = change else {
-            return Ok(Some(Outcome::Refused("it is not a profile change".into())));
+            return Ok(Some(Outcome::Refused(
+                "This is not a profile change.".into(),
+            )));
         };
         let update = match update_of(&asked) {
             Ok(update) => update,
@@ -85,9 +87,9 @@ pub(super) fn update_of(change: &ProfileChange) -> Result<ProfileUpdate, String>
             media: DraftMedia::Uploaded { attachment },
         }) => match attachment.get("url").and_then(Value::as_str) {
             Some(url) => Patch::Set(url.to_owned()),
-            None => return Err("the uploaded picture has no URL".into()),
+            None => return Err("The uploaded picture has no address. Choose it again.".into()),
         },
-        Some(AvatarChange::Set { .. }) => return Err("the picture is not uploaded".into()),
+        Some(AvatarChange::Set { .. }) => return Err("The picture is not uploaded yet.".into()),
     };
     Ok(ProfileUpdate {
         display_name: change.display_name.clone(),

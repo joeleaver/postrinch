@@ -30,7 +30,10 @@ impl Sender<'_> {
             _ => return Ok(Outcome::Done),
         };
         let Ok(message) = LocalId::new(kept) else {
-            return Ok(Outcome::Refused(format!("{kept:?} is not a message id")));
+            tracing::warn!(kept, "a read marker names no message id");
+            return Ok(Outcome::Refused(
+                "The message it marks read is not one Postrinch can name.".into(),
+            ));
         };
         let request = ReadMarkersUpdateRequest {
             markers: vec![ReadMarkerUpdate {
@@ -49,7 +52,7 @@ impl Sender<'_> {
     /// provider needs.
     pub(crate) async fn follow(&self, going: &Going<'_>, on: bool) -> SocialResult<Outcome> {
         let Target::Channel(at) = going.target else {
-            return Ok(Outcome::Refused("only a channel is followed".into()));
+            return Ok(Outcome::Refused("Only a channel can be followed.".into()));
         };
         let home = self.client(self.home());
         if on {
@@ -69,9 +72,10 @@ impl Sender<'_> {
                         group_id: Some(ObjectRef::Uri(group)),
                     },
                     _ => {
-                        return Ok(Outcome::Refused(format!(
-                            "{channel} is not a channel's URI"
-                        )));
+                        tracing::warn!(channel, "a followed channel's URI does not parse");
+                        return Ok(Outcome::Refused(
+                            "This is not a channel that can be followed.".into(),
+                        ));
                     }
                 }
             };

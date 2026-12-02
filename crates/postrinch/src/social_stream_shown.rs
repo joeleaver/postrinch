@@ -4,6 +4,7 @@
 //! wrote it, and what the person may do to it. Pure, so it is tested
 //! without a window (social_stream_shown_tests.rs).
 
+use crate::social_said::sentence;
 use crate::social_stream::MessageAt;
 use jiff::Zoned;
 use jiff::tz::TimeZone;
@@ -192,20 +193,17 @@ pub fn is_mine(m: &SocialMessage) -> bool {
     social_account_key(&m.author) == social_account_key(&m.account)
 }
 
-/// Whether ✎ is offered: the person's own message, sent and not deleted,
-/// while its provider still takes edits (§7.1: until `editUntil`, or
-/// always when it has none).
-pub fn may_edit(item: &SocialItem, now_ms: i64) -> bool {
+/// Whether ✎ is offered for the message while its edit window is open
+/// (§7.1: until `editUntil`, or always when it has none; see
+/// social_edit_window.rs): the person's own message, sent and not deleted.
+pub fn may_ever_edit(item: &SocialItem) -> bool {
     let m = &item.message;
-    item.posted
-        && !m.deleted
-        && is_mine(m)
-        && m.kind == "message"
-        && edit_until(m).is_none_or(|until| until > now_ms)
+    item.posted && !m.deleted && is_mine(m) && m.kind == "message"
 }
 
-/// When the message's provider stops taking edits to it.
-fn edit_until(m: &SocialMessage) -> Option<i64> {
+/// When the message's provider stops taking edits to it, in milliseconds
+/// since the epoch; `None` when it never does.
+pub fn edit_until(m: &SocialMessage) -> Option<i64> {
     m.message
         .pointer("/permissions/editUntil")
         .and_then(serde_json::Value::as_str)
@@ -246,7 +244,7 @@ pub fn pending_line(item: &SocialItem) -> Option<String> {
     let pending = item.pending.as_ref()?;
     if pending.refused {
         return Some(match &pending.error {
-            Some(why) => format!("Not sent: {why}"),
+            Some(why) => format!("Not sent. {}", sentence(why)),
             None => "Not sent.".into(),
         });
     }

@@ -243,17 +243,22 @@ impl Social {
         entry: &SocialOutboxEntry,
     ) -> SocialResult<Result<(SocialPlace, Target), Outcome>> {
         let Some(place_id) = entry.place.clone() else {
-            return Ok(Err(Outcome::Refused("the change names no place".into())));
+            return Ok(Err(Outcome::Refused(
+                "This change names no place, so it cannot be sent.".into(),
+            )));
         };
         let account = entry.account.clone();
         let place = self
             .blocking(move |store| store.social_place(&account, &place_id))
             .await?;
         let Some(place) = place else {
-            return Ok(Err(Outcome::Refused("its place is no longer kept".into())));
+            return Ok(Err(Outcome::Refused(
+                "Its place is no longer here; it may have been left.".into(),
+            )));
         };
         let Some(target) = Target::of(&place, sender.actor()) else {
-            let why = format!("{} cannot be sent to", place.id);
+            tracing::warn!(place = %place.id, "a change names a place nothing can be sent to");
+            let why = "Nothing can be sent to this place.".to_owned();
             return Ok(Err(Outcome::Refused(why)));
         };
         Ok(Ok((place, target)))

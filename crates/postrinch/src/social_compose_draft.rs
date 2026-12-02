@@ -89,7 +89,7 @@ impl Composer {
             held.tray.into_iter().map(|i| i.media).collect(),
         ));
         if let Err(e) = saved {
-            self.say(message, e.to_string());
+            self.say(message, crate::social_said::said_command(&e));
         }
     }
 
@@ -112,7 +112,7 @@ impl Composer {
                 to.reply_to.as_deref(),
                 ContentKind::Chat,
             )
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| crate::social_said::said_command(&e))?;
         self.change(message, |h| h.draft = Some(draft.id.clone()));
         Ok(draft.id)
     }
@@ -138,7 +138,7 @@ impl Composer {
                 .into_iter()
                 .find(|d| goes_to(d, to) && !self.writing(&d.id)),
             Err(e) => {
-                self.say(message, e.to_string());
+                self.say(message, crate::social_said::said_command(&e));
                 return;
             }
         };

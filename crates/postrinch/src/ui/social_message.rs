@@ -15,8 +15,8 @@ use crate::social_compose::Composer;
 use crate::social_media::Media;
 use crate::social_stream::OpenMenu;
 use crate::social_stream_shown::{
-    QUICK_REACTIONS, Shown, author_names, face_color, initial, is_mine, may_delete, may_edit,
-    pending_line, reaction_text, refused_change, replies_line, time_of, when_of,
+    QUICK_REACTIONS, Shown, author_names, edit_until, face_color, initial, is_mine, may_delete,
+    may_ever_edit, pending_line, reaction_text, refused_change, replies_line, time_of, when_of,
 };
 use crate::state::State;
 use crate::ui::social_media;
@@ -48,8 +48,13 @@ pub fn social_message(
     let m = item.message.clone();
     // Its menus are its own in each pane it shows in.
     let key = format!("{}|{}|{}|{}", m.account, m.place, m.id, context.in_thread);
-    let now_ms = jiff::Timestamp::now().as_millisecond();
-    let editable = may_edit(&item, now_ms);
+    // Offered until the provider stops taking edits, and gone then.
+    let editable = {
+        let windows = state.social.edit_windows;
+        let ever = may_ever_edit(&item);
+        let until = edit_until(&m);
+        Memo::new(move || ever && windows.open(until))
+    };
     let (handle, address) = author_names(&m.author);
     let own = context.private && is_mine(&m);
     let name = {
@@ -211,7 +216,7 @@ fn tools(
     state: State,
     shown: Shown,
     key: String,
-    editable: bool,
+    editable: Memo<bool>,
     composer: Composer,
     context: Context,
 ) -> NodeHandle {
@@ -252,11 +257,8 @@ fn tools(
         let item = item.clone();
         rsx! { button { class: "smsg-tool", title: "Reply in thread", onclick: move || state.open_social_thread(&item), "\u{21a9}" } }
     });
-    let edit_button = editable.then(|| {
-        let item = item.clone();
-        rsx! { button { class: "smsg-tool", title: "Edit", onclick: move || state.edit_social(composer, &item), "\u{270e}" } }
-    });
     let more_key = key.clone();
+    let edit_item = item.clone();
     let pick_item = item.clone();
     let unread_item = item.clone();
     let delete_item = item.clone();
@@ -272,7 +274,15 @@ fn tools(
             }},
             {react_button}
             {reply_button}
-            {edit_button}
+            if editable.get() {
+                button { class: "smsg-tool", title: "Edit",
+                    onclick: {
+                        let item = edit_item.clone();
+                        move || state.edit_social(composer, &item)
+                    },
+                    "\u{270e}"
+                }
+            }
             button { class: "smsg-tool", title: "More", onclick: move || toggle(more_key.clone(), false), "\u{22ef}" }
             // A click anywhere else closes it.
             if open_menu.get().is_some() {

@@ -47,7 +47,8 @@ fn a_wrong_password_goes_back_to_the_step_that_asked_for_it() {
     );
     let other = sign_in_failed(SocialStep::Found, &SocialError::Task("lost".into()), false);
     assert!(
-        matches!(other, Failed::On { step: SocialStep::Found, error } if error.contains("lost"))
+        matches!(other, Failed::On { step: SocialStep::Found, error }
+            if error.starts_with("Signing in failed. ") && !error.contains("lost"))
     );
 }
 
@@ -75,11 +76,11 @@ fn what_fails_after_the_password_was_taken_is_not_called_signing_in() {
     let lost = SocialError::Task("lost".into());
     assert_eq!(
         said(&lost, true),
-        "Signing in worked, but adding the account failed: a background task failed: lost"
+        "Signing in worked, but adding the account failed. Postrinch could not do this on this computer. Try again; if it keeps happening, the log says why."
     );
     assert_eq!(
         said(&lost, false),
-        "Signing in failed: a background task failed: lost"
+        "Signing in failed. Postrinch could not do this on this computer. Try again; if it keeps happening, the log says why."
     );
 }
 

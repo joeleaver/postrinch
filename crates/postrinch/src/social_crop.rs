@@ -106,7 +106,9 @@ impl Crop {
 /// A picture read from a file's bytes, turned the way up its camera says
 /// (the uploaded PNG says nothing of it).
 pub fn decode(bytes: &[u8]) -> Result<RgbaImage, String> {
-    let unread = |e: image::ImageError| format!("That is not a picture Postrinch can read: {e}");
+    let unread = |e: image::ImageError| {
+        crate::social_said::logged(&e, "That is not a picture Postrinch can read.")
+    };
     let mut decoder = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|e| unread(e.into()))?
@@ -155,7 +157,7 @@ pub fn png(picture: &RgbaImage) -> Result<Vec<u8>, String> {
     let mut out = Cursor::new(Vec::new());
     DynamicImage::ImageRgba8(picture.clone())
         .write_to(&mut out, ImageFormat::Png)
-        .map_err(|e| format!("The picture could not be made: {e}"))?;
+        .map_err(|e| crate::social_said::logged(&e, "The picture could not be made."))?;
     Ok(out.into_inner())
 }
 

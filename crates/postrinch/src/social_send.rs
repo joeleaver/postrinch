@@ -67,7 +67,7 @@ fn post(
     let files = held.tray.iter().map(|i| i.media.clone()).collect();
     commands
         .send_social(&draft_of(&id, &to, ContentKind::Chat, &held.text, files))
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| crate::social_said::said_command(&e))?;
     let key = composer.key_of(message);
     composer.forget(|u| u.draft == id);
     composer.done(message);
@@ -100,7 +100,7 @@ fn save_edit(
     let at = &editing.at;
     commands
         .edit_social_message(&at.account, &at.place, &at.id, &content)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| crate::social_said::said_command(&e))?;
     composer.done(held.message);
     Ok(Sent::Edited {
         account: at.account.clone(),

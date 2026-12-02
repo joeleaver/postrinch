@@ -200,7 +200,10 @@ fn trouble(error: &SocialError, with: &str) -> String {
         }
         SocialError::WithYourself(_) => "That is your own address.".to_owned(),
         SocialError::Unusable { actor, state } => off_line(*state, actor),
-        error => format!("The conversation could not be started: {error}."),
+        error => format!(
+            "The conversation could not be started. {}",
+            postrinch_social::said(error)
+        ),
     }
 }
 

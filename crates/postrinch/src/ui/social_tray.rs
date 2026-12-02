@@ -5,6 +5,7 @@
 use rinch::prelude::*;
 
 use crate::social_compose::{Composer, TrayItem, TrayKind};
+use crate::social_said::sentence;
 use crate::social_upload_heard::TileUpload;
 
 #[component]
@@ -46,7 +47,7 @@ fn tile(composer: Composer, item: TrayItem) -> NodeHandle {
     rsx! {
         div { class: {move || if failed().is_some() { format!("{class} failed") } else { class.to_owned() }},
             title: {move || match failed() {
-                Some(error) => format!("{title}\nNot uploaded: {error}"),
+                Some(error) => format!("{title}\nNot uploaded. {}", sentence(&error)),
                 None => title.clone(),
             }},
             {picture}

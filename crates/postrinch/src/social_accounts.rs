@@ -18,6 +18,7 @@ use crate::social_add::SocialAddUi;
 use crate::social_add_flow::{domain_of, shown_actor};
 use crate::social_engine::SocialLive;
 use crate::social_profile::ProfileUi;
+use crate::social_said::{said, said_command};
 use crate::state::{State, View};
 
 /// A social account as Settings lists it.
@@ -168,13 +169,13 @@ impl State {
 
 /// Every social account as Settings lists it, on the loader's thread.
 pub fn rows(commands: &postrinch_commands::Commands) -> Result<Vec<SocialAccountRow>, String> {
-    let infos = commands.social_accounts().map_err(|e| e.to_string())?;
+    let infos = commands.social_accounts().map_err(|e| said_command(&e))?;
     infos
         .into_iter()
         .map(|info| {
             let facts = commands
                 .social_account_facts(&info.actor)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| said_command(&e))?;
             Ok(SocialAccountRow { info, facts })
         })
         .collect()
@@ -187,17 +188,17 @@ fn removed_notice(
     gone: bool,
 ) -> Result<Notice, String> {
     let who = shown_actor(actor);
-    let removed = match answer.and_then(|r| r.map_err(|e| e.to_string())) {
+    let removed = match answer.and_then(|r| r.map_err(|e| said(&e))) {
         Ok(removed) => removed,
         Err(e) if gone => {
             return Ok(Notice {
                 text: format!(
-                    "{who} is no longer on this computer, but removing it did not finish: {e}"
+                    "{who} is no longer on this computer, but removing it did not finish. {e}"
                 ),
                 trouble: true,
             });
         }
-        Err(e) => return Err(format!("{who} could not be removed: {e}")),
+        Err(e) => return Err(format!("{who} could not be removed. {e}")),
     };
     Ok(match removed.revocation {
         Revocation::Revoked | Revocation::AlreadyGone => Notice {
@@ -206,7 +207,7 @@ fn removed_notice(
         },
         Revocation::Failed(why) => Notice {
             text: format!(
-                "{who} was removed from this computer, but {} could not be told to forget its key ({why}). Sign it out from another device.",
+                "{who} was removed from this computer, but {} could not be told to forget its key. {why} Sign it out from another device.",
                 domain_of(actor)
             ),
             trouble: true,
@@ -231,7 +232,10 @@ where
     };
     let task = sync.runtime.spawn(work(sync.social.clone()));
     sync.runtime.spawn(async move {
-        let answer = task.await.map_err(|e| format!("it stopped: {e}"));
+        let answer = task.await.map_err(|e| {
+            tracing::error!(error = %e, "engine work stopped without an answer");
+            crate::social_said::STOPPED.to_owned()
+        });
         rinch::run_on_main_thread(move || done(answer));
     });
     true

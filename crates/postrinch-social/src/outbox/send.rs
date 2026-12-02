@@ -49,7 +49,8 @@ impl From<NotReady> for Outcome {
 
 /// What a change that names a message it cannot place is.
 fn no_such_message(kept: &str) -> Outcome {
-    Outcome::Refused(format!("{kept:?} names no message this place can reach"))
+    tracing::warn!(kept, "a change names no message its place can reach");
+    Outcome::Refused("The message it is about is no longer in this place.".into())
 }
 
 /// The outcome of a change's requests: what they did, or what their

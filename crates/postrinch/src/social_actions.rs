@@ -63,7 +63,7 @@ impl State {
         };
         match commands.set_social_place_notices(&place.account, &place.id, notices) {
             Ok(_) => self.queued(&place.account),
-            Err(e) => self.say_in_social_edit(e.to_string()),
+            Err(e) => self.say_in_social_edit(crate::social_said::said_command(&e)),
         }
     }
 
@@ -74,7 +74,7 @@ impl State {
         };
         match commands.set_social_group_notices(&group.account, &group.uri, notices) {
             Ok(_) => self.queued(&group.account),
-            Err(e) => self.say_in_social_edit(e.to_string()),
+            Err(e) => self.say_in_social_edit(crate::social_said::said_command(&e)),
         }
     }
 
@@ -85,7 +85,7 @@ impl State {
         };
         match commands.mute_social_conversation(&place.account, &place.id, muted) {
             Ok(_) => self.bump_social(),
-            Err(e) => self.say_in_social_edit(e.to_string()),
+            Err(e) => self.say_in_social_edit(crate::social_said::said_command(&e)),
         }
     }
 
