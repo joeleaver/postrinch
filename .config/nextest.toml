@@ -1,0 +1,11 @@
+# cargo-nextest, which CI runs the tests with (.github/workflows/ci.yml).
+
+[profile.ci]
+# Every failing test is reported, not only the first.
+fail-fast = false
+# Name a test that runs long, so a slow one shows in the log.
+slow-timeout = { period = "30s" }
+# At the end, list the failing and slow tests again and repeat each
+# failure's output, where it is found first.
+final-status-level = "slow"
+failure-output = "immediate-final"

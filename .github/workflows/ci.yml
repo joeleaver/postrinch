@@ -25,8 +25,27 @@ jobs:
       matrix:
         os: ${{ fromJSON(startsWith(github.ref, 'refs/tags/') && '["ubuntu-latest","windows-latest","macos-latest"]' || (github.event_name != 'pull_request' || startsWith(github.head_ref, 'batch/')) && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
+    env:
+      # Line tables keep a failing test's backtrace pointing at its lines;
+      # full debug info only made every test binary slower to link (Windows
+      # writes it to a PDB per binary) and the cache bigger.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      # The LLVM linker that ships with the toolchain links the test
+      # binaries much faster than MSVC's link.exe. Releases still link
+      # with link.exe (release.yml).
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
     steps:
       - uses: actions/checkout@v4
+      # The tests' stores and other files go in the temporary folder, and the
+      # store syncs every commit to disk. On the Windows runners that folder
+      # is on C:, the system disk, where a synced write takes about 6 ms;
+      # the workspace's own disk, D:, takes about 0.1 ms. Keep them on D:.
+      - name: Temporary files on the workspace's disk
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "TEMP=${{ runner.temp }}" >> $env:GITHUB_ENV
+          "TMP=${{ runner.temp }}" >> $env:GITHUB_ENV
       # rinch's desktop shell builds against GTK (its native menus) and
       # libxdo on Linux; the same list rinch's own CI installs.
       # The GPU renderer (wgpu) needs nothing here: it loads Vulkan when
@@ -42,15 +61,35 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      # Every failing test binary in one run, not only the first.
-      - run: cargo test --workspace --no-fail-fast
-      # The window is a GUI program on Windows (no console of its own): what
-      # it prints must still reach a pipe, as the Release workflow's version
-      # check and a terminal's `postrinch --version` read it.
+      # nextest runs the test binaries side by side, each test in a process
+      # of its own, where `cargo test` runs one binary after another; every
+      # failure is reported, not only the first (.config/nextest.toml).
+      - run: cargo nextest run --workspace --profile ci
+      # nextest doesn't run doc tests.
+      - run: cargo test --workspace --doc
+
+  # The window is a GUI program on Windows (no console of its own): what it
+  # prints must still reach a pipe, as the Release workflow's version check
+  # and a terminal's `postrinch --version` read it. A job of its own, beside
+  # the tests: the program is built without the features the tests turn on
+  # (tokio's test-util, the store's faults), so the tests' build can't serve.
+  version:
+    name: version (windows-latest)
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'batch/')
+    runs-on: windows-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - name: The window prints its version
-        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           cargo build -p postrinch
