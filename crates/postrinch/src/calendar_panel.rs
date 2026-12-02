@@ -67,8 +67,16 @@ fn run<T: Send + 'static>(
 
 impl State {
     /// Open a calendar in the pane, closing any event, and ask who it is
-    /// shared with.
+    /// shared with; asking first if that would lose a change being made.
     pub fn open_calendar_panel(self, account: &EmailAddress, calendar: &str) {
+        self.leave_edit(crate::calendar_leave::Leave::Panel(
+            account.clone(),
+            calendar.to_owned(),
+        ));
+    }
+
+    /// [`State::open_calendar_panel`], once nothing is lost by it.
+    pub(crate) fn show_calendar_panel(self, account: &EmailAddress, calendar: &str) {
         self.calendar.open.set(None);
         self.calendar.editing.set(None);
         let panel = self.panel;

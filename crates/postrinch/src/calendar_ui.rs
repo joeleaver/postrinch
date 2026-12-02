@@ -47,6 +47,9 @@ pub struct CalendarUi {
     pub answering: Signal<Option<Answer>>,
     /// The event being made or changed, in the pane.
     pub editing: Signal<Option<crate::calendar_edit::Form>>,
+    /// What would replace a changed form, waiting for the person to say
+    /// whether to drop the change.
+    pub leaving: Signal<Option<crate::calendar_leave::Leave>>,
     /// Agents' changes waiting for the person, in every account.
     pub proposals: Signal<Vec<(EmailAddress, postrinch_model::EventProposal)>>,
     /// An event to open once the stretch holding it is loaded: its account
@@ -76,6 +79,7 @@ impl CalendarUi {
             open: Signal::new(None),
             answering: Signal::new(None),
             editing: Signal::new(None),
+            leaving: Signal::new(None),
             proposals: Signal::new(Vec::new()),
             pending: Signal::new(None),
             dragging: Signal::new(None),
@@ -169,10 +173,10 @@ impl State {
                 .find(|h| h.account == account && h.event.id == id)
             {
                 let found = found.clone();
-                batch(|| {
+                untracked(|| {
                     self.calendar.pending.set(None);
-                    self.calendar.editing.set(None);
-                    self.calendar.open.set(Some(found));
+                    // A change being made stays until the person says.
+                    self.leave_edit(crate::calendar_leave::Leave::Open(Some(Box::new(found))));
                 });
             }
         });
@@ -240,12 +244,10 @@ impl State {
         self.save_settings("hidden_calendars", |s| s.hidden_calendars = hidden);
     }
 
+    /// Show `happening` in the pane, asking first if that would lose a
+    /// change being made.
     pub fn open_event(self, happening: Option<Happening>) {
-        batch(|| {
-            self.calendar.editing.set(None);
-            self.calendar.answering.set(None);
-            self.calendar.open.set(happening);
-        });
+        self.leave_edit(crate::calendar_leave::Leave::Open(happening.map(Box::new)));
     }
 
     /// Answer the open event as its account, telling the organizer.

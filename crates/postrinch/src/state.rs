@@ -361,6 +361,7 @@ impl State {
         self.learn_social_people();
         self.count_social_asking();
         self.watch_calendar_panel();
+        self.watch_leaving();
         self.watch_notices(ask.clone());
         self.load_accounts(ask.clone());
         Effect::new(move || {

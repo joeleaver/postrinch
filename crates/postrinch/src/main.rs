@@ -18,6 +18,7 @@ mod attachments;
 mod calendar_drag;
 mod calendar_edit;
 mod calendar_layout;
+mod calendar_leave;
 mod calendar_panel;
 mod calendar_proposals;
 mod calendar_shares;
