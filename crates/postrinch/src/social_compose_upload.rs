@@ -9,6 +9,7 @@ use postrinch_store::{DraftMedia, PlaceRef, social_account_key};
 use crate::social_accounts::on_engine;
 use crate::social_compose::{Composer, WriteTo};
 use crate::social_edit::same_place;
+use crate::social_said::{said, said_command};
 use crate::social_upload_heard::{TileUpload, hear, tile_upload, uploading};
 
 impl Composer {
@@ -74,11 +75,9 @@ impl Composer {
                 social
                     .upload_draft_media(&account, &id, &file)
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| said(&e))?;
                 // One up already tells nothing.
-                social
-                    .draft_uploads(&account, &id)
-                    .map_err(|e| e.to_string())
+                social.draft_uploads(&account, &id).map_err(|e| said(&e))
             },
             move |answer: Result<Result<Vec<DraftFileUpload>, String>, String>| match answer
                 .and_then(|a| a)
@@ -146,7 +145,7 @@ impl Composer {
         if let Some(commands) = crate::actions::commands()
             && let Err(e) = commands.remove_social_draft(id)
         {
-            self.error.set(Some(e.to_string()));
+            self.error.set(Some(said_command(&e)));
         }
         self.stop_uploads(id, account);
     }

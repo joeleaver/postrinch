@@ -64,8 +64,14 @@ pub(crate) fn media(content: &SocialContent, article: bool) -> Result<Media, Not
 /// The Attachment an uploaded file is.
 fn attachment(media: &DraftMedia) -> Result<Attachment, NotReady> {
     match media {
-        DraftMedia::Uploaded { attachment } => serde_json::from_value(attachment.clone())
-            .map_err(|e| NotReady::Damaged(format!("a kept attachment does not read: {e}"))),
+        DraftMedia::Uploaded { attachment } => {
+            serde_json::from_value(attachment.clone()).map_err(|e| {
+                tracing::warn!(%e, "a kept attachment does not read");
+                NotReady::Damaged(
+                    "A file it carries was kept damaged here. Take it out and add it again.".into(),
+                )
+            })
+        }
         DraftMedia::File { .. } | DraftMedia::Kept { .. } => Err(NotReady::Waiting),
     }
 }

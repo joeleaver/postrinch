@@ -74,19 +74,24 @@ impl From<Failure> for Outcome {
 /// it; an error that is the engine's or the account's (the account can no
 /// longer sign, the store failed) is given back instead.
 pub(crate) fn failure_of(error: SocialError) -> SocialResult<Failure> {
-    match error {
-        SocialError::Transport(error) if is_refusal(&error) => {
-            Ok(Failure::Refused(error.to_string()))
+    // The person is told in plain words; the log keeps what was answered.
+    match &error {
+        SocialError::Transport(_) | SocialError::Socket(_) => {
+            tracing::info!(%error, "a provider did not take a change");
         }
+        _ => return Err(error),
+    }
+    let said = crate::said(&error);
+    match error {
+        SocialError::Transport(error) if is_refusal(&error) => Ok(Failure::Refused(said)),
         SocialError::Transport(error) => Ok(Failure::Again {
             retry_after: error.problem().and_then(|p| p.retry_after),
-            error: error.to_string(),
+            error: said,
         }),
-        SocialError::Socket(error) => Ok(Failure::Again {
-            error: error.to_string(),
+        _ => Ok(Failure::Again {
+            error: said,
             retry_after: None,
         }),
-        other => Err(other),
     }
 }
 

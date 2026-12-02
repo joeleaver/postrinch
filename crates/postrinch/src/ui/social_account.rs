@@ -8,6 +8,7 @@ use rinch::prelude::*;
 
 use crate::social_accounts::SocialAccountRow;
 use crate::social_add_flow::{domain_of, shown_actor};
+use crate::social_said::sentence;
 use crate::state::State;
 
 /// What OFSCP asks a client to make clear (§8.3), said once, here.
@@ -91,11 +92,14 @@ pub fn pending_line(row: &SocialAccountRow) -> Option<(String, bool)> {
     let domain = domain_of(&row.info.actor);
     Some(match (&pending.error, pending.refused) {
         (Some(error), true) => (
-            format!("{domain} refused the profile change: {error}"),
+            format!("{domain} refused the profile change. {}", sentence(error)),
             true,
         ),
         (Some(error), false) => (
-            format!("The profile change has not reached {domain} yet: {error}. It is tried again."),
+            format!(
+                "The profile change has not reached {domain} yet. {} It is tried again.",
+                sentence(error)
+            ),
             true,
         ),
         (None, _) => (

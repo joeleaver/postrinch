@@ -55,7 +55,13 @@ impl Composer {
                     Ok(bytes) => self.gather(message, 1, move |commands, account| {
                         vec![kept_item(commands, account, &name, &bytes)]
                     }),
-                    Err(e) => self.arrived(message, Err(format!("{name} could not be read: {e}"))),
+                    Err(e) => self.arrived(
+                        message,
+                        Err(format!(
+                            "{name} could not be read: {}.",
+                            crate::social_said::said_of_io(&e)
+                        )),
+                    ),
                 }),
             }
         }
@@ -238,7 +244,12 @@ pub(crate) fn kept_item(
     let mime = mime_for(name);
     let kept = commands
         .keep_social_bytes(name, Some(mime), bytes)
-        .map_err(|e| format!("{name} could not be kept: {e}"))?;
+        .map_err(|e| {
+            format!(
+                "{name} could not be kept. {}",
+                crate::social_said::said_command(&e)
+            )
+        })?;
     fits(commands, account, &kept.media)?;
     Ok(TrayItem {
         n: 0,
@@ -281,7 +292,7 @@ fn fits(commands: &Commands, account: Option<&str>, media: &DraftMedia) -> Resul
     match account {
         Some(account) => commands
             .check_social_upload(account, media)
-            .map_err(|e| e.to_string()),
+            .map_err(|e| crate::social_said::said_command(&e)),
         None => Ok(()),
     }
 }

@@ -71,7 +71,7 @@ async fn a_refused_change_is_kept_and_holds_back_nothing() {
     assert!(kept[0].refused);
     // In the provider's own words, which say what to do about it.
     let error = kept[0].error.as_deref().unwrap_or_default();
-    let words = "refused: only the author may edit a message";
+    let words = "does not allow this: “only the author may edit a message”.";
     assert!(error.ends_with(words), "{error}");
 
     // It is not tried again.

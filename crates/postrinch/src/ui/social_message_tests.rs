@@ -85,3 +85,52 @@ fn a_menu_near_the_lists_top_opens_below() {
     let class = w.app.attribute(bar(1).as_str(), "class");
     assert_eq!(class.as_deref(), Some("smsg-tools open"));
 }
+
+/// The person's own message `n`, which its provider takes edits to until
+/// `until_ms`.
+fn own_until(n: i64, until_ms: i64) -> Shown {
+    let mut own = at(n, crate::social_test_world::ADA);
+    let until = jiff::Timestamp::from_millisecond(until_ms)
+        .unwrap()
+        .to_string();
+    own.item.message.message["permissions"] = serde_json::json!({ "editUntil": until });
+    own
+}
+
+fn pencil_of(w: &mut Window, n: i64) -> bool {
+    w.app.hover(row_at(n).as_str());
+    w.app.settle();
+    w.app
+        .query(format!("{} [title=Edit]", row_at(n)).as_str())
+        .is_some()
+}
+
+#[test]
+fn the_pencil_goes_when_the_edit_window_closes() {
+    // Long enough for the window to open first, on a busy machine too.
+    let closes = jiff::Timestamp::now().as_millisecond() + 4_000;
+    let later = closes + 3_600_000;
+    let mut w = Window::open(vec![own_until(0, closes), own_until(1, later)]);
+    assert!(pencil_of(&mut w, 0), "offered while the window is open");
+    assert!(pencil_of(&mut w, 1));
+    // Nothing else changes in the window when it closes.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while pencil_of(&mut w, 0) {
+        assert!(std::time::Instant::now() < deadline, "the pencil stayed");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(
+        jiff::Timestamp::now().as_millisecond() >= closes,
+        "not before it closed"
+    );
+    assert!(pencil_of(&mut w, 1), "another's window is still open");
+}
+
+#[test]
+fn no_pencil_once_the_edit_window_has_passed() {
+    let now = jiff::Timestamp::now().as_millisecond();
+    let mut w = Window::open(vec![own_until(0, now - 1), at(1, BOB)]);
+    assert!(!pencil_of(&mut w, 0));
+    // Another's message is never edited here.
+    assert!(!pencil_of(&mut w, 1));
+}

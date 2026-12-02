@@ -163,9 +163,12 @@ impl State {
         off_window(
             "social-file",
             move || match to {
-                To::Save(path) => {
-                    std::fs::write(&path, &bytes).map_err(|e| format!("{name} was not saved: {e}"))
-                }
+                To::Save(path) => std::fs::write(&path, &bytes).map_err(|e| {
+                    format!(
+                        "{name} was not saved: {}.",
+                        crate::social_said::said_of_io(&e)
+                    )
+                }),
                 To::Open => {
                     let (issuer, id) = match media.posted() {
                         Some(p) => (p.media.issuer.as_str(), p.media.id.as_str()),
@@ -174,7 +177,12 @@ impl State {
                     opened
                         .and_then(|o| o.keep_social(&media.account, issuer, id, &name, &bytes))
                         .and_then(open::that_detached)
-                        .map_err(|e| format!("{name} would not open: {e}"))
+                        .map_err(|e| {
+                            format!(
+                                "{name} would not open: {}.",
+                                crate::social_said::said_of_io(&e)
+                            )
+                        })
                 }
                 To::Copy => copy(&bytes).map_err(|e| format!("{name} was not copied: {e}")),
             },

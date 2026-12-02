@@ -3,6 +3,7 @@
 //! discovery found as the dialog shows it, and where each failure leaves
 //! the person. The signals and the slow work are in `social_add`.
 
+use postrinch_social::said;
 use postrinch_social::{Found, SocialError};
 use postrinch_store::SocialAccountState;
 
@@ -87,10 +88,11 @@ pub fn look_up_failed(handle: &str, error: &SocialError) -> Failed {
             format!("“{handle}” is not a handle. A handle is written you@provider.")
         }
         SocialError::AlreadyAdded(actor) => format!("{} is already added.", shown_actor(actor)),
-        SocialError::Transport(e) => {
-            format!("No OFSCP provider answered at {}: {e}", domain_of(handle))
-        }
-        other => other.to_string(),
+        SocialError::Transport(e) if e.problem().is_none_or(|p| p.status == 404) => format!(
+            "No OFSCP provider answered at {}. Check the handle, and that this computer is online.",
+            domain_of(handle)
+        ),
+        other => said(other),
     };
     Failed::On {
         step: SocialStep::Handle,
@@ -114,9 +116,12 @@ pub fn sign_in_failed(back: SocialStep, error: &SocialError, signed_in: bool) ->
             "{domain} signed you in, but doesn't offer {what}, so Postrinch can't use it yet."
         ),
         other if signed_in => {
-            format!("Signing in worked, but adding the account failed: {other}")
+            format!(
+                "Signing in worked, but adding the account failed. {}",
+                said(other)
+            )
         }
-        other => format!("Signing in failed: {other}"),
+        other => format!("Signing in failed. {}", said(other)),
     };
     Failed::On { step: back, error }
 }

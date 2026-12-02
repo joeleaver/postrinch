@@ -22,7 +22,7 @@ fn a_refused_join_does_not_show_the_groups_uri() {
     };
     assert_eq!(
         trouble(&refused),
-        "This group does not let you join: banned"
+        "This group does not let you join: “banned”."
     );
     assert!(!trouble(&SocialError::InviteOnly { group }).contains("https"));
 }

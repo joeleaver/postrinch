@@ -114,7 +114,7 @@ impl State {
                 });
             }
             Err(e) => {
-                edit.error = Some(e.to_string());
+                edit.error = Some(crate::social_said::said_command(&e));
                 self.social.edit.set(Some(edit));
             }
         }
@@ -205,7 +205,7 @@ impl State {
         };
         let id = edit.kept.id.clone();
         if let Err(e) = commands.remove_social_view(&id) {
-            self.say_in_social_edit(e.to_string());
+            self.say_in_social_edit(crate::social_said::said_command(&e));
             return;
         }
         batch(|| {

@@ -79,6 +79,8 @@ pub struct SocialUi {
     pub full: Signal<Option<crate::social_lightbox::Lightbox>>,
     /// The video playing, and the library it plays with (social_video.rs).
     pub video: crate::social_video::VideoUi,
+    /// When the edit windows of the messages shown close, so ✎ goes.
+    pub edit_windows: crate::social_edit_window::EditWindows,
 }
 
 /// What the panel offers to put in a view.
@@ -116,6 +118,7 @@ impl SocialUi {
             sending: Signal::new(HashMap::new()),
             full: Signal::new(None),
             video: crate::social_video::VideoUi::new(),
+            edit_windows: crate::social_edit_window::EditWindows::new(),
         }
     }
 

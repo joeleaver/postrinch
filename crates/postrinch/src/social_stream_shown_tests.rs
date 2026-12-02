@@ -142,20 +142,30 @@ fn replies_say_how_many() {
 fn only_ones_own_sent_message_is_edited_and_only_until_edit_until() {
     let now_ms = at(&now(), 0);
     let mine = item(message("a", "Sam@forumall.example", now_ms));
-    assert!(may_edit(&mine, now_ms));
-    assert!(!may_edit(
-        &item(message("b", "mira@forumall.app", now_ms)),
+    assert!(may_ever_edit(&mine));
+    assert_eq!(edit_until(&mine.message), None);
+    assert!(!may_ever_edit(&item(message(
+        "b",
+        "mira@forumall.app",
         now_ms
-    ));
+    ))));
     let mut sending = mine.clone();
     sending.posted = false;
-    assert!(!may_edit(&sending, now_ms));
-    let mut over = mine.clone();
-    over.message.message["permissions"] = json!({ "editUntil": "2026-11-27T11:00:00Z" });
-    assert!(!may_edit(&over, now_ms));
-    let mut open = mine;
-    open.message.message["permissions"] = json!({ "editUntil": "2026-11-27T13:00:00Z" });
-    assert!(may_edit(&open, now_ms));
+    assert!(!may_ever_edit(&sending));
+    let mut gone = mine.clone();
+    gone.message.deleted = true;
+    assert!(!may_ever_edit(&gone));
+    let mut until = mine;
+    until.message.message["permissions"] = json!({ "editUntil": "2026-11-27T11:00:00Z" });
+    assert_eq!(
+        edit_until(&until.message),
+        Some(
+            "2026-11-27T11:00:00Z"
+                .parse::<jiff::Timestamp>()
+                .unwrap()
+                .as_millisecond()
+        )
+    );
 }
 
 #[test]
@@ -212,10 +222,17 @@ fn a_message_on_its_way_says_so_and_a_refused_one_says_why() {
     );
     let pending = sending.pending.as_mut().unwrap();
     pending.refused = true;
-    pending.error = Some("too long".into());
+    pending.error = Some("groups.example does not allow this.".into());
     assert_eq!(
         pending_line(&sending).as_deref(),
-        Some("Not sent: too long")
+        Some("Not sent. groups.example does not allow this.")
+    );
+    // Words an older version kept: a fragment, read as a sentence.
+    let pending = sending.pending.as_mut().unwrap();
+    pending.error = Some("its place is no longer kept".into());
+    assert_eq!(
+        pending_line(&sending).as_deref(),
+        Some("Not sent. Its place is no longer kept.")
     );
     assert_eq!(pending_line(&item(message("a", "x@y.z", 0))), None);
 }

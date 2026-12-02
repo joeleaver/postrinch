@@ -194,8 +194,8 @@ provider**, not by provider or group.
 
 - **Streams** (chat), loosely after Slack and Discord without copying them:
   - messages grouped by author, with avatars;
-  - a toolbar on hover: react, reply in a thread, edit (your own, until `editUntil`), and
-    more;
+  - a toolbar on hover: react, reply in a thread, edit (your own, until `editUntil`: ✎ goes
+    when that time passes, `social_edit_window.rs`), and more;
   - "N replies" opens the thread beside the stream;
   - your own message shows faded until the provider confirms it.
   - scrolled near its top, a stream shows more of what the store holds. Once that runs out
@@ -600,8 +600,14 @@ when an account is deleted.
   first (re-ofscp#43, settled 2026-11-27). `Social::join_group` takes an optional message for the
   managers (`JoinCreate`). Its longest length is the provider's to set (§5.7), so none is kept
   here: one too long is the provider's 400, with its reason, and asks nothing.
-  A refusal reads "<provider> refused: <its words>" wherever it shows (`Problem`'s `Display`:
-  a `4xx` but 401, 408 and 429, with words); its status and code go to the log.
+  What the person reads of any failure is `postrinch_social::said` (said.rs): a plain sentence by
+  what it means, never a status, a code or the HTTP library's text. A refusal (a `4xx` but 401,
+  408 and 429) says what was refused, the provider's own words after it in quotes: "<provider>
+  does not allow this: “<its words>”." `federation_denied` says the provider does not take
+  requests from the person's provider; a `429` or `503` says it is busy and, from its
+  `Retry-After`, when to try again. The outbox keeps that sentence for a change not sent; the
+  error itself (`Display`, with status and code) goes to the log. The window's own failures (the
+  commands', files') read the same way (`social_said.rs`).
 - **Joining in the window:** All channels lists every group the accounts know, with Join, Ask
   to join, or what there is to say; a channel opens there, in place of the list, and All
   channels in the sidebar goes back to it. "Join with a link…" shows the link's provider, and
