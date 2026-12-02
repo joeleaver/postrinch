@@ -472,11 +472,16 @@ fn an_agents_searches_close_what_they_open() {
             "actions": [{ "action": "star" }],
         })
     };
-    for (q, stray) in [("10\" pipe", "\""), ("„Rechnung“", "“"), ("”a”", "”")] {
+    for (q, stray) in [
+        ("10\" pipe", "\""),
+        ("„Rechnung“", "„"),
+        ("”a”", "”"),
+        ("«facture»", "«"),
+    ] {
         let before = app.rules();
         let refusal = app.call(save(None, shape("New", q))).unwrap_err();
         assert!(
-            refusal.contains(&format!("{stray} has no other half")),
+            refusal.contains(&format!("{stray} is left open")),
             "{refusal}"
         );
         assert_eq!(app.rules(), before);
@@ -495,7 +500,7 @@ fn an_agents_searches_close_what_they_open() {
     app.call(save(Some(id), shape("Renamed", "10\" pipe")))
         .unwrap();
     let changed = app.call(save(Some(id), shape("Renamed", "12\" pipe")));
-    assert!(changed.unwrap_err().contains("no other half"));
+    assert!(changed.unwrap_err().contains("is left open"));
     let mut renamed = app.rules()[0].clone();
     renamed.name = "Mine".into();
     app.commands.save_rule(&app.me, renamed).unwrap();
