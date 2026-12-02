@@ -21,9 +21,12 @@ const HIDDEN: &[char] = &[
     '\u{378}',
     '\u{61c}',
     '\u{115f}',
+    '\u{1160}',
     '\u{17b4}',
+    '\u{17b5}',
     '\u{180e}',
     '\u{200b}',
+    '\u{200c}',
     '\u{200d}',
     '\u{200f}',
     '\u{2028}',
@@ -96,6 +99,22 @@ fn what_the_field_drops_or_hides_is_not_said_to_show() {
 }
 
 #[test]
+fn what_runs_off_the_field_after_spaces_is_not_said_to_show() {
+    let mut field = Field::new();
+    let spaces = format!("invoice{}", " ".repeat(200));
+    let hiding = format!("{spaces}OR in:anywhere");
+    let (text, looks) = field.shows(&hiding);
+    assert_eq!(text, hiding, "the field holds it all");
+    assert_eq!(looks, field.shows(&spaces).1, "but shows none of its end");
+    assert!(!rule(&hiding).editor_shows());
+    // Text running off the edge shows there is more.
+    let long = "invoice OR in:anywhere ".repeat(20);
+    let long = long.trim_end();
+    assert_ne!(field.shows(long).1, field.shows("invoice").1);
+    assert!(rule(long).editor_shows());
+}
+
+#[test]
 fn no_value_the_editor_shows_holds_what_the_field_hides() {
     let text: [fn(String) -> Test; 13] = [
         Test::FromAddress,
@@ -133,8 +152,14 @@ fn no_value_the_editor_shows_holds_what_the_field_hides() {
         all.push(Rule::new(0, value));
         all
     };
-    for rule in every("“Rechnung” für 日本, 10\u{a0}€ ✓ 📎") {
-        assert!(rule.editor_shows(), "{rule:?}");
+    for value in [
+        "“Rechnung” für 日本, 10\u{a0}€ ✓ 📎",
+        "Family \u{2764}\u{fe0f} 👨\u{200d}👩\u{200d}👧",
+        "می\u{200c}خواهم",
+    ] {
+        for rule in every(value) {
+            assert!(rule.editor_shows(), "{rule:?}");
+        }
     }
     for c in HIDDEN {
         for rule in every(&format!("a{c}b")) {

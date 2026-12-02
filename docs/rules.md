@@ -120,7 +120,11 @@ delete a label that any rule, or filter made in Gmail, names, nor any label at
 all if one of them may search Gmail by label. A rule it saves is proposed, if
 the editor can show it just as it is (it has no words for "not" of some
 conditions, nor for sizes finer than 0.01 MB, and its one-line fields drop line
-breaks and don't show invisible characters). Everything else is refused, with
+breaks, don't show invisible characters, and are narrow: what runs off one
+after a stretch of spaces looks like nothing more, so a value has no space at
+its ends or beside another. Emoji sequences, and joiners that shape Indic or
+Arabic-script words, do show; `postrinch_rules::visible` says which). Nor
+does an agent name a label so. Everything else is refused, with
 a message that the person does it in Settings › Rules. On IMAP, renaming a
 folder no rule uses also renames the folders in it, which a rule may use:
 rules know them by ids the rename keeps, so no rule changes.
@@ -134,7 +138,9 @@ In every account, an agent can't make, rename or delete a label under
 agent writes closes every bracket and quote it opens ("…", “…”, (…) or {…}): a
 plain rule's search stands, as a stop, in the query of a forwarding rule the
 person makes later. For the same reason an agent saves no stop, new or kept,
-while a search of the rule is left open, even by the person. The person's own
+while a search of the rule is left open, even by the person, nor switches on,
+moves or saves a rule so that one comes after such a stop where it didn't
+before. The person's own
 saves are not held to any of this.
 
 Not covered:

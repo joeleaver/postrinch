@@ -138,3 +138,46 @@ fn an_agent_makes_no_stop_of_a_search_left_open() {
     let proposed = rules.agent(save(open(true))).unwrap();
     assert!(matches!(proposed, AgentEdit::Proposable(_)));
 }
+
+#[test]
+fn an_agent_puts_no_rule_after_a_stop_left_open() {
+    let open = |on| Rule {
+        conditions: vec![Condition::is(Test::GmailSearch("10\" pipe".into()))],
+        stop: true,
+        enabled: on,
+        ..star(1)
+    };
+    let with = |order: Vec<Rule>| {
+        let rules = Rules::new();
+        rules
+            .store
+            .update_rules(&rules.me, |settings, _| settings.rules.rules = order)
+            .unwrap();
+        rules
+    };
+    let refused = |rules: &Rules, edit: RuleEdit| {
+        let before = rules.store.rules(&rules.me).unwrap();
+        let refusal = rules.agent(edit.clone()).unwrap_err().to_string();
+        assert!(refusal.contains("after such a stop"), "{edit:?}: {refusal}");
+        assert_eq!(rules.store.rules(&rules.me).unwrap(), before, "{edit:?}");
+    };
+    // Switched on, before a rule.
+    let rules = with(vec![open(false), star(2)]);
+    refused(&rules, RuleEdit::SetOn(1, true));
+    // Moved up, or a rule moved, switched on or saved after it.
+    let off = Rule {
+        enabled: false,
+        ..star(3)
+    };
+    let rules = with(vec![star(2), off, open(true)]);
+    refused(&rules, RuleEdit::Move(1, 0));
+    refused(&rules, RuleEdit::Move(2, 2));
+    refused(&rules, RuleEdit::Save(star(0)));
+    rules.agent(RuleEdit::SetOn(3, true)).unwrap();
+    refused(&rules, RuleEdit::Move(3, 2));
+    // What leaves nothing new after it may be done; so may switching off the stop.
+    rules.agent(RuleEdit::Save(star(2))).unwrap();
+    rules.agent(RuleEdit::Move(3, 0)).unwrap();
+    rules.agent(RuleEdit::SetOn(1, false)).unwrap();
+    rules.agent(RuleEdit::Save(star(0))).unwrap();
+}

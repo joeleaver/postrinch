@@ -326,6 +326,36 @@ fn an_agent_makes_labels_and_runs_rules_over_old_mail() {
         .unwrap();
     assert_eq!(again["made"], false);
     assert_eq!(again["label"], made["label"]);
+    // A name that reads as another, or hides part of itself, is not an
+    // agent's to give; an emoji is.
+    for name in [
+        "Bank\u{200b}ing",
+        "Bank  ing",
+        "Banking/\u{3164}",
+        "Ba\u{fe0f}nking",
+    ] {
+        for call in [
+            Call::CreateLabel {
+                account: work.clone(),
+                name: name.into(),
+            },
+            Call::RenameLabel {
+                account: work.clone(),
+                label: "Banking".into(),
+                name: name.into(),
+            },
+        ] {
+            let refusal = client.call(&call).unwrap_err();
+            assert!(refusal.contains("reads as it is"), "{refusal}");
+        }
+    }
+    let family = client
+        .call(&Call::CreateLabel {
+            account: work.clone(),
+            name: "Family \u{2764}\u{fe0f}".into(),
+        })
+        .unwrap();
+    assert_eq!(family["made"], true);
 
     // A rule on a category, run over every message however old.
     let saved = client

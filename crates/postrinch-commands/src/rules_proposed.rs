@@ -5,7 +5,7 @@
 //! until the person saves or discards it in the rule editor.
 
 use postrinch_model::EmailAddress;
-use postrinch_rules::{Proposed, Rule, RuleEdit, gmail, guard};
+use postrinch_rules::{Proposed, Rule, RuleEdit, RuleSet, gmail, guard};
 use serde::{Deserialize, Serialize};
 
 use crate::{CommandError, CommandResult, Commands};
@@ -62,6 +62,7 @@ impl Commands {
                 if let RuleEdit::Save(rule) = &edit {
                     stops_by_closed_searches(rule)?;
                 }
+                no_open_stop_reaches_further(&settings.rules, &after.rules)?;
                 *settings = after;
                 local.dirty = true;
                 return Ok(AgentEdit::Done(changed));
@@ -150,6 +151,30 @@ fn stops_by_closed_searches(rule: &Rule) -> CommandResult<()> {
     match open.flatten() {
         Some(c) => Err(CommandError::Invalid(format!(
             "Nothing was changed: an agent doesn't save a rule with `stop` while one of its gmail_searches has a bracket or quote without its other half, here {c}. Save it without `stop`, or with the search closed, or ask the person to do it in Settings › Rules."
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// Refuse a change that puts a rule after a stop whose Gmail search is left
+/// open, where it wasn't before: switching either on, moving either, or
+/// saving a new rule after the stop. The search stands in the later rule's
+/// filter, and could reach out of its place there. The person's own stop
+/// may stay as it is.
+fn no_open_stop_reaches_further(before: &RuleSet, after: &RuleSet) -> CommandResult<()> {
+    let reach = |set: &RuleSet| -> Vec<(u32, u32)> {
+        let on: Vec<&Rule> = set.rules.iter().filter(|r| r.enabled).collect();
+        let open = |r: &Rule| r.stop && r.gmail_searches().any(|q| gmail::unpaired(q).is_some());
+        let mut pairs = Vec::new();
+        for (i, stop) in on.iter().enumerate().filter(|(_, r)| open(r)) {
+            pairs.extend(on[i + 1..].iter().map(|later| (stop.id, later.id)));
+        }
+        pairs
+    };
+    let was = reach(before);
+    match reach(after).into_iter().find(|pair| !was.contains(pair)) {
+        Some((stop, later)) => Err(CommandError::Invalid(format!(
+            "Nothing was changed: rule {stop} stops, and one of its gmail_searches has a bracket or quote without its other half, which would stand in the Gmail filter of rule {later} after it. An agent doesn't put a rule after such a stop; ask the person to close the search in Settings › Rules."
         ))),
         None => Ok(()),
     }

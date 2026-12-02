@@ -220,7 +220,7 @@ fn edit(commands: &Commands, account: &EmailAddress, edit: RuleEdit) -> Result<(
 }
 
 /// Why a change is the person's to make, for the agent.
-const PERSONS: &str = "Nothing was changed: this account has, or would have, a rule that forwards mail, asks an agent or keeps mail from spam, or a Gmail filter that forwards or that Postrinch can't read, so only the person changes its rules, in Postrinch's Settings › Rules. Tell them what you would change and why. (A rule you save is proposed to them instead, when the rule editor can show it: each value on one line, without line breaks or invisible characters.)";
+const PERSONS: &str = "Nothing was changed: this account has, or would have, a rule that forwards mail, asks an agent or keeps mail from spam, or a Gmail filter that forwards or that Postrinch can't read, so only the person changes its rules, in Postrinch's Settings › Rules. Tell them what you would change and why. (A rule you save is proposed to them instead, when the rule editor can show it: each value on one line, without line breaks, invisible characters, or a space at its ends or beside another.)";
 
 /// The account's rule `id`.
 fn known(commands: &Commands, account: &EmailAddress, id: u32) -> Result<Rule, String> {

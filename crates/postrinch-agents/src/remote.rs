@@ -112,6 +112,14 @@ fn label_name(name: &str) -> Result<String, String> {
             "{name:?} is not a label name: give it a name (`Parent/Child` puts it under another)."
         ));
     }
+    if !parts
+        .iter()
+        .all(|p| postrinch_rules::visible::on_one_line(p))
+    {
+        return Err(format!(
+            "{name:?} is not a label name an agent gives: write it with no line breaks, no invisible or formatting characters, and no space beside another, so that it reads as it is."
+        ));
+    }
     let name = parts.join("/");
     if postrinch_rules::is_reserved_label(&name) {
         return Err(format!(

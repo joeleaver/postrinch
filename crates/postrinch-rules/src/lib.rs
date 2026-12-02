@@ -17,6 +17,7 @@ mod record;
 mod rule;
 mod shown;
 mod summary;
+pub mod visible;
 mod words;
 
 pub use category::Category;
