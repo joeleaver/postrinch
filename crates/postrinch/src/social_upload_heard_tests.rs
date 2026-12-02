@@ -11,6 +11,7 @@ fn tray_item(name: &str) -> TrayItem {
         size: None,
         kind: TrayKind::File,
         thumb: None,
+        hold: None,
     }
 }
 

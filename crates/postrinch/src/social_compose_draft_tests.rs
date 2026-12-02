@@ -107,6 +107,7 @@ fn the_files_of_a_draft_are_looked_at() {
     let png = |name| {
         w.commands
             .keep_social_bytes(name, Some("image/png"), b"png")
+            .map(|kept| kept.media)
     };
     let (size, thumb) = seen(&w.commands, &png("a.png").unwrap());
     assert_eq!(size, Some(3));

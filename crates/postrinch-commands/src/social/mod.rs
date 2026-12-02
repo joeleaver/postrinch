@@ -42,6 +42,7 @@ pub use account_facts::SocialAccountFacts;
 pub use accounts::{SocialAccountInfo, SocialAvatar};
 pub use conversations::{SocialConversation, SocialLast};
 pub use directory::{SocialDirectoryGroup, SocialGroupStanding};
+pub use media::KeptMedia;
 pub use notices::{Heard, Notice, PROVIDER_DEFAULT, heard, notice};
 pub use overlay::{SocialItem, SocialPending};
 pub use pages::{SocialCursor, SocialPage};

@@ -293,13 +293,19 @@ impl ProfileUi {
         png: Option<Vec<u8>>,
     ) -> CommandResult<CommandResult<()>> {
         let mut change = words;
+        let mut hold = None;
         if let Some(png) = png {
-            let media = commands.keep_social_picture(&png, "avatar.png")?;
-            change.avatar = Some(AvatarChange::Set { media });
+            let kept = commands.keep_social_picture(&png, "avatar.png")?;
+            change.avatar = Some(AvatarChange::Set {
+                media: kept.media.clone(),
+            });
+            // Held until the queued change refers to it.
+            hold = Some(kept.hold);
         }
         if change != ProfileChange::default() {
             commands.change_social_profile(actor, &change)?;
         }
+        drop(hold);
         Ok(match self.refused.get() {
             Some(refused) => commands.give_up_social_change(actor, &refused).map(|_| ()),
             None => Ok(()),

@@ -4,9 +4,12 @@
 //! take one in between. Three things keep it: a file stored while the
 //! collection runs is left (blobs.rs); a message being stored is waited
 //! for before it begins ([`Store::collect`]); and a file attached to mail
-//! or a post is held, in memory, until Postrinch closes.
+//! or a post is held, in memory, until Postrinch closes. A picture pasted
+//! for a post is also held for as long as something open has it (a
+//! composer's tray, an edit of a sent message among them): a [`KeptHold`].
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -24,6 +27,8 @@ struct Holds {
     mail: HashSet<String>,
     /// Picked for a social post or profile.
     social: HashSet<String>,
+    /// Kept for something open, with how many [`KeptHold`]s keep each.
+    open: HashMap<String, usize>,
 }
 
 impl Held {
@@ -38,13 +43,72 @@ impl Held {
     pub(crate) fn hold_for_social(&self, hash: String) {
         self.holds().social.insert(hash);
     }
+
+    /// Hold `hash` until the hold returned, and every clone of it, is
+    /// dropped.
+    pub(crate) fn hold_open(&self, hash: String) -> KeptHold {
+        *self.holds().open.entry(hash.clone()).or_default() += 1;
+        KeptHold {
+            held: self.clone(),
+            hash,
+        }
+    }
+}
+
+/// Bytes kept in the blob store (a pasted picture) that no collection
+/// takes while this, or a clone of it, is alive, whether or not a draft
+/// or a queued change refers to them yet. Whatever shows the bytes as
+/// still to be sent keeps one: an edit of a sent message has no draft to
+/// refer to them.
+pub struct KeptHold {
+    held: Held,
+    hash: String,
+}
+
+impl KeptHold {
+    /// The SHA-256 the bytes are kept under.
+    pub fn blob(&self) -> &str {
+        &self.hash
+    }
+}
+
+impl Clone for KeptHold {
+    fn clone(&self) -> Self {
+        self.held.hold_open(self.hash.clone())
+    }
+}
+
+impl Drop for KeptHold {
+    fn drop(&mut self) {
+        let mut holds = self.held.holds();
+        if let Some(count) = holds.open.get_mut(&self.hash) {
+            *count -= 1;
+            if *count == 0 {
+                holds.open.remove(&self.hash);
+            }
+        }
+    }
+}
+
+impl fmt::Debug for KeptHold {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("KeptHold").field(&self.hash).finish()
+    }
+}
+
+/// Two holds are alike when they keep the same bytes.
+impl PartialEq for KeptHold {
+    fn eq(&self, other: &Self) -> bool {
+        self.hash == other.hash
+    }
 }
 
 impl Store {
     /// Delete raw messages no stored message refers to any more (after a
     /// message is removed), attachments no queued mail refers to, pictures
-    /// no social draft or queued social change refers to, and cached
-    /// social media no attachment refers to.
+    /// no social draft or queued social change refers to and nothing open
+    /// holds ([`KeptHold`]), and cached social media no attachment refers
+    /// to.
     /// Blobs written in the last `grace` are kept, for writers still
     /// between storing a blob and what refers to it, and so is what mail
     /// being written attaches. Returns how many were deleted.
@@ -75,6 +139,7 @@ impl Store {
                 .mail
                 .iter()
                 .chain(social.into_iter().flatten())
+                .chain(holds.open.keys())
                 .cloned()
                 .collect()
         };
@@ -152,5 +217,26 @@ mod tests {
         let blob = store.put_social_kept_bytes(b"a picture").unwrap();
         store.collect_unused().unwrap();
         assert!(store.social_kept_bytes(&blob).unwrap().is_some());
+    }
+
+    #[test]
+    fn bytes_held_open_outlive_every_collection_until_the_last_hold_goes() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        // No draft refers to it: the picture of an edit of a sent message.
+        let hold = store.put_held_social_bytes(b"pasted into an edit").unwrap();
+        let blob = hold.blob().to_owned();
+        let shown_elsewhere = hold.clone();
+        // As removing another account collects, with no grace.
+        store.collect_garbage(Duration::ZERO).unwrap();
+        assert!(store.social_kept_bytes(&blob).unwrap().is_some());
+
+        drop(hold);
+        store.collect_garbage(Duration::ZERO).unwrap();
+        assert!(store.social_kept_bytes(&blob).unwrap().is_some());
+
+        drop(shown_elsewhere);
+        assert_eq!(store.collect_garbage(Duration::ZERO).unwrap(), 1);
+        assert!(store.social_kept_bytes(&blob).unwrap().is_none());
     }
 }

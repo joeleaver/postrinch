@@ -54,6 +54,7 @@ use rhypedb_engine::database::Database;
 
 pub use error::{StoreError, StoreResult};
 pub use find::{Find, Found};
+pub use garbage::KeptHold;
 pub use mailboxes::{LabelStats, MessageEntry, ThreadEntry};
 pub use outbox::OutboxEntry;
 pub use outgoing::{Outgoing, OutgoingKind, SendStage};

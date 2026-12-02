@@ -4,6 +4,7 @@
 
 use super::{KEY, RECORD, SocialMedia, scoped, social_account_key};
 use crate::codec::{Fields, FieldsBuilder};
+use crate::garbage::KeptHold;
 use crate::keys::SEP;
 use crate::{Store, StoreResult};
 
@@ -72,6 +73,18 @@ impl Store {
         let hash = self.blobs.put(bytes)?;
         self.held.hold_for_social(hash.clone());
         Ok(hash)
+    }
+
+    /// [`Store::put_social_kept_bytes`], and held until the hold returned
+    /// is dropped, whatever refers to them: for bytes something open shows
+    /// as still to send, such as a composer's tray.
+    pub fn put_held_social_bytes(&self, bytes: &[u8]) -> StoreResult<KeptHold> {
+        // Held before a collection can look, as the hold is taken with
+        // the bytes.
+        let _referring = self.referring.read().unwrap_or_else(|e| e.into_inner());
+        let hash = self.blobs.put(bytes)?;
+        self.held.hold_for_social(hash.clone());
+        Ok(self.held.hold_open(hash))
     }
 
     /// The picked or pasted bytes kept under `blob`, if they are still

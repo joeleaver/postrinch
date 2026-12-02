@@ -10,7 +10,9 @@ use std::sync::Arc;
 
 use postrinch_commands::{SocialItem, size_text};
 use postrinch_social::DraftFileUpload;
-use postrinch_store::{ContentKind, DraftMedia, PlaceRef, SocialDraft, social_account_key};
+use postrinch_store::{
+    ContentKind, DraftMedia, KeptHold, PlaceRef, SocialDraft, social_account_key,
+};
 use rinch::prelude::*;
 use serde_json::Value;
 
@@ -52,6 +54,10 @@ pub struct TrayItem {
     pub kind: TrayKind,
     /// A picture's bytes as a `data:` URL, to draw it.
     pub thumb: Option<Arc<str>>,
+    /// Bytes pasted or dropped with no file behind them, held while the
+    /// tray, or what is kept of it elsewhere, still has them: an edit of a
+    /// sent message has no draft to keep them.
+    pub hold: Option<KeptHold>,
 }
 
 impl TrayItem {
@@ -254,6 +260,7 @@ pub fn uploaded_item(attachment: Value) -> TrayItem {
         name,
         size,
         thumb: None,
+        hold: None,
         media: DraftMedia::Uploaded { attachment },
     }
 }
