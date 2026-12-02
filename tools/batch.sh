@@ -1,25 +1,41 @@
 #!/usr/bin/env bash
-# Gathers reviewed pull requests into one `batch/*` branch and opens the
-# pull request that carries them to main (docs/merging.md).
+# Carries reviewed pull requests to main in batches (docs/merging.md).
 #
-#   tools/batch.sh            every open PR labelled `batch-ready`
-#   tools/batch.sh 96 97 99   just these
+#   tools/batch.sh mark 96     marks PR 96 ready at its current head: the
+#                              `batch-ready` label plus a comment naming the
+#                              head that was reviewed
+#   tools/batch.sh             batches every open PR labelled `batch-ready`
+#   tools/batch.sh 96 97 99    batches just these
 #
-# Each PR must be open, labelled `batch-ready` and have its quick checks
-# passed on its current head; one that isn't, or that conflicts with the PRs
-# before it, is left out and named. The batch is built in a worktree of its
-# own, so this checkout is not touched. When the batch's pull request is
-# merged, GitHub marks each PR in it merged, as their commits are then on
-# main.
+# A PR is batched only if it is open, targets main, carries the label, its
+# latest `batch-ready <sha>` comment names its current head (so a commit
+# pushed after the review is never batched unreviewed), and CI's run on that
+# head finished green with every other check. One that isn't, or that
+# conflicts with the PRs before it, is left out and named.
+#
+# The batch is built in a worktree of its own, so this checkout is not
+# touched. When the batch's pull request is merged, GitHub marks each PR in
+# it merged, as their commits are then on main.
 set -euo pipefail
 
 repo_root=$(git rev-parse --show-toplevel)
 cd "$repo_root"
 
+marker_re='^batch-ready [0-9a-f]{40}$'
+
+if [ "${1:-}" = mark ]; then
+  n=${2:?usage: tools/batch.sh mark <pr>}
+  head=$(gh pr view "$n" --json headRefOid --jq .headRefOid)
+  gh pr edit "$n" --add-label batch-ready >/dev/null
+  gh pr comment "$n" --body "batch-ready $head" >/dev/null
+  echo "#$n is ready at $head."
+  exit 0
+fi
+
 if [ $# -gt 0 ]; then
   prs=("$@")
 else
-  mapfile -t prs < <(gh pr list --label batch-ready --state open \
+  mapfile -t prs < <(gh pr list --label batch-ready --state open --limit 200 \
     --json number --jq 'sort_by(.number) | .[].number')
 fi
 if [ ${#prs[@]} -eq 0 ]; then
@@ -27,30 +43,46 @@ if [ ${#prs[@]} -eq 0 ]; then
   exit 1
 fi
 
+# Why PR $1 (head $2) may not be batched, or nothing if it may.
+not_ready() {
+  local n=$1 head=$2 info=$3 marked ci
+  [ "$(jq -r .state <<<"$info")" = OPEN ] || { echo "not open"; return; }
+  [ "$(jq -r .baseRefName <<<"$info")" = main ] ||
+    { echo "targets $(jq -r .baseRefName <<<"$info"), not main"; return; }
+  [ "$(jq -r '[.labels[].name] | index("batch-ready") != null' <<<"$info")" = true ] ||
+    { echo "not labelled batch-ready"; return; }
+  marked=$(jq -r --arg re "$marker_re" \
+    '[.comments[].body | select(test($re))] | last // "" | sub("^batch-ready "; "")' <<<"$info")
+  [ "$marked" = "$head" ] ||
+    { echo "marked ready at ${marked:-no head}, but its head is now $head"; return; }
+  ci=$(gh run list --workflow ci.yml --commit "$head" --event pull_request --limit 1 \
+    --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"')
+  [ "$ci" = "completed success" ] || { echo "CI on its head: ${ci:-not run}"; return; }
+  jq -e '[.statusCheckRollup[] | (.conclusion // .state // "")]
+         | all(. == "SUCCESS" or . == "SKIPPED" or . == "NEUTRAL")' <<<"$info" >/dev/null ||
+    echo "a check on its head did not pass"
+}
+
 git fetch -q origin main
-branch="batch/$(date -u +%Y-%m-%d-%H%M)"
+branch="batch/$(date -u +%Y-%m-%d-%H%M%S)"
 work=$(mktemp -d)
 git worktree add -q --detach "$work" origin/main
-cleanup() { git worktree remove --force "$work" >/dev/null 2>&1 || true; }
+cleanup() {
+  git worktree remove --force "$work" >/dev/null 2>&1 || true
+  git branch -D "$branch" >/dev/null 2>&1 || true
+}
 trap cleanup EXIT
 git -C "$work" switch -q -c "$branch"
 
 taken=()
 left=()
 for n in "${prs[@]}"; do
-  info=$(gh pr view "$n" --json state,labels,headRefOid,title,statusCheckRollup)
-  state=$(jq -r .state <<<"$info")
-  ready=$(jq -r '[.labels[].name] | index("batch-ready") != null' <<<"$info")
+  info=$(gh pr view "$n" \
+    --json state,baseRefName,labels,headRefOid,title,statusCheckRollup,comments)
   head=$(jq -r .headRefOid <<<"$info")
-  title=$(jq -r .title <<<"$info")
-  # Every check run on the head must have finished well; none may be absent.
-  checks=$(jq -r '
-    [.statusCheckRollup[] | (.conclusion // .state // "")] as $c
-    | if ($c | length) == 0 then "none"
-      elif all($c[]; . == "SUCCESS" or . == "SKIPPED" or . == "NEUTRAL")
-      then "green" else "not green" end' <<<"$info")
-  if [ "$state" != OPEN ] || [ "$ready" != true ] || [ "$checks" != green ]; then
-    left+=("#$n ($state, batch-ready: $ready, checks: $checks)")
+  why=$(not_ready "$n" "$head" "$info")
+  if [ -n "$why" ]; then
+    left+=("#$n ($why)")
     continue
   fi
   git -C "$work" fetch -q origin "pull/$n/head"
@@ -58,6 +90,7 @@ for n in "${prs[@]}"; do
     left+=("#$n (its head moved while the batch was built)")
     continue
   fi
+  title=$(jq -r .title <<<"$info")
   if git -C "$work" merge -q --no-ff --no-edit \
       -m "Merge pull request #$n: $title" "$head" >/dev/null 2>&1; then
     taken+=("$n")
