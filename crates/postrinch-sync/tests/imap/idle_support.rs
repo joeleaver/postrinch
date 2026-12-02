@@ -56,10 +56,9 @@ pub async fn keeping(
 }
 
 /// Whether the message has been stored. Polled while a pass may be
-/// storing it, so a read that meets it half written counts as not yet;
-/// each test checks it strictly once the loop has stopped.
+/// storing it: the store shows a message only once all of it is written.
 pub fn arrived(f: &Fixture, header: &str) -> bool {
-    matches!(f.store.message(&f.me, &f.id(header)), Ok(Some(_)))
+    f.store.message(&f.me, &f.id(header)).unwrap().is_some()
 }
 
 /// Waits until the server has this many sessions in an IDLE.

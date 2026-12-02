@@ -100,7 +100,7 @@ pub(super) fn remove_copy(
         .into_iter()
         .filter(|p| !same(p, place))
         .collect();
-    if places::summary(&rest).is_none() && store.has_message(account, &place.message)? {
+    if places::summary(&rest).is_none() && store.has_any_of_message(account, &place.message)? {
         pending::mark(store, account, [&place.message])?;
     }
     store

@@ -144,6 +144,8 @@ impl Store {
 
     pub(crate) fn db_create(&self, type_name: &str, fields: FieldMap) -> StoreResult<u64> {
         #[cfg(any(test, feature = "faults"))]
+        self.faults.check_create(type_name)?;
+        #[cfg(any(test, feature = "faults"))]
         self.faults.write(type_name)?;
         let owner = gate::owner_in(type_name, &fields).map(str::to_owned);
         self.retrying(owner.as_deref(), || {

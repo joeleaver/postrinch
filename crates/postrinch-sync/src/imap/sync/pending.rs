@@ -118,7 +118,7 @@ pub(super) fn resolve(store: &Store, account: &EmailAddress, floor: u64) -> Sync
         for (id, since) in std::mem::take(&mut cursor.pending) {
             let message = ProviderMessageId(id);
             let places = store.imap_message_places(account, &message)?;
-            if summary(&places).is_some() || !store.has_message(account, &message)? {
+            if summary(&places).is_some() || !store.has_any_of_message(account, &message)? {
                 continue;
             }
             if since < floor {
