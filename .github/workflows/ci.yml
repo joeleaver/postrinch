@@ -97,10 +97,11 @@ jobs:
           - os: windows-latest
             library: libmpv-windows-x86_64
     runs-on: ${{ matrix.os }}
+    # The library and the clip are kept out of `target/`: after a partial
+    # cache match rust-cache cleans it, deleting every file there outside
+    # cargo's own build folders, whatever its age.
     env:
-      LIBMPV_BUNDLE_DIR: ${{ github.workspace }}/target/libmpv-bundle
       LIBMPV_BUNDLE_REQUIRED: 1
-      POSTRINCH_TEST_CLIP: ${{ github.workspace }}/target/libmpv-clips/h264-aac.mp4
       POSTRINCH_REQUIRE_VIDEO: 1
     steps:
       - uses: actions/checkout@v4
@@ -114,14 +115,19 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: ${{ matrix.library }}
-          path: target/libmpv-bundle
+          path: ${{ runner.temp }}/libmpv-bundle
       - uses: actions/download-artifact@v4
         with:
           name: libmpv-clips
-          path: target/libmpv-clips
+          path: ${{ runner.temp }}/libmpv-clips
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           key: video
       - run: cargo test --locked -p libmpv-bundle
+        env:
+          LIBMPV_BUNDLE_DIR: ${{ runner.temp }}/libmpv-bundle
       - run: cargo test --locked -p postrinch video_player -- --nocapture
+        env:
+          LIBMPV_BUNDLE_DIR: ${{ runner.temp }}/libmpv-bundle
+          POSTRINCH_TEST_CLIP: ${{ runner.temp }}/libmpv-clips/h264-aac.mp4

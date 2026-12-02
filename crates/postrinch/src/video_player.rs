@@ -63,19 +63,20 @@ pub fn player(
     // Where the earlier player was, once this one has the file open.
     let (duration, position) = (player.duration, player.position);
     let sought = Rc::new(Cell::new(resume.is_none()));
-    let (seeker, seeking) = (player.clone(), sought.clone());
+    let (seeker, asked) = (player.clone(), sought.clone());
     Effect::new(move || {
-        if duration.get() > 0.0 && !seeking.get() {
-            seeking.set(true);
+        if duration.get() > 0.0 && !asked.get() {
+            asked.set(true);
             if let Some(r) = resume {
                 seeker.seek(r.at);
             }
         }
     });
-    // Where it is, said only once it has sought back to where the earlier
-    // player was (rinch's `seek` sets the position at once): until then
-    // that place stands, so that a box drawn again meanwhile still starts
-    // there, not from the beginning.
+    // Where it is, said only once the seek back to where the earlier player
+    // was is asked (rinch's `seek` sets the position there at once and holds
+    // it until libmpv has landed, rinch#3133): until then that place stands,
+    // so that a box drawn again meanwhile still starts there, not from the
+    // beginning.
     Effect::new(move || {
         let (state, at) = (state.get(), position.get());
         if !sought.get() && state != PlaybackState::Ended {

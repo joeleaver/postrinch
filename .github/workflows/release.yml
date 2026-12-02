@@ -31,10 +31,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Out of `target/`: after a partial cache match rust-cache cleans it,
+      # deleting every file there outside cargo's own build folders.
       - uses: actions/download-artifact@v4
         with:
           name: libmpv-linux-x86_64
-          path: target/libmpv-bundle
+          path: ${{ runner.temp }}/libmpv-bundle
 
       # GTK and libxdo for rinch's desktop shell. The GPU renderer (wgpu)
       # needs nothing here: it loads Vulkan at run time.
@@ -54,7 +56,7 @@ jobs:
       - name: Build (release)
         env:
           POSTRINCH_GOOGLE_CLIENT: ${{ secrets.POSTRINCH_GOOGLE_CLIENT }}
-          LIBMPV_BUNDLE_DIR: ${{ github.workspace }}/target/libmpv-bundle
+          LIBMPV_BUNDLE_DIR: ${{ runner.temp }}/libmpv-bundle
           LIBMPV_BUNDLE_REQUIRED: 1
         run: |
           if [ -z "$POSTRINCH_GOOGLE_CLIENT" ] && [[ "$GITHUB_REF" == refs/tags/v* ]]; then
@@ -98,7 +100,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: libmpv-windows-x86_64
-          path: target/libmpv-bundle
+          path: ${{ runner.temp }}/libmpv-bundle
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -109,7 +111,7 @@ jobs:
         shell: bash
         env:
           POSTRINCH_GOOGLE_CLIENT: ${{ secrets.POSTRINCH_GOOGLE_CLIENT }}
-          LIBMPV_BUNDLE_DIR: ${{ github.workspace }}/target/libmpv-bundle
+          LIBMPV_BUNDLE_DIR: ${{ runner.temp }}/libmpv-bundle
           LIBMPV_BUNDLE_REQUIRED: 1
         run: |
           if [ -z "$POSTRINCH_GOOGLE_CLIENT" ] && [[ "$GITHUB_REF" == refs/tags/v* ]]; then
