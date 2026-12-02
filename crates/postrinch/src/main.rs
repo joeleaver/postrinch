@@ -15,6 +15,7 @@ mod add_account_runs;
 mod agents;
 mod appearance;
 mod attachments;
+mod calendar_delete;
 mod calendar_drag;
 mod calendar_edit;
 mod calendar_layout;

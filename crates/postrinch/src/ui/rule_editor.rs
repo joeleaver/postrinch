@@ -1,6 +1,7 @@
 //! The rule editor, after its mockup: name, when, what to look for, what
 //! to do, and beside them what the rule matches among the mail already
-//! here. Saving a rule that forwards asks once.
+//! here. Saving a rule that forwards, deleting one and discarding an
+//! agent's proposal ask first (`rule_editor_asks.rs`).
 
 use postrinch_rules::{Match, When};
 use rinch::prelude::*;
@@ -9,7 +10,7 @@ use crate::dates;
 use crate::rule_draft::{
     DOES, Does, Draft, FIELDS, Looks, does_named, field_named, how_named, hows, needs_value,
 };
-use crate::rules_ui::RulesUi;
+use crate::rules_ui::{RuleAsk, RulesUi};
 use crate::state::State;
 use crate::ui::rule_editor_notes as notes;
 use crate::ui::rule_pickers::{category_select, label_select};
@@ -28,7 +29,8 @@ pub fn rule_editor(state: State) -> NodeHandle {
     rsx! {
         div { class: "rule-dialogs",
         Modal {
-            opened_fn: move || ui.draft.get().is_some() && !ui.confirm_forward.get(),
+            // Hidden while it asks something, the question in its place.
+            opened_fn: move || ui.draft.get().is_some() && !ui.confirm_forward.get() && ui.asking.with(Option::is_none),
             onclose: move || ui.close(),
             title: "",
             size: "xl",
@@ -39,21 +41,7 @@ pub fn rule_editor(state: State) -> NodeHandle {
                 }
             }
         }
-        Modal {
-            opened_fn: move || ui.confirm_forward.get(),
-            onclose: move || ui.confirm_forward.set(false),
-            title: "",
-            size: "sm",
-            div { class: "dialog",
-                h2 { class: "dialog-title", "This rule sends mail out of your account" }
-                p { class: "dialog-hint", {move || notes::forward_text(ui)} }
-                p { class: "dialog-hint", "Turning the rule off or deleting it stops the forwarding." }
-                div { class: "dialog-actions",
-                    Button { variant: "default", size: "sm", onclick: move || ui.confirm_forward.set(false), "Cancel" }
-                    Button { variant: "filled", size: "sm", onclick: move || ui.save(true), "Save and forward" }
-                }
-            }
-        }
+        {crate::ui::rule_editor_asks::rule_editor_asks(__scope, state)}
         }
     }
 }
@@ -151,10 +139,10 @@ fn editor_body(state: State) -> NodeHandle {
             }
             div { class: "dialog-actions rule-editor-foot",
                 if proposed {
-                    Button { variant: "subtle", color: "red", size: "sm", onclick: move || ui.discard(), "Discard" }
+                    Button { variant: "subtle", color: "red", size: "sm", onclick: move || ui.asking.set(Some(RuleAsk::Discard)), "Discard" }
                 }
                 if !is_new && !proposed {
-                    Button { variant: "subtle", color: "red", size: "sm", onclick: move || ui.delete(), "Delete rule" }
+                    Button { variant: "subtle", color: "red", size: "sm", onclick: move || ui.asking.set(Some(RuleAsk::Delete)), "Delete rule" }
                 }
                 span { class: "spacer" }
                 Button { variant: "default", size: "sm", onclick: move || ui.close(), "Cancel" }

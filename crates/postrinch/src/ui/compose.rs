@@ -80,6 +80,25 @@ pub(super) fn close_or_ask(state: State, open: Signal<Option<Form>>, asking: Sig
     }
 }
 
+/// The footer's Discard: it throws the message away at once when nothing
+/// would be lost (an unchanged draft stays where it was kept), and asks
+/// first when something was written or the message is an agent's proposal,
+/// which goes with it.
+pub(super) fn discard_or_ask(
+    state: State,
+    open: Signal<Option<Form>>,
+    asking: Signal<Option<u64>>,
+) {
+    let proposed = state
+        .composing
+        .with(|c| c.as_ref().is_some_and(|c| c.proposal.is_some()));
+    if proposed || open.get().is_some_and(|f| f.changed()) {
+        asking.set(state.composing.with(|c| c.as_ref().map(|c| c.opening)));
+    } else {
+        state.discard_composed();
+    }
+}
+
 #[component]
 pub fn compose_dialog(state: State, open: Signal<Option<Form>>) -> NodeHandle {
     let act = move |send: bool| send_or_keep(state, open, send);
@@ -90,7 +109,7 @@ pub fn compose_dialog(state: State, open: Signal<Option<Form>>) -> NodeHandle {
     let footer: SectionRenderer = std::rc::Rc::new(move |__scope| {
         rsx! {
             div { class: "compose-footer",
-                Button { variant: "subtle", color: "red", size: "sm", onclick: move || state.discard_composed(), "Discard" }
+                Button { variant: "subtle", color: "red", size: "sm", onclick: move || discard_or_ask(state, open, asking), "Discard" }
                 button {
                     class: "compose-attach",
                     onclick: move || {

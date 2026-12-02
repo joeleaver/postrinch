@@ -1,6 +1,7 @@
 //! What closing the compose dialog asks when something was written: the
 //! ×, Escape or a click on the backdrop, which may be a click meant for
-//! the window behind. It is the quit question's dialog (`quit_dialog.rs`),
+//! the window behind; and what its footer's Discard asks when something
+//! would be lost. It is the quit question's dialog (`quit_dialog.rs`),
 //! for one message: Discard on the left, Keep writing, and Keep as draft
 //! on the right. Only Discard, here or in the dialog's footer, throws the
 //! message away.
@@ -15,13 +16,15 @@ use crate::ui::compose::{Form, send_or_keep};
 const ABOVE_COMPOSE: i32 = 250;
 
 /// What the question says, for a message with `subject`, from an agent
-/// when `proposed`.
-pub(super) fn hint(subject: &str, proposed: bool) -> String {
+/// when `proposed`, and `changed` or not since it opened.
+pub(super) fn hint(subject: &str, proposed: bool, changed: bool) -> String {
     let what = match subject.trim() {
         "" => "The message".to_owned(),
         s => format!("\u{201c}{s}\u{201d}"),
     };
-    if proposed {
+    if proposed && !changed {
+        format!("{what} is an agent\u{2019}s message waiting for you. Discarding it removes it.")
+    } else if proposed {
         format!(
             "{what} has changed and has not been sent or kept as a draft. \
              Discarding it removes the agent\u{2019}s message too."
@@ -68,8 +71,9 @@ pub fn close_question(
                 h2 { class: "dialog-title", "Discard this message?" }
                 p { class: "dialog-hint",
                     {move || {
-                        let subject = open.get().map(|f| f.subject.get()).unwrap_or_default();
-                        hint(&subject, proposed())
+                        let form = open.get();
+                        let subject = form.as_ref().map(|f| f.subject.get()).unwrap_or_default();
+                        hint(&subject, proposed(), form.is_some_and(|f| f.changed()))
                     }}
                 }
                 div { class: "dialog-actions",
