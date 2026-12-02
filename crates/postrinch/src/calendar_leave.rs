@@ -72,15 +72,12 @@ impl State {
         });
     }
 
-    /// Once the form has nothing to lose while the question is up (it was
-    /// saved), do what was asked.
+    /// Once the form is saved and closed while the question is up, do
+    /// what was asked. A save that fails keeps the form, to say why.
     pub fn watch_leaving(self) {
         Effect::new(move || {
-            let lost = self
-                .calendar
-                .editing
-                .with(|e| e.as_ref().is_some_and(Form::unsaved));
-            if !lost && self.calendar.leaving.with(Option::is_some) {
+            let closed = self.calendar.editing.with(Option::is_none);
+            if closed && self.calendar.leaving.with(Option::is_some) {
                 untracked(|| self.drop_edit());
             }
         });

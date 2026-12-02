@@ -179,16 +179,16 @@ impl State {
             .attendees
             .iter()
             .any(|a| a.mailbox.address.key() != h.account.key());
-        h.event.when = when;
         if guests {
             // Their word goes only by the person's Save.
-            let form = Form::of(&h, &tz);
+            let form = Form::moved(&h, when, &tz);
             self.leave_edit(crate::calendar_leave::Leave::Edit {
                 form: Box::new(form),
                 close: true,
             });
             return;
         }
+        h.event.when = when;
         let attempt = self
             .error
             .start("move an event", crate::calendar_ui::event_object(&h));

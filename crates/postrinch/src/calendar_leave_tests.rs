@@ -258,3 +258,32 @@ fn only_what_the_person_did_counts_as_a_change() {
     f.all_day = true;
     assert!(f.unsaved());
 }
+
+#[test]
+fn a_dragged_event_s_new_time_is_a_change() {
+    let tz = jiff::tz::TimeZone::UTC;
+    let at =
+        |s: &str| Timestamp::from_millis(s.parse::<jiff::Timestamp>().unwrap().as_millisecond());
+    let later = EventWhen::Times {
+        start: at("2026-11-24T15:00:00Z"),
+        end: at("2026-11-24T16:00:00Z"),
+    };
+    let form = Form::moved(&h("a"), later, &tz);
+    assert_eq!(form.from, "15:00");
+    assert!(form.unsaved(), "leaving would lose the move");
+    assert!(!Form::moved(&h("a"), h("a").event.when, &tz).unsaved());
+}
+
+#[test]
+fn a_save_that_fails_while_asked_keeps_the_form() {
+    let s = changing();
+    s.watch_leaving();
+    s.open_event(Some(h("b")));
+    s.edit_form(|f| f.busy = true);
+    s.edit_form(|f| {
+        f.busy = false;
+        f.error = Some("refused".into());
+    });
+    assert!(asked(s), "still asking");
+    assert_eq!(summary(s).as_deref(), Some("a, moved"));
+}

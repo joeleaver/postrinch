@@ -104,6 +104,7 @@ impl Form {
             error: None,
             busy: false,
             proposal: begun.proposal.clone(),
+            opening: begun.opening,
             begun: None,
             ..self.clone()
         };
@@ -114,6 +115,18 @@ impl Form {
     pub fn of(h: &Happening, tz: &TimeZone) -> Self {
         let d = EventDraft::of(&h.event, &h.account);
         Self::of_draft(h.account.clone(), Some(h.event.id.clone()), d, tz)
+    }
+
+    /// `h` dragged to `when`: the move is the person's change, not how
+    /// the form opened, so leaving it asks.
+    pub fn moved(h: &Happening, when: EventWhen, tz: &TimeZone) -> Self {
+        let was = Self::of(h, tz);
+        let mut there = h.clone();
+        there.event.when = when;
+        Self {
+            begun: was.begun,
+            ..Self::of(&there, tz)
+        }
     }
 
     /// An event as a draft says it: an agent's, to check.

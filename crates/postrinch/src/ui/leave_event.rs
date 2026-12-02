@@ -6,6 +6,11 @@ use rinch::prelude::*;
 
 use crate::state::State;
 
+/// Over the window's other dialogs (rinch's default is 200), as a
+/// reminder or an agent can ask while one is open; under the quit
+/// question's 300.
+const OVER_DIALOGS: i32 = 250;
+
 /// Mounted only while it asks, as the quit question is: Escape goes to the
 /// dialog mounted last.
 #[component]
@@ -17,6 +22,7 @@ pub fn leave_event(state: State) -> NodeHandle {
         if state.calendar.leaving.with(Option::is_some) {
         Modal {
             opened: true,
+            z_index: OVER_DIALOGS,
             onclose: stay,
             title: "",
             size: "lg",
