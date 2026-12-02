@@ -35,7 +35,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use postrinch_ofscp::Identity;
 use postrinch_ofscp::ofscp_core::Actor;
-use postrinch_store::social_account_key;
+use postrinch_store::{SocialPlace, social_account_key};
 
 use crate::live::held_at;
 use crate::{Social, SocialError, SocialResult, parse_actor};
@@ -211,4 +211,13 @@ struct Tried {
     /// The cursors it asked with: one given again goes round in a circle,
     /// and is the end.
     cursors: Vec<String>,
+}
+
+/// [`Social::older_below`] of `place` as it was read, from its cursors
+/// alone, with no store read: what it says is always of those cursors, as
+/// a list that read the place earlier needs. `None` for a place whose
+/// messages can't be asked for, or of an account that isn't one.
+pub fn older_below(place: &SocialPlace) -> Option<Option<i64>> {
+    let me = parse_actor(&place.account).ok()?;
+    sides::older_below(place, &me)
 }

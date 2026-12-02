@@ -10,6 +10,7 @@
 //! window, so whatever the person scrolled meanwhile stays scrolled.
 
 use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use rinch::prelude::*;
@@ -213,28 +214,41 @@ impl Placed {
 /// Whether a list scrolls to its newest message, which was not in it before,
 /// wherever the person is in it: they sent it. One of theirs that a page of
 /// a place nothing was shown of brought was written some other time.
-pub fn sent_now(newest: &Shown, before: &[Shown]) -> bool {
+pub fn sent_now(newest: &Shown, last: &Seen) -> bool {
     let m = newest.message();
     is_mine(m)
         && (!newest.item.posted
-            || before.iter().any(|s| {
-                let b = s.message();
-                b.place == m.place && b.account.eq_ignore_ascii_case(&m.account)
-            }))
+            || last
+                .ever
+                .iter()
+                .any(|b| b.place == m.place && b.account.eq_ignore_ascii_case(&m.account)))
 }
 
-/// What a list showed last: what it is of, and its messages, oldest first.
+/// What a list showed: what it is of, its messages as last loaded, oldest
+/// first, and every message it showed since it opened.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Seen {
     of: String,
     shown: Vec<MessageAt>,
+    ever: HashSet<MessageAt>,
 }
 
 impl Seen {
     /// `None` for a list that shows nothing.
     pub fn of<'a>(of: String, shown: impl IntoIterator<Item = &'a Shown>) -> Option<Self> {
         let shown: Vec<_> = shown.into_iter().map(|s| lasting(&s.item)).collect();
-        (!shown.is_empty()).then_some(Self { of, shown })
+        let ever = shown.iter().cloned().collect();
+        (!shown.is_empty()).then_some(Self { of, shown, ever })
+    }
+
+    /// This, shown after `last`: of the same list, what that showed was
+    /// shown in it too.
+    #[must_use]
+    pub fn after(mut self, last: Option<Seen>) -> Self {
+        if let Some(last) = last.filter(|last| last.of == self.of) {
+            self.ever.extend(last.ever);
+        }
+        self
     }
 }
 
@@ -243,19 +257,19 @@ impl Seen {
 pub enum Moved {
     /// It is another list, or the first messages in it.
     Opened,
-    /// Its newest message was not in it before.
+    /// Its newest message was never in it before.
     Arrived,
     /// Its oldest is another: older ones were put above it, or it went.
     Older,
     /// Neither. The newest may have gone, and the one before it be the
-    /// newest now.
+    /// newest now; or it was shown before, and is back.
     Same,
 }
 
 pub fn moved(last: Option<&Seen>, now: &Seen) -> Moved {
     match last {
         Some(last) if last.of == now.of => {
-            if now.shown.last().is_some_and(|n| !last.shown.contains(n)) {
+            if now.shown.last().is_some_and(|n| !last.ever.contains(n)) {
                 Moved::Arrived
             } else if last.shown.first() != now.shown.first() {
                 Moved::Older
@@ -264,6 +278,27 @@ pub fn moved(last: Option<&Seen>, now: &Seen) -> Moved {
             }
         }
         _ => Moved::Opened,
+    }
+}
+
+/// Where a stream goes once loaded.
+#[derive(Debug, PartialEq)]
+pub enum Go {
+    /// To its newest.
+    End,
+    /// At its newest if it was, else where it is.
+    Stay,
+    /// What is in sight stays there.
+    Hold,
+}
+
+/// Where a stream goes, `now` loaded after `last`, its newest `newest`.
+pub fn stream_goes(last: Option<&Seen>, now: &Seen, newest: &Shown) -> Go {
+    match moved(last, now) {
+        Moved::Opened => Go::End,
+        Moved::Arrived if last.is_some_and(|last| sent_now(newest, last)) => Go::End,
+        Moved::Arrived | Moved::Same => Go::Stay,
+        Moved::Older => Go::Hold,
     }
 }
 

@@ -42,12 +42,67 @@ pub(super) struct Side {
 impl Side {
     /// The time below which its messages may be missing.
     fn below(&self) -> i64 {
-        self.asked.run().map_or(i64::MAX, |run| run.bottom().at)
+        below(&self.asked)
     }
 
     fn is_complete(&self) -> bool {
         self.asked.is_complete()
     }
+}
+
+/// Who holds a place's messages: its host, and each provider with a side
+/// of it, with whether that is the side of what the person sent.
+struct Holders {
+    host: Authority,
+    target: Target,
+    holders: Vec<(Authority, bool)>,
+}
+
+impl Holders {
+    /// `None` for a place whose messages can't be asked for.
+    fn of(place: &SocialPlace, me: &Actor) -> Option<Self> {
+        let (host, target) = match place.kind {
+            PlaceKind::Channel => {
+                parse_channel_uri(&place.id).map(|at| (at.authority.clone(), Target::Channel(at)))
+            }
+            PlaceKind::Conversation => DmId::parse(&place.id)
+                .ok()
+                .map(|dm| (me.domain().clone(), Target::Conversation(dm))),
+        }?;
+        let mut holders = vec![(host.clone(), false)];
+        if let Some(holder) = sent_provider(place, me) {
+            holders.push((holder, true));
+        }
+        Some(Self {
+            host,
+            target,
+            holders,
+        })
+    }
+}
+
+/// [`At::older_below`] of `place` as given, its cursors read already:
+/// `None` when its messages can't be asked for. What it says comes of the
+/// place alone, so it is always of the cursors it was given.
+pub(super) fn older_below(place: &SocialPlace, me: &Actor) -> Option<Option<i64>> {
+    let holders = Holders::of(place, me)?.holders;
+    Some(floor(
+        holders.iter().map(|(_, sent)| place.cursors.side(*sent)),
+    ))
+}
+
+/// The newest of where `sides` that have older messages go back to.
+fn floor<'a>(sides: impl IntoIterator<Item = &'a postrinch_store::Side>) -> Option<i64> {
+    sides
+        .into_iter()
+        .filter(|side| !side.is_complete())
+        .map(below)
+        .max()
+}
+
+/// The time below which a side's messages may be missing.
+fn below(side: &postrinch_store::Side) -> i64 {
+    side.run().map_or(i64::MAX, |run| run.bottom().at)
 }
 
 impl At {
@@ -58,28 +113,24 @@ impl At {
         let Some(place) = store.social_place(&account, id)? else {
             return Ok(None);
         };
-        let found = match place.kind {
-            PlaceKind::Channel => {
-                parse_channel_uri(id).map(|at| (at.authority.clone(), Target::Channel(at)))
-            }
-            PlaceKind::Conversation => DmId::parse(id)
-                .ok()
-                .map(|dm| (me.domain().clone(), Target::Conversation(dm))),
-        };
-        let Some((host, target)) = found else {
+        let Some(Holders {
+            host,
+            target,
+            holders,
+        }) = Holders::of(&place, me)
+        else {
             return Ok(None);
         };
         let ids = store.social_place_message_ids(&account, id)?;
-        let side = |holder: Authority, sent: bool| Side {
-            has_messages: ids.iter().any(|(_, id)| held_at(&host, id) == holder),
-            asked: place.cursors.side(sent).clone(),
-            holder,
-            sent,
-        };
-        let mut sides = vec![side(host.clone(), false)];
-        if let Some(holder) = sent_provider(&place, me) {
-            sides.push(side(holder, true));
-        }
+        let sides = holders
+            .into_iter()
+            .map(|(holder, sent)| Side {
+                has_messages: ids.iter().any(|(_, id)| held_at(&host, id) == holder),
+                asked: place.cursors.side(sent).clone(),
+                holder,
+                sent,
+            })
+            .collect();
         Ok(Some(Self {
             place,
             host,
@@ -101,11 +152,7 @@ impl At {
     /// The time below which messages may be missing: the newest of where
     /// its sides that have older ones go back to. `None` when none has.
     pub(super) fn older_below(&self) -> Option<i64> {
-        self.sides
-            .iter()
-            .filter(|side| !side.is_complete())
-            .map(Side::below)
-            .max()
+        floor(self.sides.iter().map(|side| &side.asked))
     }
 
     /// The side to ask next, of those not at their beginning: one with no

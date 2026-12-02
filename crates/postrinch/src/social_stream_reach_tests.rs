@@ -1,23 +1,19 @@
-use postrinch_ofscp::{Options, Tls, Transport};
-use postrinch_social::Keychain;
-use postrinch_store::{NewestPage, Stamp};
+use postrinch_store::{Mark, NewestPage, Stamp};
 
 use super::*;
 use crate::social_stream_older::{Answer, Older as Asks};
 use crate::social_test_world::{ADA, GENERAL, HELP, World, to, world};
 
-fn reaches(w: &World, runtime: &tokio::runtime::Runtime) -> Reaches {
-    let transport = Transport::new(Tls::platform().unwrap(), Options::default()).unwrap();
-    let social = Social::new(w.store.clone(), transport, Arc::new(Keychain::OFSCP));
-    Reaches::new(social, runtime.handle().clone(), Known::default())
-}
-
-fn runtime() -> tokio::runtime::Runtime {
-    tokio::runtime::Runtime::new().unwrap()
+fn reaches(w: &World) -> Reaches {
+    Reaches::new(w.store.clone())
 }
 
 fn read(w: &World, r: &Reaches, skip: &[PlaceRef]) -> Vec<(String, i64)> {
-    let places = w.commands.social_view_places(&w.view()).unwrap();
+    of(r, &w.commands.social_view_places(&w.view()).unwrap(), skip)
+}
+
+/// What `r` says of `places` as they were read.
+fn of(r: &Reaches, places: &[SocialPlaceInfo], skip: &[PlaceRef]) -> Vec<(String, i64)> {
     let mut found: Vec<_> = r
         .of(&places.iter().collect::<Vec<_>>(), skip)
         .into_iter()
@@ -54,8 +50,8 @@ fn set_cursors(w: &World, id: &str, older: Option<&str>, bottom: Option<i64>) {
 
 #[test]
 fn each_place_says_how_far_back_it_goes() {
-    let (w, rt) = (world(), runtime());
-    let r = reaches(&w, &rt);
+    let w = world();
+    let r = reaches(&w);
     set_cursors(&w, GENERAL, Some("c1"), Some(7));
     let all = [(GENERAL.to_owned(), 7), (HELP.to_owned(), i64::MAX)];
     assert_eq!(read(&w, &r, &[]), all);
@@ -66,9 +62,9 @@ fn each_place_says_how_far_back_it_goes() {
 }
 
 #[test]
-fn what_is_known_holds_until_the_cursors_say_otherwise() {
-    let (w, rt) = (world(), runtime());
-    let r = reaches(&w, &rt);
+fn what_is_said_follows_the_cursors() {
+    let w = world();
+    let r = reaches(&w);
     let below = || read(&w, &r, &[])[0].1;
     // With no run, or one above a gap, nothing is known to be whole.
     assert_eq!(below(), i64::MAX);
@@ -85,8 +81,8 @@ fn what_is_known_holds_until_the_cursors_say_otherwise() {
 
 #[test]
 fn a_place_at_its_beginning_is_asked_again_once_its_history_is_gone() {
-    let (w, rt) = (world(), runtime());
-    let r = reaches(&w, &rt);
+    let w = world();
+    let r = reaches(&w);
     set_cursors(&w, GENERAL, None, Some(7));
     set_cursors(&w, HELP, None, Some(7));
     let mut older = Asks::default();
@@ -103,34 +99,29 @@ fn a_place_at_its_beginning_is_asked_again_once_its_history_is_gone() {
     assert_eq!(found, [(GENERAL.to_owned(), i64::MAX)]);
 }
 
+/// A page kept between reading the places and asking of them: what is
+/// said is of the cursors the places were read with, as their messages are,
+/// and never what was said of other cursors before.
 #[test]
-fn what_is_known_is_not_read_again_for_a_newer_message() {
-    let (w, rt) = (world(), runtime());
+fn what_is_said_is_of_the_cursors_the_places_were_read_with() {
+    let w = world();
+    let r = reaches(&w);
     set_cursors(&w, GENERAL, Some("c1"), Some(7));
-    let r = reaches(&w, &rt);
-    read(&w, &r, &[]);
-    // What no reading of the store gives, to tell what is kept from it.
-    for (_, below) in r.known.lock().unwrap().values_mut() {
-        *below = Some(5);
-    }
-    let mut place = w.store.social_place(ADA, GENERAL).unwrap().unwrap();
-    let side = place.cursors.side_mut(false);
-    let asked = side.clone();
-    let newest = NewestPage {
-        marks: vec![mark(12), mark(7)],
-        resume: Some("l2".into()),
-        next: Some("c2".into()),
-    };
-    assert!(side.newest(&asked, newest, Stamp::fresh(), |_| false));
-    w.store.put_social_place(&place).unwrap();
-    assert_eq!(read(&w, &r, &[])[0].1, 5);
+    let first = w.commands.social_view_places(&w.view()).unwrap();
+    set_cursors(&w, GENERAL, Some("c0"), Some(3));
+    let then = w.commands.social_view_places(&w.view()).unwrap();
+    let general = |found: Vec<(String, i64)>| found[0].clone();
+    assert_eq!(general(of(&r, &first, &[])), (GENERAL.to_owned(), 7));
+    assert_eq!(general(of(&r, &then, &[])), (GENERAL.to_owned(), 3));
+    // The cursors back where they were, with no read between.
+    assert_eq!(general(of(&r, &first, &[])), (GENERAL.to_owned(), 7));
 }
 
 #[test]
 fn an_account_that_is_not_signed_in_is_not_asked() {
-    let (w, rt) = (world(), runtime());
+    let w = world();
     let mut account = w.store.social_accounts().unwrap().remove(0);
     account.state = SocialAccountState::NeedsSignIn;
     w.store.put_social_account(&account).unwrap();
-    assert!(read(&w, &reaches(&w, &rt), &[]).is_empty());
+    assert!(read(&w, &reaches(&w), &[]).is_empty());
 }

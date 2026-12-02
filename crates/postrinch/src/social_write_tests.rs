@@ -102,6 +102,44 @@ fn a_stream_of_another_view_or_tab_is_not_gone_back_in() {
     assert_eq!(state.social.stream.older.get().line(), None);
 }
 
+/// What is open failed to load, and what shows is what was open before:
+/// going back in it loads what is open again, once for each failure.
+#[test]
+fn a_stream_that_failed_to_load_loads_again_when_gone_back_in() {
+    let _w = world();
+    let state = state();
+    let stream = state.social.stream;
+    state.choose_social_tab(Some(to(HELP).place));
+    // Its load is on its way: nothing is asked again.
+    state.go_back_social(true);
+    assert_eq!(stream.again.get(), 0);
+    stream.failed.set(true);
+    state.go_back_social(false);
+    assert_eq!(stream.again.get(), 1);
+    assert!(!stream.failed.get());
+    // Asked again: until that fails too, nothing more.
+    state.go_back_social(true);
+    assert_eq!(stream.again.get(), 1);
+    stream.failed.set(true);
+    state.go_back_social(true);
+    assert_eq!(stream.again.get(), 2);
+    // Nothing older was asked of what shows, which is not open.
+    assert_eq!(stream.older.get().line(), None);
+}
+
+#[test]
+fn a_failed_load_of_what_shows_leaves_going_back_as_it_was() {
+    let _w = world();
+    let state = state();
+    let stream = state.social.stream;
+    stream.failed.set(true);
+    state.go_back_social(true);
+    assert_eq!(stream.again.get(), 0);
+    // A view or tab opened starts afresh.
+    state.choose_social_tab(Some(to(HELP).place));
+    assert!(!stream.failed.get());
+}
+
 #[test]
 fn opening_another_view_or_tab_starts_afresh() {
     let state = state();

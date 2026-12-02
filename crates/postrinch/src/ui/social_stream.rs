@@ -24,7 +24,7 @@ use crate::state::State;
 use crate::ui::social_composer::{Target, Targets, social_composer};
 use crate::ui::social_message::{Context, social_message};
 use crate::ui::social_messages;
-use crate::ui::social_scroll::{Moved, Scrolled, Seen, moved, sent_now};
+use crate::ui::social_scroll::{Go, Scrolled, Seen, stream_goes};
 
 /// How near its top, in pixels, the stream is scrolled before it shows a
 /// page more.
@@ -232,27 +232,22 @@ fn load_mark(state: State, scrolled: Scrolled) -> NodeHandle {
 /// Keep the stream scrolled to what it should show (social_scroll.rs), and
 /// count its loads in `load`.
 fn keep_place(state: State, loaded: Memo<Option<Loaded>>, load: Signal<u64>, scrolled: Scrolled) {
-    let last: RefCell<Option<(Seen, Vec<Shown>)>> = RefCell::new(None);
+    let last: RefCell<Option<Seen>> = RefCell::new(None);
     Effect::new(move || {
         let Some(l) = loaded.get() else { return };
         untracked(|| load.update(|n| *n += 1));
         let now = seen(&l);
-        let before = last.replace(now.clone().map(|seen| (seen, l.messages.clone())));
-        let (Some(now), Some(newest)) = (now, l.messages.last()) else {
-            return;
-        };
-        match moved(before.as_ref().map(|(seen, _)| seen), &now) {
-            Moved::Opened => scrolled.to_end(),
-            Moved::Arrived => {
-                if before.is_some_and(|(_, shown)| sent_now(newest, &shown)) {
-                    scrolled.to_end();
-                } else {
-                    scrolled.stay();
-                }
-            }
-            // What is in sight stays there.
-            Moved::Older => {}
-            Moved::Same => scrolled.stay(),
+        let before = last.take();
+        let goes = now
+            .as_ref()
+            .zip(l.messages.last())
+            .map(|(now, newest)| stream_goes(before.as_ref(), now, newest));
+        *last.borrow_mut() = now.map(|now| now.after(before));
+        match goes {
+            Some(Go::End) => scrolled.to_end(),
+            Some(Go::Stay) => scrolled.stay(),
+            Some(Go::Hold) => {}
+            None => return,
         }
         untracked(|| reads_back(state, loaded, &scrolled));
     });

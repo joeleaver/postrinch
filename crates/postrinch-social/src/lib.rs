@@ -97,7 +97,7 @@ use tokio::sync::OwnedMutexGuard;
 
 pub use accounts::{Added, Found, Removed, Revocation};
 pub use error::{SocialError, SocialResult};
-pub use history::OlderPage;
+pub use history::{OlderPage, older_below};
 pub use joining::{
     GroupInvite, Groupmate, InviteLink, JoinAnswer, Joined, MadeInvite, MakeInvite, PendingRequest,
 };

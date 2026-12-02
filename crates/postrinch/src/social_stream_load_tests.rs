@@ -272,3 +272,22 @@ fn a_channel_opened_from_all_channels_goes_back_to_what_the_person_reads() {
     let l = load_with(&w, &ask, &[]);
     assert_eq!(l.messages.first().unwrap().message().id, "m1");
 }
+
+/// A load that fails says so, for the stream to be loaded again (see
+/// `go_back_social`); one that ends says it no longer is.
+#[test]
+fn a_load_says_whether_it_failed() {
+    let w = two_places();
+    w.view();
+    let state = crate::state::State::new();
+    let stream = state.social.stream;
+    let attempt = || state.error.start_unasked("load a stream", "both");
+    let mut gone = ask(PAGE);
+    gone.view = "no such view".into();
+    answer(&w.commands, state, gone, attempt());
+    assert!(stream.failed.get());
+    assert_eq!(stream.loaded.get(), None);
+    answer(&w.commands, state, ask(PAGE), attempt());
+    assert!(!stream.failed.get());
+    assert!(stream.loaded.get().is_some());
+}
