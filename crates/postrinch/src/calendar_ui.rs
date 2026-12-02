@@ -57,6 +57,16 @@ pub struct CalendarUi {
     pub pending: Signal<Option<(EmailAddress, String)>>,
     /// The event being dragged (its account and id), and how far.
     pub dragging: Signal<Option<(EmailAddress, String, crate::calendar_drag::Moving)>>,
+    /// The event the person asked to delete, until they confirm.
+    pub deleting: Signal<Option<Happening>>,
+}
+
+/// Whether the account organizes the event (or it has no organizer, or
+/// its calendar does): deleting it then deletes it for its guests too.
+pub fn organizes(h: &Happening) -> bool {
+    h.event.organizer.as_ref().is_none_or(|o| {
+        o.address.key() == h.account.key() || o.address.to_string() == h.event.calendar
+    })
 }
 
 /// A calendar as the hidden set names it.
@@ -83,6 +93,7 @@ impl CalendarUi {
             proposals: Signal::new(Vec::new()),
             pending: Signal::new(None),
             dragging: Signal::new(None),
+            deleting: Signal::new(None),
         }
     }
 }

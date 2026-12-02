@@ -9,9 +9,11 @@ mod add_account_servers;
 mod add_account_sign_in;
 mod agent_dialogs;
 mod agents_settings;
+mod ask;
 mod attachment_cards;
 mod calendar_month;
 mod calendar_pane;
+mod calendar_pane_asks;
 mod calendar_side;
 mod calendar_view;
 mod category_picker;
@@ -19,6 +21,7 @@ mod chooser;
 pub(crate) mod compose;
 mod compose_close;
 mod compose_files;
+mod event_delete;
 mod event_editor;
 mod event_notes;
 mod event_pane;
@@ -47,6 +50,7 @@ mod rail;
 mod reader;
 mod reading_settings;
 mod rule_editor;
+mod rule_editor_asks;
 mod rule_editor_notes;
 mod rule_from_message;
 mod rule_pickers;
@@ -255,6 +259,8 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
                     }
                 }
                 {leave_event::leave_event(__scope, state)}
+                {event_delete::event_delete(__scope, state)}
+                {calendar_pane_asks::calendar_pane_asks(__scope, state)}
                 {quit_dialog::quit_dialog(__scope, state)}
             }
         }

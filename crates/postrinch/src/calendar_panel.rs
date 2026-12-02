@@ -23,6 +23,15 @@ pub enum Sharing {
     Failed(String),
 }
 
+/// What the pane asks before it acts, about the calendar open in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PanelAsk {
+    /// Stop sharing it by this rule.
+    Stop(CalendarShare),
+    /// Take it, shared with the account, off the account's calendars.
+    Remove,
+}
+
 /// The calendar pane's signals. `Copy`, like the window's state.
 #[derive(Clone, Copy)]
 pub struct Panel {
@@ -38,6 +47,9 @@ pub struct Panel {
     pub role: Signal<CalendarRole>,
     /// Counts the changes made, to ask Google again after each.
     pub reload: Signal<u32>,
+    /// What the person asked to do that can't be taken back, until they
+    /// confirm. It goes when another calendar opens.
+    pub asking: Signal<Option<PanelAsk>>,
 }
 
 impl Panel {
@@ -50,6 +62,7 @@ impl Panel {
             who: Signal::new(String::new()),
             role: Signal::new(CalendarRole::Reader),
             reload: Signal::new(0),
+            asking: Signal::new(None),
         }
     }
 }
@@ -175,8 +188,24 @@ impl State {
         );
     }
 
+    /// Ask before stopping or removing; [`State::confirm_panel_ask`] does
+    /// it.
+    pub fn ask_panel(self, ask: PanelAsk) {
+        self.panel.asking.set(Some(ask));
+    }
+
+    /// Do what the pane asked about, now the person has confirmed it.
+    pub fn confirm_panel_ask(self) {
+        match self.panel.asking.get() {
+            Some(PanelAsk::Stop(share)) => self.stop_share(share),
+            Some(PanelAsk::Remove) => self.remove_open_calendar(),
+            None => {}
+        }
+        self.panel.asking.set(None);
+    }
+
     /// Stop sharing the open calendar by one rule.
-    pub fn stop_share(self, share: CalendarShare) {
+    fn stop_share(self, share: CalendarShare) {
         self.change_sharing(
             move |h, account, calendar| {
                 h.on_calendar(account, async |sync| {
@@ -224,7 +253,7 @@ impl State {
     }
 
     /// Take the open calendar off its account's calendars.
-    pub fn remove_open_calendar(self) {
+    fn remove_open_calendar(self) {
         let panel = self.panel;
         let Some((account, calendar)) = panel.open.get() else {
             return;
@@ -264,6 +293,11 @@ impl State {
             if event {
                 untracked(|| self.panel.open.set(None));
             }
+        });
+        // A question is about the calendar it was asked over.
+        Effect::new(move || {
+            self.panel.open.get();
+            untracked(|| self.panel.asking.set(None));
         });
         Effect::new(move || {
             self.panel.reload.get();

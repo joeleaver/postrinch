@@ -185,12 +185,13 @@ fn a_changed_proposal_asks_and_only_discard_removes_it() {
 
 #[test]
 fn the_question_names_the_message() {
-    assert!(hint(" Plans ", false, false).starts_with("\u{201c}Plans\u{201d} has not"));
-    assert!(hint("", false, false).starts_with("The message"));
-    assert!(hint("Plans", true, false).contains("agent\u{2019}s message"));
-    assert!(!hint("Plans", false, false).contains("other message"));
+    assert!(hint(" Plans ", false, true, false).starts_with("\u{201c}Plans\u{201d} has not"));
+    assert!(hint("", false, true, false).starts_with("The message"));
+    assert!(hint("Plans", true, true, false).contains("agent\u{2019}s message"));
+    assert!(hint("Plans", true, false, false).contains("waiting for you"));
+    assert!(!hint("Plans", false, true, false).contains("other message"));
     assert!(
-        hint("Plans", true, true)
+        hint("Plans", true, true, true)
             .ends_with("The other message opens once this one is discarded or kept.")
     );
 }
@@ -373,4 +374,62 @@ fn escape_on_the_question_keeps_writing_and_drops_the_other() {
     assert_eq!(body(state), "Half a thought");
     assert!(state.composer.waiting.with(Option::is_none));
     assert_eq!(kinds(&commands), [OutgoingKind::Proposed]);
+}
+
+/// The footer's Discard, found by its words (the question has one too).
+fn footer_discard(app: &mut TestApp) {
+    let discard = app
+        .query_all(".compose-footer button")
+        .into_iter()
+        .find(|b| app.text(b) == "Discard")
+        .expect("the footer's Discard");
+    app.click_on(&discard);
+    app.settle();
+}
+
+#[test]
+fn discard_with_something_written_asks_and_keep_writing_keeps_it() {
+    let (_dir, commands, state, mut app) = window();
+    open_new(state, &mut app);
+    write_in_body(&mut app, "Half a thought");
+    footer_discard(&mut app);
+    assert!(asking(&app), "Discard asks before throwing it away");
+    assert!(state.composing.with(Option::is_some));
+    answer(&mut app, 1);
+    assert!(!asking(&app));
+    assert!(state.composing.with(Option::is_some), "still writing");
+    assert!(commands.outgoing().unwrap().is_empty());
+
+    footer_discard(&mut app);
+    answer(&mut app, 0);
+    assert!(
+        state.composing.with(Option::is_none),
+        "discarded once confirmed"
+    );
+    assert!(commands.outgoing().unwrap().is_empty());
+}
+
+#[test]
+fn discard_with_nothing_written_closes_without_asking() {
+    let (_dir, _commands, state, mut app) = window();
+    open_new(state, &mut app);
+    footer_discard(&mut app);
+    assert!(!asking(&app), "nothing would be lost");
+    assert!(state.composing.with(Option::is_none));
+}
+
+/// An unchanged proposal goes with Discard, so it asks even then.
+#[test]
+fn discard_of_an_unchanged_proposal_asks() {
+    let (_dir, commands, state, mut app) = window();
+    open_proposal(&commands, state, &mut app);
+    footer_discard(&mut app);
+    assert!(asking(&app));
+    assert!(
+        app.text(".compose-question .dialog-hint")
+            .contains("waiting for you")
+    );
+    assert_eq!(kinds(&commands), [OutgoingKind::Proposed]);
+    answer(&mut app, 0);
+    assert!(kinds(&commands).is_empty(), "discarded, as was asked");
 }

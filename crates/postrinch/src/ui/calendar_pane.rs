@@ -7,7 +7,7 @@
 use postrinch_model::{CalendarInfo, CalendarRole, CalendarShare, EmailAddress, ShareWho};
 use rinch::prelude::*;
 
-use crate::calendar_panel::Sharing;
+use crate::calendar_panel::{PanelAsk, Sharing};
 use crate::state::State;
 
 #[component]
@@ -110,7 +110,7 @@ fn theirs(state: State, info: &CalendarInfo) -> NodeHandle {
                     button {
                         class: "link-button danger",
                         disabled: {move || state.panel.busy.get()},
-                        onclick: move || state.remove_open_calendar(),
+                        onclick: move || state.ask_panel(PanelAsk::Remove),
                         "Remove from my calendars"
                     }
                 }
@@ -224,7 +224,7 @@ fn share_row(state: State, share: CalendarShare) -> NodeHandle {
                 class: "icon-button cal-share-stop",
                 aria-label: "Stop sharing with them",
                 disabled: {move || state.panel.busy.get()},
-                onclick: move || state.stop_share(stopped.clone()),
+                onclick: move || state.ask_panel(PanelAsk::Stop(stopped.clone())),
                 "\u{d7}"
             }
         }
