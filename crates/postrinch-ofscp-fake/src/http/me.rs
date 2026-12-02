@@ -98,13 +98,21 @@ async fn update_profile(
     {
         return Err(Problem::bad_request("avatar must be an https url"));
     }
+    // §5.1.1: a name being set is trimmed of white space, and refused if a
+    // C0, DEL or C1 control character is left.
+    let display_name = update.display_name.as_deref().map(str::trim);
+    if display_name.is_some_and(|name| name.chars().any(char::is_control)) {
+        return Err(Problem::bad_request(
+            "displayName must not contain control characters",
+        ));
+    }
     let now = inner.now();
     let mut state = inner.state.lock().unwrap();
     let user = state
         .local_user_mut(&inner.authority, &actor)
         .ok_or_else(|| Problem::not_found("no such user"))?;
-    if let Some(name) = update.display_name {
-        user.display_name = Some(name);
+    if let Some(name) = display_name {
+        user.display_name = Some(name.to_owned());
     }
     match update.avatar {
         Patch::Keep => {}

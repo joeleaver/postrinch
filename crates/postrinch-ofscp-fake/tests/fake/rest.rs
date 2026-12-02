@@ -1,4 +1,5 @@
-//! Groups, channel messages, reactions and the home feeds over REST.
+//! Groups, channel messages, reactions, the home feeds and the profile
+//! over REST.
 
 use crate::common::{Ws, user};
 use ofscp_core::wire::JoinPolicy;
@@ -276,4 +277,24 @@ async fn a_dropped_answer_leaves_the_request_carried_out() {
         .unwrap();
     assert_eq!(r.status, StatusCode::OK, "{}", r.json);
     assert_eq!(p.messages(&group, &channel).len(), 1);
+}
+
+#[tokio::test]
+async fn a_name_with_a_control_character_is_refused_and_one_is_trimmed() {
+    let p = FakeProvider::start().await.unwrap();
+    let alice = user(&p, "alice");
+    for name in ["Ada\nL.", "Ada\u{7F}", "Ada\u{9F}"] {
+        let body = json!({ "displayName": name });
+        let r = alice
+            .send(&p, Method::PATCH, "/api/me/profile", Some(&body))
+            .await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{name:?}: {}", r.json);
+        assert_eq!(r.json["errorCode"], "bad_request");
+    }
+    let body = json!({ "displayName": "\u{85} Ada \n" });
+    let r = alice
+        .send(&p, Method::PATCH, "/api/me/profile", Some(&body))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.json);
+    assert_eq!(r.json["displayName"], "Ada");
 }

@@ -164,6 +164,13 @@ impl Commands {
         if key.is_empty() {
             return Err(CommandError::Invalid("A reaction needs an emoji.".into()));
         }
+        // No request can name such a key: it is a path segment URL parsing
+        // resolves away, and providers refuse adding one (§7.1).
+        if key == "." || key == ".." {
+            return Err(CommandError::Invalid(
+                "A reaction can't be just a dot or two.".into(),
+            ));
+        }
         let kept = self.posted(&place, message)?;
         if !self.standing(&place)?.may_react() {
             return Err(CommandError::Invalid("You can't react here.".into()));

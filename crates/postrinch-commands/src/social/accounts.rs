@@ -91,6 +91,14 @@ impl Commands {
             if name.is_empty() {
                 return Err(CommandError::Invalid("A name can't be empty.".into()));
             }
+            // C0, DEL and C1 controls, which providers refuse in a name
+            // being set (§5.1.1); `trim` has already taken those that are
+            // white space from the ends.
+            if name.chars().any(char::is_control) {
+                return Err(CommandError::Invalid(
+                    "A name can't hold a line break, tab or other control character.".into(),
+                ));
+            }
         }
         if let Some(bio) = &mut change.bio {
             *bio = bio.trim().to_owned();

@@ -438,6 +438,13 @@ fn a_reaction_is_given_or_taken_back_once() {
             .any(|r| r.key == "🎉" && r.count == 1 && !r.mine)
     );
     assert!(refused(world.commands.react_social(ADA, GENERAL, "m1", " ", true)).contains("emoji"));
+    let before = world.store.social_outbox(ADA).unwrap().len();
+    for (key, on) in [(".", true), (" .. ", true), ("..", false)] {
+        let said = refused(world.commands.react_social(ADA, GENERAL, "m1", key, on));
+        assert!(said.contains("a dot or two"), "{key:?}: {said}");
+    }
+    let after = world.store.social_outbox(ADA).unwrap().len();
+    assert_eq!(after, before, "nothing queued");
 
     world.channel_permissions(GENERAL, json!({ "react": ["admin"] }));
     assert!(
