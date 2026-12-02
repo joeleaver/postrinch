@@ -47,7 +47,7 @@ for distro in "$@"; do
   docker pull -q "$base" > /dev/null
   for sound in none no-server pulse; do
     echo "=== $distro, $sound"
-    image="postrinch-libmpv-test:$distro-$sound"
+    image="libmpv-test:$distro-$sound"
     # --no-cache: a rolling distribution is tested as it is now.
     if ! docker build -q --no-cache -t "$image" - > /tmp/libmpv-image.$$ 2>&1 <<EOF
 FROM $base

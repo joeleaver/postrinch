@@ -8,7 +8,7 @@ mkdir -p "$into"
 into="$(cd "$into" && pwd)"
 base="$(sed -n 's/^FROM //p' "$here/../Dockerfile")"
 
-image="postrinch-libmpv-clips"
+image="libmpv-clips"
 docker build -q -t "$image" - > /dev/null <<EOF
 FROM $base
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ffmpeg

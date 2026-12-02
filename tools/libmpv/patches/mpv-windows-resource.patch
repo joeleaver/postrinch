@@ -1,0 +1,35 @@
+Windows: the resource file is written for mpv's program. This is the library,
+built without GPL parts: it says so, and has no icon and no program's manifest.
+
+--- a/osdep/mpv.rc
++++ b/osdep/mpv.rc
+@@ -24,17 +24,17 @@
+     FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+     FILEFLAGS 0
+     FILEOS VOS__WINDOWS32
+-    FILETYPE VFT_APP
++    FILETYPE VFT_DLL
+     FILESUBTYPE 0
+     {
+         BLOCK "StringFileInfo" {
+             BLOCK "000004b0" {
+-                VALUE "Comments", "mpv is distributed under the terms of the GNU General Public License Version 2 or later."
++                VALUE "Comments", "mpv is distributed under the terms of the GNU Lesser General Public License Version 2.1 or later."
+                 VALUE "CompanyName", "mpv"
+                 VALUE "FileDescription", "mpv"
+                 VALUE "FileVersion", VERSION
+                 VALUE "LegalCopyright", MPVCOPYRIGHT_W
+-                VALUE "OriginalFilename", "mpv.exe"
++                VALUE "OriginalFilename", "libmpv-2.dll"
+                 VALUE "ProductName", "mpv"
+                 VALUE "ProductVersion", VERSION
+             }
+@@ -43,8 +43,3 @@
+             VALUE "Translation", 0, 1200
+         }
+     }
+-
+-IDI_ICON1 ICON DISCARDABLE  "etc/mpv-icon.ico"
+-
+-// for some reason RT_MANIFEST does not work
+-1 24 "mpv.exe.manifest"
