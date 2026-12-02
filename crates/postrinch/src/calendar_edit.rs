@@ -325,8 +325,12 @@ impl State {
         });
     }
 
+    /// The editor's Cancel: it closes the form at once when nothing would
+    /// be lost, and otherwise asks first (`ui/leave_event.rs`). The event
+    /// it was changing, if any, shows again.
     pub fn cancel_edit(self) {
-        self.calendar.editing.set(None);
+        let open = self.calendar.open.get().map(Box::new);
+        self.leave_edit(Leave::Open(open));
     }
 
     /// Save the form: make the event or change it.
@@ -373,44 +377,6 @@ impl State {
         });
     }
 
-    /// Delete the open event (this time alone, for one of a series),
-    /// telling its guests.
-    pub fn delete_event(self) {
-        let Some(open) = self.calendar.open.get() else {
-            return;
-        };
-        let attempt = self
-            .error
-            .start("delete an event", crate::calendar_ui::event_object(&open));
-        let Some(handle) = sync() else {
-            return attempt.failed(crate::invitations::OFF);
-        };
-        let (revision, opened, error) = (self.revision, self.calendar.open, self.error);
-        let here = crate::actions::commands().map(|c| (*c).clone());
-        // A guest taking it off its own calendar tells nobody.
-        let organizes = open.event.organizer.as_ref().is_none_or(|o| {
-            o.address.key() == open.account.key() || o.address.to_string() == open.event.calendar
-        });
-        let tell = organizes && !open.event.attendees.is_empty();
-        std::thread::spawn(move || {
-            let done = handle.on_calendar(&open.account, async |sync| {
-                sync.delete_event(&open.account, &open.event.calendar, &open.event.id, tell)
-                    .await
-            });
-            match done {
-                Ok(()) => {
-                    attempt.done();
-                    error.gone(crate::calendar_ui::event_gone(&open));
-                    if let Some(here) = &here {
-                        crate::calendar_proposals::settle_for(here, &open.account, &open.event.id);
-                    }
-                    opened.send(None);
-                    revision.update_send(|n| *n += 1);
-                }
-                Err(e) => attempt.failed(crate::invitations::say(&e)),
-            }
-        });
-    }
 }
 
 #[cfg(test)]

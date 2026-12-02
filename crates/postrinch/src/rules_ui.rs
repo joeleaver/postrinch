@@ -13,6 +13,15 @@ use crate::actions::{commands, sync};
 static ASKED: AtomicU64 = AtomicU64::new(0);
 use crate::rule_draft::{Draft, FromAgent};
 
+/// What the rule editor asks before it acts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuleAsk {
+    /// Delete the saved rule.
+    Delete,
+    /// Discard an agent's proposed rule or change.
+    Discard,
+}
+
 /// The rules page's signals. `Copy`, like the window's state.
 #[derive(Clone, Copy)]
 pub struct RulesUi {
@@ -32,6 +41,9 @@ pub struct RulesUi {
     pub here: Signal<Option<AlreadyHere>>,
     /// Asking before a rule that forwards is saved.
     pub confirm_forward: Signal<bool>,
+    /// Asking before the editor's rule is deleted or its proposal
+    /// discarded.
+    pub asking: Signal<Option<RuleAsk>>,
     /// The rule being dragged, and the row it is over.
     pub dragging: Signal<Option<u32>>,
     pub over: Signal<Option<usize>>,
@@ -53,6 +65,7 @@ impl RulesUi {
             error: Signal::new(None),
             here: Signal::new(None),
             confirm_forward: Signal::new(false),
+            asking: Signal::new(None),
             dragging: Signal::new(None),
             over: Signal::new(None),
             proposals: Signal::new(Vec::new()),
@@ -109,6 +122,17 @@ impl RulesUi {
     pub fn close(self) {
         self.draft.set(None);
         self.confirm_forward.set(false);
+        self.asking.set(None);
+    }
+
+    /// Do what the editor asked about, now the person has confirmed it.
+    pub fn confirm_ask(self) {
+        match self.asking.get() {
+            Some(RuleAsk::Delete) => self.delete(),
+            Some(RuleAsk::Discard) => self.discard(),
+            None => {}
+        }
+        self.asking.set(None);
     }
 
     /// Change the draft and look again at what it matches.
@@ -205,7 +229,7 @@ impl RulesUi {
     }
 
     /// Discard the proposal the editor has open.
-    pub fn discard(self) {
+    fn discard(self) {
         let (Some(draft), Some(account)) = (self.draft.get(), self.editing_account.get()) else {
             return;
         };
@@ -226,7 +250,8 @@ impl RulesUi {
             .update(|all| all.retain(|p| !(&p.account == account && p.proposed.id == id)));
     }
 
-    pub fn delete(self) {
+    /// Delete the rule the editor has open.
+    fn delete(self) {
         let (Some(draft), Some(account), Some(commands)) =
             (self.draft.get(), self.editing_account.get(), commands())
         else {

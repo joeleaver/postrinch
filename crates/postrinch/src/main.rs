@@ -16,6 +16,7 @@ mod agents;
 mod appearance;
 mod attachments;
 mod calendar_drag;
+mod calendar_delete;
 mod calendar_edit;
 mod calendar_layout;
 mod calendar_leave;

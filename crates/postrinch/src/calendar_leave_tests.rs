@@ -99,6 +99,31 @@ fn discarding_drops_the_change_and_does_what_was_asked() {
     assert_eq!(open_id(s).as_deref(), Some("b"));
 }
 
+/// The editor's Cancel asks too, and dropping the change shows the event
+/// it was changing again.
+#[test]
+fn cancel_with_a_change_asks_first() {
+    let s = changing();
+    s.cancel_edit();
+    assert!(asked(s), "Cancel would lose the change");
+    assert_eq!(summary(s).as_deref(), Some("a, moved"));
+    s.drop_edit();
+    assert!(!asked(s));
+    assert_eq!(summary(s), None, "the form closed");
+    assert_eq!(open_id(s).as_deref(), Some("a"), "the event shows again");
+}
+
+#[test]
+fn cancel_with_nothing_changed_closes_at_once() {
+    let s = State::with(Settings::default());
+    s.open_event(Some(h("a")));
+    s.edit_event(&h("a"));
+    s.cancel_edit();
+    assert!(!asked(s));
+    assert_eq!(summary(s), None);
+    assert_eq!(open_id(s).as_deref(), Some("a"));
+}
+
 #[test]
 fn a_form_left_as_it_opened_goes_without_asking() {
     let s = State::with(Settings::default());

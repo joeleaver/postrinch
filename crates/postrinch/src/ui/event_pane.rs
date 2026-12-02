@@ -8,6 +8,7 @@ use postrinch_commands::Happening;
 use postrinch_model::{Answer, EventWhen};
 use rinch::prelude::*;
 
+use crate::calendar_ui::organizes;
 use crate::state::State;
 use crate::ui::calendar_view::{colours, summary};
 
@@ -76,12 +77,6 @@ fn writable(state: State, h: &Happening) -> bool {
 
 /// Whether the account organizes the event (or nobody does), so may
 /// change it; a guest may only answer it, or take it off its calendar.
-fn organizes(h: &Happening) -> bool {
-    h.event.organizer.as_ref().is_none_or(|o| {
-        o.address.key() == h.account.key() || o.address.to_string() == h.event.calendar
-    })
-}
-
 /// The other events the open one overlaps that make the person busy.
 fn clashes(state: State, h: &Happening) -> Vec<String> {
     let EventWhen::Times { start, end } = h.event.when else {
@@ -278,7 +273,7 @@ fn detail(state: State, h: Happening, answering: Option<Answer>) -> NodeHandle {
                         onclick: move || crate::links::open(&href), "Open in Google Calendar" }
                 }
                 if may_delete {
-                    button { class: "link-button danger", onclick: move || state.delete_event(),
+                    button { class: "link-button danger", onclick: move || state.ask_delete_event(),
                         {delete_label} }
                 }
             }
