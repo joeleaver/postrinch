@@ -276,14 +276,27 @@ fn a_dragged_event_s_new_time_is_a_change() {
 
 #[test]
 fn a_save_that_fails_while_asked_keeps_the_form() {
-    let s = changing();
+    // Untouched but saving: only the save on its way makes it unsaved.
+    let s = State::with(Settings::default());
     s.watch_leaving();
-    s.open_event(Some(h("b")));
+    s.open_event(Some(h("a")));
+    s.edit_event(&h("a"));
     s.edit_form(|f| f.busy = true);
-    s.edit_form(|f| {
+    s.open_event(Some(h("b")));
+    assert!(asked(s));
+    s.calendar.editing.update(|e| {
+        let f = e.as_mut().unwrap();
         f.busy = false;
         f.error = Some("refused".into());
     });
     assert!(asked(s), "still asking");
-    assert_eq!(summary(s).as_deref(), Some("a, moved"));
+    let error = s
+        .calendar
+        .editing
+        .with(|e| e.as_ref().and_then(|f| f.error.clone()));
+    assert_eq!(
+        error.as_deref(),
+        Some("refused"),
+        "the form stays, saying why"
+    );
 }
