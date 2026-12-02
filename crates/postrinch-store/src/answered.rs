@@ -123,7 +123,10 @@ impl Store {
         }
         by_time.sort_unstable_by(|a, b| b.cmp(a));
         for (at, id) in by_time {
-            let message = self.decode_message(&self.get(TYPE, id)?)?;
+            // One still being written is worked out once it is in.
+            let Some(message) = self.decode_message(&self.get(TYPE, id)?)? else {
+                continue;
+            };
             if is_draft(&message) {
                 continue;
             }

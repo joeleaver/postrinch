@@ -40,13 +40,20 @@ impl Store {
     /// The message's labels must already be in the store
     /// ([`Store::put_label`]). Calling this again with the same message
     /// repairs whatever an interrupted earlier call left undone.
+    ///
+    /// A new message is not one write: rhypedb commits one object at a
+    /// time, and a message is two (rhypedb#75). Its content is written
+    /// last, so a message is there, to every reader, once its content is
+    /// (see [`Store::content_of`]); until then it is still being written.
     pub fn put_message(&self, message: &Message, raw: Option<&[u8]>) -> StoreResult<()> {
         let account = &message.account;
         // Headers alone never replace a downloaded message: they would wipe
-        // its body. Only what headers can change is brought up to date.
+        // its body. Only what headers can change is brought up to date. One
+        // whose writing stopped before its content is written again whole.
         if !message.downloaded
             && let Some(existing) = self.find(TYPE, "key", &scoped(account, &message.id.0))?
             && existing.bool("downloaded")?
+            && self.content_of(existing.id())?.is_some()
         {
             return self.set_message_labels(account, &message.id, &message.labels, message.flags);
         }
@@ -93,7 +100,8 @@ impl Store {
         self.set_links(TYPE, id, "from", &from_ids)?;
         self.set_links(TYPE, id, "recipients", &recipient_ids)?;
 
-        // What the message says, kept apart (see schema.rhype).
+        // What the message says, kept apart (see schema.rhype). Last of
+        // the message's own writes: once it is in, the message is there.
         let content = FieldsBuilder::new()
             .str("search_text", search_text(message))
             .json("headers", &message.headers)
@@ -149,7 +157,7 @@ impl Store {
         id: &ProviderMessageId,
     ) -> StoreResult<Option<Message>> {
         match self.find(TYPE, "key", &scoped(account, &id.0))? {
-            Some(fields) => self.decode_message(&fields).map(Some),
+            Some(fields) => self.decode_message(&fields),
             None => Ok(None),
         }
     }
@@ -190,8 +198,8 @@ impl Store {
         Ok(())
     }
 
-    /// A thread's messages, oldest first. Empty for a thread the store does
-    /// not have.
+    /// A thread's messages, oldest first, without any still being written.
+    /// Empty for a thread the store does not have.
     pub fn thread_messages(
         &self,
         account: &EmailAddress,
@@ -201,18 +209,40 @@ impl Store {
             return Ok(Vec::new());
         };
         let ids = self.links(THREAD, thread.id(), "messages")?;
-        let mut messages = self
-            .get_many(TYPE, &ids)?
-            .iter()
-            .map(|f| self.decode_message(f))
-            .collect::<StoreResult<Vec<_>>>()?;
+        let mut messages = Vec::with_capacity(ids.len());
+        for fields in self.get_many(TYPE, &ids)? {
+            messages.extend(self.decode_message(&fields)?);
+        }
         messages.sort_by_key(|m| m.received);
         Ok(messages)
     }
 
-    /// Whether a message is stored.
+    /// Whether a message is stored: not while it is still being written, nor
+    /// when its writing stopped before the end, so that sync stores it
+    /// again.
     pub fn has_message(&self, account: &EmailAddress, id: &ProviderMessageId) -> StoreResult<bool> {
+        match self.find(TYPE, "key", &scoped(account, &id.0))? {
+            Some(fields) => Ok(self.content_of(fields.id())?.is_some()),
+            None => Ok(false),
+        }
+    }
+
+    /// Whether any of a message is stored, all of it or what a write that
+    /// stopped half way left: what to remove once the provider no longer
+    /// has it. [`Store::has_message`] says whether it is there to read.
+    pub fn has_any_of_message(
+        &self,
+        account: &EmailAddress,
+        id: &ProviderMessageId,
+    ) -> StoreResult<bool> {
         Ok(self.find(TYPE, "key", &scoped(account, &id.0))?.is_some())
+    }
+
+    /// The content of the message `id`. None while [`Store::put_message`]
+    /// is still writing a new message, or if it stopped before the end:
+    /// that message is not there yet.
+    pub(crate) fn content_of(&self, id: u64) -> StoreResult<Option<u64>> {
+        Ok(self.links(TYPE, id, "content")?.into_iter().next())
     }
 
     /// The provider ids of every message stored for an account, for
@@ -264,9 +294,15 @@ impl Store {
     }
 
     /// Rebuild a [`Message`] from its object and the objects it links to.
-    /// Labels come back sorted by provider id.
-    pub(crate) fn decode_message(&self, fields: &Fields) -> StoreResult<Message> {
+    /// Labels come back sorted by provider id. None for a message still
+    /// being written (see [`Store::content_of`]).
+    pub(crate) fn decode_message(&self, fields: &Fields) -> StoreResult<Option<Message>> {
         let id = fields.id();
+        // Its content is written last, so a message that has it has the
+        // rest.
+        let Some(content_id) = self.content_of(id)? else {
+            return Ok(None);
+        };
         let missing = |what: &str| StoreError::corrupt(TYPE, id, format!("no {what} link"));
 
         // A message reaches its account through its thread (see schema.rhype
@@ -290,14 +326,9 @@ impl Store {
             .collect::<StoreResult<Vec<_>>>()?;
         labels.sort();
 
-        let content_id = self
-            .links(TYPE, id, "content")?
-            .into_iter()
-            .next()
-            .ok_or_else(|| missing("content"))?;
         let content = self.get(CONTENT, content_id)?;
         let headers: MessageHeaders = content.json("headers")?;
-        Ok(Message {
+        Ok(Some(Message {
             account,
             id: ProviderMessageId(fields.str("provider_id")?),
             thread,
@@ -313,6 +344,10 @@ impl Store {
             attachments: content.json("attachments")?,
             size: fields.u64("size")?,
             downloaded: fields.bool("downloaded")?,
-        })
+        }))
     }
 }
+
+#[cfg(test)]
+#[path = "messages_race_tests.rs"]
+mod race_tests;
