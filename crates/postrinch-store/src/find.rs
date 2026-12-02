@@ -245,6 +245,11 @@ impl Store {
                 object: fields.id(),
             });
         }
+        // A message still being written is not found (written.rs). A match
+        // on words is written already, as words are in its content.
+        let objects: Vec<u64> = found.iter().map(|f| f.object).collect();
+        let written = self.written(&objects)?;
+        found.retain(|f| written.contains(&f.object));
         found.sort_by(|a, b| b.received.cmp(&a.received).then_with(|| a.id.cmp(&b.id)));
         Ok(found)
     }

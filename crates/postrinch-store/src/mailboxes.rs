@@ -281,7 +281,7 @@ impl Store {
         let mut members: Vec<(String, LabelKind, Vec<u64>)> = Vec::new();
         for label in self.get_many(labels::TYPE, &self.links("Account", account_id, "labels")?)? {
             let kind: LabelKind = label.json("kind")?;
-            let mut messages = self.links(labels::TYPE, label.id(), "messages")?;
+            let mut messages = self.label_messages_written(label.id())?;
             if !is_set_aside(&kind) {
                 messages.retain(|m| !set_aside.contains(m));
             }

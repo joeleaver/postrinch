@@ -44,6 +44,7 @@ mod social;
 mod threads;
 mod upkeep;
 mod views;
+mod written;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -65,6 +66,7 @@ pub use removal_record::person_mark;
 pub use search_terms::{SearchToken, search_tokens, server_texts};
 pub use sent_filing::SentBackOff;
 pub use social::*;
+pub use written::MessageCounts;
 
 /// Label stats by account key, each with the write count it was read at.
 /// Undownloaded messages by account key, and when they were counted.

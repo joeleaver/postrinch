@@ -24,4 +24,5 @@ thiserror = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
+postrinch-store = { workspace = true, features = ["faults"] }
 tempfile = { workspace = true }

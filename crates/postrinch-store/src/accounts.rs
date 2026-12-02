@@ -222,7 +222,9 @@ impl Store {
         // An IMAP account's positions are per folder: they go the same way,
         // first, and so do the copies they knew.
         self.reset_imap_folders(address)?;
-        let messages = self.message_ids(address)?.len();
+        // Those there to read: one still being written was not yet mail
+        // (written.rs).
+        let messages = self.written_message_ids(address)?.len();
         // A thread's messages are deleted with it (Message.thread cascades).
         for thread in self.links(TYPE, id, "threads")? {
             self.db_delete("Thread", thread)?;
