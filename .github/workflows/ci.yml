@@ -97,9 +97,9 @@ jobs:
           - os: windows-latest
             library: libmpv-windows-x86_64
     runs-on: ${{ matrix.os }}
-    # The library and the clip are kept out of `target/`: rust-cache cleans
-    # it after a partial cache match, deleting files there over a week old,
-    # and the library keeps the date it was built (cached by its sources).
+    # The library and the clip are kept out of `target/`: after a partial
+    # cache match rust-cache cleans it, deleting every file there outside
+    # cargo's own build folders, whatever its age.
     env:
       LIBMPV_BUNDLE_REQUIRED: 1
       POSTRINCH_REQUIRE_VIDEO: 1

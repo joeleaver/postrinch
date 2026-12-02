@@ -31,9 +31,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Out of `target/`, which rust-cache cleans after a partial cache
-      # match, deleting files there over a week old: the library keeps the
-      # date it was built (ci.yml's video job says the same).
+      # Out of `target/`: after a partial cache match rust-cache cleans it,
+      # deleting every file there outside cargo's own build folders.
       - uses: actions/download-artifact@v4
         with:
           name: libmpv-linux-x86_64
