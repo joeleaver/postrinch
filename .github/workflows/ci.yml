@@ -1,8 +1,13 @@
 name: CI
 
-# Every push and pull request is tested on Linux and Windows, the systems
-# Postrinch ships for (release.yml). macOS runs only on a major release tag
+# What lands on main is tested on Linux and Windows, the systems Postrinch
+# ships for (release.yml); macOS runs only on a major release tag
 # (`v1.0.0`, `v2.0.0`…) until it ships too.
+#
+# Work reaches main in batches (docs/merging.md): an ordinary pull request
+# runs the Linux jobs only, for a quick answer while it is reviewed, and the
+# `batch/*` pull request that carries it to main runs everything, Windows
+# included, once for the whole batch. Pushes to main and tags run everything.
 on:
   push:
     branches: [main]
@@ -18,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(startsWith(github.ref, 'refs/tags/') && '["ubuntu-latest","windows-latest","macos-latest"]' || '["ubuntu-latest","windows-latest"]') }}
+        os: ${{ fromJSON(startsWith(github.ref, 'refs/tags/') && '["ubuntu-latest","windows-latest","macos-latest"]' || (github.event_name != 'pull_request' || startsWith(github.head_ref, 'batch/')) && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -90,12 +95,10 @@ jobs:
     needs: libmpv
     strategy:
       fail-fast: false
+      # Windows only in a full run (see the top of this file). A plain
+      # `include` would add the Windows entry back as a job of its own.
       matrix:
-        include:
-          - os: ubuntu-latest
-            library: libmpv-linux-x86_64
-          - os: windows-latest
-            library: libmpv-windows-x86_64
+        include: ${{ fromJSON((github.event_name != 'pull_request' || startsWith(github.head_ref, 'batch/')) && '[{"os":"ubuntu-latest","library":"libmpv-linux-x86_64"},{"os":"windows-latest","library":"libmpv-windows-x86_64"}]' || '[{"os":"ubuntu-latest","library":"libmpv-linux-x86_64"}]') }}
     runs-on: ${{ matrix.os }}
     # The library and the clip are kept out of `target/`: after a partial
     # cache match rust-cache cleans it, deleting every file there outside
