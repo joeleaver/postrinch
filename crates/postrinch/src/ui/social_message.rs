@@ -118,8 +118,9 @@ pub fn social_message(
             }
         }
     };
-    let media = (!shown.media.is_empty())
-        .then(|| social_media::social_media(__scope, state, shown.media.clone(), full));
+    let media = (!shown.media.is_empty()).then(|| {
+        social_media::social_media(__scope, state, shown.media.clone(), full, context.in_thread)
+    });
     let pending = pending_line(&item).map(|line| rsx! { div { class: "smsg-pending", {line} } });
     let reacts: Vec<NodeHandle> = m
         .reactions

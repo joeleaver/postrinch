@@ -204,6 +204,33 @@ fn the_bundle_built_in_unpacks_whole() {
     assert_eq!(size, bundle.size());
 }
 
+/// Windows refuses to rename a folder while a file in it is open without
+/// sharing deletion, as a virus scanner may hold one just written.
+#[cfg(windows)]
+#[test]
+fn a_folder_held_for_a_moment_is_still_renamed() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let (from, to) = (root.path().join("from"), root.path().join("to"));
+    fs::create_dir(&from).unwrap();
+    fs::write(from.join("libmpv-2.dll"), b"x").unwrap();
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(from.join("libmpv-2.dll"))
+        .unwrap();
+    // Held, the rename is refused: what the retry waits out.
+    let refused = fs::rename(&from, &to).unwrap_err();
+    assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
+    let scanner = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        drop(held);
+    });
+    crate::unpack::rename(&from, &to).unwrap();
+    scanner.join().unwrap();
+    assert!(to.join("libmpv-2.dll").is_file() && !from.exists());
+}
+
 fn names(dir: &Path) -> Vec<String> {
     fs::read_dir(dir)
         .unwrap()

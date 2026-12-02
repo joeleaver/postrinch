@@ -48,7 +48,10 @@ fn the_carried_library_unpacks_and_plays_a_clip() {
         }
     };
     let root = tempfile::tempdir().unwrap();
-    let unpacked = bundle.unpack(root.path()).unwrap();
+    // Under a canonical folder, as an installed copy's is (`\\?\C:\…` on
+    // Windows: postrinch-update's `managed_dir`).
+    let root = std::fs::canonicalize(root.path()).unwrap();
+    let unpacked = bundle.unpack(&root).unwrap();
     load(unpacked.library()).unwrap();
 
     // By its absolute path, as the app gives it (never `\\?\` on Windows).

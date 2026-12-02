@@ -10,7 +10,9 @@
 //! and no other, no scripts or settings. It plays once, with no loop, and
 //! goes when its component does.
 
+use std::cell::Cell;
 use std::path::Path;
+use std::rc::Rc;
 
 use rinch::Effect;
 use rinch::prelude::*;
@@ -18,6 +20,8 @@ use rinch::video::{
     PlaybackState, PlayerOptions, UntrustedOptions, VideoControls, VideoViewport,
     try_use_video_player_with,
 };
+
+use crate::social_video::Resume;
 
 /// Load the library at `path`, after the click on Play. A library once
 /// loaded stays for the life of the process; loading it again is nothing.
@@ -31,11 +35,18 @@ fn options() -> PlayerOptions {
 }
 
 /// The video `file` playing, with rinch's controls under it. Rendered only
-/// once the person clicked Play and [`load`] succeeded; `failed` hears why
-/// it cannot play, if it cannot.
+/// once the person clicked Play and [`load`] succeeded. It starts where
+/// `resume` says, when its box was drawn again while an earlier player
+/// played; `heard` hears where it is, and `failed` why it cannot play.
 #[component]
-pub fn player(file: String, failed: std::rc::Rc<dyn Fn(String)>) -> NodeHandle {
-    let player = match try_use_video_player_with(&file, &options()) {
+pub fn player(
+    file: String,
+    resume: Option<Resume>,
+    heard: Rc<dyn Fn(Resume)>,
+    failed: Rc<dyn Fn(String)>,
+) -> NodeHandle {
+    let paused = resume.is_some_and(|r| r.paused);
+    let player = match try_use_video_player_with(&file, &options().paused(paused)) {
         Ok(player) => player,
         Err(e) => {
             failed(e.to_string());
@@ -48,6 +59,25 @@ pub fn player(file: String, failed: std::rc::Rc<dyn Fn(String)>) -> NodeHandle {
         if let PlaybackState::Error(why) = state.get() {
             failed(why);
         }
+    });
+    // Where the earlier player was, once this one has the file open.
+    let (duration, position) = (player.duration, player.position);
+    let sought = Cell::new(resume.is_none());
+    let seeker = player.clone();
+    Effect::new(move || {
+        if duration.get() > 0.0 && !sought.get() {
+            sought.set(true);
+            if let Some(r) = resume {
+                seeker.seek(r.at);
+            }
+        }
+    });
+    Effect::new(move || {
+        let paused = state.get() == PlaybackState::Paused;
+        heard(Resume {
+            at: position.get(),
+            paused,
+        });
     });
     rsx! {
         div { class: "svid-player",

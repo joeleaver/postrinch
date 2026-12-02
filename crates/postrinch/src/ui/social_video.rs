@@ -5,49 +5,46 @@
 
 use rinch::core::reactive::on_cleanup;
 use rinch::prelude::*;
-use rinch::untracked;
 
 use postrinch_commands::size_text;
 
 use crate::social_media::Media;
 use crate::social_media_decode::Shape;
 use crate::social_pictures::{Pic, pic_key};
-use crate::social_video::Stage;
+use crate::social_video::{Spot, Stage, VideoUi};
 use crate::state::State;
 
-/// `media`, a video a provider has, in its box.
+/// `media`, a video a provider has, in its box: in a thread's panel when
+/// `in_thread`, else in a stream.
 #[component]
-pub fn video_box(state: State, media: Media) -> NodeHandle {
+pub fn video_box(state: State, media: Media, in_thread: bool) -> NodeHandle {
     let video = state.social.video;
-    let key = media.key.clone();
-    let stage = Memo::new(move || video.playing.with(|_| video.stage(&key)));
+    let spot = Spot {
+        key: media.key.clone(),
+        in_thread,
+    };
+    let watched = spot.clone();
+    let stage = Memo::new(move || video.stage(&watched));
     let poster = poster(__scope, state, &media);
     let length = media
         .posted()
         .and_then(|p| p.media.duration_ms)
         .map(length_text);
     let (playing, troubled) = (media.clone(), media.clone());
+    let (play_spot, again_spot, player_spot) = (spot.clone(), spot.clone(), spot.clone());
     let size = media.size;
-    let failed_key = media.key.clone();
     let title = format!("Play {}", media.name);
-    // Its player goes with the box: none plays out of sight, and none is
-    // made again without a click.
-    let gone_key = media.key.clone();
-    on_cleanup(move || {
-        set_timeout(0, move || {
-            let ours = untracked(|| video.stage(&gone_key)).is_some();
-            if ours {
-                video.stop();
-            }
-        });
-    });
+    // Its player goes with the box, unless the box is drawn again in its
+    // place: none plays out of sight, and none is made without a click.
+    video.drawn(spot.clone());
+    on_cleanup(move || video.gone(spot));
     let node = rsx! {
         div { class: "svid",
             {poster}
             if stage.get().is_none() {
                 button { class: "svid-start", title: title.clone(), onclick: {
-                        let media = playing.clone();
-                        move || state.play_video(&media)
+                        let (media, spot) = (playing.clone(), play_spot.clone());
+                        move || state.play_video(&media, spot.clone())
                     },
                     span { class: "svid-play", "\u{25b6}" }
                     for length in length.clone() {
@@ -63,7 +60,7 @@ pub fn video_box(state: State, media: Media) -> NodeHandle {
             }
             for file in playing_file(stage.get()) {
                 div { key: file.clone(), class: "svid-in",
-                    {crate::video_player::player(__scope, file.clone(), video.failed(failed_key.clone()))}
+                    {player(__scope, video, &player_spot, file.clone())}
                 }
             }
             for why in trouble(stage.get()) {
@@ -71,14 +68,27 @@ pub fn video_box(state: State, media: Media) -> NodeHandle {
                     b { {format!("Couldn't play {}", troubled.name)} }
                     span { {why.clone()} }
                     button { class: "social-btn", onclick: {
-                            let media = troubled.clone();
-                            move || state.play_video(&media)
+                            let (media, spot) = (troubled.clone(), again_spot.clone());
+                            move || state.play_video(&media, spot.clone())
                         }, "Try again" }
                 }
             }
         }
     };
     node
+}
+
+/// The player of the attempt playing at `spot`, starting where an earlier
+/// player of it was.
+fn player(__scope: &mut RenderScope, video: VideoUi, spot: &Spot, file: String) -> NodeHandle {
+    let attempt = video.attempt(spot).unwrap_or_default();
+    crate::video_player::player(
+        __scope,
+        file,
+        video.resume(attempt),
+        video.heard(attempt),
+        video.failed(attempt),
+    )
 }
 
 /// The poster, drawn the way a picture is, once it is near the screen.

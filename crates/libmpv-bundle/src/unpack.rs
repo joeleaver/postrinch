@@ -45,7 +45,7 @@ pub(crate) fn unpack(bundle: &Bundle, root: &Path) -> Result<Unpacked, Error> {
         let _ = fs::remove_dir_all(&partial);
         return Err(e);
     }
-    if let Err(error) = fs::rename(&partial, &dir) {
+    if let Err(error) = rename(&partial, &dir) {
         let _ = fs::remove_dir_all(&partial);
         // Another process put it there first.
         if check(bundle, &dir).is_err() {
@@ -53,6 +53,32 @@ pub(crate) fn unpack(bundle: &Bundle, root: &Path) -> Result<Unpacked, Error> {
         }
     }
     Ok(unpacked)
+}
+
+/// How long a folder's rename waits out another program holding a file
+/// in it, and how often it tries.
+const HELD_FOR: Duration = Duration::from_secs(3);
+const HELD_TRIES: u32 = 30;
+
+/// Rename the folder `from` to `to`. On Windows a virus scanner or the
+/// search indexer may hold a file just written for a moment, and the rename
+/// is refused meanwhile: it is tried again, for a few seconds, while `to`
+/// is not there.
+pub(crate) fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    let mut tries = 1;
+    loop {
+        match fs::rename(from, to) {
+            Err(e)
+                if e.kind() == io::ErrorKind::PermissionDenied
+                    && tries < HELD_TRIES
+                    && !to.exists() =>
+            {
+                tries += 1;
+                std::thread::sleep(HELD_FOR / HELD_TRIES);
+            }
+            done => return done,
+        }
+    }
 }
 
 /// Write `bundle`'s files into `dir`, which is made.
