@@ -135,7 +135,7 @@ fn closes_its_searches(rule: &Rule, current: Option<&Rule>) -> CommandResult<()>
     let mut new = rule.gmail_searches().filter(|q| written(q));
     match new.find_map(gmail::unpaired) {
         Some(c) => Err(CommandError::Invalid(format!(
-            "An agent's gmail_search closes each bracket and quote it opens, as \"…\", “…”, (…) or {{…}}: this one's {c} has no other half."
+            "An agent's gmail_search closes each bracket and quote it opens, as \"…\", “…”, (…) or {{…}}, and writes no quote Gmail may not pair (« » „ ‟ ‹ ›): this one's {c} is left open."
         ))),
         None => Ok(()),
     }
@@ -150,7 +150,7 @@ fn stops_by_closed_searches(rule: &Rule) -> CommandResult<()> {
         .then(|| rule.gmail_searches().find_map(gmail::unpaired));
     match open.flatten() {
         Some(c) => Err(CommandError::Invalid(format!(
-            "Nothing was changed: an agent doesn't save a rule with `stop` while one of its gmail_searches has a bracket or quote without its other half, here {c}. Save it without `stop`, or with the search closed, or ask the person to do it in Settings › Rules."
+            "Nothing was changed: an agent doesn't save a rule with `stop` while one of its gmail_searches has a bracket or quote left open, here {c}. Save it without `stop`, or with the search closed, or ask the person to do it in Settings › Rules."
         ))),
         None => Ok(()),
     }
@@ -174,7 +174,7 @@ fn no_open_stop_reaches_further(before: &RuleSet, after: &RuleSet) -> CommandRes
     let was = reach(before);
     match reach(after).into_iter().find(|pair| !was.contains(pair)) {
         Some((stop, later)) => Err(CommandError::Invalid(format!(
-            "Nothing was changed: rule {stop} stops, and one of its gmail_searches has a bracket or quote without its other half, which would stand in the Gmail filter of rule {later} after it. An agent doesn't put a rule after such a stop; ask the person to close the search in Settings › Rules."
+            "Nothing was changed: rule {stop} stops, and one of its gmail_searches has a bracket or quote left open, which would stand in the Gmail filter of rule {later} after it. An agent doesn't put a rule after such a stop; ask the person to close the search in Settings › Rules."
         ))),
         None => Ok(()),
     }

@@ -17,8 +17,16 @@ fn a_search_closes_what_it_opens() {
         ("a \u{201d}b", '\u{201d}'),
         ("\u{201c}a", '\u{201c}'),
         ("\"a \u{201c}b\" c\u{201d}", '\u{201c}'),
-        ("\u{201e}Rechnung\u{201c}", '\u{201c}'),
+        ("\u{201e}Rechnung\u{201c}", '\u{201e}'),
         ("\u{201d}faktura\u{201d}", '\u{201d}'),
+        ("\u{201e}Rechnung", '\u{201e}'),
+        ("\u{ab}facture", '\u{ab}'),
+        ("facture\u{bb}", '\u{bb}'),
+        ("\u{ab}facture\u{bb}", '\u{ab}'),
+        ("\u{bb}faktura\u{ab}", '\u{bb}'),
+        ("\"a \u{ab}b\"", '\u{ab}'),
+        ("\u{2039}a\u{203a}", '\u{2039}'),
+        ("\u{201f}a", '\u{201f}'),
     ] {
         assert_eq!(unpaired(q), Some(stray), "{q}");
     }
