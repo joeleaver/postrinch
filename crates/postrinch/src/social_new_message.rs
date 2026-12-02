@@ -26,8 +26,11 @@ const OFFERED: usize = 8;
 /// window's state.
 #[derive(Clone, Copy)]
 pub struct MessagesUi {
-    /// The social accounts, loaded while Messages is open.
+    /// The social accounts, loaded with Social's views.
     pub accounts: Signal<Vec<SocialAccountInfo>>,
+    /// Whether they have been loaded yet: until then, none is not known to
+    /// be none.
+    pub accounts_known: Signal<bool>,
     /// There is no room for the list and a conversation side by side.
     pub narrow: Signal<bool>,
     /// Profile is open, about who the conversation shown is with.
@@ -63,6 +66,7 @@ impl MessagesUi {
     pub fn new() -> Self {
         Self {
             accounts: Signal::new(Vec::new()),
+            accounts_known: Signal::new(false),
             narrow: Signal::new(false),
             profile: Signal::new(false),
             picking: Signal::new(false),

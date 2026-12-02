@@ -7,7 +7,10 @@
 //! view read as a list or the reader shows its places' lists below the
 //! header instead. All channels lists every group there
 //! (design/mockups/ofscp-joining.html), until one of its channels is opened.
+//! With no social account, each view says how to add one; a view with no
+//! places says so.
 
+use postrinch_commands::BuiltInView;
 use rinch::prelude::*;
 use rinch::{Effect, untracked};
 
@@ -136,6 +139,12 @@ fn pane(state: State) -> NodeHandle {
     let stream = social_stream::shown_stream(state);
     let streams = Memo::new(move || stream.get().is_some());
     let empty = Memo::new(move || state.in_messages() && state.social.open_tab().is_none());
+    // Messages says so its own way.
+    let no_account = Memo::new(move || !state.in_messages() && no_accounts(state));
+    let placeless = Memo::new(move || {
+        let places = stream.get().map(|l| l.places.is_empty());
+        places == Some(true) && placeless_view(state)
+    });
     let composer = state.social.stream.composer;
     rsx! {
         div { class: "social-pane",
@@ -150,12 +159,55 @@ fn pane(state: State) -> NodeHandle {
                 ""
             } else if browsing.get() {
                 {social_directory::social_directory(__scope, state)}
+            } else if no_account.get() {
+                {no_account_yet(__scope, state)}
+            } else if placeless.get() {
+                div { class: "social-unmade", {move || placeless_line(state)} }
             } else if streams.get() {
                 {social_stream::social_stream(__scope, state, composer)}
             } else if empty.get() {
                 {social_messages::nobody(__scope, state)}
             } else {
                 div { class: "social-view" }
+            }
+        }
+    }
+}
+
+/// Whether Social knows there is no social account on this computer.
+fn no_accounts(state: State) -> bool {
+    let messages = state.social.messages;
+    messages.accounts_known.get() && messages.accounts.with(Vec::is_empty)
+}
+
+/// Where a view without places says so: Home, and the person's own views.
+fn placeless_view(state: State) -> bool {
+    state
+        .social
+        .open_entry()
+        .is_some_and(|e| matches!(e.built_in, None | Some(BuiltInView::Home)))
+}
+
+/// What a view without places says.
+fn placeless_line(state: State) -> &'static str {
+    match state.social.open_entry().and_then(|e| e.built_in) {
+        Some(BuiltInView::Home) => "Follow a channel in All channels, and its posts show here.",
+        _ => "This view has no places now. Add one, and what it shows is here.",
+    }
+}
+
+/// In a view's place while there is no social account, after Messages'
+/// "No private messages yet".
+#[component]
+fn no_account_yet(state: State) -> NodeHandle {
+    rsx! {
+        div { class: "sdm-nobody",
+            b { "No groups and messages account yet" }
+            span { "Add one, and its groups, channels and private messages show here." }
+            button {
+                class: "social-btn filled",
+                onclick: move || state.social.accounts.add.open(),
+                "Add account\u{2026}"
             }
         }
     }

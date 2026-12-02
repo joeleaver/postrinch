@@ -12,8 +12,8 @@ use postrinch_store::{GroupRef, Notices, PlaceKind, PlaceRef};
 use rinch::prelude::*;
 
 use crate::social_shown::{
-    account_domain, muted_choices, muted_name, notices_choices, notices_name, place_glyph,
-    place_provider,
+    account_domain, as_account, muted_choices, muted_name, notices_choices, notices_name,
+    place_glyph, place_provider, several_accounts,
 };
 use crate::social_ui::{Choices, is_place, place_ref};
 use crate::state::State;
@@ -111,11 +111,29 @@ fn chips(edit_groups: &[GroupRef], edit_places: &[PlaceRef], choices: &Choices) 
                 bell: None,
             })
     });
-    groups.chain(places).collect()
+    with_accounts(groups.chain(places).collect(), choices)
+}
+
+/// Where the groups and places known are several accounts', each says
+/// whose it is: two accounts in one group see the same channels.
+fn with_accounts(mut shown: Vec<Shown>, choices: &Choices) -> Vec<Shown> {
+    let accounts = (choices.groups.iter().map(|g| g.group.account.as_str()))
+        .chain(choices.places.iter().map(|p| p.place.account.as_str()));
+    if !several_accounts(accounts) {
+        return shown;
+    }
+    for s in &mut shown {
+        let account = match &s.chosen {
+            Chosen::Group(g) => &g.account,
+            Chosen::Place(p) => &p.account,
+        };
+        s.detail = format!("{} \u{b7} {}", s.detail, as_account(account));
+    }
+    shown
 }
 
 /// What the box offers: the groups and places known that the view has not,
-/// matching what is typed (in their names, groups or providers); none
+/// matching what is typed (in their names, groups, providers or accounts); none
 /// until something is.
 fn offers(
     edit_groups: &[GroupRef],
@@ -150,7 +168,8 @@ fn offers(
         .iter()
         .filter(|i| !edit_places.iter().any(|p| is_place(i, p)))
         .map(place_shown);
-    groups.chain(places).filter(matches).collect()
+    let all = with_accounts(groups.chain(places).collect(), choices);
+    all.into_iter().filter(matches).collect()
 }
 
 /// Places: the chips, then the box that finds more.

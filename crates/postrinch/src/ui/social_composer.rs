@@ -1,5 +1,6 @@
 //! A composer, after the authoring mockup: where it posts (in a view's
-//! "All", with ▾ to change it), the tray, the text, the buttons for the
+//! "All", with ▾ to change it, and as which account where the view's places
+//! are several accounts'), the tray, the text, the buttons for the
 //! common marks with ＋ to attach, and a foot with the keys and Send.
 //! Enter sends and Shift+Enter starts a new line; Ctrl+V with a picture on
 //! the clipboard attaches it; Escape stops editing.
@@ -10,6 +11,7 @@ use rinch::{Effect, untracked};
 
 use crate::social_compose::{Composer, WriteTo};
 use crate::social_marks::{Mark, apply};
+use crate::social_shown::{as_account, several_accounts};
 use crate::social_stream_load::place_label;
 use crate::social_ui::place_ref;
 use crate::state::State;
@@ -213,6 +215,15 @@ fn to_line(
 ) -> NodeHandle {
     let open = Signal::new(false);
     let to = Memo::new(move || target.get().map(|t| t.label));
+    // Two accounts in one group post to the same channels.
+    let several = Memo::new(move || {
+        let choices = choices.get();
+        several_accounts(choices.iter().map(|p| p.place.account.as_str()))
+    });
+    let as_whom = Memo::new(move || match target.get() {
+        Some(t) if several.get() => as_account(&t.to.place.account),
+        _ => String::new(),
+    });
     rsx! {
         div { class: "scomp-to",
             style: {move || if choices.get().is_empty() || composer.editing.get().is_some() { "display: none" } else { "" }},
@@ -228,6 +239,7 @@ fn to_line(
                         "Posting to "
                         b { {move || to.get().unwrap_or_default()} }
                         " \u{25be}"
+                        span { class: "scomp-as", {move || as_whom.get()} }
                     }
                 }
                 DropdownMenuDropdown {
@@ -245,6 +257,9 @@ fn to_line(
                                     }
                                 },
                                 span { class: "rinch-dropdown-menu__item-label", {place_label(&place)} }
+                                if several.get() {
+                                    small { class: "scomp-as", {as_account(&place.place.account)} }
+                                }
                             }
                         }
                     }
@@ -259,6 +274,7 @@ pub const CSS: &str = r#"
 .scomp-to { margin-bottom: 5px; }
 .scomp-to-button { border: none; background: none; padding: 0; font-size: 12px; color: var(--muted); cursor: pointer; }
 .scomp-to-button b { color: var(--ink-2); }
+.scomp-as { color: var(--faint); margin-left: 6px; }
 .scomp-editing { display: flex; gap: 10px; align-items: center; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
 .scomp-link { border: none; background: none; padding: 0; color: var(--accent); font-size: 12px; cursor: pointer; }
 .scomp-box { border: 1px solid var(--field); border-radius: 10px; padding: 8px 10px 4px; background: var(--surface); }

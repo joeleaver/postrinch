@@ -209,6 +209,8 @@ fn account_row(state: State, info: AccountInfo, index: usize) -> NodeHandle {
                 if here { "account-row chosen" } else { "account-row" }
             }},
             onclick: move || {
+                // What was said of another account is no longer what is shown.
+                state.notice.drop_said();
                 state.social.accounts.shown.set(None);
                 state.account_shown.set(Some(address.clone()));
             },

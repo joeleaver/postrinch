@@ -72,6 +72,20 @@ impl Held {
         self.before.as_mut().and_then(|b| b.find_mut(message))
     }
 
+    /// This without what is written as `actor`: a message of another
+    /// account behind it comes back; `None` when that leaves nothing.
+    fn without_account(mut self, actor: &str) -> Option<Held> {
+        let before = self.before.take().and_then(|b| b.without_account(actor));
+        if self
+            .account()
+            .is_some_and(|a| a.eq_ignore_ascii_case(actor))
+        {
+            return before;
+        }
+        self.before = before.map(Box::new);
+        Some(self)
+    }
+
     /// This without the message numbered `message`: what was behind it, or
     /// `None` when that leaves nothing.
     fn without(mut self, message: u64) -> Option<Held> {
@@ -219,6 +233,55 @@ impl Composer {
                 e.insert(key, left);
             }
         });
+    }
+
+    /// `actor` was removed from this computer: what was being written as
+    /// it goes, wherever it was kept, with its files' uploads and the drafts
+    /// looked for; nothing more is posted as it. Its drafts went with it.
+    pub fn forget_account(self, actor: &str) {
+        let gone = |account: &str| account.eq_ignore_ascii_case(actor);
+        batch(|| {
+            let now = self.held();
+            let kept = now.clone().without_account(actor);
+            if kept.as_ref() != Some(&now) {
+                self.put(kept.unwrap_or_else(|| self.fresh()));
+            }
+            if self.elsewhere.with(|e| {
+                e.values()
+                    .any(|h| h.clone().without_account(actor).as_ref() != Some(h))
+            }) {
+                self.elsewhere.update(|e| {
+                    *e = std::mem::take(e)
+                        .into_iter()
+                        .filter_map(|(key, h)| Some((key, h.without_account(actor)?)))
+                        .filter(|(_, h)| !h.is_empty())
+                        .collect();
+                });
+            }
+            if self
+                .to
+                .with(|to| to.as_ref().is_some_and(|t| gone(&t.place.account)))
+            {
+                self.to.set(None);
+            }
+            if self
+                .resumed
+                .with(|r| r.iter().any(|(_, to)| gone(&to.place.account)))
+            {
+                self.resumed
+                    .update(|r| r.retain(|(_, to)| !gone(&to.place.account)));
+            }
+            let due = self.due.get();
+            let left: Vec<u64> = due
+                .iter()
+                .copied()
+                .filter(|m| self.held_of(*m).is_some())
+                .collect();
+            if left != due {
+                self.due.set(left);
+            }
+        });
+        self.forget(|u| gone(&u.account));
     }
 
     /// Say `error` with the message numbered `message`, if it is still

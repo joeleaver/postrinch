@@ -45,7 +45,11 @@ fn social_row(state: State, row: SocialAccountRow) -> NodeHandle {
                 let here = accounts.shown.get().is_some_and(|s| s.eq_ignore_ascii_case(&chosen));
                 if here { "account-row chosen" } else { "account-row" }
             }},
-            onclick: move || accounts.shown.set(Some(clicked.clone())),
+            onclick: move || {
+                // What was said of another account is no longer what is shown.
+                state.notice.drop_said();
+                accounts.shown.set(Some(clicked.clone()));
+            },
             span { class: "dot social-dot" }
             div { class: "account-row-text",
                 span { class: "account-address", {shown_actor(&actor)} }
