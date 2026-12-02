@@ -51,7 +51,13 @@ pub fn social_media(
             .collect();
         rsx! { div { class: class, {boxes} } }
     });
-    let cards: Vec<NodeHandle> = files.into_iter().map(|m| file(__scope, state, m)).collect();
+    let cards: Vec<NodeHandle> = files
+        .into_iter()
+        .map(|m| match m.kind {
+            Kind::Video if m.posted().is_some() => video(__scope, state, m),
+            _ => file(__scope, state, m),
+        })
+        .collect();
     rsx! { div { {grid} {cards} } }
 }
 
@@ -114,6 +120,23 @@ fn picture(
     };
     state.social.pictures.shows(shown, shape, node.clone());
     node
+}
+
+/// A video a provider has: in its box with its card under it when the
+/// library to play it is here, else its card alone.
+#[component]
+fn video(state: State, media: Media) -> NodeHandle {
+    let library = state.social.video.library;
+    let plays = Memo::new(move || library.with(|l| l.ready().is_some()));
+    let (boxed, card) = (media.clone(), media);
+    rsx! {
+        div {
+            if plays.get() {
+                {crate::ui::social_video::video_box(__scope, state, boxed.clone())}
+            }
+            {file(__scope, state, card.clone())}
+        }
+    }
 }
 
 /// Why `media`'s box has no picture, and what can be done about it: one

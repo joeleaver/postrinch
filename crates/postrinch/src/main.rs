@@ -97,6 +97,7 @@ mod social_stream_shown;
 mod social_test_world;
 mod social_ui;
 mod social_upload_heard;
+mod social_video;
 mod social_write;
 mod spelling;
 mod state;
@@ -106,6 +107,8 @@ mod tidy;
 mod tray;
 mod ui;
 mod update;
+mod video_library;
+mod video_player;
 mod view_edit;
 mod views;
 mod writing;
@@ -125,6 +128,8 @@ const FONTS: &[AppFont] = &[
 ];
 
 fn main() -> ExitCode {
+    // Before any thread: libmpv needs numbers written with a point.
+    video_library::numeric_locale_c();
     attach_parent_console();
     // Before anything else: a window restarted into an update waits here
     // for the one it replaces to let go of the store.

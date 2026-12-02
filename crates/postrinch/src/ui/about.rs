@@ -1,6 +1,6 @@
 //! Settings › About, after its mockup: the version, where it is installed,
-//! and where keeping it current stands. Also the title bar's "Restart to
-//! update" pill.
+//! and where keeping it current stands; then what plays video
+//! (`about_video`). Also the title bar's "Restart to update" pill.
 
 use rinch::prelude::*;
 
@@ -121,6 +121,7 @@ pub fn about(state: State) -> NodeHandle {
             p { class: "settings-hint about-hint",
                 "Postrinch checks for a new version a minute after it starts and then once a day. It downloads and checks the new version in the background, and changes nothing until you restart. The agents\u{2019} bridge and postrinch-cli are updated with it."
             }
+            {crate::ui::about_video::about_video(__scope, state)}
         }
     }
 }

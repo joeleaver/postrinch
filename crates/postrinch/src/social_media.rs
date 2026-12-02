@@ -7,7 +7,7 @@
 use jiff::Timestamp;
 use postrinch_commands::{SocialItem, is_program, received_name, size_text};
 use postrinch_ofscp::ofscp_core::Actor;
-use postrinch_ofscp::ofscp_core::wire::Attachment;
+use postrinch_ofscp::ofscp_core::wire::{Attachment, Thumbnail};
 use postrinch_social::MediaRef;
 use postrinch_store::{DraftMedia, SocialMessage, social_account_key};
 
@@ -65,6 +65,8 @@ pub struct Media {
     pub size: Option<u64>,
     pub kind: Kind,
     pub from: From,
+    /// A video's poster: the picture its message gives as its thumbnail.
+    pub poster: Option<Box<Media>>,
 }
 
 impl Media {
@@ -139,10 +141,16 @@ fn posted(m: &SocialMessage, a: &Attachment) -> Option<Media> {
     let account = social_account_key(&m.account);
     // Its provider's word alone is not what says it is the same file.
     let hash = a.hash.as_deref().unwrap_or_default();
+    let kind = kind(&a.mime, a.filename.as_deref());
+    let poster = a
+        .thumbnail
+        .as_ref()
+        .filter(|_| kind == Kind::Video)
+        .and_then(|t| poster(m, &author, &account, t))
+        .map(Box::new);
     Some(Media {
         key: format!("{account}|{issuer}|{}|{hash}", a.id),
-        account,
-        kind: kind(&a.mime, a.filename.as_deref()),
+        kind,
         name: name(a.filename.as_deref(), &a.mime),
         size: Some(a.size),
         from: From::Posted(Box::new(Posted {
@@ -152,6 +160,34 @@ fn posted(m: &SocialMessage, a: &Attachment) -> Option<Media> {
             created: m.created,
             expires: a.expires_at.map(Timestamp::as_millisecond),
         })),
+        account,
+        poster,
+    })
+}
+
+/// A video's thumbnail `t`, as the picture shown until it plays; `None`
+/// when it is not a picture the window draws.
+fn poster(m: &SocialMessage, author: &Actor, account: &str, t: &Thumbnail) -> Option<Media> {
+    let hash = t.hash.as_deref().unwrap_or_default();
+    let mime = t.mime.split(';').next().unwrap_or_default().trim();
+    let mime = mime.to_ascii_lowercase();
+    if !PICTURES.contains(&mime.as_str()) {
+        return None;
+    }
+    Some(Media {
+        account: account.to_owned(),
+        key: format!("{account}|{}|{}|{hash}", author.domain(), t.id),
+        name: name(None, &mime),
+        size: Some(t.size),
+        kind: Kind::Picture,
+        from: From::Posted(Box::new(Posted {
+            media: MediaRef::thumbnail(author, t),
+            place: m.place.clone(),
+            message: m.id.clone(),
+            created: m.created,
+            expires: t.expires_at.map(Timestamp::as_millisecond),
+        })),
+        poster: None,
     })
 }
 
@@ -177,6 +213,7 @@ fn draft(account: &str, client_id: &str, media: &DraftMedia) -> Option<Media> {
             media: media.clone(),
             client_id: client_id.to_owned(),
         },
+        poster: None,
     })
 }
 

@@ -44,3 +44,14 @@ pub(crate) fn record_version(version: &str) -> Result<(), String> {
         Ok(())
     }
 }
+
+/// The install's size changed (the window unpacked its video library):
+/// say the new one where the system shows it (Apps & features on Windows).
+/// Nothing for a copy that is not installed.
+pub fn record_size() -> Result<(), String> {
+    #[cfg(windows)]
+    if let Some(dir) = crate::managed_dir() {
+        return crate::win::registration::record_size(&crate::win::Places::user()?.user, &dir);
+    }
+    Ok(())
+}

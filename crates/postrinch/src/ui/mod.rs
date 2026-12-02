@@ -1,6 +1,7 @@
 //! The window: a header over the sidebar, the thread list and the reader.
 
 mod about;
+mod about_video;
 mod add_account;
 mod add_account_choose;
 mod add_account_import;
@@ -81,6 +82,7 @@ mod social_stream;
 mod social_test_window;
 mod social_thread;
 mod social_tray;
+mod social_video;
 mod splitter;
 mod status_line;
 mod style;
@@ -160,6 +162,7 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
     );
     actions::init(commands.clone(), sync);
     update::start(state);
+    state.social.video.prepare();
     state.mark_read_when_opened();
     state.look_up_invitations();
     state.save_edits_as_they_come();
@@ -206,7 +209,7 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
                 style { {list_head::CSS} {attachment_cards::CSS} {invitation_card::CSS} {share_card::CSS} {compose_files::CSS} {label_new::CSS} }
                 style { {rail::CSS} {status_line::CSS} }
                 style { {social::CSS} {social_sidebar::CSS} {social_head::CSS} {social_panel_places::CSS} {social_controls::CSS} }
-                style { {social_messages::CSS} {social_new_message::CSS} {social_person::CSS} {social_stream::CSS} {social_message::CSS} {social_media::CSS} {social_lightbox::CSS} {social_thread::CSS} {social_composer::CSS} {social_tray::CSS} {social_delete::CSS} }
+                style { {social_messages::CSS} {social_new_message::CSS} {social_person::CSS} {social_stream::CSS} {social_message::CSS} {social_media::CSS} {social_video::CSS} {social_lightbox::CSS} {social_thread::CSS} {social_composer::CSS} {social_tray::CSS} {social_delete::CSS} }
                 style { {social_directory::CSS} {social_ask::CSS} {social_join::CSS} {social_invites::CSS} }
                 style { {social_add::CSS} {social_account::CSS} {social_profile::CSS} }
                 style { {list_bar::CSS} {list_order::CSS} {panel::CSS} {chooser::CSS} {category_picker::CSS} }

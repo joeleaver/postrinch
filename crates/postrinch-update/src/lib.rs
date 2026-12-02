@@ -23,8 +23,8 @@ mod win;
 
 pub use apply::{apply, at_start};
 pub use check::{check_and_stage, staged_version};
-pub use desktop::Icons;
-pub use install::{Installed, install, install_dir, managed_dir};
+pub use desktop::{Icons, record_size};
+pub use install::{Installed, install, install_dir, managed_dir, video_dir};
 /// `postrinch.exe --uninstall`, which Apps & features runs for an install
 /// from the zip.
 #[cfg(windows)]
@@ -37,6 +37,9 @@ pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const MARKER: &str = "postrinch-install.json";
 /// Where a downloaded update waits for a restart, inside the install.
 const STAGE: &str = "update";
+/// Where the window unpacks the video library it carries, inside the
+/// install: a folder per library, named by its hash (`libmpv-bundle`).
+const VIDEO: &str = "video";
 /// Names the process a restarted window waits for before it opens the store.
 const WAIT_ENV: &str = "POSTRINCH_WAIT_FOR_PID";
 

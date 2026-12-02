@@ -69,7 +69,7 @@ impl Window {
             let composer = state.social.stream.composer;
             rsx! {
                 div { style: "display: flex; flex-direction: column; height: 400px;",
-                    style { {social_stream::CSS} {social_message::CSS} {crate::ui::social_media::CSS} }
+                    style { {social_stream::CSS} {social_message::CSS} {crate::ui::social_media::CSS} {crate::ui::social_video::CSS} }
                     {social_stream::social_stream(__scope, state, composer)}
                 }
             }

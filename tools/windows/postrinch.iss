@@ -79,10 +79,12 @@ Name: "{userdesktop}\Postrinch"; Filename: "{app}\postrinch.exe"; WorkingDir: "{
 Filename: "{app}\postrinch.exe"; Description: "Open Postrinch"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-; What the updater leaves beside the programs: a staged update, programs
-; moved aside. Mail, settings and the keychain's sign-ins live elsewhere
-; and are never touched.
+; What the updater and the window leave beside the programs: a staged
+; update, programs moved aside, the video library the window unpacked from
+; itself. Mail, settings and the keychain's sign-ins live elsewhere and are
+; never touched.
 Type: filesandordirs; Name: "{app}\update"
+Type: filesandordirs; Name: "{app}\video"
 Type: files; Name: "{app}\*.old"
 Type: files; Name: "{app}\*.incoming"
 

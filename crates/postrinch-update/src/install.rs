@@ -28,6 +28,13 @@ pub fn managed_dir() -> Option<PathBuf> {
     dir.join(MARKER).is_file().then_some(dir)
 }
 
+/// Where the running window unpacks its video library: in its install,
+/// where the uninstall and Apps & features' size know it, when it is an
+/// installed one.
+pub fn video_dir() -> Option<PathBuf> {
+    managed_dir().map(|dir| dir.join(crate::VIDEO))
+}
+
 /// What [`install`] did.
 #[derive(Debug)]
 pub struct Installed {

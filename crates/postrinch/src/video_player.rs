@@ -1,0 +1,58 @@
+//! The player: every use of rinch-video is here, so that a player in a
+//! process of its own can take its place (DESIGN.md, "Video").
+//!
+//! What it plays was written by a stranger, and decoding it can take
+//! gigabytes of memory however small the file (rinch#3121). So nothing here
+//! runs before the person clicks Play on that video: the library is loaded
+//! ([`load`]) and the player made ([`player`]) only after it, from the one
+//! file the media cache fetched and checked, by its absolute path, never a
+//! URL. The player is rinch's untrusted one: software decoders, that file
+//! and no other, no scripts or settings. It plays once, with no loop, and
+//! goes when its component does.
+
+use std::path::Path;
+
+use rinch::Effect;
+use rinch::prelude::*;
+use rinch::video::{
+    PlaybackState, PlayerOptions, UntrustedOptions, VideoControls, VideoViewport,
+    try_use_video_player_with,
+};
+
+/// Load the library at `path`, after the click on Play. A library once
+/// loaded stays for the life of the process; loading it again is nothing.
+pub fn load(path: &Path) -> Result<(), String> {
+    rinch::video::load_from(path).map_err(|e| e.to_string())
+}
+
+/// What a player is made with.
+fn options() -> PlayerOptions {
+    PlayerOptions::new().untrusted(UntrustedOptions::new())
+}
+
+/// The video `file` playing, with rinch's controls under it. Rendered only
+/// once the person clicked Play and [`load`] succeeded; `failed` hears why
+/// it cannot play, if it cannot.
+#[component]
+pub fn player(file: String, failed: std::rc::Rc<dyn Fn(String)>) -> NodeHandle {
+    let player = match try_use_video_player_with(&file, &options()) {
+        Ok(player) => player,
+        Err(e) => {
+            failed(e.to_string());
+            return rsx! { div {} };
+        }
+    };
+    // What goes wrong while it plays: a damaged file, a picture too large.
+    let state = player.state;
+    Effect::new(move || {
+        if let PlaybackState::Error(why) = state.get() {
+            failed(why);
+        }
+    });
+    rsx! {
+        div { class: "svid-player",
+            VideoViewport { player: player.clone(), style: "flex: 1; min-height: 0;" }
+            VideoControls { player: player.clone() }
+        }
+    }
+}
