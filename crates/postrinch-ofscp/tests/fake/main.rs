@@ -7,4 +7,5 @@ mod federation;
 mod http;
 mod media;
 mod secrets;
+mod targets;
 mod ws;

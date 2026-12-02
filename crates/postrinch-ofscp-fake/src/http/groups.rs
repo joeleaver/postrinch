@@ -2,10 +2,9 @@
 //! seeded by the test (`FakeProvider::create_group`…), not created over
 //! REST.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Extension, Router};
@@ -19,7 +18,8 @@ use ofscp_core::{Actor, LocalId};
 
 use super::join_body::JoinBody;
 use super::me::{group_uri, groups_updated};
-use super::respond::{Caller, Reply, json, no_content, ok, page_query};
+use super::params::Params;
+use super::respond::{Caller, Reply, json, no_content, ok};
 use crate::inner::Inner;
 use crate::ops::paging::{self, Key};
 use crate::problem::{Outcome, Problem};
@@ -126,20 +126,20 @@ async fn members(
     State(inner): State<Arc<Inner>>,
     Extension(caller): Extension<Caller>,
     Path(raw): Path<String>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Reply {
     let gid = id(&raw)?;
     let state = inner.state.lock().unwrap();
     let g = viewable(&state, &gid, caller.viewer())?;
     if let Some(cursors) = inner.faults.lock().unwrap().endless_members {
-        let asked = params.get("cursor").and_then(|c| c.strip_prefix("round-"));
+        let asked = params.one("cursor")?.and_then(|c| c.strip_prefix("round-"));
         let next = asked.map_or(0, |n| (n.parse::<usize>().unwrap_or(0) + 1) % cursors);
         let next = format!("round-{next}");
         return ok(&serde_json::json!({ "items": [], "page": { "nextCursor": next } }));
     }
     ok(&paging::page(
         g.members.values().cloned(),
-        &page_query(&params, 50),
+        &params.page(50)?,
         &format!("mem-{}", gid.as_str()),
         |m: &Member| Key::time(m.joined_at, m.user.to_string()),
     )?)

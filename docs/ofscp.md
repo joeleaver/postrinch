@@ -92,8 +92,10 @@ Rust provider, on rhypedb, still being built. In both cases the spec decides beh
   and short-lived media URLs; thumbnails; `/api/me/groups`; subscribing to a `dmId` on the
   other provider; edits without a time limit), with Forumall following in forumall#30 and #31.
   Also relevant: ofscp#26 (hidden channels answer 404; presence PUT replaces, privacy PUT
-  merges) and ofscp#28 (`public_key` is the raw 32-byte key, padded base64). Code cites the
-  spec section it implements.
+  merges), ofscp#28 (`public_key` is the raw 32-byte key, padded base64) and ofscp#59 (a
+  signed request's target must be one URL parsing leaves unchanged, so `Endpoint::https`
+  refuses a `.` or `..` path segment, such as a reaction key, before sending; no endpoint
+  parameter is given twice). Code cites the spec section it implements.
 - **Where each question stands** is at the end of the questions file, "Oracle answers".
   Notifications for mentions in remote channels are deferred past v0.1 by the spec (§10.1,
   §13), so Postrinch marks them locally only.

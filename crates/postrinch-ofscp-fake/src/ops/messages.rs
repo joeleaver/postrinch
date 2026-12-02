@@ -350,7 +350,20 @@ pub(crate) fn tombstone(m: &mut Message, now: jiff::Timestamp) {
     m.deleted_at = Some(now);
 }
 
-/// A new reaction object.
+/// Whether `key` may be added as a reaction (§7.1 *Reactions*): not empty,
+/// and not `.` or `..`, which no conforming target can carry (§4.4.2), so
+/// an add of one is refused even when the actor already holds it.
+pub(crate) fn check_key(key: &str) -> Outcome<()> {
+    if key.is_empty() {
+        return Err(Problem::bad_request("a reaction needs a key"));
+    }
+    if key == "." || key == ".." {
+        return Err(Problem::bad_request("a reaction key may not be . or .."));
+    }
+    Ok(())
+}
+
+/// A new reaction object, its key already checked ([`check_key`]).
 pub(crate) fn new_reaction(
     state: &mut State,
     author: &Actor,
@@ -360,9 +373,6 @@ pub(crate) fn new_reaction(
     image: Option<String>,
     now: jiff::Timestamp,
 ) -> Outcome<Reaction> {
-    if key.is_empty() {
-        return Err(Problem::bad_request("a reaction needs a key"));
-    }
     if image.as_ref().is_some_and(|i| !i.starts_with("https://")) {
         return Err(Problem::bad_request("a reaction image must be https"));
     }
@@ -414,6 +424,7 @@ pub(crate) fn react(
         .timeline
         .get(id)
         .ok_or_else(|| Problem::not_found("no such message"))?;
+    check_key(key)?;
     if let Some(r) = stored
         .reactions
         .iter()

@@ -1,7 +1,5 @@
 //! What every route shares: who is calling, problem+json answers, JSON
-//! bodies and the §7.2 paging parameters.
-
-use std::collections::HashMap;
+//! bodies (the §7.2 paging parameters are in `params`).
 
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -13,7 +11,6 @@ use serde::de::DeserializeOwned;
 
 use crate::inner::Inner;
 use crate::problem::{Outcome, Problem};
-use crate::state::timeline::PageQuery;
 use crate::verify::Verified;
 
 /// Who a request is from, as the gate established it (§4.5).
@@ -119,19 +116,4 @@ pub(crate) fn optional_body<T: DeserializeOwned + Default>(bytes: &Bytes) -> Out
         return Ok(T::default());
     }
     body(bytes)
-}
-
-/// The paging parameters of §7.2, read as leniently as it asks: a bad
-/// `limit` is the default, an unknown `direction` is `backward`.
-pub(crate) fn page_query(params: &HashMap<String, String>, default_limit: usize) -> PageQuery {
-    let limit = params
-        .get("limit")
-        .and_then(|l| l.trim().parse::<f64>().ok())
-        .filter(|l| l.is_finite() && *l >= 1.0)
-        .map_or(default_limit, |l| l.floor().min(100.0) as usize);
-    PageQuery {
-        cursor: params.get("cursor").filter(|c| !c.is_empty()).cloned(),
-        forward: params.get("direction").is_some_and(|d| d == "forward"),
-        limit,
-    }
 }

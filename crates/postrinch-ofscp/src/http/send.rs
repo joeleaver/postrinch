@@ -176,13 +176,11 @@ impl super::Provider {
         }
     }
 
+    /// The URL `call` goes to, its target conforming (§4.4.2 *Targets*);
+    /// it is signed and sent as it is.
     fn url(&self, call: &Call<'_>) -> Result<Url> {
-        let mut url = self.endpoint().https(&call.path)?;
-        if !call.query.is_empty() {
-            url.query_pairs_mut()
-                .extend_pairs(call.query.pairs().iter().map(|(k, v)| (*k, v.as_str())));
-        }
-        Ok(url)
+        let query = call.query.pairs().iter().map(|(k, v)| (*k, v.as_str()));
+        Ok(self.endpoint().https(&call.path, query)?)
     }
 
     fn build(

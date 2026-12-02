@@ -1,10 +1,9 @@
 //! Follows (§7.6), read markers (§7.7), the notification feed and the
 //! notification settings (§10.1): signed local-account endpoints.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::routing::{delete, get, post};
 use axum::{Extension, Router};
 use ofscp_core::wire::{
@@ -18,12 +17,13 @@ use percent_encoding::percent_decode_str;
 use serde::Deserialize;
 
 use super::RequestBody;
-use super::respond::{Caller, Reply, body, created, no_content, ok, optional_body, page_query};
+use super::params::Params;
+use super::respond::{Caller, Reply, body, created, no_content, ok, optional_body};
 use crate::inner::Inner;
 use crate::ops::paging::{self, Key};
 use crate::problem::{Outcome, Problem};
 use crate::state::State as Store;
-use crate::state::timeline::Timeline;
+use crate::state::timeline::{PageQuery, Timeline};
 use crate::ws::hub::To;
 
 pub(super) fn routes() -> Router<Arc<Inner>> {
@@ -280,12 +280,16 @@ fn counts(state: &Store, inner: &Inner, user: &Actor) -> Outcome<NotificationCou
 async fn notifications(
     State(inner): State<Arc<Inner>>,
     Extension(caller): Extension<Caller>,
-    Query(params): Query<HashMap<String, String>>,
+    params: Params,
 ) -> Reply {
     let actor = caller.local(&inner)?;
-    let mut query = page_query(&params, 30);
-    query.forward = false;
-    let kind = params.get("type").and_then(|t| match t.as_str() {
+    // Newest first, always: `direction` is not one of this endpoint's.
+    let query = PageQuery {
+        cursor: params.cursor()?,
+        forward: false,
+        limit: params.limit(30)?,
+    };
+    let kind = params.one("type")?.and_then(|t| match t {
         "mention" => Some(NotificationKind::Mention),
         "reply" => Some(NotificationKind::Reply),
         "message" => Some(NotificationKind::Message),

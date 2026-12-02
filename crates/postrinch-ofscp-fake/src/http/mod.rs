@@ -9,6 +9,7 @@ mod join_body;
 mod me;
 pub(crate) mod media;
 mod messages;
+mod params;
 mod requests;
 pub(crate) mod respond;
 
