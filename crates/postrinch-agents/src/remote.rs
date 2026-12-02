@@ -76,13 +76,13 @@ pub(crate) fn run(
         } => {
             let name = label_name(&name)?;
             let (id, old) = user_label(commands, &account, &label)?;
-            if let Some((other, _)) = find(commands, &account, &name)?
-                && other != id
-            {
-                return Err(format!("{account} already has a label named {name:?}."));
-            }
             unheld(
                 commands.change_label_for_agent(&account, &id, false, || {
+                    if let Some((other, _)) = find(commands, &account, &name)?
+                        && other != id
+                    {
+                        return Err(format!("{account} already has a label named {name:?}."));
+                    }
                     remote.ok_or(NO_REMOTE)?.rename_label(&account, &id, &name)
                 }),
                 &old,

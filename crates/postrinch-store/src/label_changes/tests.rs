@@ -1,6 +1,4 @@
-use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
 
 use postrinch_model::{Account, Provider};
 use postrinch_rules::Rule;
@@ -22,100 +20,86 @@ fn store_with(accounts: &[&str]) -> (tempfile::TempDir, Store, Vec<EmailAddress>
     (dir, store, addresses)
 }
 
-fn add_rule(store: &Store, account: &EmailAddress, name: &str) {
-    store
-        .update_rules(account, |s, _| {
-            let id = s.rules.take_id();
-            s.rules.put(Rule::new(id, name));
-        })
-        .unwrap();
+fn add_rule(store: &Store, account: &EmailAddress, name: &str) -> StoreResult<()> {
+    store.update_rules(account, |s, _| {
+        let id = s.rules.take_id();
+        s.rules.put(Rule::new(id, name));
+    })
+}
+
+/// Allowed while the account has no rule named "Guarding".
+fn unguarded(s: &Settings, _: &Local) -> Result<(), &'static str> {
+    match s.rules.rules.iter().any(|r| r.name == "Guarding") {
+        true => Err("guarded"),
+        false => Ok(()),
+    }
 }
 
 #[test]
 fn a_refused_change_is_not_made() {
     let (_dir, store, me) = store_with(&["me@example.com"]);
-    add_rule(&store, &me[0], "Guarding");
+    add_rule(&store, &me[0], "Guarding").unwrap();
     let mut made = false;
     let answer = store
-        .change_label(
-            &me[0],
-            |s, _| match s.rules.rules.is_empty() {
-                true => Ok(()),
-                false => Err("guarded"),
-            },
-            || made = true,
-        )
+        .change_label(&me[0], unguarded, || made = true)
         .unwrap();
     assert_eq!(answer, Err("guarded"));
     assert!(!made);
-    // Nothing is left under way: a write goes straight on.
-    add_rule(&store, &me[0], "Later");
+    // Nothing is left under way.
+    add_rule(&store, &me[0], "Guarding").unwrap();
 }
 
 #[test]
-fn a_rules_write_waits_for_the_change_it_would_come_between() {
+fn while_a_change_is_made_no_write_breaks_what_allowed_it() {
     let (_dir, store, me) = store_with(&["me@example.com", "other@example.com"]);
-    let (started, start) = mpsc::channel();
-    let (finish, finished) = mpsc::channel::<()>();
-    let changing = {
-        let store = store.clone();
-        let me = me[0].clone();
-        thread::spawn(move || {
-            store
-                .change_label(
-                    &me,
-                    |s, _| s.rules.rules.is_empty().then_some(()).ok_or(()),
-                    || {
-                        started.send(()).unwrap();
-                        finished.recv().unwrap();
-                    },
-                )
-                .unwrap()
+    let answer = store
+        .change_label(&me[0], unguarded, || {
+            // From another thread, as the window writes while the agent's
+            // call runs. Nothing waits: each write is answered at once.
+            let writes = thread::scope(|scope| {
+                scope
+                    .spawn(|| {
+                        [
+                            add_rule(&store, &me[0], "Plain"),
+                            add_rule(&store, &me[0], "Guarding"),
+                            add_rule(&store, &me[1], "Guarding"),
+                        ]
+                    })
+                    .join()
+                    .unwrap()
+            });
+            let [plain, guarding, elsewhere] = writes;
+            plain.unwrap();
+            assert!(
+                matches!(guarding, Err(StoreError::LabelChanging(ref a)) if *a == me[0]),
+                "{guarding:?}"
+            );
+            elsewhere.unwrap();
         })
-    };
-    start.recv().unwrap();
-    // Another account's rules are not held up.
-    add_rule(&store, &me[1], "Elsewhere");
-    let (wrote, written) = mpsc::channel();
-    let writing = {
-        let store = store.clone();
-        let me = me[0].clone();
-        thread::spawn(move || {
-            add_rule(&store, &me, "Guarding");
-            wrote.send(()).unwrap();
-        })
-    };
-    assert!(
-        written.recv_timeout(Duration::from_millis(300)).is_err(),
-        "the write came between the check and the change"
-    );
-    finish.send(()).unwrap();
-    assert_eq!(changing.join().unwrap(), Ok(()));
-    written.recv_timeout(Duration::from_secs(10)).unwrap();
-    writing.join().unwrap();
-    assert_eq!(store.rules(&me[0]).unwrap().0.rules.rules.len(), 1);
+        .unwrap();
+    assert_eq!(answer, Ok(()));
+    let names: Vec<String> = store
+        .rules(&me[0])
+        .unwrap()
+        .0
+        .rules
+        .rules
+        .into_iter()
+        .map(|r| r.name)
+        .collect();
+    assert_eq!(names, ["Plain"], "the refused write wrote nothing");
+    // Once it is done, the write goes on.
+    add_rule(&store, &me[0], "Guarding").unwrap();
 }
 
 #[test]
 fn a_change_that_panics_ends() {
     let (_dir, store, me) = store_with(&["me@example.com"]);
-    let panicking = {
-        let store = store.clone();
-        let me = me[0].clone();
-        thread::spawn(move || {
-            let _ = store.change_label(&me, |_, _| Ok::<(), ()>(()), || panic!("the call failed"));
-        })
-    };
-    assert!(panicking.join().is_err());
-    let (wrote, written) = mpsc::channel();
-    let writing = {
-        let store = store.clone();
-        let me = me[0].clone();
-        thread::spawn(move || {
-            add_rule(&store, &me, "After");
-            wrote.send(()).unwrap();
-        })
-    };
-    written.recv_timeout(Duration::from_secs(10)).unwrap();
-    writing.join().unwrap();
+    let panicked = thread::scope(|scope| {
+        scope
+            .spawn(|| store.change_label(&me[0], unguarded, || panic!("the call failed")))
+            .join()
+    });
+    assert!(panicked.is_err());
+    add_rule(&store, &me[0], "Guarding").unwrap();
 }

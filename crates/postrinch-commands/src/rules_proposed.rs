@@ -84,9 +84,10 @@ impl Commands {
 
     /// Make an agent's `change` to the label at the provider, renaming it
     /// or, when `deleting`, deleting it, unless that is the person's to do
-    /// ([`guard::guards_label`]) or, deleting, a rule uses the label. No
-    /// change to the account's rules comes between the check and the
-    /// change's end ([`postrinch_store::Store::change_label`]).
+    /// ([`guard::guards_label`]) or, deleting, a rule uses the label. Until
+    /// the change returns, a change to the account's rules that would
+    /// have it refused is itself refused
+    /// ([`postrinch_store::Store::change_label`]).
     pub fn change_label_for_agent<T>(
         &self,
         account: &EmailAddress,
@@ -95,11 +96,12 @@ impl Commands {
         change: impl FnOnce() -> T,
     ) -> CommandResult<Result<T, LabelHeld>> {
         self.check(account)?;
-        let allowed = |settings: &Settings, local: &Local| {
-            if guard::guards_label(settings, local, label) {
+        let label = label.to_owned();
+        let allowed = move |settings: &Settings, local: &Local| {
+            if guard::guards_label(settings, local, &label) {
                 return Err(LabelHeld::Guarded);
             }
-            match settings.rules.rules.iter().find(|r| r.uses_label(label)) {
+            match settings.rules.rules.iter().find(|r| r.uses_label(&label)) {
                 Some(rule) if deleting => Err(LabelHeld::UsedBy {
                     rule: rule.id,
                     name: rule.name.clone(),

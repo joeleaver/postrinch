@@ -3,7 +3,6 @@
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
-use std::time::Duration;
 
 use super::*;
 
@@ -131,10 +130,19 @@ fn an_agents_searches_close_what_they_open() {
     app.commands.save_rule(&app.me, renamed).unwrap();
 }
 
-/// A provider whose label renames tell when they start, and end when told.
+/// A provider whose label renames and deletes tell when they start, and
+/// end when told.
 struct Held {
     started: Mutex<Sender<()>>,
     finish: Mutex<Receiver<()>>,
+}
+
+impl Held {
+    fn hold(&self) -> Result<(), String> {
+        self.started.lock().unwrap().send(()).unwrap();
+        self.finish.lock().unwrap().recv().unwrap();
+        Ok(())
+    }
 }
 
 impl Remote for Held {
@@ -143,13 +151,11 @@ impl Remote for Held {
     }
 
     fn rename_label(&self, _: &EmailAddress, _: &str, _: &str) -> Result<(), String> {
-        self.started.lock().unwrap().send(()).unwrap();
-        self.finish.lock().unwrap().recv().unwrap();
-        Ok(())
+        self.hold()
     }
 
     fn delete_label(&self, _: &EmailAddress, _: &str) -> Result<(), String> {
-        Err("not here".into())
+        self.hold()
     }
 
     fn save_event(
@@ -182,8 +188,18 @@ impl Remote for Held {
     }
 }
 
-#[test]
-fn no_rule_comes_between_a_label_change_and_what_allowed_it() {
+/// A rule that files the bank's mail under the label.
+fn files(id: u32) -> Rule {
+    Rule {
+        conditions: vec![from("bank@example.com")],
+        actions: vec![Action::AddLabel("Label_1".into())],
+        ..Rule::new(id, "Bank")
+    }
+}
+
+/// The agent's `call` on Receipts, made while the person saves `rule`:
+/// whether the save went in, and what the agent heard.
+fn saved_during(call: Value, rule: Rule) -> (bool, Result<Value, String>, Arc<App>) {
     let (started, start) = mpsc::channel();
     let (finish, finished) = mpsc::channel();
     let remote = Held {
@@ -191,38 +207,50 @@ fn no_rule_comes_between_a_label_change_and_what_allowed_it() {
         finish: Mutex::new(finished),
     };
     let app = Arc::new(App::with_remote(vec![], Some(Arc::new(remote))));
-    let renaming = {
+    let calling = {
         let app = app.clone();
-        thread::spawn(move || {
-            app.call(json!({ "call": "rename_label", "label": "Receipts", "name": "Paid" }))
-        })
+        thread::spawn(move || app.call(call))
     };
     start.recv().unwrap();
-    // The person saves a rule that forwards the label's mail while Gmail
-    // renames it: the save waits until the rename is done.
-    let (saved, save) = mpsc::channel();
-    let saving = {
-        let app = app.clone();
-        thread::spawn(move || {
-            let books = Rule {
-                conditions: vec![Condition::is(Test::HasLabel("Label_1".into()))],
-                ..forward(1)
-            };
-            app.commands.save_rule(&app.me, books).unwrap();
-            saved.send(()).unwrap();
-        })
+    // The window's save is answered at once, while the call runs.
+    let saved = match app.commands.save_rule(&app.me, rule.clone()) {
+        Ok(_) => true,
+        Err(e) => {
+            assert!(e.to_string().contains("try again"), "{e}");
+            false
+        }
     };
-    assert!(
-        save.recv_timeout(Duration::from_millis(300)).is_err(),
-        "the rule was saved between the check and the rename"
-    );
     finish.send(()).unwrap();
-    renaming.join().unwrap().unwrap();
-    save.recv_timeout(Duration::from_secs(10)).unwrap();
-    saving.join().unwrap();
-    // From then on the label is the person's.
-    let refusal = app
-        .call(json!({ "call": "rename_label", "label": "Receipts", "name": "Other" }))
-        .unwrap_err();
+    let answer = calling.join().unwrap();
+    // Once the call is done, the save goes in.
+    if !saved {
+        app.commands.save_rule(&app.me, rule).unwrap();
+    }
+    (saved, answer, app)
+}
+
+#[test]
+fn no_rule_comes_between_a_label_change_and_what_allowed_it() {
+    let rename = json!({ "call": "rename_label", "label": "Receipts", "name": "Paid" });
+    let delete = json!({ "call": "delete_label", "label": "Receipts" });
+    // A rule that forwards the label's mail guards it from a rename.
+    let books = Rule {
+        conditions: vec![Condition::is(Test::HasLabel("Label_1".into()))],
+        ..forward(1)
+    };
+    let (saved, answer, app) = saved_during(rename.clone(), books);
+    assert!(!saved, "the rule came between the check and the rename");
+    answer.unwrap();
+    let refusal = app.call(rename.clone()).unwrap_err();
     assert!(refusal.contains("Only the person"), "{refusal}");
+    // A rule filing mail under it keeps it from being deleted.
+    let (saved, answer, app) = saved_during(delete.clone(), files(1));
+    assert!(!saved, "the rule came between the check and the delete");
+    answer.unwrap();
+    let refusal = app.call(delete).unwrap_err();
+    assert!(refusal.contains("uses the label"), "{refusal}");
+    // A rule that breaks nothing goes in at once.
+    let (saved, answer, _) = saved_during(rename, files(1));
+    assert!(saved);
+    answer.unwrap();
 }

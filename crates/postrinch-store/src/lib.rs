@@ -100,8 +100,8 @@ pub struct Store {
     /// a label change reads them (label_changes.rs). Taken before
     /// `label_changes`.
     rules_lock: Arc<Mutex<()>>,
-    /// The accounts changing a label at the provider, whose rules' writes
-    /// wait until it is done (label_changes.rs).
+    /// What the label changes under way at the provider need of their
+    /// accounts' rules, which writes to them keep (label_changes.rs).
     label_changes: Arc<label_changes::LabelChanges>,
     /// Held while an account is added or its removal begins or ends, and
     /// while its IMAP settings are written, or read and written back

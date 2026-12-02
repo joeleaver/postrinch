@@ -17,6 +17,13 @@ pub enum StoreError {
     /// is done.
     #[error("{0} is still being removed from this computer")]
     BeingRemoved(EmailAddress),
+    /// An agent is renaming or deleting one of the account's labels on a
+    /// condition of its rules, which the write would break
+    /// (label_changes.rs). It may be made again once that is done.
+    #[error(
+        "an agent is renaming or deleting a label in {0} that this change to its rules would affect; try again in a moment"
+    )]
+    LabelChanging(EmailAddress),
     #[error("no message {id} in account {account}")]
     UnknownMessage { account: EmailAddress, id: String },
     /// A message carries a label the store does not have: put labels before
