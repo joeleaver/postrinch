@@ -13,9 +13,9 @@ use crate::{CommandError, CommandResult, Commands, mime_for};
 #[derive(Debug, Clone, PartialEq)]
 pub struct KeptMedia {
     pub media: DraftMedia,
-    /// Kept for as long as whatever shows them as still to send: until a
-    /// draft or a queued change refers to them, and after, when there is
-    /// none (an edit of a sent message keeps no draft).
+    /// Keeps the bytes for as long as it, or a clone of it, is alive,
+    /// whether or not a draft or a queued change refers to them (an edit
+    /// of a sent message has no draft).
     pub hold: KeptHold,
 }
 

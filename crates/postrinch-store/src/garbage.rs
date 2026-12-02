@@ -72,6 +72,7 @@ impl KeptHold {
     }
 }
 
+/// A clone is a hold of its own, counted under the store's lock of holds.
 impl Clone for KeptHold {
     fn clone(&self) -> Self {
         self.held.hold_open(self.hash.clone())
