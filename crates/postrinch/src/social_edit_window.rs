@@ -74,6 +74,9 @@ impl EditWindows {
     }
 }
 
+/// The longest wait, in milliseconds, before the time is read again.
+const LONGEST_WAIT: i64 = 60_000;
+
 fn now_ms() -> i64 {
     jiff::Timestamp::now().as_millisecond()
 }
@@ -82,7 +85,7 @@ fn now_ms() -> i64 {
 /// tells them), calling `shut` once that time is reached, each time once
 /// however often it was told. Returns when nothing can tell it any more.
 fn wait_for_windows(told: Receiver<i64>, now: impl Fn() -> i64, mut shut: impl FnMut()) {
-    let mut due = BTreeSet::new();
+    let mut due = BTreeSet::<i64>::new();
     loop {
         let heard = match due.first().copied() {
             None => told.recv().map_err(|_| RecvTimeoutError::Disconnected),
@@ -93,7 +96,9 @@ fn wait_for_windows(told: Receiver<i64>, now: impl Fn() -> i64, mut shut: impl F
                     shut();
                     continue;
                 }
-                told.recv_timeout(Duration::from_millis(left as u64))
+                // The wait runs on a clock that stops while the computer
+                // sleeps: the time is read again at least once a minute.
+                told.recv_timeout(Duration::from_millis(left.min(LONGEST_WAIT) as u64))
             }
         };
         match heard {

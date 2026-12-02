@@ -17,9 +17,13 @@ use crate::live::LiveEvent;
 use crate::media::now_ms;
 use crate::media::progress::UploadProgress;
 use crate::outbox::outcome::{Failure, is_gone};
+
 use crate::outbox::send::Sender;
 use crate::outbox::target::Target;
 use crate::{Social, SocialResult};
+
+/// What a file not uploaded for now says of trying again.
+const SEND_AGAIN: &str = "Send tries it again.";
 
 /// Where a draft's file goes up for, found under its lock.
 struct Going {
@@ -133,14 +137,15 @@ impl Social {
                 error,
                 refused: true,
             },
+            // Send tries it again, not the outbox.
             Ok(Err(Failure::Again { error, .. })) => DraftUploadResult::Failed {
-                error,
+                error: format!("{error} {SEND_AGAIN}"),
                 refused: false,
             },
             // The account's own trouble (it must sign in again) or the
             // engine's: Send tries again.
             Err(error) => DraftUploadResult::Failed {
-                error: crate::said(&error),
+                error: format!("{} {SEND_AGAIN}", crate::said_retried(&error)),
                 refused: false,
             },
         };

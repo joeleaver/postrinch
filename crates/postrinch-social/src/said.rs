@@ -16,6 +16,23 @@ use crate::SocialError;
 
 /// What the person is told of `error`.
 pub fn said(error: &SocialError) -> String {
+    said_as(error, Retry::ByThem)
+}
+
+/// What the person is told of `error` on a change Postrinch tries again by
+/// itself: the same, without telling them to try again.
+pub fn said_retried(error: &SocialError) -> String {
+    said_as(error, Retry::ByItself)
+}
+
+/// Who tries a failed request again: the person, or Postrinch itself.
+#[derive(Clone, Copy, PartialEq)]
+enum Retry {
+    ByThem,
+    ByItself,
+}
+
+fn said_as(error: &SocialError, retry: Retry) -> String {
     match error {
         SocialError::NotAnActor { .. } => "Type an address, such as @name@provider.example.".into(),
         SocialError::WithYourself(_) => "That is your own address.".into(),
@@ -37,7 +54,7 @@ pub fn said(error: &SocialError) -> String {
         SocialError::NotOffered { domain, what } => {
             format!("{domain} doesn't offer {what}, which Postrinch needs.")
         }
-        SocialError::Transport(error) => said_of(error),
+        SocialError::Transport(error) => said_transport(error, retry),
         SocialError::Socket(error) => said_on_socket(error),
         SocialError::Store(_) | SocialError::Task(_) => {
             "Postrinch could not do this on this computer. Try again; if it keeps happening, \
@@ -76,14 +93,19 @@ pub fn said(error: &SocialError) -> String {
 
 /// What the person is told of a request to a provider that failed.
 pub fn said_of(error: &Error) -> String {
+    said_transport(error, Retry::ByThem)
+}
+
+fn said_transport(error: &Error, retry: Retry) -> String {
     match error {
         Error::Network { authority, .. } => format!(
             "{authority} could not be reached. Check that this computer is online; \
              if it is, {authority} may be down for now."
         ),
-        Error::Problem(problem) => said_of_problem(problem),
+        Error::Problem(problem) => said_of_problem(problem, retry),
         Error::Stalled { authority, .. } => {
-            format!("{authority} stopped answering partway. Try again in a while.")
+            let then = try_again(None, retry);
+            format!("{authority} stopped answering partway.{then}")
         }
         Error::Decode { authority, .. }
         | Error::TooLarge { authority, .. }
@@ -114,8 +136,9 @@ pub fn said_of(error: &Error) -> String {
 /// A provider's error answer (§2.6, §7.3), by what it means rather than
 /// its status: the provider's own words, when it gave any and refuses for
 /// what was asked, follow in quotes.
-fn said_of_problem(problem: &Problem) -> String {
+fn said_of_problem(problem: &Problem, retry: Retry) -> String {
     let at = &problem.authority;
+    let then = try_again(problem.retry_after, retry);
     let words = problem
         .detail
         .as_ref()
@@ -123,7 +146,9 @@ fn said_of_problem(problem: &Problem) -> String {
         .filter(|_| problem.is_refusal())
         .map(|w| w.trim())
         .filter(|w| !w.is_empty());
+    // The provider's words keep their own full stop, if they end in one.
     let quoted = |sentence: String| match words {
+        Some(words) if words.ends_with(['.', '!', '?', '…']) => format!("{sentence}: “{words}”"),
         Some(words) => format!("{sentence}: “{words}”."),
         None => format!("{sentence}."),
     };
@@ -141,46 +166,50 @@ fn said_of_problem(problem: &Problem) -> String {
             quoted(format!("{at} no longer has this; it may have been deleted"))
         }
         Some(ErrorCode::Conflict) => quoted(format!(
-            "This changed at {at} meanwhile, so it was not done. Try again"
+            "This changed at {at} meanwhile, so it was not done"
         )),
         Some(ErrorCode::PayloadTooLarge) => quoted(format!("This is larger than {at} takes")),
         Some(ErrorCode::BadRequest) => quoted(format!("{at} could not take this as it was sent")),
         Some(ErrorCode::RegistrationClosed) => format!("{at} is not taking new accounts."),
         Some(ErrorCode::InviteRequired) => format!("{at} takes new accounts by invite only."),
         Some(ErrorCode::Unauthorized) => {
-            format!("{at} could not confirm it is you just now. Try again in a while.")
+            format!("{at} could not confirm it is you just now.{then}")
         }
         Some(
             ErrorCode::TooManyRequests
             | ErrorCode::SubscriptionLimit
             | ErrorCode::ServiceUnavailable,
-        ) => format!("{at} is busy just now. {}", try_again(problem.retry_after)),
-        Some(ErrorCode::InternalError) => format!(
-            "{at} had a problem and could not do this just now. {}",
-            try_again(problem.retry_after)
-        ),
-        _ if problem.status >= 500 => format!(
-            "{at} had a problem and could not do this just now. {}",
-            try_again(problem.retry_after)
-        ),
+        ) => format!("{at} is busy just now.{then}"),
+        Some(ErrorCode::InternalError) => {
+            format!("{at} had a problem and could not do this just now.{then}")
+        }
+        _ if problem.status >= 500 => {
+            format!("{at} had a problem and could not do this just now.{then}")
+        }
+        // Request Timeout: nothing was refused.
+        _ if problem.status == 408 => format!("{at} took too long to answer.{then}"),
         _ => quoted(format!("{at} would not do this")),
     }
 }
 
-/// When to try again, as a provider's `Retry-After` says, if it gave one.
-fn try_again(after: Option<Duration>) -> String {
+/// When to try again, as a provider's `Retry-After` says, if it gave one,
+/// with the space before it; nothing when Postrinch tries again itself.
+fn try_again(after: Option<Duration>, retry: Retry) -> String {
+    if retry == Retry::ByItself {
+        return String::new();
+    }
     let Some(after) = after else {
-        return "Try again in a while.".into();
+        return " Try again in a while.".into();
     };
     match after.as_secs() {
-        0..=59 => "Try again in a minute.".into(),
+        0..=59 => " Try again in a minute.".into(),
         60..=5399 => {
             let minutes = after.as_secs().div_ceil(60);
-            format!("Try again in {minutes} minutes.")
+            format!(" Try again in {minutes} minutes.")
         }
         secs => {
             let hours = secs.div_ceil(3600);
-            format!("Try again in {hours} hours.")
+            format!(" Try again in {hours} hours.")
         }
     }
 }
@@ -225,7 +254,16 @@ pub fn sentence(text: &str) -> String {
     let Some(first) = chars.next() else {
         return String::new();
     };
-    let mut out: String = first.to_uppercase().chain(chars).collect();
+    // A provider's domain ("forumall.app refused: …") keeps its case.
+    let domain = text
+        .split_whitespace()
+        .next()
+        .is_some_and(|w| w.contains('.'));
+    let mut out: String = if domain {
+        text.to_owned()
+    } else {
+        first.to_uppercase().chain(chars).collect()
+    };
     out.push('.');
     out
 }

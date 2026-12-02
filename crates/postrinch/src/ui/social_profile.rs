@@ -166,9 +166,13 @@ fn choose(ui: ProfileUi) {
     };
     match rinch::file::LocalFile::from_path(&path) {
         Ok(file) => read_file(ui, file),
-        Err(e) => ui
-            .error
-            .set(Some(format!("{} could not be read: {e}", path.display()))),
+        Err(e) => ui.error.set(Some(format!(
+            "{} could not be read: {}.",
+            path.file_name()
+                .unwrap_or(path.as_os_str())
+                .to_string_lossy(),
+            crate::social_said::said_of_io(&e)
+        ))),
     }
 }
 
@@ -180,7 +184,13 @@ fn read_file(ui: ProfileUi, file: rinch::file::LocalFile) {
     };
     file.read(move |read| match read {
         Ok(bytes) => ui.take(generation, move || social_crop::decode(&bytes)),
-        Err(e) => ui.not_taken(generation, format!("{name} could not be read: {e}")),
+        Err(e) => ui.not_taken(
+            generation,
+            format!(
+                "{name} could not be read: {}.",
+                crate::social_said::said_of_io(&e)
+            ),
+        ),
     });
 }
 
@@ -221,9 +231,10 @@ fn pasted_picture(ui: ProfileUi, pasted: ClipboardResult<ImageData<'static>>) {
         }
         // Neither text nor a picture: there is nothing to paste.
         Err(ClipboardError::ContentTypeMismatch) => {}
-        Err(e) => ui
-            .error
-            .set(Some(format!("The pasted picture could not be read: {e}"))),
+        Err(e) => ui.error.set(Some(crate::social_said::logged(
+            &e,
+            "The pasted picture could not be read from the clipboard.",
+        ))),
     }
 }
 

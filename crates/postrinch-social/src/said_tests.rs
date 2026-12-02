@@ -80,11 +80,43 @@ fn a_busy_provider_says_when_to_try_again() {
 }
 
 #[test]
+fn a_change_tried_again_by_itself_does_not_ask_the_person_to() {
+    assert_eq!(
+        said_retried(&answer(429, Some("too_many_requests"), None)),
+        "groups.example is busy just now."
+    );
+    assert_eq!(
+        said_retried(&answer(500, None, None)),
+        "groups.example had a problem and could not do this just now."
+    );
+}
+
+#[test]
+fn a_timeout_is_not_a_refusal() {
+    assert_eq!(
+        said(&answer(408, None, None)),
+        "groups.example took too long to answer. Try again in a while."
+    );
+}
+
+#[test]
+fn the_provider_s_full_stop_is_not_doubled() {
+    assert_eq!(
+        said(&answer(
+            403,
+            Some("forbidden"),
+            Some("Only admins post here.")
+        )),
+        "groups.example does not allow this: “Only admins post here.”"
+    );
+}
+
+#[test]
 fn try_again_rounds_up() {
-    let in_secs = |s| try_again(Some(Duration::from_secs(s)));
-    assert_eq!(in_secs(5), "Try again in a minute.");
-    assert_eq!(in_secs(61), "Try again in 2 minutes.");
-    assert_eq!(in_secs(7200), "Try again in 2 hours.");
+    let in_secs = |s| try_again(Some(Duration::from_secs(s)), Retry::ByThem);
+    assert_eq!(in_secs(5), " Try again in a minute.");
+    assert_eq!(in_secs(61), " Try again in 2 minutes.");
+    assert_eq!(in_secs(7200), " Try again in 2 hours.");
 }
 
 #[test]
@@ -140,4 +172,9 @@ fn a_fragment_kept_by_an_older_version_reads_as_a_sentence() {
         "groups.example does not allow this."
     );
     assert_eq!(sentence("  "), "");
+    // A fragment that begins with a domain keeps its case.
+    assert_eq!(
+        sentence("forumall.app refused: no"),
+        "forumall.app refused: no."
+    );
 }

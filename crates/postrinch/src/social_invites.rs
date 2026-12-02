@@ -153,9 +153,10 @@ impl InvitesUi {
         };
         match rinch::clipboard::copy_text(&link) {
             Ok(()) => self.copied.set(true),
-            Err(e) => self
-                .trouble
-                .set(Some(format!("The link was not copied: {e}"))),
+            Err(e) => self.trouble.set(Some(crate::social_said::logged(
+                &e,
+                "The link was not copied.",
+            ))),
         }
     }
 

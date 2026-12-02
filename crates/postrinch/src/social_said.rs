@@ -28,6 +28,13 @@ pub fn said_command(error: &CommandError) -> String {
     }
 }
 
+/// `sentence`, for the person, of an error of this computer's own (the
+/// clipboard, a picture library, the browser); the error goes to the log.
+pub fn logged(error: &dyn std::fmt::Display, sentence: &str) -> String {
+    tracing::warn!(%error, "{sentence}");
+    sentence.to_owned()
+}
+
 /// Why a file on this computer could not be read or written, as the end
 /// of a sentence that names it ("… could not be read: {why}").
 pub fn said_of_io(error: &std::io::Error) -> &'static str {
@@ -62,6 +69,15 @@ mod tests {
     fn an_invalid_request_keeps_its_sentence() {
         let invalid = CommandError::Invalid("write something first".into());
         assert_eq!(said_command(&invalid), "Write something first.");
+    }
+
+    #[test]
+    fn a_logged_error_says_only_the_sentence() {
+        let error = std::io::Error::other("X11 selection owner gone");
+        assert_eq!(
+            logged(&error, "The link was not copied."),
+            "The link was not copied."
+        );
     }
 
     #[test]

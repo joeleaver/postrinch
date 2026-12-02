@@ -100,7 +100,10 @@ impl Composer {
                         Ok(None) => self.came_to_nothing(message),
                         Err(e) => self.arrived(
                             message,
-                            Err(format!("The picture could not be pasted: {e}")),
+                            Err(crate::social_said::logged(
+                                &e,
+                                "The picture could not be pasted from the clipboard.",
+                            )),
                         ),
                     }
                 });
@@ -147,7 +150,12 @@ impl Composer {
                 Ok(items) => items.into_iter().for_each(|i| self.arrived(message, i)),
                 Err(e) => {
                     for _ in 0..n {
-                        self.arrived(message, Err(format!("A file could not be attached: {e}")));
+                        tracing::warn!(error = %e, "attaching files stopped");
+                        let why = format!(
+                            "A file could not be attached. {}",
+                            crate::social_said::STOPPED
+                        );
+                        self.arrived(message, Err(why));
                     }
                 }
             }),

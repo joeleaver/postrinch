@@ -81,15 +81,19 @@ pub(crate) fn failure_of(error: SocialError) -> SocialResult<Failure> {
         }
         _ => return Err(error),
     }
-    let said = crate::said(&error);
+    // A change tried again is tried again by Postrinch: the person is not
+    // told to.
+    let again = crate::said_retried(&error);
     match error {
-        SocialError::Transport(error) if is_refusal(&error) => Ok(Failure::Refused(said)),
+        SocialError::Transport(error) if is_refusal(&error) => {
+            Ok(Failure::Refused(crate::said_of(&error)))
+        }
         SocialError::Transport(error) => Ok(Failure::Again {
             retry_after: error.problem().and_then(|p| p.retry_after),
-            error: said,
+            error: again,
         }),
         _ => Ok(Failure::Again {
-            error: said,
+            error: again,
             retry_after: None,
         }),
     }

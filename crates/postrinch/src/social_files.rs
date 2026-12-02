@@ -184,7 +184,7 @@ impl State {
                             )
                         })
                 }
-                To::Copy => copy(&bytes).map_err(|e| format!("{name} was not copied: {e}")),
+                To::Copy => copy(&bytes).map_err(|e| format!("{name} was not copied: {e}.")),
             },
             move |done| {
                 files.set(&key, None);
@@ -204,7 +204,10 @@ fn copy(bytes: &[u8]) -> Result<(), String> {
         height: height as usize,
         bytes: picture.into_raw().into(),
     })
-    .map_err(|e| e.to_string())
+    .map_err(|e| {
+        tracing::warn!(error = %e, "a picture was not put on the clipboard");
+        "the clipboard would not take it".to_owned()
+    })
 }
 
 /// Why `name` is not here, for a notice.

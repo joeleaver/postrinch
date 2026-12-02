@@ -274,11 +274,14 @@ impl ProfileUi {
                 // Saved all the same: the dialog must not offer it again.
                 if giving_up {
                     attempt.ended(given_up.map_err(|e| {
-                        format!("The refused profile change could not be given up: {e}")
+                        format!(
+                            "The refused profile change could not be given up. {}",
+                            crate::social_said::said_command(&e)
+                        )
                     }));
                 }
             }
-            Err(e) => self.error.set(Some(e.to_string())),
+            Err(e) => self.error.set(Some(crate::social_said::said_command(&e))),
         }
     }
 

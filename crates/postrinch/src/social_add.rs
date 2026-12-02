@@ -295,8 +295,10 @@ impl SocialAddUi {
         match sign_up_page(provider) {
             Some(page) => {
                 if let Err(e) = open::that_detached(&page) {
-                    self.error
-                        .set(Some(format!("The browser could not be opened: {e}")));
+                    self.error.set(Some(crate::social_said::logged(
+                        &e,
+                        "The browser could not be opened.",
+                    )));
                 }
             }
             None => self.error.set(Some(format!(

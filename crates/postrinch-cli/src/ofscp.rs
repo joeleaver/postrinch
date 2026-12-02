@@ -94,8 +94,8 @@ pub async fn run(
                     println!("Signed out and removed {actor}.");
                 }
                 Revocation::Failed(why) => println!(
-                    "Removed {actor} from this computer, but its device key could not be revoked \
-                     ({why}); revoke \"{}\" from another device.",
+                    "Removed {actor} from this computer, but its device key could not be revoked. \
+                     {why} Revoke \"{}\" from another device.",
                     social.device_name()
                 ),
             }
