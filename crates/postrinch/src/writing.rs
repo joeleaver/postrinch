@@ -28,11 +28,13 @@ pub struct Compose {
 /// What the compose dialog holds beyond the draft it opened on.
 #[derive(Clone, Copy)]
 pub struct Composer {
-    /// The open form's fields, as the person has them. It names its
-    /// opening: a form closed since is not the message open.
+    /// The open form's fields, as the person has them; `None` once the
+    /// form is gone. It names its opening, as the form of the message
+    /// opened next can mount before this one's leaves.
     pub form: Signal<Option<Form>>,
-    /// A message asked to open while the one open has changes. It opens
-    /// once that one is discarded or kept, and Keep writing drops it.
+    /// A message asked to open while the one open has changes. The close
+    /// question opens it once that one is discarded or kept; Keep writing,
+    /// or the open message closing any other way, drops it.
     pub waiting: Signal<Option<Compose>>,
     /// Openings so far, so that each opening has a number of its own.
     openings: Signal<u64>,
@@ -100,13 +102,19 @@ impl State {
         })
     }
 
-    /// Once the message open is discarded or kept, open the one that
-    /// waited for it. If it is still open (keeping it failed, and the
-    /// dialog says why), the waiting one is dropped: it is opened again
-    /// as it was.
-    pub fn open_waiting(self) {
+    /// The message waiting to open, taken before the one open is
+    /// discarded or kept, which drops it.
+    pub fn take_waiting(self) -> Option<Compose> {
         let next = untracked(|| self.composer.waiting.get());
         self.composer.waiting.set(None);
+        next
+    }
+
+    /// Open `next`, taken by [`Self::take_waiting`], once the message
+    /// before it is closed. If that one is still open (keeping it failed,
+    /// and the dialog says why), `next` is dropped: it is opened again as
+    /// it was.
+    pub fn open_waiting(self, next: Option<Compose>) {
         if let Some(next) = next
             && untracked(|| self.composing.with(Option::is_none))
         {
@@ -243,6 +251,12 @@ impl State {
     /// Close the dialog on what it opened with, nothing written: an
     /// agent's proposal stays in Outgoing, to be opened again.
     pub fn close_composed(self) {
+        self.closed();
+    }
+
+    /// The message closes, and nothing waits on it any more.
+    fn closed(self) {
+        self.composer.waiting.set(None);
         self.composing.set(None);
     }
 
@@ -255,7 +269,7 @@ impl State {
         {
             tracing::warn!("discarding a proposal: {e}");
         }
-        self.composing.set(None);
+        self.closed();
         self.revision.update(|n| *n += 1);
     }
 
@@ -274,7 +288,7 @@ impl State {
         let attempt = self.error.start("send or keep what is written", "");
         match act(&commands, proposal) {
             Ok(()) => {
-                self.composing.set(None);
+                self.closed();
                 self.revision.update(|n| *n += 1);
                 match sync() {
                     Some(sync) => {

@@ -329,3 +329,48 @@ fn a_message_unchanged_is_replaced_without_asking() {
         "and waits in Outgoing"
     );
 }
+
+/// The quit question's Keep as draft keeps the message while another
+/// waits, and quitting stops for something else unfinished: the close
+/// question does not come back over a message no longer open, and the
+/// other message does not open on its own.
+#[test]
+fn a_message_kept_by_the_quit_question_drops_the_one_waiting() {
+    let (_dir, commands, state, mut app) = window();
+    open_new(state, &mut app);
+    write_in_body(&mut app, "Half a thought");
+    open_proposal(&commands, state, &mut app);
+    assert!(asking(&app));
+
+    // What the quit question's Keep as draft does.
+    let written = state.composer.form.get().unwrap().current().unwrap();
+    state.keep_composed(written);
+    app.settle();
+    assert!(state.composing.with(Option::is_none));
+    assert!(!asking(&app), "nothing open to ask about");
+    assert!(state.composer.waiting.with(Option::is_none));
+    assert!(
+        state.composer.form.with(Option::is_none),
+        "its fields went with it"
+    );
+    assert_eq!(
+        kinds(&commands),
+        [OutgoingKind::Proposed, OutgoingKind::Keep],
+        "kept, and the agent's message still waits in Outgoing"
+    );
+}
+
+/// Escape on the question, with another message waiting, is Keep writing.
+#[test]
+fn escape_on_the_question_keeps_writing_and_drops_the_other() {
+    let (_dir, commands, state, mut app) = window();
+    open_new(state, &mut app);
+    write_in_body(&mut app, "Half a thought");
+    open_proposal(&commands, state, &mut app);
+    app.press_key("Escape");
+    app.settle();
+    assert!(!asking(&app));
+    assert_eq!(body(state), "Half a thought");
+    assert!(state.composer.waiting.with(Option::is_none));
+    assert_eq!(kinds(&commands), [OutgoingKind::Proposed]);
+}

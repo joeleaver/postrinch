@@ -9,7 +9,9 @@
 //! Edit draft, an agent's message): the other waits for the answer.
 
 use postrinch_model::{Draft, DraftAttachment, EmailAddress, format_mailboxes, parse_mailboxes};
+use rinch::core::reactive::on_cleanup;
 use rinch::prelude::*;
+use rinch::untracked;
 
 use crate::state::State;
 use crate::ui::compose_close::close_question;
@@ -166,6 +168,13 @@ fn form(state: State, compose: Compose, open: Signal<Option<Form>>) -> NodeHandl
         files,
     };
     open.set(Some(fields.clone()));
+    // Its fields go with it: none is read once it is closed.
+    let opening = compose.opening;
+    on_cleanup(move || {
+        if untracked(|| open.with(|f| f.as_ref().is_some_and(|f| f.opening == opening))) {
+            open.set(None);
+        }
+    });
     let accounts: Vec<SelectOption> = state.sidebar.with(|s| {
         s.as_ref()
             .map(|s| {

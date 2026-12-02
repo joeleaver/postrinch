@@ -51,19 +51,21 @@ pub fn close_question(state: State, asking: Signal<Option<u64>>) -> NodeHandle {
     };
     let discard = move || {
         asking.set(None);
+        let next = state.take_waiting();
         state.discard_composed();
-        state.open_waiting();
+        state.open_waiting(next);
     };
     let keep = move || {
         asking.set(None);
+        let next = state.take_waiting();
         send_or_keep(state, open, false);
-        state.open_waiting();
+        state.open_waiting(next);
     };
     let waiting = move || state.composer.waiting.with(Option::is_some);
+    // Only while a message is open: its form is what the question reads.
     let shown = move || {
-        waiting()
-            || asking.get().is_some()
-                && asking.get() == state.composing.with(|c| c.as_ref().map(|c| c.opening))
+        let opening = state.composing.with(|c| c.as_ref().map(|c| c.opening));
+        opening.is_some() && (waiting() || asking.get() == opening)
     };
     let proposed = move || {
         state
