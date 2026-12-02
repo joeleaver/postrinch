@@ -178,6 +178,8 @@ pub struct State {
     pub pictures_from: Signal<HashSet<String>>,
     /// The draft the compose dialog has open.
     pub composing: Signal<Option<crate::writing::Compose>>,
+    /// Its form, and a message waiting to open after it.
+    pub composer: crate::writing::Composer,
     /// Why the open draft could not be sent or kept.
     pub compose_error: Signal<Option<String>>,
     /// Mail on its way out and agents' proposals, oldest first.
@@ -281,6 +283,7 @@ impl State {
             pictures_shown: Signal::new(HashSet::new()),
             pictures_from: Signal::new(settings.pictures_from.iter().cloned().collect()),
             composing: Signal::new(None),
+            composer: crate::writing::Composer::default(),
             compose_error: Signal::new(None),
             outgoing: Signal::new(Vec::new()),
             sync_off: Signal::new(None),

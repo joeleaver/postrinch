@@ -5,6 +5,8 @@
 //! buttons are in the dialog's footer, which stays put as a long draft
 //! scrolls. Closing it any other way (×, Escape, the backdrop) loses
 //! nothing: with something written it asks first (`compose_close.rs`).
+//! So does opening another message over one with changes (Write, Reply,
+//! Edit draft, an agent's message): the other waits for the answer.
 
 use postrinch_model::{Draft, DraftAttachment, EmailAddress, format_mailboxes, parse_mailboxes};
 use rinch::prelude::*;
@@ -19,6 +21,8 @@ use crate::writing::Compose;
 /// stays put under the fields as they scroll.
 #[derive(Clone)]
 pub struct Form {
+    /// The opening of the dialog it belongs to.
+    pub(crate) opening: u64,
     draft: Draft,
     from: Signal<String>,
     to: Signal<String>,
@@ -45,7 +49,7 @@ impl Form {
     }
 
     /// Whether anything differs from what the form opened with, as typed.
-    pub(super) fn changed(&self) -> bool {
+    pub(crate) fn changed(&self) -> bool {
         let d = &self.draft;
         self.from.get() != d.account.to_string()
             || self.to.get() != format_mailboxes(&d.to)
@@ -72,8 +76,8 @@ pub(super) fn send_or_keep(state: State, open: Signal<Option<Form>>, send: bool)
 
 /// The dialog's ×, Escape or a click on its backdrop: it closes when
 /// nothing would be lost, and asks first otherwise.
-pub(super) fn close_or_ask(state: State, open: Signal<Option<Form>>, asking: Signal<Option<u64>>) {
-    if open.get().is_some_and(|f| f.changed()) {
+pub(super) fn close_or_ask(state: State, asking: Signal<Option<u64>>) {
+    if state.composed_changed() {
         asking.set(state.composing.with(|c| c.as_ref().map(|c| c.opening)));
     } else {
         state.close_composed();
@@ -81,7 +85,8 @@ pub(super) fn close_or_ask(state: State, open: Signal<Option<Form>>, asking: Sig
 }
 
 #[component]
-pub fn compose_dialog(state: State, open: Signal<Option<Form>>) -> NodeHandle {
+pub fn compose_dialog(state: State) -> NodeHandle {
+    let open = state.composer.form;
     let act = move |send: bool| send_or_keep(state, open, send);
     // Which opening of the dialog closing is asking about: a message
     // opened since is not the one it asked about.
@@ -117,7 +122,7 @@ pub fn compose_dialog(state: State, open: Signal<Option<Form>>) -> NodeHandle {
         div { class: "compose-dialogs",
         Modal {
             opened_fn: move || state.composing.get().is_some(),
-            onclose: move || close_or_ask(state, open, asking),
+            onclose: move || close_or_ask(state, asking),
             title: "",
             size: "xl",
             // The confirming button last, on the right; the rest before it.
@@ -130,7 +135,7 @@ pub fn compose_dialog(state: State, open: Signal<Option<Form>>) -> NodeHandle {
                 }
             }
         }
-        {close_question(__scope, state, open, asking)}
+        {close_question(__scope, state, asking)}
         }
     }
 }
@@ -150,6 +155,7 @@ fn form(state: State, compose: Compose, open: Signal<Option<Form>>) -> NodeHandl
     let files = Signal::new(draft.attachments.clone());
     let dragging = Signal::new(false);
     let fields = Form {
+        opening: compose.opening,
         draft: draft.clone(),
         from,
         to,

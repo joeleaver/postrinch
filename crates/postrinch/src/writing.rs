@@ -6,9 +6,13 @@
 use postrinch_commands::{Commands, Queued, Start, Thread};
 use postrinch_model::{Draft, EmailAddress, Message, ProviderMessageId, ProviderThreadId};
 
+use rinch::prelude::*;
+use rinch::untracked;
+
 use crate::actions::{commands, sync};
 use crate::notice_object::{Object, Thing};
 use crate::state::State;
+use crate::ui::compose::Form;
 
 /// The draft the compose dialog has open.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +23,29 @@ pub struct Compose {
     pub title: String,
     /// Counts openings, so each starts the dialog fresh.
     pub opening: u64,
+}
+
+/// What the compose dialog holds beyond the draft it opened on.
+#[derive(Clone, Copy)]
+pub struct Composer {
+    /// The open form's fields, as the person has them. It names its
+    /// opening: a form closed since is not the message open.
+    pub form: Signal<Option<Form>>,
+    /// A message asked to open while the one open has changes. It opens
+    /// once that one is discarded or kept, and Keep writing drops it.
+    pub waiting: Signal<Option<Compose>>,
+    /// Openings so far, so that each opening has a number of its own.
+    openings: Signal<u64>,
+}
+
+impl Default for Composer {
+    fn default() -> Self {
+        Self {
+            form: Signal::new(None),
+            waiting: Signal::new(None),
+            openings: Signal::new(0),
+        }
+    }
 }
 
 /// Starting to write: what its notices are about, with [`object_of`].
@@ -35,18 +62,61 @@ fn object_of(start: &Start, answered: Option<(&EmailAddress, &ProviderMessageId)
 }
 
 impl State {
-    /// Open the compose dialog on `draft`.
-    fn compose(self, draft: Draft, proposal: Option<u64>, title: String) {
-        let opening = self
-            .composing
-            .with(|c| c.as_ref().map_or(0, |c| c.opening + 1));
-        self.compose_error.set(None);
-        self.composing.set(Some(Compose {
+    /// Open the compose dialog on `draft`. A message open with changes is
+    /// not replaced: it stays, and the dialog asks what to do with it,
+    /// `draft` waiting to open after it.
+    pub(crate) fn compose(self, draft: Draft, proposal: Option<u64>, title: String) {
+        let next = Compose {
             draft,
             proposal,
             title,
-            opening,
-        }));
+            opening: 0,
+        };
+        if self.composed_changed() {
+            self.composer.waiting.set(Some(next));
+        } else {
+            self.open_compose(next);
+        }
+    }
+
+    fn open_compose(self, mut next: Compose) {
+        next.opening = untracked(|| self.composer.openings.get()) + 1;
+        self.composer.openings.set(next.opening);
+        self.compose_error.set(None);
+        self.composing.set(Some(next));
+    }
+
+    /// Whether the message open differs from what it opened with, so that
+    /// closing or replacing it would lose something.
+    pub fn composed_changed(self) -> bool {
+        untracked(|| {
+            let Some(opening) = self.composing.with(|c| c.as_ref().map(|c| c.opening)) else {
+                return false;
+            };
+            self.composer.form.with(|f| {
+                f.as_ref()
+                    .is_some_and(|f| f.opening == opening && f.changed())
+            })
+        })
+    }
+
+    /// Once the message open is discarded or kept, open the one that
+    /// waited for it. If it is still open (keeping it failed, and the
+    /// dialog says why), the waiting one is dropped: it is opened again
+    /// as it was.
+    pub fn open_waiting(self) {
+        let next = untracked(|| self.composer.waiting.get());
+        self.composer.waiting.set(None);
+        if let Some(next) = next
+            && untracked(|| self.composing.with(Option::is_none))
+        {
+            self.open_compose(next);
+        }
+    }
+
+    /// Keep writing the message open; the one waiting is not opened.
+    pub fn keep_writing(self) {
+        self.composer.waiting.set(None);
     }
 
     /// Write: new mail, or an answer to the open conversation's latest

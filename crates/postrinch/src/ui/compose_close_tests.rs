@@ -24,12 +24,11 @@ fn window() -> (tempfile::TempDir, Commands, State, TestApp) {
     crate::actions::init(std::rc::Rc::new(commands.clone()), None);
     let state = State::with(Settings::default());
     let app = TestApp::builder(move |__scope| {
-        let form = Signal::new(None);
         rsx! {
             div {
                 style { {crate::ui::style::CSS} }
                 style { {crate::ui::compose::CSS} }
-                {crate::ui::compose::compose_dialog(__scope, state, form)}
+                {crate::ui::compose::compose_dialog(__scope, state)}
             }
         }
     })
@@ -58,12 +57,7 @@ fn open_proposal(commands: &Commands, state: State, app: &mut TestApp) {
 }
 
 fn open_new(state: State, app: &mut TestApp) {
-    state.composing.set(Some(crate::writing::Compose {
-        draft: Draft::new(me()),
-        proposal: None,
-        title: "New message".into(),
-        opening: 1,
-    }));
+    state.compose(Draft::new(me()), None, "New message".into());
     app.settle();
 }
 
@@ -80,6 +74,17 @@ fn kinds(commands: &Commands) -> Vec<OutgoingKind> {
         .iter()
         .map(|o| o.kind)
         .collect()
+}
+
+/// What the open form's text says, as written.
+fn body(state: State) -> String {
+    state
+        .composer
+        .form
+        .get()
+        .and_then(|f| f.current().ok())
+        .map(|d| d.body)
+        .unwrap_or_default()
 }
 
 fn asking(app: &TestApp) -> bool {
@@ -180,15 +185,20 @@ fn a_changed_proposal_asks_and_only_discard_removes_it() {
 
 #[test]
 fn the_question_names_the_message() {
-    assert!(hint(" Plans ", false).starts_with("\u{201c}Plans\u{201d} has not"));
-    assert!(hint("", false).starts_with("The message"));
-    assert!(hint("Plans", true).contains("agent\u{2019}s message"));
+    assert!(hint(" Plans ", false, false).starts_with("\u{201c}Plans\u{201d} has not"));
+    assert!(hint("", false, false).starts_with("The message"));
+    assert!(hint("Plans", true, false).contains("agent\u{2019}s message"));
+    assert!(!hint("Plans", false, false).contains("other message"));
+    assert!(
+        hint("Plans", true, true)
+            .ends_with("The other message opens once this one is discarded or kept.")
+    );
 }
 
 /// The question is up when another message opens in the dialog, as an
-/// agent's notice can open one: the question was not about it.
+/// agent's notice can open one: it waits, and the question stays.
 #[test]
-fn a_message_opened_while_asking_is_not_asked_about() {
+fn a_message_opened_while_asking_waits_for_the_answer() {
     let (_dir, commands, state, mut app) = window();
     open_new(state, &mut app);
     write_in_body(&mut app, "Half a thought");
@@ -196,7 +206,11 @@ fn a_message_opened_while_asking_is_not_asked_about() {
     app.settle();
     assert!(asking(&app));
     open_proposal(&commands, state, &mut app);
-    assert!(!asking(&app), "the proposal was not asked about");
+    assert!(asking(&app), "the question stays");
+    assert_eq!(body(state), "Half a thought");
+    answer(&mut app, 1);
+    assert!(!asking(&app));
+    assert_eq!(body(state), "Half a thought", "kept writing");
     assert_eq!(kinds(&commands), [OutgoingKind::Proposed]);
 }
 
@@ -212,4 +226,106 @@ fn keep_as_draft_keeps_a_changed_proposal_and_settles_it() {
     answer(&mut app, 2);
     assert!(state.composing.with(Option::is_none));
     assert_eq!(kinds(&commands), [OutgoingKind::Keep]);
+}
+
+/// Something written, then an agent's message opened, as its notice does:
+/// what was written stays, and the dialog asks.
+#[test]
+fn opening_another_message_over_one_written_asks_and_keeps_it() {
+    let (_dir, commands, state, mut app) = window();
+    open_new(state, &mut app);
+    write_in_body(&mut app, "Half a thought");
+    open_proposal(&commands, state, &mut app);
+    assert!(asking(&app), "opening another asks first");
+    assert_eq!(
+        body(state),
+        "Half a thought",
+        "what was written is still open"
+    );
+    assert!(
+        app.text(".compose-question .dialog-hint")
+            .contains("The other message opens once")
+    );
+
+    // Keep writing: the agent's message does not open, and waits in
+    // Outgoing as before.
+    answer(&mut app, 1);
+    assert!(!asking(&app));
+    assert_eq!(body(state), "Half a thought");
+    assert!(
+        state
+            .composing
+            .with(|c| c.as_ref().is_some_and(|c| c.proposal.is_none()))
+    );
+    assert_eq!(kinds(&commands), [OutgoingKind::Proposed]);
+}
+
+#[test]
+fn discard_drops_what_was_written_and_opens_the_other() {
+    let (_dir, commands, state, mut app) = window();
+    open_new(state, &mut app);
+    write_in_body(&mut app, "Half a thought");
+    open_proposal(&commands, state, &mut app);
+    answer(&mut app, 0);
+    assert!(!asking(&app));
+    assert!(
+        state
+            .composing
+            .with(|c| c.as_ref().is_some_and(|c| c.proposal.is_some()))
+    );
+    assert_eq!(body(state), "", "the agent's message, afresh");
+    assert_eq!(kinds(&commands), [OutgoingKind::Proposed]);
+
+    // The new form is the one closing asks about: nothing written in it,
+    // it closes without a word.
+    app.press_key("Escape");
+    app.settle();
+    assert!(!asking(&app));
+    assert!(state.composing.with(Option::is_none));
+}
+
+#[test]
+fn keep_as_draft_keeps_what_was_written_and_opens_the_other() {
+    let (_dir, commands, state, mut app) = window();
+    open_new(state, &mut app);
+    write_in_body(&mut app, "Half a thought");
+    open_proposal(&commands, state, &mut app);
+    answer(&mut app, 2);
+    assert!(!asking(&app));
+    let kept = commands.outgoing().unwrap();
+    let draft = kept.iter().find(|q| q.kind == OutgoingKind::Keep).unwrap();
+    assert_eq!(draft.draft.body, "Half a thought");
+    assert!(
+        state
+            .composing
+            .with(|c| c.as_ref().is_some_and(|c| c.proposal.is_some()))
+    );
+}
+
+/// A message left as it opened is simply replaced, as before.
+#[test]
+fn a_message_unchanged_is_replaced_without_asking() {
+    let (_dir, commands, state, mut app) = window();
+    open_new(state, &mut app);
+    open_proposal(&commands, state, &mut app);
+    assert!(!asking(&app));
+    assert!(
+        state
+            .composing
+            .with(|c| c.as_ref().is_some_and(|c| c.proposal.is_some()))
+    );
+
+    // An agent's message, unchanged, gives way to the next as well.
+    open_new(state, &mut app);
+    assert!(!asking(&app));
+    assert!(
+        state
+            .composing
+            .with(|c| c.as_ref().is_some_and(|c| c.proposal.is_none()))
+    );
+    assert_eq!(
+        kinds(&commands),
+        [OutgoingKind::Proposed],
+        "and waits in Outgoing"
+    );
 }
