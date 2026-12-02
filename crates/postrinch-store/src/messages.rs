@@ -44,7 +44,7 @@ impl Store {
     /// A new message is not one write: rhypedb commits one object at a
     /// time, and a message is two (rhypedb#75). Its content is written
     /// last, so a message is there, to every reader, once its content is
-    /// (see [`Store::content_of`]); until then it is still being written.
+    /// (see written.rs); until then it is still being written.
     pub fn put_message(&self, message: &Message, raw: Option<&[u8]>) -> StoreResult<()> {
         let account = &message.account;
         // Headers alone never replace a downloaded message: they would wipe
@@ -95,7 +95,6 @@ impl Store {
         let id = self.upsert(TYPE, "key", &key, create.build(), fields.build())?;
 
         self.set_links(TYPE, id, "thread", &[thread_id])?;
-        self.thread_has(thread_id, message.received.as_millis())?;
         self.set_links(TYPE, id, "labels", &label_ids)?;
         self.set_links(TYPE, id, "from", &from_ids)?;
         self.set_links(TYPE, id, "recipients", &recipient_ids)?;
@@ -112,7 +111,9 @@ impl Store {
             .str("key", key.clone())
             .relation("message", id);
         self.upsert(CONTENT, "key", &key, create.build(), content.build())?;
-        // Once its content is in: working it out may read the thread.
+        // Once its content is in, as both read the thread's written
+        // messages: its latest activity, and who answered it last.
+        self.thread_has(thread_id, message.received.as_millis())?;
         self.thread_answered(thread_id, account, message)
     }
 
@@ -238,48 +239,15 @@ impl Store {
         Ok(self.find(TYPE, "key", &scoped(account, &id.0))?.is_some())
     }
 
-    /// The content of the message `id`. None while [`Store::put_message`]
-    /// is still writing a new message, or if it stopped before the end:
-    /// that message is not there yet.
-    pub(crate) fn content_of(&self, id: u64) -> StoreResult<Option<u64>> {
-        Ok(self.links(TYPE, id, "content")?.into_iter().next())
-    }
-
     /// The provider ids of every message stored for an account, for
     /// reconciling with the provider's own list after a full sync: those
     /// whose writing stopped half way too, so they go when the provider no
     /// longer has them.
     pub fn message_ids(&self, account: &EmailAddress) -> StoreResult<Vec<ProviderMessageId>> {
-        self.ids_of(TYPE, account)
-    }
-
-    /// The provider ids of the messages stored for an account that are
-    /// there to read ([`Store::has_message`]): those a sync need not fetch
-    /// again.
-    pub fn written_message_ids(
-        &self,
-        account: &EmailAddress,
-    ) -> StoreResult<Vec<ProviderMessageId>> {
-        // A message's content has the message's key, and is written last.
-        // Only those whose message is there too: never a content its
-        // message's removal left.
-        let messages: std::collections::HashSet<ProviderMessageId> =
-            self.ids_of(TYPE, account)?.into_iter().collect();
-        let mut ids = self.ids_of(CONTENT, account)?;
-        ids.retain(|id| messages.contains(id));
-        Ok(ids)
-    }
-
-    /// The provider ids in the keys of an account's objects of `type_name`.
-    fn ids_of(
-        &self,
-        type_name: &'static str,
-        account: &EmailAddress,
-    ) -> StoreResult<Vec<ProviderMessageId>> {
         let prefix = scoped(account, "");
         let mut ids = Vec::new();
-        for object in self.db.scan_type_projected(type_name, &["key"])? {
-            let key = Fields::new(type_name, object).str("key")?;
+        for object in self.db.scan_type_projected(TYPE, &["key"])? {
+            let key = Fields::new(TYPE, object).str("key")?;
             if let Some(id) = key.strip_prefix(&prefix) {
                 ids.push(ProviderMessageId(id.to_owned()));
             }
@@ -323,7 +291,7 @@ impl Store {
 
     /// Rebuild a [`Message`] from its object and the objects it links to.
     /// Labels come back sorted by provider id. None for a message still
-    /// being written (see [`Store::content_of`]).
+    /// being written (see written.rs).
     pub(crate) fn decode_message(&self, fields: &Fields) -> StoreResult<Option<Message>> {
         let id = fields.id();
         // Its content is written last, so a message that has it has the

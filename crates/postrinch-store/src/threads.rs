@@ -63,8 +63,10 @@ impl Store {
         Ok(latest)
     }
 
+    /// The latest time among a thread's written messages (written.rs):
+    /// one still being written is not there to list the thread by.
     pub(crate) fn latest_of_messages(&self, thread: u64) -> StoreResult<Option<i64>> {
-        let messages = self.links(THREAD, thread, "messages")?;
+        let messages = self.only_written(self.links(THREAD, thread, "messages")?)?;
         let mut latest = None;
         for message in self.get_many(TYPE, &messages)? {
             latest = latest.max(Some(message.datetime("received")?));

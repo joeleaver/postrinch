@@ -253,8 +253,10 @@ fn thread(
         &headers.references,
         headers.in_reply_to.as_deref(),
         own,
-        |id| match store.message(account, id) {
-            Ok(found) => found.map(|m| m.thread),
+        // A parent still being written has its thread already: the reply
+        // joins it, rather than starting a thread of its own.
+        |id| match store.message_thread(account, id) {
+            Ok(found) => found,
             Err(e) => {
                 failed.borrow_mut().get_or_insert(e);
                 None
@@ -406,74 +408,5 @@ pub(super) fn now() -> Timestamp {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn place(folder: &str, flags: &[&str]) -> ImapPlace {
-        ImapPlace {
-            folder: folder.into(),
-            uidvalidity: 1,
-            uid: 1,
-            message: ProviderMessageId("m1".into()),
-            flags: flags.iter().map(|f| f.to_string()).collect(),
-            modseq: 0,
-            arrived: None,
-        }
-    }
-
-    #[test]
-    fn copies_make_labels_and_flags() {
-        let places = [
-            place("INBOX", &[SEEN]),
-            place("SENT", &[SEEN, FLAGGED]),
-            place("TRASH", &[DELETED]),
-        ];
-        let (labels, flags) = summary(&places).unwrap();
-        assert_eq!(labels, ["INBOX", "SENT"]);
-        assert!(!flags.unread);
-        assert!(flags.starred);
-        let (_, flags) = summary(&[place("INBOX", &[]), place("SENT", &[SEEN])]).unwrap();
-        assert!(flags.unread);
-        assert!(summary(&[place("INBOX", &[SEEN, DELETED])]).is_none());
-    }
-
-    #[test]
-    fn the_first_copy_is_the_earliest_then_by_folder_and_uid() {
-        let at = |folder: &str, uid, millis: Option<i64>| ImapPlace {
-            uid,
-            arrived: millis.map(Timestamp::from_millis),
-            ..place(folder, &[])
-        };
-        let copies = [
-            at("Work", 3, Some(20)),
-            at("INBOX", 9, Some(10)),
-            at("Archive", 5, Some(10)),
-            at("Archive", 2, None),
-        ];
-        let first = first_copy(&copies).unwrap();
-        assert_eq!((first.folder.as_str(), first.uid), ("Archive", 5));
-        // Whatever the order.
-        let mut reversed = copies.clone();
-        reversed.reverse();
-        assert_eq!(first_copy(&reversed), Some(first));
-        let deleted = ImapPlace {
-            flags: vec![DELETED.into()],
-            ..at("A", 1, Some(1))
-        };
-        assert_eq!(first_copy([&deleted]), None);
-    }
-
-    #[test]
-    fn internal_dates_parse() {
-        let t = internal_date("17-Jul-1996 02:44:25 -0700").unwrap();
-        assert_eq!(t.as_millis(), 837_596_665_000);
-        assert!(internal_date(" 7-Jul-1996 02:44:25 +0000").is_some());
-        assert!(internal_date("yesterday").is_none());
-    }
-
-    #[test]
-    fn recent_is_not_kept() {
-        let flags = normalize(&["\\Seen".into(), "\\Recent".into(), "$Label1".into()]);
-        assert_eq!(flags, ["$Label1", "\\Seen"]);
-    }
-}
+#[path = "places_tests.rs"]
+mod tests;

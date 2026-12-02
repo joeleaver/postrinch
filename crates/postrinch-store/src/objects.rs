@@ -102,13 +102,23 @@ impl Store {
         Ok(self.db.get_link_ids(type_name, id, relation)?)
     }
 
-    /// The messages that carry a label, each with its thread, in one read
-    /// of the label's links: rhypedb keeps each message's thread in its
-    /// link, and looks up any it cannot trust (rhypedb#52).
+    /// The written messages (written.rs) that carry a label, each with its
+    /// thread, in one read of the label's links: rhypedb keeps each
+    /// message's thread in its link, and looks up any it cannot trust
+    /// (rhypedb#52).
     pub(crate) fn label_message_threads(&self, label: u64) -> StoreResult<Vec<(u64, Option<u64>)>> {
-        Ok(self
-            .db
-            .get_link_peer_ids(crate::labels::TYPE, label, "messages", "thread")?)
+        let mut links =
+            self.db
+                .get_link_peer_ids(crate::labels::TYPE, label, "messages", "thread")?;
+        let ids: Vec<u64> = links.iter().map(|(message, _)| *message).collect();
+        let written = self.written(&ids)?;
+        links.retain(|(message, _)| written.contains(message));
+        Ok(links)
+    }
+
+    /// The written messages (written.rs) that carry a label.
+    pub(crate) fn label_messages_written(&self, label: u64) -> StoreResult<Vec<u64>> {
+        self.only_written(self.links(crate::labels::TYPE, label, "messages")?)
     }
 
     /// The single object a to-one `relation` links to, if any.

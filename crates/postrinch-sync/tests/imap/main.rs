@@ -53,6 +53,7 @@ mod support;
 mod sync;
 mod sync_busy;
 mod sync_folders;
+mod sync_half_written;
 mod sync_passes;
 mod sync_quirks;
 mod sync_refusals;
