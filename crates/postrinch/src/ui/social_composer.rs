@@ -3,7 +3,8 @@
 //! are several accounts'), the tray, the text, the buttons for the
 //! common marks with ＋ to attach, and a foot with the keys and Send.
 //! Enter sends and Shift+Enter starts a new line; Ctrl+V with a picture on
-//! the clipboard attaches it; Escape stops editing.
+//! the clipboard attaches it; Escape cancels editing, asking first when
+//! the message was changed (ui/social_stop_edit.rs).
 
 use postrinch_commands::SocialPlaceInfo;
 use rinch::prelude::*;
@@ -15,6 +16,7 @@ use crate::social_shown::{as_account, several_accounts};
 use crate::social_stream_load::place_label;
 use crate::social_ui::place_ref;
 use crate::state::State;
+use crate::ui::social_stop_edit::social_stop_edit;
 use crate::ui::social_tray::social_tray;
 
 /// Where a composer posts.
@@ -126,9 +128,10 @@ pub fn social_composer(
             if composer.editing.get().is_some() {
                 div { class: "scomp-editing",
                     span { "Editing your message" }
-                    button { class: "scomp-link", onclick: move || composer.clear(), "Cancel" }
+                    button { class: "scomp-link", onclick: move || composer.cancel_edit(), "Cancel" }
                 }
             }
+            {social_stop_edit(__scope, composer)}
             div { class: "scomp-box",
                 {social_tray(__scope, composer, tray_text.clone())}
                 {field}
@@ -196,11 +199,15 @@ fn text_keys(composer: Composer, k: &KeyEventData, send: impl Fn()) -> bool {
     }
 }
 
-/// The whole composer's: Escape stops editing.
+/// The whole composer's: Escape cancels editing, as Cancel does. While
+/// that asks, Escape is the question's, and keeps editing.
 fn keys(composer: Composer, k: &KeyEventData) -> bool {
-    let cancels = k.is_down() && k.key == "Escape" && composer.editing.get().is_some();
+    let cancels = k.is_down()
+        && k.key == "Escape"
+        && composer.editing.with(Option::is_some)
+        && !composer.stopping.get();
     if cancels {
-        composer.clear();
+        composer.cancel_edit();
     }
     cancels
 }

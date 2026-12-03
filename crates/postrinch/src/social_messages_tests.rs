@@ -16,7 +16,7 @@ pub fn last(text: &str, mine: bool) -> SocialLast {
     }
 }
 
-fn with(id: &str, who: &str) -> SocialConversation {
+pub fn with(id: &str, who: &str) -> SocialConversation {
     let place = SocialPlace {
         account: ADA.into(),
         id: id.into(),

@@ -83,6 +83,7 @@ mod social_person;
 mod social_profile;
 mod social_scroll;
 mod social_sidebar;
+mod social_stop_edit;
 mod social_stream;
 #[cfg(test)]
 mod social_test_window;
