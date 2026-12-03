@@ -1,65 +1,76 @@
 # How work reaches main
 
-Work reaches main in **batches**. Each change gets its own pull request and
-its own review, but CI's slow part (the Windows test job, about 25 minutes
-against Linux's 6) runs once per batch instead of once per pull request.
+Work lands on **`develop`** through reviewed pull requests, and tested
+`develop` commits are **promoted** to **`main`**. `develop` is the default
+branch on GitHub, so pull requests and new worktrees start from it. Nothing
+reaches `main` except a promotion (or, rarely, an urgent fix; see below).
+
+The reason is time. Several pieces of work run at once, and their pull
+requests share CI's runners, so every job a PR runs makes every other PR wait.
+A PR therefore runs one quick job, and the slower checks run once per landing
+or once per release (`.github/workflows/ci.yml`).
+
+## The three tiers of checks
+
+| Tier | When it runs | What runs |
+|---|---|---|
+| **Per PR** | a pull request into `develop` | one job on Linux: `cargo fmt --check`, `clippy -D warnings`, `cargo test --workspace` |
+| **Per landing** | every push to `develop`; a pull request into `main` | the above, plus the GreenMail smoke test (`tools/greenmail-smoke.sh`) and the Linux video test |
+| **Per release** | every push to `main` (a promotion); tags; nightly on `develop`; on demand (`gh workflow run ci.yml --ref <branch>`) | everything on Linux and Windows: tests, the Windows version check, video on both. macOS too on a major release tag (`v1.0.0`…) |
+
+A newer push to `develop` (or to a PR) cancels the run it supersedes, so
+while merges come in quickly each landing run covers several of them. Runs
+on `main` and on tags are never cancelled.
 
 ## An ordinary pull request
 
-1. Open it against `main` from its own branch, as usual.
-2. CI runs the quick jobs: `cargo fmt`, `clippy`, the Linux test suite, the
-   GreenMail smoke test and the Linux video test (`.github/workflows/ci.yml`).
-   Windows doesn't run here.
-3. An independent reviewer reviews it. Fix what blocks it, and push.
-4. When it is reviewed, has no open blocker and its quick checks pass on its
-   current head, mark it ready: `tools/batch.sh mark <n>`. That adds the
-   **`batch-ready`** label and a comment naming the head that was reviewed.
-   Don't merge it yourself. Your part is done; say so and stop waiting.
+1. Branch from `develop` and open the pull request against `develop`.
+2. It runs the per-PR job, about 6 minutes.
+3. An independent reviewer reviews it (git-autonomy). Fix what blocks it.
+4. When it is reviewed, has no open blocker and its per-PR check is green on
+   its current head, merge it into `develop`:
+   `gh pr merge <n> --merge --match-head-commit <sha>`.
 
-A commit pushed after that comment is not batched: the script batches a PR
-only at the head named by the latest `batch-ready <sha>` comment written by
-the account that runs the batch (anyone can comment on this public repo). After a fix,
-get it reviewed (if it needs a review) and mark it again. A PR must target
-`main`; one stacked on another branch is not batched.
+The author's part ends at that merge. Whoever watches `develop` (the master
+session) watches the landing run.
 
-## A batch
+## A red develop
 
-Whoever coordinates the work (the master session) gathers the ready PRs:
+A red landing run on `develop` stops the line. Whoever watches `develop` finds
+the merge that broke it (the failing test usually says; otherwise run the
+landing checks on the merges in between) and reverts it at once:
 
 ```bash
-tools/batch.sh            # every open PR labelled batch-ready
-tools/batch.sh 96 97      # or just these
+git revert -m 1 <merge commit>   # on a branch from develop, through a PR
 ```
 
-The script builds a `batch/<date>-<time>` branch from `main` in a worktree of
-its own, merges each ready PR's marked head into it (`--no-ff`, one merge
-commit per PR), pushes it and opens one pull request to `main`. A PR that
-isn't marked at its current head, whose CI run on that head didn't finish
-green, or that conflicts with the PRs before it is left out and named.
+The failure goes back to that PR's author, who fixes it in a new pull request.
+Don't fix forward on a red `develop` while others keep merging on top of it.
 
-A `batch/*` pull request runs **everything**: Linux and Windows, tests and
-video. When it is green, merge that exact head:
+## Promotion
+
+Promote a `develop` commit whose landing run passed, whenever `develop` is
+green and holds something worth shipping: at least daily while work is
+landing, and always before a release.
 
 ```bash
-gh pr merge <batch PR> --merge --match-head-commit <sha>
+git fetch origin
+git push origin <sha>:main    # refused unless it is a fast-forward
 ```
 
-GitHub then marks each pull request in the batch merged, as its commits are
-on `main`. Delete the batch branch afterwards.
+Pushing to `main` runs the release tier on that commit. Tag a release only on
+a `main` commit whose release-tier run passed (`release.yml` builds and
+publishes from the tag). If the release tier fails, `main` is not released:
+the fix lands on `develop` like any other and is promoted again.
 
-### When a batch fails
+`main` is protected against force-pushes and deletion, so a push that isn't a
+fast-forward is refused. GitHub can't tell one agent's push from another's
+here (they all push as the repository's owner), so "only promotion moves
+`main`" holds by this process: never push or merge anything else to it.
 
-Find which PR broke it (the failing test usually says; otherwise rebuild the
-batch without suspects). Take that PR's `batch-ready` label off
-(`gh pr edit <n> --remove-label batch-ready`), tell its
-session what failed, and build a new batch from the rest. Never merge a red
-batch, and never fix a PR inside the batch branch: the fix belongs on the
-PR's own branch, where it is reviewed.
+## Urgent fixes
 
-## Pushes to main and tags
-
-Every push to `main` and every major release tag runs the full suite as
-well, so `main` is always known good on both systems.
-
-`main` has no branch protection, so this process holds by agreement: never
-merge an ordinary pull request straight to `main`.
+An urgent fix for what's live still goes through `develop` and promotion. If
+`develop` can't be promoted in time, open a pull request into `main`: it runs
+the landing tier itself. Merge it when green and reviewed, then merge `main`
+back into `develop` through a pull request.

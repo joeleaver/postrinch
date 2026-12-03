@@ -1,18 +1,33 @@
 name: CI
 
-# What lands on main is tested on Linux and Windows, the systems Postrinch
-# ships for (release.yml); macOS runs only on a major release tag
-# (`v1.0.0`, `v2.0.0`…) until it ships too.
+# Work lands on `develop` and is promoted to `main` (docs/merging.md). Checks
+# run in three tiers, so that a pull request waits on one job and the slow
+# checks run once per landing or per release rather than once per PR:
 #
-# Work reaches main in batches (docs/merging.md): an ordinary pull request
-# runs the Linux jobs only, for a quick answer while it is reviewed, and the
-# `batch/*` pull request that carries it to main runs everything, Windows
-# included, once for the whole batch. Pushes to main and tags run everything.
+# - Per PR (a pull request into `develop`): fmt, clippy and the Linux test
+#   suite, one job. Parallel PRs share the runners, so nothing else runs here.
+# - Per landing (every push to `develop`, and a pull request straight into
+#   `main`, docs/merging.md "Urgent fixes"): the above plus the GreenMail smoke
+#   test and the Linux video test. A newer push cancels the run it supersedes.
+# - Per release (a push to `main`, which only promotion makes; tags; nightly;
+#   on demand): everything on Linux and Windows, the systems Postrinch ships
+#   for (release.yml). macOS joins on a major release tag (`v1.0.0`…) until it
+#   ships too. A release is tagged only on a commit this tier passed on.
 on:
   push:
-    branches: [main]
+    branches: [develop, main]
     tags: ['v[0-9]+.0.0']
   pull_request:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+# One run per branch or pull request at a time: a newer push cancels the run
+# it supersedes, as only the newest commit is promoted or merged. `main` and
+# tags are never cancelled: each promotion's release run must finish.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -23,7 +38,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(startsWith(github.ref, 'refs/tags/') && '["ubuntu-latest","windows-latest","macos-latest"]' || (github.event_name != 'pull_request' || startsWith(github.head_ref, 'batch/')) && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest"]') }}
+        # Windows (and macOS on a major tag) in the release tier only.
+        os: ${{ fromJSON(startsWith(github.ref, 'refs/tags/') && '["ubuntu-latest","windows-latest","macos-latest"]' || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref != 'refs/heads/develop')) && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -66,6 +82,8 @@ jobs:
   # SHA-256 it pins. Linux only: it checks the protocol, not the platform.
   greenmail:
     name: greenmail smoke test
+    # Per landing and per release, not per PR.
+    if: ${{ !(github.event_name == 'pull_request' && github.base_ref != 'main') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -84,6 +102,7 @@ jobs:
 
   # The video library (libmpv-build.yml), cached by its sources' hash.
   libmpv:
+    if: ${{ !(github.event_name == 'pull_request' && github.base_ref != 'main') }}
     uses: ./.github/workflows/libmpv-build.yml
 
   # The window built as a release builds it, carrying the library; its test
@@ -93,12 +112,15 @@ jobs:
   video:
     name: video (${{ matrix.os }})
     needs: libmpv
+    # Per landing and per release, not per PR (the `libmpv` job it needs
+    # is skipped there too).
+    if: ${{ !(github.event_name == 'pull_request' && github.base_ref != 'main') }}
     strategy:
       fail-fast: false
-      # Windows only in a full run (see the top of this file). A plain
-      # `include` would add the Windows entry back as a job of its own.
+      # Windows in the release tier only. A plain `include` would add the
+      # Windows entry back as a job of its own.
       matrix:
-        include: ${{ fromJSON((github.event_name != 'pull_request' || startsWith(github.head_ref, 'batch/')) && '[{"os":"ubuntu-latest","library":"libmpv-linux-x86_64"},{"os":"windows-latest","library":"libmpv-windows-x86_64"}]' || '[{"os":"ubuntu-latest","library":"libmpv-linux-x86_64"}]') }}
+        include: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref != 'refs/heads/develop')) && '[{"os":"ubuntu-latest","library":"libmpv-linux-x86_64"},{"os":"windows-latest","library":"libmpv-windows-x86_64"}]' || '[{"os":"ubuntu-latest","library":"libmpv-linux-x86_64"}]') }}
     runs-on: ${{ matrix.os }}
     # The library and the clip are kept out of `target/`: after a partial
     # cache match rust-cache cleans it, deleting every file there outside
