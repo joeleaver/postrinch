@@ -67,6 +67,9 @@ pub(crate) struct FaultState {
     pub(crate) deny_federation: bool,
     /// Verified group changes still to answer `429 too_many_requests`.
     pub(crate) busy_group_changes: u32,
+    /// Registering a device key with a bootstrap token is answered with
+    /// this status, as a proxy would: no problem details.
+    pub(crate) refuse_key_registration: Option<u16>,
 }
 
 /// Which signed requests are carried out and then left unanswered.
@@ -236,6 +239,14 @@ impl Faults {
     pub fn answer_ending(&self, suffix: &str, status: u16, code: Option<&str>) {
         self.inner.faults.lock().unwrap().answer =
             Some((suffix.to_owned(), status, code.map(str::to_owned)));
+    }
+
+    /// Answer every registration of a device key with a bootstrap token
+    /// (`POST /api/auth/device-keys`, §4.3) `status`, with no problem
+    /// details, as a proxy in front of the provider would; the login before
+    /// it goes on as usual. `None` to stop.
+    pub fn refuse_key_registration(&self, status: Option<u16>) {
+        self.inner.faults.lock().unwrap().refuse_key_registration = status;
     }
 
     /// Turn [`Faults::answer_ending`] off.

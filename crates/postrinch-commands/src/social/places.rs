@@ -127,6 +127,20 @@ impl Commands {
         self.place_info(place)
     }
 
+    /// The place `id` of an account, or `None` when the account does not
+    /// know it (any more: left, or removed from its group).
+    pub fn find_social_place(
+        &self,
+        account: &str,
+        id: &str,
+    ) -> CommandResult<Option<SocialPlaceInfo>> {
+        let account = self.check_social(account)?;
+        match self.store.social_place(&account.actor, id)? {
+            Some(place) => self.place_info(place).map(Some),
+            None => Ok(None),
+        }
+    }
+
     /// The groups of every account this caller sees, by account, then by
     /// name: those the account is in, not those it asked to join or knows
     /// only for a channel it follows (All channels lists every one).

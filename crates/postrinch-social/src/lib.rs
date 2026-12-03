@@ -96,7 +96,7 @@ use postrinch_ofscp::{Endpoint, Identity, Transport};
 use postrinch_store::{SocialAccount, SocialAccountState, Store, social_account_key};
 use tokio::sync::OwnedMutexGuard;
 
-pub use accounts::{Added, Found, Removed, Revocation};
+pub use accounts::{Added, Found, Removed, Revocation, SignInStep};
 pub use error::{SocialError, SocialResult};
 pub use history::{OlderPage, older_below};
 pub use joining::{

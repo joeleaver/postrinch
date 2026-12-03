@@ -4,6 +4,7 @@
 //! it is in `add_account_choose`; the state and the engine's work are in
 //! `social_add`.
 
+use postrinch_social::SignInStep;
 use rinch::prelude::*;
 
 use crate::social_add::SocialAddUi;
@@ -148,15 +149,25 @@ fn signing(ui: SocialAddUi) -> NodeHandle {
         .unwrap_or_default();
     let signed_in = format!("Signed in to {domain}");
     let keyed = format!("Made a key for this computer and registered it as “{device}”");
+    // Read where each is used, so that each step shows as it passes.
+    let password = move || ui.passed.get() >= Some(SignInStep::PasswordTaken);
+    let key = move || ui.passed.get() >= Some(SignInStep::KeyRegistered);
     rsx! {
         div { class: "dialog",
             {head(__scope, "Groups and messages".into(), adding(ui))}
             div { class: "social-steps",
-                if ui.signed_in.get() {
+                if password() {
                     div { class: "social-step",
                         span { class: "social-mark social-ok", "✓" }
                         span { {signed_in.clone()} }
                     }
+                } else {
+                    div { class: "social-step",
+                        span { class: "social-mark", span { class: "social-spin" } }
+                        span { {format!("Signing in to {domain}…")} }
+                    }
+                }
+                if key() {
                     div { class: "social-step",
                         span { class: "social-mark social-ok", "✓" }
                         span { {keyed.clone()} }
@@ -165,10 +176,10 @@ fn signing(ui: SocialAddUi) -> NodeHandle {
                         span { class: "social-mark", span { class: "social-spin" } }
                         span { "Finding your groups, follows and messages…" }
                     }
-                } else {
+                } else if password() {
                     div { class: "social-step",
                         span { class: "social-mark", span { class: "social-spin" } }
-                        span { {format!("Signing in to {domain}…")} }
+                        span { "Making a key for this computer…" }
                     }
                 }
             }

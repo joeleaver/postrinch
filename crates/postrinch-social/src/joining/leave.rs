@@ -116,7 +116,5 @@ impl Social {
 
 /// A refusal's own words, if it gave any.
 fn words(error: &Error) -> Option<String> {
-    let problem = error.problem()?;
-    let words = problem.detail.as_ref().or(problem.title.as_ref())?.trim();
-    (!words.is_empty()).then(|| words.to_owned())
+    error.problem()?.words()
 }

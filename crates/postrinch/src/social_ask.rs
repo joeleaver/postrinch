@@ -3,7 +3,7 @@
 //! group on All channels, optional, and kept with the provider's reason
 //! when it is refused.
 
-use crate::social_directory::{GroupAt, filtered};
+use crate::social_directory::{GroupAt, Stand, filtered, stand};
 use crate::social_join::{JoinUi, browsing};
 use crate::state::{State, View};
 
@@ -86,7 +86,8 @@ impl State {
 
 impl JoinUi {
     /// Say in the note under `at` why asking did not work. Whether the
-    /// note is there to be read: still open, and not filtered out.
+    /// note is there to be read: still open, not filtered out, and its
+    /// group still one to ask (the note shows only under "Ask to join").
     fn note_refused(self, at: &GroupAt, why: &str) -> bool {
         let mut open = false;
         self.notes.update(|notes| {
@@ -99,7 +100,10 @@ impl JoinUi {
             self.filter
                 .with(|f| filtered(groups.as_deref().unwrap_or_default(), f))
         });
-        open && shown.iter().any(|g| at.is(&g.account, &g.uri))
+        let asked = shown
+            .iter()
+            .any(|g| at.is(&g.account, &g.uri) && stand(g) == Stand::Ask);
+        open && asked
     }
 }
 
@@ -156,5 +160,34 @@ mod tests {
 
         ui.filter.set("another".into());
         assert!(!ui.note_refused(&at, "no"), "filtered out");
+    }
+
+    /// A note left open when its group stops taking requests is no longer
+    /// shown, so the window says why the ask failed.
+    #[test]
+    fn a_note_under_a_group_no_longer_to_ask_is_not_read() {
+        let ui = JoinUi::new();
+        let mut group = SocialDirectoryGroup {
+            account: "ada@home.example".into(),
+            uri: "https://far.example/api/groups/g1".into(),
+            name: "Tape Loops".into(),
+            standing: SocialGroupStanding::Outside {
+                policy: Some("request".into()),
+            },
+            group: None,
+            channels: Vec::new(),
+        };
+        let at = GroupAt::of(&group);
+        ui.notes.update(|n| {
+            n.insert(at.clone(), AskNote::default());
+        });
+        group.standing = SocialGroupStanding::Outside {
+            policy: Some("invite".into()),
+        };
+        ui.groups.set(Some(vec![group.clone()]));
+        assert!(!ui.note_refused(&at, "no"), "invite only now");
+        group.standing = SocialGroupStanding::Asked;
+        ui.groups.set(Some(vec![group]));
+        assert!(!ui.note_refused(&at, "no"), "asked already");
     }
 }

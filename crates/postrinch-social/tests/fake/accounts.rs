@@ -3,7 +3,7 @@
 use postrinch_ofscp::ofscp_core::ObjectUri;
 use postrinch_ofscp::ofscp_core::wire::GroupPointerRequest;
 use postrinch_ofscp_fake::{Authentication, FakeProvider};
-use postrinch_social::{Revocation, SocialError};
+use postrinch_social::{Revocation, SignInStep, SocialError};
 use postrinch_store::SocialAccountState;
 
 use crate::common::{DEVICE, PASSWORD, channel_uri, group_uri, home};
@@ -123,6 +123,46 @@ async fn a_wrong_password_is_wrong_however_far_off_the_clock_is() {
         matches!(error, SocialError::WrongPassword { .. }),
         "{error}"
     );
+}
+
+/// The password taken and the key refused are told apart: the steps say
+/// the password passed, and the error is the key's registration, not a
+/// wrong password. Nothing is kept.
+#[tokio::test]
+async fn a_key_refused_after_the_password_was_taken_says_so() {
+    let h = home().await;
+    h.provider.faults().refuse_key_registration(Some(404));
+    let found = h.social.look_up(&h.account()).await.unwrap();
+    let mut steps = Vec::new();
+    let error = h
+        .social
+        .add_reporting(&found, PASSWORD, |step| steps.push(step))
+        .await
+        .unwrap_err();
+    assert_eq!(steps, [SignInStep::PasswordTaken]);
+    assert!(matches!(error, SocialError::Transport(_)), "{error}");
+    assert!(h.social.store().social_accounts().unwrap().is_empty());
+    assert!(h.key_entry().is_none());
+
+    h.provider.faults().refuse_key_registration(None);
+    let mut steps = Vec::new();
+    h.social
+        .add_reporting(&found, PASSWORD, |step| steps.push(step))
+        .await
+        .expect("added");
+    assert_eq!(
+        steps,
+        [SignInStep::PasswordTaken, SignInStep::KeyRegistered]
+    );
+
+    h.provider.faults().refuse_key_registration(Some(404));
+    let mut steps = Vec::new();
+    let again = h
+        .social
+        .sign_in_again_reporting(&h.account(), PASSWORD, |step| steps.push(step))
+        .await;
+    assert!(matches!(again, Err(SocialError::Transport(_))), "{again:?}");
+    assert_eq!(steps, [SignInStep::PasswordTaken]);
 }
 
 #[tokio::test]

@@ -169,7 +169,7 @@ impl Social {
             Err(unusable @ SocialError::Unusable { .. }) => unusable,
             Ok(_) | Err(_) => SocialError::JoinRefused {
                 group,
-                detail: error.problem().and_then(|p| p.detail.clone()),
+                detail: error.problem().and_then(|p| p.words()),
             },
         }
     }

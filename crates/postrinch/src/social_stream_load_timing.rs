@@ -41,7 +41,9 @@ fn ask(view: &str, limit: usize) -> StreamAsk {
 
 fn timed(w: &World, ask: &StreamAsk) -> Duration {
     let started = Instant::now();
-    load(&w.commands, ask, |_| Vec::new()).unwrap();
+    load(&w.commands, ask, |_| Vec::new())
+        .unwrap()
+        .expect("loaded");
     started.elapsed()
 }
 
