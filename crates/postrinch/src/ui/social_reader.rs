@@ -1,17 +1,25 @@
 //! The post reader in Social's main area (social_reader.rs says how a post
 //! is opened): its kind and place with ✕, the post whole
-//! (ui/social_reader_post.rs), its reactions, "N replies", and the replies.
-//! Shown in the right pane, where a thread opens beside a stream, for a
-//! post opened from a stream or from a list.
+//! (ui/social_reader_post.rs), its reactions, "N replies", the replies, and
+//! a composer at the foot that answers the post (the authoring mockup's
+//! "Replying to a post, with files"). Files dropped on the reader join that
+//! composer's tray, as on a thread. Shown in the right pane, where a thread
+//! opens beside a stream, for a post opened from a stream or from a list.
 
 use postrinch_commands::SocialItem;
+use postrinch_model::name_for_window;
+use postrinch_store::ContentKind;
 use rinch::prelude::*;
+use rinch::{Effect, untracked};
 
+use crate::social_compose::WriteTo;
 use crate::social_reader::LoadedPost;
 use crate::social_stream_shown::{
-    QUICK_REACTIONS, hash, item_key, reaction_text, read_aside, replies_line,
+    QUICK_REACTIONS, author_names, hash, is_mine, item_key, reaction_text, read_aside, replies_line,
 };
+use crate::social_ui::place_ref;
 use crate::state::State;
+use crate::ui::social_composer::{Answering, Target, Targets, social_composer};
 use crate::ui::social_message::{Context, social_message};
 use crate::ui::social_reader_post::post_view;
 
@@ -43,9 +51,49 @@ pub fn social_post_pane(state: State) -> NodeHandle {
             .map(|r| (r, context))
             .collect::<Vec<_>>()
     });
+    // The reader and a thread never show at once: they share a composer,
+    // which writes for the post as the post's thread does.
     let composer = state.social.stream.thread_composer;
+    let default = Memo::new(move || {
+        let loaded = shown.get()?;
+        let takes = loaded.post.is_some()
+            && loaded
+                .place
+                .takes_reply(ContentKind::Chat, &loaded.root.message.kind)
+            && state.message_off(&loaded.place.place.account).is_none();
+        takes.then(|| target_of(state, &loaded))
+    });
+    // Only the post is answered here, so what was begun for it is named so.
+    let targets = Targets::new(composer, default, move |to| {
+        let named = default.get().filter(|t| t.to.place == to.place);
+        named.unwrap_or_else(|| Target {
+            to: to.clone(),
+            label: String::new(),
+            placeholder: "Reply".into(),
+            answering: None,
+        })
+    });
+    let target = targets.target;
+    let mounted = targets.mounted;
+    let key = Memo::new(move || shown.get().map(|l| written_for(&l)));
+    Effect::new(move || {
+        if let Some(key) = key.get() {
+            let to = default.get().map(|t| t.to);
+            untracked(|| composer.writes(&key, to));
+        }
+    });
+    // A post's composer posts to the post's place only.
+    let choices = Memo::new(Vec::new);
     rsx! {
         div { class: "spost-pane",
+            onfiledragenter: move || composer.dragging.set(mounted.get()),
+            onfiledragleave: move || composer.dragging.set(false),
+            ondropfiles: move |dropped: Vec<rinch::file::LocalFile>| {
+                composer.dragging.set(false);
+                if mounted.get() {
+                    composer.attach(dropped);
+                }
+            },
             div { class: "sthread-head",
                 h2 { {move || head.get().0}
                     span { class: "sthread-sub", {move || head.get().1} }
@@ -74,8 +122,49 @@ pub fn social_post_pane(state: State) -> NodeHandle {
                     }
                 }
             }
+            div { class: "sdrop",
+                style: {move || if composer.dragging.get() { "" } else { "display: none" }},
+                div { class: "sdrop-card",
+                    div { class: "sdrop-arrow", "\u{21e9}" }
+                    b { {move || if composer.editing.get().is_some() {
+                        "Drop to attach to the message you are editing"
+                    } else {
+                        "Drop to attach to your reply"
+                    }} }
+                }
+            }
+            if mounted.get() {
+                {social_composer(__scope, state, composer, target, choices)}
+            }
         }
     }
+}
+
+/// Where a reply under the post goes: to the post, in its place.
+fn target_of(state: State, loaded: &LoadedPost) -> Target {
+    let m = &loaded.root.message;
+    let author = (!is_mine(m)).then(|| name_for_window(&author_names(&m.author).0));
+    let kind = match crate::social_writer_edit::post_kind(&m.kind) {
+        Some(kind) => crate::ui::social_writer_bar::kind_word(kind),
+        None => "post",
+    };
+    Target {
+        to: WriteTo {
+            place: place_ref(&loaded.place),
+            reply_to: Some(m.id.clone()),
+        },
+        label: state.social_place_label(&loaded.place),
+        placeholder: "Reply".into(),
+        answering: Some(Answering { author, kind }),
+    }
+}
+
+/// What the post is, which its composer writes for: as its thread's
+/// composer names it (ui/social_thread.rs), so that a reply begun in
+/// either is the same draft.
+fn written_for(loaded: &LoadedPost) -> String {
+    let at = &loaded.at;
+    format!("{}|{}|{}", at.account, at.place, at.id)
 }
 
 /// How the replies under `loaded` are shown: in a channel's thread, with
@@ -86,8 +175,8 @@ fn context_of(loaded: &LoadedPost) -> Context {
         may_moderate: loaded.place.may_moderate,
         private: false,
         in_thread: true,
-        // ✎ edits in a composer, which the reader has not yet.
-        may_edit: false,
+        // ✎ on one's own reply writes it again in the reader's composer.
+        may_edit: true,
     }
 }
 

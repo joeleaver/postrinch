@@ -322,6 +322,8 @@ impl Writer {
             .chain(self.files.get())
             .map(|i| (i.n, i.media))
             .collect();
+        // A post's own, being edited, are drawn from its provider.
+        self.fetch_posted(items.clone(), false);
         let Some(commands) = crate::actions::commands().map(|c| (*c).clone()) else {
             return;
         };

@@ -17,6 +17,7 @@ fn taking_a_file_out_gives_the_text_its_focus_back() {
                 to: to(GENERAL),
                 label: "general".into(),
                 placeholder: "Message # general".into(),
+                answering: None,
             })
         });
         let choices = Memo::new(Vec::new);

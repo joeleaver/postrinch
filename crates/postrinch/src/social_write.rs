@@ -254,8 +254,11 @@ impl State {
     }
 
     /// ✎ on the person's own message: write it again in the composer of
-    /// the pane it is in.
+    /// the pane it is in; an article or memo opens in the editor.
     pub fn edit_social(self, composer: Composer, item: &SocialItem) {
+        if crate::social_writer_edit::post_kind(&item.message.kind).is_some() {
+            return self.edit_social_post(item);
+        }
         self.social.stream.menu.set(None);
         composer.edit(item);
     }

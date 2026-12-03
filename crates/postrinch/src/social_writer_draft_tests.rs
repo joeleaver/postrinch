@@ -8,17 +8,7 @@ use crate::social_writer_files::Goes;
 
 /// The window, with the view of both channels open and its places loaded.
 fn state(w: &World) -> State {
-    let state = State::new();
-    let view = w.view();
-    let places = w.commands.social_view_places(&view).unwrap();
-    state.social.open.set(view.clone());
-    state.social.places.set((view, places));
-    state
-        .social
-        .writer
-        .places
-        .set(w.commands.social_places().unwrap());
-    state
+    w.window()
 }
 
 /// What was posted to `place`, sent or still going: its kind, and its

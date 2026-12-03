@@ -1,6 +1,7 @@
 //! A composer, after the authoring mockup: where it posts (in a view's
 //! "All", with ▾ to change it, and as which account where the view's places
-//! are several accounts'), the tray, the text, the buttons for the
+//! are several accounts'), or what it answers under a post in the reader
+//! ("Reply to Tomás's article · as @account"), the tray, the text, the buttons for the
 //! common marks with ＋ to attach, and a foot with the keys and Send.
 //! Enter sends and Shift+Enter starts a new line; Ctrl+V with a picture on
 //! the clipboard attaches it; Escape cancels editing, asking first when
@@ -27,6 +28,28 @@ pub struct Target {
     pub label: String,
     /// What the text box says while empty: "Message # general".
     pub placeholder: String,
+    /// The post it answers, under a post in the reader.
+    pub answering: Option<Answering>,
+}
+
+/// The post a reply answers, as its composer names it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Answering {
+    /// Its author's name; `None` for the person's own post.
+    pub author: Option<String>,
+    /// What it is: "article", "memo".
+    pub kind: &'static str,
+}
+
+impl Answering {
+    /// What the line names the post after "Reply to ": the author's name
+    /// in bold, then the rest ("'s article"); "your article" for one's own.
+    pub fn line(&self) -> (Option<String>, String) {
+        match &self.author {
+            Some(name) => (Some(name.clone()), format!("\u{2019}s {}", self.kind)),
+            None => (None, format!("your {}", self.kind)),
+        }
+    }
 }
 
 /// Where a composer posts, and whether it shows.
@@ -125,6 +148,7 @@ pub fn social_composer(
         div { class: "scomp",
             onkeydown: move |k: &KeyEventData| keys(composer, k),
             {to_line(__scope, state, composer, target, choices)}
+            {answer_line(__scope, composer, target)}
             if composer.editing.get().is_some() {
                 div { class: "scomp-editing",
                     span { "Editing your message" }
@@ -206,6 +230,25 @@ fn keys(composer: Composer, k: &KeyEventData) -> bool {
     cancels
 }
 
+/// "Reply to <b>Tomás</b>'s article · as @account", under a post.
+#[component]
+fn answer_line(composer: Composer, target: Memo<Option<Target>>) -> NodeHandle {
+    let line = Memo::new(move || {
+        let t = target.get()?;
+        let (name, rest) = t.answering?.line();
+        Some((name, rest, as_account(&t.to.place.account)))
+    });
+    rsx! {
+        div { class: "scomp-to scomp-answering",
+            style: {move || if line.get().is_none() || composer.editing.get().is_some() { "display: none" } else { "" }},
+            "Reply to "
+            b { {move || line.get().and_then(|l| l.0).unwrap_or_default()} }
+            {move || line.get().map(|l| l.1).unwrap_or_default()}
+            span { class: "scomp-as", {move || line.get().map(|l| format!("\u{b7} {}", l.2)).unwrap_or_default()} }
+        }
+    }
+}
+
 /// "Posting to <place> ▾" in a view's "All": the place it posts to, and
 /// the others it could.
 #[component]
@@ -277,6 +320,8 @@ pub const CSS: &str = r#"
 .scomp-to-button { border: none; background: none; padding: 0; font-size: 12px; color: var(--muted); cursor: pointer; }
 .scomp-to-button b { color: var(--ink-2); }
 .scomp-as { color: var(--faint); margin-left: 6px; }
+.scomp-answering { font-size: 12px; color: var(--muted); }
+.scomp-answering b { color: var(--ink-2); }
 .scomp-editing { display: flex; gap: 10px; align-items: center; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
 .scomp-link { border: none; background: none; padding: 0; color: var(--accent); font-size: 12px; cursor: pointer; }
 .scomp-box { border: 1px solid var(--field); border-radius: 10px; padding: 8px 10px 4px; background: var(--surface); }

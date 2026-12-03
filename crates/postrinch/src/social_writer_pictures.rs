@@ -35,6 +35,11 @@ pub fn tile_source(src: &str) -> Option<String> {
 impl Writer {
     /// Draw `pictures`, by their tiles, for the editor.
     pub(crate) fn draw(self, pictures: Vec<(u64, DraftMedia)>) {
+        // A post's own, being edited, come from its provider.
+        let (posted, pictures): (Vec<_>, Vec<_>) = pictures
+            .into_iter()
+            .partition(|(_, m)| matches!(m, DraftMedia::Uploaded { .. }));
+        self.fetch_posted(posted, true);
         if pictures.is_empty() {
             return;
         }
@@ -88,7 +93,7 @@ fn draw_one(commands: &Commands, n: u64, media: &DraftMedia) -> bool {
             fits.then(|| std::fs::read(path).ok()).flatten()
         }
         DraftMedia::Kept { .. } => commands.social_kept_bytes(media).ok().flatten(),
-        // Only a post being edited has these, and the editor writes none.
+        // Fetched apart, by `Writer::fetch_posted`.
         DraftMedia::Uploaded { .. } => None,
     };
     let Some(made) = bytes.and_then(|b| drawn(&b, Shape::Full)) else {

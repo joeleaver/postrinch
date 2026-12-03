@@ -152,6 +152,7 @@ fn named(to: WriteTo, label: String) -> Target {
         to,
         label,
         placeholder: "Message the thread".into(),
+        answering: None,
     }
 }
 

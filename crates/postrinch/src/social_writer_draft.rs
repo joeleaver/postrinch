@@ -19,11 +19,16 @@ use crate::state::State;
 impl Writer {
     /// Keep the draft as it is now, and upload the files it has come to
     /// have; those it no longer has stop going up. With nothing left in
-    /// it, the draft goes.
+    /// it, the draft goes. A post being edited keeps its changes for the
+    /// window instead (social_writer_edit.rs).
     pub(crate) fn save(self) {
         let Some(draft) = self.draft_now() else {
             return;
         };
+        if self.is_editing() {
+            self.keep_edit(draft);
+            return;
+        }
         let Some(commands) = crate::actions::commands() else {
             return;
         };
@@ -87,8 +92,14 @@ impl Writer {
     }
 
     /// Discard, once asked: the draft is deleted with its uploads, and the
-    /// editor closes.
+    /// editor closes. Discard changes, editing a post: it stays as
+    /// published, and the changes kept for it go.
     pub fn discard(self) {
+        if let Some(edit) = self.editing.get() {
+            self.forget_edit(&edit.at);
+            self.clear();
+            return;
+        }
         if let Some(id) = self.draft.get()
             && let Err(error) = discard_draft(self.uploads, &id, &self.account.get())
         {
@@ -104,8 +115,12 @@ impl State {
     /// ✎ New post in a view's header: the article or memo left being
     /// written for one of the view's places, or for no place from one of
     /// their accounts, comes back; otherwise a new one starts, where the
-    /// header is when that takes a post.
+    /// header is when that takes a post. Drafts lists those left, so its
+    /// ✎ always starts one (social_drafts.rs).
     pub fn new_post(self) {
+        if self.in_drafts() {
+            return self.new_draft_post();
+        }
         let social = self.social;
         let places = social.open_places();
         let view = social.open.get();
@@ -136,7 +151,8 @@ impl State {
 
     /// Publish: the post is queued in the outbox, the editor closes, and
     /// the place's stream shows it being sent. It waits for files still
-    /// being read; the outbox waits for those still going up.
+    /// being read; the outbox waits for those still going up. Editing a
+    /// post, this is Save, which queues the edit.
     pub fn publish_post(self) {
         let writer = self.social.writer;
         if writer.joining.get() > 0 {
@@ -144,6 +160,9 @@ impl State {
             return;
         }
         writer.publish.set(false);
+        if writer.is_editing() {
+            return self.save_post_edit();
+        }
         let Some(commands) = crate::actions::commands() else {
             return;
         };
