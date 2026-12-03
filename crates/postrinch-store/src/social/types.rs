@@ -26,6 +26,12 @@ pub struct SocialAccount {
     /// The id the home provider gave this computer's device key. The key
     /// itself is in the OS keychain; `None` while signed out.
     pub key_id: Option<String>,
+    /// The first sync found no read markers at home (§7.7 leaves them out
+    /// of what a provider must offer), and took what it found there as
+    /// read. Once home offers markers, they say what is read instead, as
+    /// the `404` may have been a fault of the moment.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_guessed: bool,
 }
 
 /// Whether a social account can talk to its provider.

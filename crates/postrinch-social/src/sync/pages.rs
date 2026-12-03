@@ -8,7 +8,7 @@ use std::sync::Arc;
 use postrinch_ofscp::http::PageRequest;
 use postrinch_ofscp::ofscp_core::Authority;
 use postrinch_ofscp::ofscp_core::wire::MessagesPage;
-use postrinch_store::{NewestPage, PlaceCursors, Stamp};
+use postrinch_store::{NewestPage, PlaceCursors, Stamp, social_account_key};
 
 use super::Run;
 use super::message::{Held, Reader, held_by, in_order, keep, marks};
@@ -41,12 +41,17 @@ impl Run<'_> {
             .social
             .blocking(move |store| store.social_place(&account, &place))
             .await?;
-        // A place with no provider marker reads by its own once it has one.
+        // A place with no provider marker reads by its own: nothing of it
+        // is read where it has none, unless it is seen for the first time
+        // now and that counts (`Marker::FirstSight`), or it has one since.
         let marker = match (&target.marker, kept_place.and_then(|p| p.read_marker)) {
-            (Marker::Local, Some(local)) => Marker::Provider(Some(local)),
-            (marker, _) => marker.clone(),
+            (Marker::Own | Marker::FirstSight, Some(own)) => Marker::Provider(Some(own)),
+            (Marker::Own, None) => Marker::Provider(None),
+            (marker, None) => marker.clone(),
+            (marker @ Marker::Provider(_), Some(_)) => marker.clone(),
         };
-        let unread = unread(&held, &target.host, &marker);
+        let me = social_account_key(&self.actor());
+        let unread = unread(&held, &target.host, &marker, &me);
         let reader = Reader {
             account: self.identity.actor(),
             place: &target.place,
@@ -86,7 +91,8 @@ impl Run<'_> {
                     p.last_activity = p.last_activity.max(last_activity);
                     match marker {
                         Marker::Provider(read) => p.read_marker = read.or(p.read_marker.take()),
-                        Marker::Local => {
+                        Marker::Own => {}
+                        Marker::FirstSight => {
                             if newest_here.is_some() {
                                 p.read_marker = newest_here;
                             }
@@ -186,15 +192,17 @@ pub(crate) fn newest_page(reader: &Reader, holder: &Authority, page: &MessagesPa
 }
 
 /// Which of a page's messages (oldest first) are unread by `marker`, a
-/// marker of `host`'s: those it holds after the newest one read. A marker
-/// not on the page is older than all of it, as markers only move forward
-/// and this is the newest page. The messages of a conversation held
-/// elsewhere are the person's own, sent from here.
-pub(crate) fn unread(held: &[Held], host: &Authority, marker: &Marker) -> Vec<bool> {
-    let here = |h: &Held| h.holder == *host;
+/// marker of `host`'s: those it holds after the newest one read, but for
+/// those `me` (an account key) wrote. A marker not on the page is older
+/// than all of it, as markers only move forward and this is the newest
+/// page. The messages of a conversation held elsewhere are the person's
+/// own, sent from here.
+pub(crate) fn unread(held: &[Held], host: &Authority, marker: &Marker, me: &str) -> Vec<bool> {
+    let here =
+        |h: &Held| h.holder == *host && social_account_key(&h.message.author.to_string()) != me;
     match marker {
-        Marker::Local => vec![false; held.len()],
-        Marker::Provider(None) => held.iter().map(here).collect(),
+        Marker::FirstSight => vec![false; held.len()],
+        Marker::Own | Marker::Provider(None) => held.iter().map(here).collect(),
         Marker::Provider(Some(read)) => {
             let at = held
                 .iter()
@@ -262,6 +270,9 @@ mod tests {
             .collect()
     }
 
+    /// The person reading, who wrote none of the pages' messages.
+    const ME: &str = "ada@a.example";
+
     #[test]
     fn messages_after_the_marker_are_unread() {
         let a = host("a.example");
@@ -271,15 +282,36 @@ mod tests {
             ("a.example", "m3"),
         ]);
         assert_eq!(
-            unread(&p, &a, &Marker::Provider(Some("m2".into()))),
+            unread(&p, &a, &Marker::Provider(Some("m2".into())), ME),
             [false, false, true]
         );
-        assert_eq!(unread(&p, &a, &Marker::Provider(None)), [true, true, true]);
         assert_eq!(
-            unread(&p, &a, &Marker::Provider(Some("m0".into()))),
+            unread(&p, &a, &Marker::Provider(None), ME),
             [true, true, true]
         );
-        assert_eq!(unread(&p, &a, &Marker::Local), [false, false, false]);
+        assert_eq!(
+            unread(&p, &a, &Marker::Provider(Some("m0".into())), ME),
+            [true, true, true]
+        );
+        assert_eq!(
+            unread(&p, &a, &Marker::FirstSight, ME),
+            [false, false, false]
+        );
+        assert_eq!(unread(&p, &a, &Marker::Own, ME), [true, true, true]);
+    }
+
+    /// What the person wrote is never unread, whatever the marker says.
+    #[test]
+    fn the_persons_own_messages_are_read() {
+        let a = host("a.example");
+        let p = page(&[("a.example", "m1"), ("a.example", "m2")]);
+        let bob = "bob@a.example";
+        assert_eq!(unread(&p, &a, &Marker::Provider(None), bob), [false, false]);
+        assert_eq!(
+            unread(&p, &a, &Marker::Provider(Some("m0".into())), bob),
+            [false, false]
+        );
+        assert_eq!(unread(&p, &a, &Marker::Own, bob), [false, false]);
     }
 
     #[test]
@@ -292,10 +324,13 @@ mod tests {
             ("a.example", "m3"),
         ]);
         assert_eq!(
-            unread(&p, &a, &Marker::Provider(Some("m2".into()))),
+            unread(&p, &a, &Marker::Provider(Some("m2".into())), ME),
             [true, false, true]
         );
-        assert_eq!(unread(&p, &a, &Marker::Provider(None)), [true, false, true]);
+        assert_eq!(
+            unread(&p, &a, &Marker::Provider(None), ME),
+            [true, false, true]
+        );
     }
 
     /// A page whose messages went with their place, which was kept again

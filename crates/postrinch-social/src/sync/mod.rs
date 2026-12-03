@@ -3,6 +3,8 @@
 //!
 //! 1. The home provider: its discovery document and clock, the person's
 //!    profile and notification settings, and the read markers (§7.7).
+//!    The last two a provider may leave out (§7.7, §10.2, §12): without
+//!    markers, places read by their own ([`places::Marker`]).
 //! 2. The places ([`places`]): every readable channel of every group the
 //!    home provider lists the person in (§6.5), on whichever provider
 //!    hosts it; channels followed without joining (§7.6); and private
@@ -71,14 +73,25 @@ impl Social {
         pages: Pages,
     ) -> SocialResult<Synced> {
         let mut run = Run::new(self, identity);
-        run.home(account).await?;
+        run.home(account, pages).await?;
         let targets = run.places().await?;
         for target in &targets {
+            if run.reread {
+                run.read_as_home(target).await?;
+            }
             if pages == Pages::Unresumable && run.resumable(target).await? {
                 run.mark_read(target).await?;
                 continue;
             }
             run.page(target).await?;
+        }
+        if run.reread {
+            // Every place home has a marker for reads by it now.
+            let name = account.actor.clone();
+            self.blocking(move |store| {
+                store.change_social_account(&name, |a| a.read_guessed = false)
+            })
+            .await?;
         }
         run.record_providers().await?;
         Ok(run.synced)
@@ -88,7 +101,9 @@ impl Social {
 /// Which places a sync fetches the newest page of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Pages {
-    /// Every place: the first sync, or one the person asks for.
+    /// Every place, in the account's first sync, adding it.
+    First,
+    /// Every place: a sync the person asks for.
     All,
     /// Only places live events cannot resume (§7.1): those with no cursor
     /// yet. The rest catch up by subscribing from their cursors, which
@@ -107,6 +122,13 @@ pub(crate) struct Run<'a> {
     /// The home provider's read markers, by scope id (a channel's local
     /// id, or a dmId): the newest message read, `None` for none (§7.7).
     markers: HashMap<String, Option<String>>,
+    /// Whether what is there is read in places first seen that home has no
+    /// marker for: in the account's first sync, from a home provider that
+    /// keeps no markers.
+    guess_reads: bool,
+    /// Whether the places home has markers for are read by them, whatever
+    /// was read here: an earlier sync guessed instead ([`Self::guess_reads`]).
+    reread: bool,
     /// Groups (by URI) and places (by id) whose provider's answer did not
     /// say what became of them: what is kept of them stays as it is.
     spared: HashSet<String>,
@@ -143,6 +165,8 @@ impl<'a> Run<'a> {
             home: social.client(identity, identity.actor().domain()),
             providers,
             markers: HashMap::new(),
+            guess_reads: false,
+            reread: false,
             spared: HashSet::new(),
             synced: Synced::default(),
         }
@@ -168,6 +192,20 @@ impl<'a> Run<'a> {
         let (account, place, id) = (self.actor(), target.place.clone(), id.clone());
         self.social
             .blocking(move |store| crate::live::markers::move_to(store, &account, &place, &id))
+            .await?;
+        Ok(())
+    }
+
+    /// Read `target` as home's marker says, where an earlier sync guessed
+    /// what of it was read. What the person read here since is unread
+    /// again: never the other way.
+    async fn read_as_home(&self, target: &places::Target) -> SocialResult<()> {
+        let places::Marker::Provider(read) = &target.marker else {
+            return Ok(());
+        };
+        let (account, place, read) = (self.actor(), target.place.clone(), read.clone());
+        self.social
+            .blocking(move |store| store.read_social_place_as(&account, &place, read.as_deref()))
             .await?;
         Ok(())
     }
@@ -218,6 +256,15 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// The answer of the home provider to a read of what a provider may
+    /// leave out (§7.7, §10.2): `None` for a `404`, that it does.
+    async fn optional<T>(&self, result: postrinch_ofscp::Result<T>) -> SocialResult<Option<T>> {
+        match self.checked(&self.home, result).await {
+            Err(error) if crate::outbox::outcome::is_not_found(&error) => Ok(None),
+            answer => answer.map(Some),
+        }
+    }
+
     /// A signed request's answer, unless it is out of reach (`403`, `404`)
     /// or another provider refused the signature, which is counted as
     /// skipped and says nothing of what was asked for.
@@ -253,8 +300,9 @@ impl<'a> Run<'a> {
         Ok(reach)
     }
 
-    /// The person's profile, settings and read markers, from home.
-    async fn home(&mut self, account: &SocialAccount) -> SocialResult<()> {
+    /// The person's profile, settings and read markers, from home, for a
+    /// sync of `pages`.
+    async fn home(&mut self, account: &SocialAccount, pages: Pages) -> SocialResult<()> {
         let home = self.home.clone();
         let me = self.offered("your account", home.me().await).await?;
         if account.state == SocialAccountState::ClockSkewed {
@@ -270,20 +318,25 @@ impl<'a> Run<'a> {
                 })
                 .await?;
         }
-        let notices = self
-            .checked(&home, home.notification_settings().await)
-            .await?;
-        let markers = self.checked(&home, home.read_markers().await).await?;
+        let notices = self.optional(home.notification_settings().await).await?;
+        let markers = self.optional(home.read_markers().await).await?;
+        // Home keeps no markers, or failed to give them now: a `404` does
+        // not tell these apart. Only adding the account takes what is there
+        // as read; else places read by their own, unread where they have
+        // none. Once markers come, they correct the guess.
+        self.guess_reads = markers.is_none() && pages == Pages::First;
+        self.reread = markers.is_some() && account.read_guessed;
         self.markers = markers
-            .scopes
             .into_iter()
+            .flat_map(|markers| markers.scopes)
             .map(|s| {
                 let read = s.last_read_message_id.map(|id| id.to_string());
                 (s.scope_id.to_string(), read)
             })
             .collect();
         let profile = serde_json::to_value(&me.profile).ok();
-        let settings = serde_json::to_value(&notices).ok();
+        let settings = notices.and_then(|n| serde_json::to_value(&n).ok());
+        let guessed = self.guess_reads;
         // A picture changed on another device is not served from the cache.
         let avatar = |profile: &Option<serde_json::Value>| {
             profile
@@ -299,7 +352,9 @@ impl<'a> Run<'a> {
             .blocking(move |store| {
                 store.change_social_account(&name, |a| {
                     a.profile = profile;
-                    a.settings = settings;
+                    // Not offered now says nothing of what was kept before.
+                    a.settings = settings.or(a.settings.take());
+                    a.read_guessed |= guessed;
                 })
             })
             .await?;

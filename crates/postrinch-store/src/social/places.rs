@@ -69,7 +69,11 @@ impl Store {
     }
 
     /// [`Store::social_place`], an error when its record does not read.
-    fn kept_social_place(&self, account: &str, id: &str) -> StoreResult<Option<SocialPlace>> {
+    pub(super) fn kept_social_place(
+        &self,
+        account: &str,
+        id: &str,
+    ) -> StoreResult<Option<SocialPlace>> {
         self.social_record(PLACE, KEY, &scoped(account, id))
     }
 

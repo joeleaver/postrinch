@@ -32,6 +32,11 @@ pub(crate) struct FaultState {
     /// Signed `GET`s whose path ends with the first are answered `404`:
     /// only those that carry a `cursor`, where the second is true.
     pub(crate) hide_reads: Option<(String, bool)>,
+    /// Every signed request to `/api/me/read-markers` is answered `404`.
+    pub(crate) no_read_markers: bool,
+    /// Every signed request to `/api/me/notification-settings` is answered
+    /// `404`.
+    pub(crate) no_notification_settings: bool,
     /// What a resume replays is not sent.
     pub(crate) withhold_replays: bool,
     /// How many of a channel's newest messages its pages leave out.
@@ -276,6 +281,18 @@ impl Faults {
     /// fail.
     pub fn fail_next_pages_ending(&self, suffix: Option<&str>) {
         self.inner.faults.lock().unwrap().fail_next_pages = suffix.map(str::to_owned);
+    }
+
+    /// Keep no read markers, as a provider may (§7.7): reading and moving
+    /// them is answered `404` while on.
+    pub fn no_read_markers(&self, on: bool) {
+        self.inner.faults.lock().unwrap().no_read_markers = on;
+    }
+
+    /// Keep no notification settings, as a provider may (§10.2, §12):
+    /// reading and changing them is answered `404` while on.
+    pub fn no_notification_settings(&self, on: bool) {
+        self.inner.faults.lock().unwrap().no_notification_settings = on;
     }
 
     /// Answer `404` to signed `GET`s whose path ends with `suffix`, as when

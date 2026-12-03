@@ -136,6 +136,7 @@ fn account(actor: &str, name: &str) -> SocialAccount {
         profile: Some(json!({ "handle": actor.split('@').next(), "displayName": name })),
         settings: None,
         key_id: Some("dk_1".into()),
+        read_guessed: false,
     }
 }
 
