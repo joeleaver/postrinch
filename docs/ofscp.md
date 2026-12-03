@@ -211,8 +211,9 @@ provider**, not by provider or group.
       without filters). Mentions, and a view with "Only" filters or kinds, ask a page at a
       time when the person presses "Look further back" at the top, once what is held has
       been shown: to find their rare matches by themselves, they would fetch the whole
-      history of every place. The floor below applies to them as to "All".
-    - **"All" shows no gaps.** The place that goes back the least far is asked first, and
+      history of every place. They show every match held, with no floor: their matches
+      are few, and one held shouldn't hide because another place goes less far back.
+    - **"All" of a view shown whole shows no gaps.** The place that goes back the least far is asked first, and
       nothing older than where it goes back to shows until it has answered, or a busy
       channel's missing days would look like silence. A place nothing is kept of is asked
       first but hides nothing, and what is being read isn't hidden again.

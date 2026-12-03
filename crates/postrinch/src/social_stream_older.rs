@@ -3,8 +3,9 @@
 //! messages and when, below what time nothing is shown until then, what
 //! the line at the stream's top says, and how many messages to show once a
 //! page is in. A view that shows its places whole asks as it is scrolled
-//! back; a filtered one asks a page at a time, when the person says to. Where a place begins is for the engine to say, with each
-//! load: it keeps that with the history, and forgets it with it. Pure, so
+//! back; a filtered one asks a page at a time, when the person says to.
+//! Where a place begins is for the engine to say, with each load: it
+//! keeps that with the history, and forgets it with it. Pure, so
 //! it is tested without a window (social_stream_older_tests.rs);
 //! social_write.rs asks, and social_stream_reach.rs reads how far back each
 //! place goes.
