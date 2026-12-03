@@ -22,12 +22,13 @@ on:
     - cron: '17 3 * * *'
   workflow_dispatch:
 
-# One run per branch or pull request at a time: a newer push cancels the run
-# it supersedes, as only the newest commit is promoted or merged. `main` and
-# tags are never cancelled: each promotion's release run must finish.
+# One run per pull request or branch at a time: a newer push cancels the run
+# it supersedes, as only the newest commit is merged or promoted. A run on
+# `main` or a tag gets a group of its own commit, so no later promotion can
+# cancel it, running or queued: each promotion's release run must finish.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.head_ref || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || ((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && github.sha) || github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always

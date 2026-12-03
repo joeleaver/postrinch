@@ -20,7 +20,13 @@ or once per release (`.github/workflows/ci.yml`).
 
 A newer push to `develop` (or to a PR) cancels the run it supersedes, so
 while merges come in quickly each landing run covers several of them. Runs
-on `main` and on tags are never cancelled.
+on `main` and on tags are never cancelled: each has a concurrency group of
+its own commit.
+
+The libmpv workflow (`libmpv.yml`, the video library built and run in each
+Linux distribution and on Windows) runs on a push to `develop` or `main` that
+changes the library's sources, never on a pull request. Run it on a branch
+by hand: `gh workflow run libmpv.yml --ref <branch>`.
 
 ## An ordinary pull request
 
@@ -63,10 +69,10 @@ a `main` commit whose release-tier run passed (`release.yml` builds and
 publishes from the tag). If the release tier fails, `main` is not released:
 the fix lands on `develop` like any other and is promoted again.
 
-`main` is protected against force-pushes and deletion, so a push that isn't a
-fast-forward is refused. GitHub can't tell one agent's push from another's
-here (they all push as the repository's owner), so "only promotion moves
-`main`" holds by this process: never push or merge anything else to it.
+Git refuses that push unless it is a fast-forward; never add `--force`.
+GitHub can't tell one agent's push from another's here (they all push as the
+repository's owner), so "only promotion moves `main`" holds by this process:
+never push or merge anything else to it.
 
 ## Urgent fixes
 
