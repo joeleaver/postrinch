@@ -67,11 +67,13 @@ pub struct SocialItem {
     pub newest_unread_reply: Option<SocialReplyAt>,
 }
 
-/// A reply, by its id and when it was made.
+/// A reply, by its id and where it comes in its place: when it was made,
+/// and of one instant, its `seq`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SocialReplyAt {
     pub id: String,
     pub created: i64,
+    pub seq: i64,
 }
 
 /// The changes to one place still on their way, in the order made.
@@ -264,6 +266,8 @@ fn queued_item(
             author: account.to_owned(),
             kind: type_name(post.kind).to_owned(),
             created: entry.created,
+            // After those kept of its instant: it was sent after them.
+            seq: i64::MAX,
             parent: post.reply_to.clone(),
             deleted: false,
             mentions_me: false,

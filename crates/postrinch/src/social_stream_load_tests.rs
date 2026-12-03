@@ -230,6 +230,18 @@ fn older_messages_mark_nothing_read_but_the_newest_shown() {
 }
 
 #[test]
+fn of_messages_made_at_one_time_showing_them_marks_the_later_read() {
+    let w = world();
+    // "10" came after "9", though it is the lesser as text.
+    w.put("9", BOB, 100);
+    w.put("10", BOB, 100);
+    let l = load_with(&w, &ask(50), &[]);
+    assert_eq!(ids(&l), ["9", "10"]);
+    let marks = to_mark(l.messages.iter().map(|s| &s.item), &[]);
+    assert_eq!(marks, [(ADA.into(), GENERAL.into(), "10".into())]);
+}
+
+#[test]
 fn what_is_loaded_says_what_it_was_loaded_for() {
     let w = world();
     let mut older = Older::default();

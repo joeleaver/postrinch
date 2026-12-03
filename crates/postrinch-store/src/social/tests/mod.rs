@@ -10,6 +10,7 @@ mod places;
 mod reading;
 mod removals;
 mod threads;
+mod ties;
 mod timeline;
 mod unreadable;
 mod writing;
@@ -80,6 +81,7 @@ fn message(account: &str, place: &str, id: &str, created: i64) -> SocialMessage 
         author: "bob@other.example".into(),
         kind: "message".into(),
         created,
+        seq: 0,
         parent: None,
         deleted: false,
         mentions_me: false,
@@ -125,6 +127,7 @@ fn schema_keeps_social_message_small() {
             "author",
             "kind",
             "created",
+            "seq",
             "parent",
             "deleted",
             "mentions_me",

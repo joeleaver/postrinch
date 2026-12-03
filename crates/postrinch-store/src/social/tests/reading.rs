@@ -44,14 +44,16 @@ fn all_read() -> (tempfile::TempDir, Store) {
     for m in [
         message(ADA, GENERAL, "m1", 1),
         message(ADA, GENERAL, "m2", 2),
-        // In the marker's second: before or after it, which is not known.
+        // In m2's second, and came after it.
         message(ADA, GENERAL, "m2b", 2),
         message(ADA, GENERAL, "m3", 3),
         mine,
     ] {
         store.put_social_message(&m, &m.id).unwrap();
     }
-    store.set_social_messages_read(ADA, GENERAL, 4).unwrap();
+    store
+        .set_social_messages_read(ADA, GENERAL, (4, 0))
+        .unwrap();
     // The count is held from here on, and must follow.
     assert_eq!(store.social_unread_count(ADA, GENERAL).unwrap(), 0);
     (dir, store)
@@ -87,10 +89,29 @@ fn a_guess_reads_as_the_marker_says_whatever_was_read_here() {
     assert!(!is_guessed(&store));
 
     // Corrected once: what is read here from now on stays read.
-    store.set_social_messages_read(ADA, GENERAL, 4).unwrap();
+    store
+        .set_social_messages_read(ADA, GENERAL, (4, 0))
+        .unwrap();
     let again = store.correct_social_read_guess(ADA, GENERAL, None, true);
     assert_eq!(again.unwrap(), Some(0));
     assert_eq!(store.social_unread_count(ADA, GENERAL).unwrap(), 0);
+}
+
+#[test]
+fn of_the_markers_own_second_what_came_before_it_is_read() {
+    let (_dir, store) = all_read();
+    guessed(&store);
+    store
+        .correct_social_read_guess(ADA, GENERAL, Some("m2b"), false)
+        .unwrap();
+    let expected = [
+        ("m1", false),
+        ("m2", false),
+        ("m2b", false),
+        ("m3", true),
+        ("m4", false),
+    ];
+    assert_eq!(unread(&store), pairs(&expected));
 }
 
 /// No marker, or one naming a message older than all that is kept, once

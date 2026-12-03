@@ -2,25 +2,27 @@
 //! person, or set again from the home provider's marker where what was
 //! kept was only a guess.
 
-use super::messages::{MESSAGE, message_key};
+use super::messages::{MESSAGE, message_key, order_of};
 use super::{KEY, scoped, social_account_key};
 use crate::codec::FieldsBuilder;
 use crate::{Store, StoreResult};
 
 impl Store {
-    /// Mark read every message of a place made at or before `up_to`, as a
-    /// read marker moving there does. Returns how many were unread.
+    /// Mark read every message of a place up to `up_to`, the `created` and
+    /// `seq` of the one a read marker moves to: those made before it, and
+    /// those of its instant that came before it (social/ties.rs). Returns
+    /// how many were unread.
     pub fn set_social_messages_read(
         &self,
         account: &str,
         place: &str,
-        up_to: i64,
+        up_to: (i64, i64),
     ) -> StoreResult<usize> {
         let _held = self.social_lock.lock().unwrap_or_else(|e| e.into_inner());
         let mut marked = 0;
         let place = scoped(account, place);
         for scalars in self.social_where(MESSAGE, "place", &place)? {
-            if scalars.bool("unread")? && scalars.datetime("created")? <= up_to {
+            if scalars.bool("unread")? && order_of(&scalars)? <= up_to {
                 let read = FieldsBuilder::new().bool("unread", false).build();
                 self.db_update(MESSAGE, scalars.id(), read)?;
                 self.timelines.unread(&place, &scalars.str(KEY)?, None);
@@ -59,8 +61,8 @@ impl Store {
     /// the person's own; with no marker, every one but theirs is unread.
     /// The place's own marker becomes `read`, and it is no longer a guess.
     ///
-    /// Times are whole seconds on the wire, so another message of the
-    /// marker's own second may be on either side of it: it is unread.
+    /// Of the messages of the marker's own instant (times are whole seconds
+    /// on the wire), those that came before it are read, by `seq`.
     ///
     /// A marker naming a message not kept here is older than all that is,
     /// as kept history runs back from the newest page, if `newest_kept`
@@ -88,7 +90,7 @@ impl Store {
             let marker = read.map(|id| message_key(account, place, id));
             let up_to = match &marker {
                 Some(key) => match self.find(MESSAGE, KEY, key)? {
-                    Some(scalars) => Some(scalars.datetime("created")?),
+                    Some(scalars) => Some(order_of(&scalars)?),
                     None if newest_kept => None,
                     None => return Ok(None),
                 },
@@ -100,9 +102,8 @@ impl Store {
                 for scalars in self.social_where(MESSAGE, "place", &scope)? {
                     let key = scalars.str(KEY)?;
                     let mine = social_account_key(&scalars.str("author")?) == me;
-                    let created = scalars.datetime("created")?;
-                    let is_marker = marker.as_deref() == Some(key.as_str());
-                    let read = up_to.is_some_and(|at| created < at || (created == at && is_marker));
+                    let at = order_of(&scalars)?;
+                    let read = up_to.is_some_and(|up_to| at <= up_to);
                     let unread = !mine && !read;
                     if scalars.bool("unread")? != unread {
                         let fields = FieldsBuilder::new().bool("unread", unread).build();

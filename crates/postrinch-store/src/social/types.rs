@@ -322,6 +322,11 @@ pub struct SocialMessage {
     /// or one this version does not know).
     pub kind: String,
     pub created: i64,
+    /// Where it comes among its place's messages made in the same instant
+    /// (`created` alone does not say, nor do ids: "10" sorts before "9"),
+    /// least first: the order its provider gave them, else the order they
+    /// were kept in. The store sets it; what a writer gives is not read.
+    pub seq: i64,
     /// The id of the message it answers, in the same place.
     pub parent: Option<String>,
     pub deleted: bool,

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::overlay::client_ids;
+use super::pages::order;
 use super::places::SocialPlaceInfo;
 use super::same_actor;
 use crate::{CommandResult, Commands};
@@ -76,7 +77,7 @@ impl Commands {
             .into_iter()
             .chain(kept.map(|m| outbox.lay_over(m)))
             .map(|item| item.message)
-            .max_by(|a, b| (a.created, &a.id).cmp(&(b.created, &b.id)));
+            .max_by(|a, b| order(a).cmp(&order(b)));
         message.map(|m| self.said(&m)).transpose()
     }
 

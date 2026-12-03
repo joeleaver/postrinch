@@ -9,6 +9,7 @@ use postrinch_store::{SocialMessage, social_account_key};
 
 use super::filters::Filter;
 use super::overlay::{PlaceOutbox, SocialItem};
+use super::pages::order;
 use crate::{CommandError, CommandResult, Commands};
 
 impl Commands {
@@ -83,9 +84,7 @@ impl Commands {
                 }
             }
         }
-        out.sort_by(|a, b| {
-            (b.message.created, &b.message.id).cmp(&(a.message.created, &a.message.id))
-        });
+        out.sort_by(|a, b| order(&b.message).cmp(&order(&a.message)));
         out.truncate(limit);
         Ok(out)
     }

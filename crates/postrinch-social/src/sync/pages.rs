@@ -11,7 +11,7 @@ use postrinch_ofscp::ofscp_core::wire::MessagesPage;
 use postrinch_store::{NewestPage, PlaceCursors, Stamp, social_account_key};
 
 use super::Run;
-use super::message::{Held, Reader, held_by, in_order, keep, marks};
+use super::message::{Held, Reader, held_by, in_order, keep, marks, page_order};
 use super::places::{Marker, Source, Target};
 use crate::SocialResult;
 use crate::live::apply;
@@ -91,6 +91,7 @@ impl Run<'_> {
                     let put = apply::put_paged(store, k, &keeping)?;
                     sent.extend(apply::sent(&k.message, &put));
                 }
+                store.order_social_ties(&account, &place, &page_order(&kept))?;
                 if marker == Marker::Guess {
                     store.change_social_account(&account, |a| {
                         a.read_guessed.insert(place.clone());

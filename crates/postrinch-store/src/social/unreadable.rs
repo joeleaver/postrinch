@@ -4,7 +4,7 @@
 //! go wherever a place that reads would, and a fresh record from the
 //! provider can take the place of one.
 
-use super::messages::{MESSAGE, message_key};
+use super::messages::{MESSAGE, message_key, order_of};
 use super::places::{PLACE, readable};
 use super::{KEY, PlaceCursors, PlaceKind, SocialPlace, scoped, social_account_key};
 use crate::codec::{Fields, FieldsBuilder};
@@ -199,7 +199,8 @@ impl Store {
                     format!("key {key:?}"),
                 ));
             };
-            let at = (scalars.datetime("created")?, id.to_owned());
+            // Of one instant, the later by `seq` (social/ties.rs), not id.
+            let at = (order_of(&scalars)?, id.to_owned());
             if !scalars.bool("unread")? && newest_read.as_ref().is_none_or(|n| *n < at) {
                 newest_read = Some(at);
             }

@@ -100,6 +100,32 @@ fn reading_a_home_channel_moves_its_marker_forward_only() {
 }
 
 #[test]
+fn of_messages_made_at_one_time_the_marker_goes_to_the_later() {
+    let world = world();
+    // "10" came after "9", though it is the lesser as text.
+    world.bob(GENERAL, "9", 10, "nine");
+    world.bob(GENERAL, "10", 10, "ten");
+    let marker = |w: &World| {
+        let place = w.store.social_place(ADA, GENERAL).unwrap().unwrap();
+        place.read_marker
+    };
+    let read = |id| {
+        world
+            .commands
+            .mark_social_read(ADA, GENERAL, Some(id))
+            .unwrap()
+    };
+    assert_eq!(read("9"), 1);
+    assert_eq!(world.commands.social_place(ADA, GENERAL).unwrap().unread, 1);
+    assert_eq!(read("10"), 1);
+    assert_eq!(marker(&world).as_deref(), Some("10"));
+    // Reading "9" again moves nothing back.
+    read("9");
+    assert_eq!(marker(&world).as_deref(), Some("10"));
+    assert_eq!(reads(&world), ["9", "10"]);
+}
+
+#[test]
 fn reading_a_channel_elsewhere_is_kept_here_alone() {
     let world = world();
     world.bob(NEWS, "n1", 1, "news");
@@ -134,6 +160,25 @@ fn reading_a_conversation_moves_homes_marker_to_a_message_home_holds() {
     assert_eq!(world.commands.mark_social_read(ADA, DM, None).unwrap(), 1);
     assert_eq!(reads(&world).last().map(String::as_str), Some("d2"));
     assert_eq!(world.commands.social_place(ADA, DM).unwrap().unread, 0);
+}
+
+#[test]
+fn reading_a_conversation_names_nothing_home_holds_that_came_after() {
+    let world = world();
+    // In one second: Ada's message, held at Bob's provider, then Bob's
+    // answer, held at home.
+    let mine = format!("https://far.example/api/dms/{DM}/messages/m1");
+    let mut sent = message(ADA, DM, &mine, 5, ADA, "hello?");
+    sent.unread = false;
+    world.put(&sent);
+    world.bob(DM, "d1", 5, "hi");
+    world
+        .commands
+        .mark_social_read(ADA, DM, Some(&mine))
+        .unwrap();
+    // Home's marker would read Bob's answer, which the person has not seen.
+    assert!(reads(&world).is_empty());
+    assert_eq!(world.commands.social_place(ADA, DM).unwrap().unread, 1);
 }
 
 #[test]

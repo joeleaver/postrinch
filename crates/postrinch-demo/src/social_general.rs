@@ -144,6 +144,7 @@ fn message(said: &Said, now_ms: i64) -> SocialMessage {
         author: said.author.into(),
         kind: "message".into(),
         created,
+        seq: 0,
         parent: said.parent.map(str::to_owned),
         deleted: false,
         mentions_me: said.mentions_me,

@@ -23,6 +23,7 @@ fn message(id: &str, author: &str, created: i64) -> SocialMessage {
         author: author.into(),
         kind: "message".into(),
         created,
+        seq: 0,
         parent: None,
         deleted: false,
         mentions_me: false,
@@ -235,6 +236,7 @@ fn showing_a_message_marks_read_the_newest_unread_reply_under_it() {
         item.newest_unread_reply = Some(SocialReplyAt {
             id: reply.into(),
             created: at(&now, reply_ago),
+            seq: 0,
         });
         item
     };

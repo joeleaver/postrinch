@@ -132,6 +132,7 @@ pub fn message(place: &str, id: &str, author: &str, created: i64) -> SocialMessa
         author: author.into(),
         kind: "message".into(),
         created,
+        seq: 0,
         parent: None,
         deleted: false,
         mentions_me: false,

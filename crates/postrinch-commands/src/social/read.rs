@@ -52,31 +52,37 @@ impl Commands {
     /// marker there, at home too. Returns how many were unread.
     fn mark_read_to(&self, place: &SocialPlace, newest: &SocialMessage) -> CommandResult<usize> {
         let account = social_account_key(&place.account);
+        let up_to = (newest.created, newest.seq);
         let marked = self
             .store
-            .set_social_messages_read(&account, &place.id, newest.created)?;
+            .set_social_messages_read(&account, &place.id, up_to)?;
         self.move_read_marker(place, newest)?;
         Ok(marked)
     }
 
     /// Mark read in `twin` what was read up to `newest` in its channel's
-    /// other copy: every message made up to then, replies among them. Its
-    /// marker moves to the same message, or, where the twin has not
-    /// fetched that yet, to the newest it holds from up to then.
+    /// other copy, replies among them: up to the same message, by where it
+    /// comes in the twin (`seq`, social/ties.rs), or, where the twin has not
+    /// fetched that yet, every message made up to then, as which of that
+    /// instant came first is not known there. Its marker moves to the same
+    /// message, or to the newest it holds from up to then.
     fn mark_twin_read(&self, twin: &SocialPlace, newest: &SocialMessage) -> CommandResult<()> {
         let key = social_account_key(&twin.account);
-        self.store
-            .set_social_messages_read(&key, &twin.id, newest.created)?;
         let same = match self.store.social_message(&key, &twin.id, &newest.id)? {
             Some(message) => Some(message),
             None => {
-                let through = (newest.created.saturating_add(1), "");
+                let through = (newest.created.saturating_add(1), i64::MIN);
                 let held = self
                     .store
                     .social_messages(&key, &twin.id, Some(through), 1, &[])?;
                 held.into_iter().next()
             }
         };
+        let up_to = match &same {
+            Some(message) if message.id == newest.id => (message.created, message.seq),
+            _ => (newest.created, i64::MAX),
+        };
+        self.store.set_social_messages_read(&key, &twin.id, up_to)?;
         if let Some(message) = same {
             self.move_read_marker(twin, &message)?;
         }
@@ -86,7 +92,7 @@ impl Commands {
     /// Move a place's read marker to `newest`, at home too, if that is
     /// further on.
     fn move_read_marker(&self, place: &SocialPlace, newest: &SocialMessage) -> CommandResult<()> {
-        let marker = self.move_marker(place, &newest.id, newest.created)?;
+        let marker = self.move_marker(place, newest)?;
         if marker != Marker::Behind
             && let Some(message) = self.provider_marker(place, newest)?
         {
@@ -122,18 +128,19 @@ impl Commands {
         Ok(())
     }
 
-    /// Move the place's read marker to `id`, made at `created`, if that is
-    /// further on than where it is.
-    fn move_marker(&self, place: &SocialPlace, id: &str, created: i64) -> CommandResult<Marker> {
+    /// Move the place's read marker to `read`, if that is further on than
+    /// where it is: later, or of the same instant and after it (`seq`).
+    fn move_marker(&self, place: &SocialPlace, read: &SocialMessage) -> CommandResult<Marker> {
+        let (id, read_at) = (read.id.as_str(), (read.created, read.seq));
         let account = social_account_key(&place.account);
         loop {
             let Some(now) = self.store.social_place(&account, &place.id)? else {
                 return Ok(Marker::Behind);
             };
             let marker = now.read_marker.clone();
-            if let Some(at) = &marker {
-                match self.store.social_message(&account, &place.id, at)? {
-                    Some(m) if (m.created, m.id.as_str()) >= (created, id) => {
+            if let Some(current) = &marker {
+                match self.store.social_message(&account, &place.id, current)? {
+                    Some(m) if (m.created, m.seq) >= read_at => {
                         return Ok(Marker::Behind);
                     }
                     Some(_) => {}
@@ -197,7 +204,9 @@ impl Commands {
                     .store
                     .social_place_messages(&account, &place.id)?
                     .into_iter()
-                    .find(|m| held_at_home(&m.id) && m.created <= newest.created);
+                    .find(|m| {
+                        held_at_home(&m.id) && (m.created, m.seq) <= (newest.created, newest.seq)
+                    });
                 Ok(received.map(|m| m.id))
             }
         }

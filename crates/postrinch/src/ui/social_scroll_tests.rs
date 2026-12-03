@@ -16,6 +16,7 @@ fn message(place: &str, id: char, author: &str, posted: bool) -> Shown {
         author: author.into(),
         kind: "message".into(),
         created: 0,
+        seq: 0,
         parent: None,
         deleted: false,
         mentions_me: false,

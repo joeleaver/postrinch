@@ -34,6 +34,8 @@ const HELD: usize = 64;
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct At {
     pub(super) created: i64,
+    /// Its place among those made in the same instant (social/ties.rs).
+    pub(super) seq: i64,
     /// Its key (`message_key`).
     pub(super) key: String,
 }
@@ -231,21 +233,17 @@ impl Store {
     /// replies `apart` names by id whatever they answer (a list goes on
     /// showing by themselves those it showed so, once what they answer
     /// comes), newest first, from just before `before` (the `created` and
-    /// id of the oldest one shown) or from the newest. What each says is
+    /// `seq` of the oldest one shown) or from the newest. What each says is
     /// read only as the walk reaches it.
     pub fn newest_social_messages(
         &self,
         account: &str,
         place: &str,
-        before: Option<(i64, &str)>,
+        before: Option<(i64, i64)>,
         apart: &[&str],
     ) -> StoreResult<NewestMessages<'_>> {
         let timeline = self.timeline(&scoped(account, place))?;
-        let before = before.map(|(created, id)| At {
-            created,
-            key: message_key(account, place, id),
-        });
-        let is_before = |at: &At| before.as_ref().is_none_or(|b| at < b);
+        let is_before = |at: &At| before.is_none_or(|b| (at.created, at.seq) < b);
         let next = timeline.order.partition_point(&is_before);
         let mut extra = Vec::new();
         for id in apart {
@@ -309,6 +307,7 @@ impl Store {
 pub(super) fn at_of(scalars: &Fields) -> StoreResult<At> {
     Ok(At {
         created: scalars.datetime("created")?,
+        seq: scalars.i64("seq")?,
         key: scalars.str(KEY)?,
     })
 }

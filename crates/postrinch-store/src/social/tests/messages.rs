@@ -80,12 +80,12 @@ fn a_place_pages_back_through_its_messages_newest_first() {
     assert_eq!(ids(&first), ["m4", "m3"]);
     let last = &first[1];
     let next = store
-        .social_messages(ADA, GENERAL, Some((last.created, &last.id)), 2, &[])
+        .social_messages(ADA, GENERAL, Some((last.created, last.seq)), 2, &[])
         .unwrap();
     assert_eq!(ids(&next), ["m2", "m1"], "a tie in time is not skipped");
     let last = &next[1];
     let end = store
-        .social_messages(ADA, GENERAL, Some((last.created, &last.id)), 2, &[])
+        .social_messages(ADA, GENERAL, Some((last.created, last.seq)), 2, &[])
         .unwrap();
     assert!(end.is_empty());
 }
@@ -99,8 +99,18 @@ fn messages_are_read_up_to_a_time_or_one_at_a_time() {
             .unwrap();
     }
     assert_eq!(store.social_unread_count(ADA, GENERAL).unwrap(), 3);
-    assert_eq!(store.set_social_messages_read(ADA, GENERAL, 2).unwrap(), 2);
-    assert_eq!(store.set_social_messages_read(ADA, GENERAL, 2).unwrap(), 0);
+    assert_eq!(
+        store
+            .set_social_messages_read(ADA, GENERAL, (2, 0))
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        store
+            .set_social_messages_read(ADA, GENERAL, (2, 0))
+            .unwrap(),
+        0
+    );
     assert_eq!(store.social_unread_count(ADA, GENERAL).unwrap(), 1);
     assert!(
         store
@@ -227,7 +237,9 @@ fn an_edit_arriving_never_makes_a_read_message_unread() {
     let (_dir, store) = ada_with_general();
     let mut kept = message(ADA, GENERAL, "m1", 1);
     store.put_social_message(&kept, "m1").unwrap();
-    store.set_social_messages_read(ADA, GENERAL, 1).unwrap();
+    store
+        .set_social_messages_read(ADA, GENERAL, (1, 0))
+        .unwrap();
     // Sync writes an edit, with the message as the provider has it.
     kept.reactions = vec![ReactionSum {
         key: "🎉".into(),

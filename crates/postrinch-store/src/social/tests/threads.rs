@@ -30,6 +30,7 @@ fn replies_list_oldest_first_and_are_stamped() {
     let stamp = |id: &str, created, unread| ReplyStamp {
         id: id.into(),
         created,
+        seq: 0,
         unread,
     };
     assert_eq!(stamps, [stamp("r1", 2, false), stamp("r2", 3, true)]);
@@ -72,7 +73,7 @@ fn a_reply_listed_apart_stays_listed_once_its_parent_comes() {
         .unwrap();
     assert_eq!(ids(&listed), ["r5", "m0"]);
     let before = store
-        .social_messages(ADA, GENERAL, Some((5, "r5")), 10, &["r5"])
+        .social_messages(ADA, GENERAL, Some((5, 0)), 10, &["r5"])
         .unwrap();
     assert_eq!(ids(&before), ["m0"], "it pages like any other");
 }

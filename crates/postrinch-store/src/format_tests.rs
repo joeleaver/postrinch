@@ -1,5 +1,7 @@
 //! Opening a store written by a release of an older format.
 
+#[path = "format_ties_tests.rs"]
+mod ties;
 #[path = "format_unread_tests.rs"]
 mod unread;
 

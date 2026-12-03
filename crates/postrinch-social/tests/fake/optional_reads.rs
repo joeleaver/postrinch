@@ -179,9 +179,9 @@ async fn reading_here_stays_read() {
 
     // As the window marks it read.
     let store = h.social.store();
-    let created = h.messages(&place)[0].created;
+    let newest = &h.messages(&place)[0];
     store
-        .set_social_messages_read(&account, &place, created)
+        .set_social_messages_read(&account, &place, (newest.created, newest.seq))
         .unwrap();
     store
         .change_social_place(&account, &place, |p| {
@@ -222,7 +222,7 @@ async fn a_guess_is_corrected_once_markers_come() {
     // And no more: what is read here from now on stays read.
     h.social
         .store()
-        .set_social_messages_read(&account, &place, i64::MAX)
+        .set_social_messages_read(&account, &place, (i64::MAX, i64::MAX))
         .unwrap();
     h.social.sync(&account).await.unwrap();
     assert_eq!(unread(&h, &place), [false, false]);

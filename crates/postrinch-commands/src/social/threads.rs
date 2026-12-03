@@ -10,6 +10,7 @@ use postrinch_store::{SocialPlace, social_account_key};
 use serde::{Deserialize, Serialize};
 
 use super::overlay::{PlaceOutbox, SocialItem, SocialReplyAt, client_ids};
+use super::pages::order;
 use super::places::SocialPlaceInfo;
 use crate::{CommandResult, Commands};
 
@@ -55,9 +56,7 @@ impl Commands {
                 replies.extend(outbox.queued(&account, &place.id, Some(&parent), &sent));
             }
         }
-        replies.sort_by(|a, b| {
-            (a.message.created, &a.message.id).cmp(&(b.message.created, &b.message.id))
-        });
+        replies.sort_by(|a, b| order(&a.message).cmp(&order(&b.message)));
         root.replies = replies.len();
         Ok(Some(SocialThread {
             place: self.place_info(place)?,
@@ -143,11 +142,12 @@ impl Commands {
                 let newer = item
                     .newest_unread_reply
                     .as_ref()
-                    .is_none_or(|n| (stamp.created, &stamp.id) > (n.created, &n.id));
+                    .is_none_or(|n| (stamp.created, stamp.seq) > (n.created, n.seq));
                 if stamp.unread && newer {
                     item.newest_unread_reply = Some(SocialReplyAt {
                         id: stamp.id.clone(),
                         created: stamp.created,
+                        seq: stamp.seq,
                     });
                 }
                 parents.push(stamp.id.clone());

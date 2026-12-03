@@ -85,6 +85,7 @@ mod tests {
                 author: author.into(),
                 kind: "message".into(),
                 created: 0,
+                seq: 0,
                 unread: false,
                 mentions_me: false,
                 deleted: false,

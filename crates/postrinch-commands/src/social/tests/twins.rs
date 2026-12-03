@@ -224,6 +224,33 @@ fn reading_reads_the_twins_replies_up_to_then_too() {
 }
 
 #[test]
+fn of_one_second_a_twin_is_read_up_to_the_same_message_or_all_of_it() {
+    let world = twinned();
+    // Both copies hold "9" then "10", made in one second; Ada's alone "11".
+    posted(&world, BOB, "9", 20);
+    posted(&world, BOB, "10", 20);
+    world.put(&memo(ADA, "11", 20, BOB));
+    world
+        .commands
+        .mark_social_read(ADA, GENERAL, Some("9"))
+        .unwrap();
+    // Up to "9" in each: "10" came after it in both.
+    for account in [ADA, CARL] {
+        assert!(!unread(&world, account, "9"), "{account}");
+        assert!(unread(&world, account, "10"), "{account}");
+    }
+    // Carl's copy lacks "11": which of its second came first is not
+    // known there, so all of the second is read.
+    world
+        .commands
+        .mark_social_read(ADA, GENERAL, Some("11"))
+        .unwrap();
+    assert!(!unread(&world, CARL, "10"));
+    let carl = world.store.social_place(CARL, GENERAL).unwrap().unwrap();
+    assert_eq!(carl.read_marker.as_deref(), Some("10"));
+}
+
+#[test]
 fn reading_a_message_both_hold_moves_both_markers_to_it() {
     let world = twinned();
     posted(&world, BOB, "m2", 20);

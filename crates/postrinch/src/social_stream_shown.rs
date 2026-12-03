@@ -309,7 +309,9 @@ pub fn to_mark<'a>(
     shown: impl IntoIterator<Item = &'a SocialItem>,
     kept_unread: &[MessageAt],
 ) -> Vec<(String, String, String)> {
-    let mut newest: Vec<(String, String, (i64, &str))> = Vec::new();
+    // Each by where it comes in its place: of one instant, the later by
+    // `seq`, not the greater id ("9" is greater than "10" as text).
+    let mut newest: Vec<(String, String, (i64, i64, &str))> = Vec::new();
     for item in shown {
         let m = &item.message;
         if !item.posted {
@@ -317,10 +319,10 @@ pub fn to_mark<'a>(
         }
         let mut unread = Vec::with_capacity(2);
         if m.unread {
-            unread.push((m.created, m.id.as_str()));
+            unread.push((m.created, m.seq, m.id.as_str()));
         }
         if let Some(reply) = &item.newest_unread_reply {
-            unread.push((reply.created, reply.id.as_str()));
+            unread.push((reply.created, reply.seq, reply.id.as_str()));
         }
         let account = social_account_key(&m.account);
         // A place's marker takes everything before it with it, so one
@@ -344,7 +346,7 @@ pub fn to_mark<'a>(
     }
     newest
         .into_iter()
-        .map(|(a, p, (_, id))| (a, p, id.to_owned()))
+        .map(|(a, p, (_, _, id))| (a, p, id.to_owned()))
         .collect()
 }
 

@@ -31,7 +31,7 @@ use crate::{SCHEMA, Store, StoreError, StoreResult, blobs};
 /// Format 5 gained one optional field of `SocialProvider`'s record, with no
 /// step of its own, before it was released: `sends_federation_denied`,
 /// false where it is absent.
-pub(crate) const CURRENT: u32 = 6;
+pub(crate) const CURRENT: u32 = 7;
 
 /// A step from one format to the next: what changes, and the change.
 type Upgrade = (u32, &'static str, fn(&Store) -> StoreResult<()>);
@@ -58,6 +58,11 @@ const UPGRADES: &[Upgrade] = &[
         // kept so in the background (bodies_once.rs). An older Postrinch
         // could not read their bodies.
         |_| Ok(()),
+    ),
+    (
+        6,
+        "which of a social place's messages made in one instant comes first",
+        Store::order_kept_ties,
     ),
 ];
 

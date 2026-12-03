@@ -70,6 +70,30 @@ fn messages_made_at_one_time_page_without_loss() {
 }
 
 #[test]
+fn messages_made_at_one_time_page_in_the_order_they_came() {
+    let world = world();
+    // As text "10" and "11" come before "9": they came after it.
+    for id in ["9", "10", "11"] {
+        world.bob(GENERAL, id, 10, id);
+    }
+    world.bob(GENERAL, "2", 9, "2");
+    let mut seen = Vec::new();
+    let mut before = None;
+    loop {
+        let page = world
+            .commands
+            .social_place_page(ADA, GENERAL, before.as_ref(), 1)
+            .unwrap();
+        seen.extend(ids(&page.items).into_iter().map(str::to_owned));
+        match page.older {
+            Some(cursor) => before = Some(cursor),
+            None => break,
+        }
+    }
+    assert_eq!(seen, ["11", "10", "9", "2"]);
+}
+
+#[test]
 fn older_messages_fetched_are_read_from_the_newest_of_them() {
     let world = world();
     // Shown to its end: c, made at 10. Then b, a and one made at 10 too,

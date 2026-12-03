@@ -394,6 +394,10 @@ type SocialMessage {
     // The message's type (chat, memo, article, ...).
     kind: String @indexed
     created: DateTime @indexed
+    // Where it comes among its place's messages made in the same instant,
+    // least first: the order its provider gave them, else the order they
+    // were kept in (social/ties.rs).
+    seq: i64
     // The id of the message it answers, in the same place; null for none.
     parent: String @indexed
     deleted: Bool @indexed

@@ -392,6 +392,7 @@ fn message(spec: &MessageSpec, n: usize, now_ms: i64) -> SocialMessage {
         author: spec.author.into(),
         kind: spec.kind.into(),
         created,
+        seq: 0,
         parent: None,
         deleted: false,
         mentions_me: spec.mentions_me,

@@ -86,6 +86,7 @@ fn item() -> postrinch_commands::SocialItem {
             author: ADA.into(),
             kind: "message".into(),
             created: 0,
+            seq: 0,
             parent: None,
             deleted: false,
             mentions_me: false,

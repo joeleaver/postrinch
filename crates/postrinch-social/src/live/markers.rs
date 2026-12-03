@@ -6,10 +6,11 @@
 //! provider through the outbox) changes nothing. Messages up to it become
 //! read; none becomes unread.
 //!
-//! "Up to it" is by when messages were made, as the store orders a place
-//! (and as `mark_social_read` in postrinch-commands reads). Times are
-//! whole seconds on the wire, so another message made in the marker's
-//! own second is read with it whether it came before or after.
+//! "Up to it" is in the order the store keeps a place (and as
+//! `mark_social_read` in postrinch-commands reads): by when messages were
+//! made, and of those made in one instant (times are whole seconds on the
+//! wire) by `seq`, the order they came in. One that came after the
+//! marker's message in its own second stays unread.
 
 use postrinch_ofscp::ofscp_core::wire::ReadMarker;
 use postrinch_store::{Store, StoreResult};
@@ -29,11 +30,11 @@ pub(crate) fn move_to(store: &Store, account: &str, place: &str, id: &str) -> St
     if kept.read_marker.as_deref() == Some(id) {
         return Ok(false);
     }
-    let read = store.social_message(account, place, id)?.map(|m| m.created);
+    // Where each comes in the place: of one instant, by `seq`.
+    let at = |m: postrinch_store::SocialMessage| (m.created, m.seq);
+    let read = store.social_message(account, place, id)?.map(at);
     let current = match &kept.read_marker {
-        Some(current) => store
-            .social_message(account, place, current)?
-            .map(|m| m.created),
+        Some(current) => store.social_message(account, place, current)?.map(at),
         None => None,
     };
     let forward = match (read, current) {
@@ -92,3 +93,7 @@ pub(crate) async fn read_updated(cx: &Context, markers: Vec<ReadMarker>) -> Soci
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "markers_tests.rs"]
+mod tests;
