@@ -34,11 +34,18 @@ if [ ! -x "$RUNNER/run.sh" ]; then
     rm -rf "$tmp"
 fi
 
-# 2. Registered to this repository only.
+# 2. Registered to this repository only. A local registration GitHub no
+# longer has (deleted on the site or by the API) is cleared and made again:
+# the runner can't start with it.
+name="$(hostname -s)-warm"
+if [ -f "$RUNNER/.runner" ] && ! gh api "repos/$REPO/actions/runners" --paginate \
+        --jq '.runners[].name' | grep -qx "$(jq -r .agentName "$RUNNER/.runner")"; then
+    rm -f -- "$RUNNER/.runner" "$RUNNER/.credentials" "$RUNNER/.credentials_rsaparams"
+fi
 if [ ! -f "$RUNNER/.runner" ]; then
     token=$(gh api -X POST "repos/$REPO/actions/runners/registration-token" --jq .token)
     (cd "$RUNNER" && ./config.sh --unattended --url "https://github.com/$REPO" --token "$token" \
-        --name "$(hostname -s)-warm" --labels warm --work _work --replace)
+        --name "$name" --labels warm --work _work --replace)
 fi
 
 # 3. The jobs' sandbox HOME (see the unit), sharing only kache's config.
