@@ -78,7 +78,9 @@ push as the repository's owner, an admin):
   landing run (a push to `develop`, or a pull request into `main`), and only as
   `success` when every landing job succeeded. A commit whose landing run was
   cancelled by a newer push has none: promote the newer commit. A status posted
-  by hand, with a personal token, doesn't count.
+  by hand, with a personal token, doesn't count. A pull request into `main`
+  (an urgent fix) must also be up to date with `main` before it merges, so
+  what lands is what its landing run tested.
 - **"develop: reviewed PRs only"**: changes reach `develop` only through a pull
   request whose `test (ubuntu-latest)` check passed; no force-push, no deleting
   it. The self-hosted trial job is not required.

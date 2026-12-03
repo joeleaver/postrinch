@@ -204,8 +204,12 @@ jobs:
   # A check can't be required for this: on a pull request into `develop` the
   # landing jobs are skipped, and GitHub counts a skipped check as passed.
   # Only landing runs post it, and only `success` when every landing job
-  # succeeded; a cancelled run posts nothing.
+  # succeeded; a cancelled run posts nothing. The job's own name must never be
+  # `landing`: a required status also matches a check run of that name, and
+  # this job's check run is skipped on pull requests and green even when it
+  # posts `failure`.
   landing:
+    name: post landing status
     needs: [test, greenmail, libmpv, video]
     if: ${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/develop') || (github.event_name == 'pull_request' && github.base_ref == 'main')) }}
     runs-on: ubuntu-latest
