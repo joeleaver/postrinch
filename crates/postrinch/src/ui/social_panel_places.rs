@@ -142,7 +142,8 @@ fn offers(
     choices: &Choices,
     typed: &str,
 ) -> Vec<Shown> {
-    let typed = typed.trim().to_lowercase();
+    // A name pasted from the window brings its isolates: read it plainly too.
+    let typed = plain_name(typed.trim()).to_lowercase();
     if typed.is_empty() {
         return Vec::new();
     }
