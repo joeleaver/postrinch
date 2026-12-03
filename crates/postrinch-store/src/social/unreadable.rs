@@ -1,0 +1,239 @@
+//! Places whose record does not read (docs/ofscp.md, "Storage"). Lists,
+//! syncs and events pass them over, with their messages; what their
+//! scalar fields still say tells them from places not here, so that they
+//! go wherever a place that reads would, and a fresh record from the
+//! provider can take the place of one.
+
+use super::messages::{MESSAGE, message_key};
+use super::places::PLACE;
+use super::{KEY, PlaceCursors, PlaceKind, SocialPlace, scoped, social_account_key};
+use crate::codec::{Fields, FieldsBuilder};
+use crate::{Store, StoreError, StoreResult};
+
+/// A place kept here, whether or not its record reads.
+#[derive(Debug, Clone, PartialEq)]
+pub enum KeptPlace {
+    Reads(Box<SocialPlace>),
+    Unreadable(UnreadablePlace),
+}
+
+/// What the scalar fields of a place whose record does not read say of it.
+/// A field that does not read either says the least: no kind, no group,
+/// not followed, so that nothing is taken away for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnreadablePlace {
+    /// Its account's key ([`social_account_key`]).
+    pub account: String,
+    pub id: String,
+    pub kind: Option<PlaceKind>,
+    pub group: Option<String>,
+    pub followed: bool,
+}
+
+/// What was here of a place [`Store::keep_or_repair_social_place`] kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaceWas {
+    /// Nothing: the place is new here.
+    NotHere,
+    /// A record that reads, merged with the fresh one.
+    Read,
+    /// A record that did not read, repaired.
+    Unreadable,
+}
+
+impl KeptPlace {
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Reads(place) => &place.id,
+            Self::Unreadable(place) => &place.id,
+        }
+    }
+
+    pub fn kind(&self) -> Option<PlaceKind> {
+        match self {
+            Self::Reads(place) => Some(place.kind),
+            Self::Unreadable(place) => place.kind,
+        }
+    }
+
+    /// The channel's group URI.
+    pub fn group(&self) -> Option<&str> {
+        match self {
+            Self::Reads(place) => place.group.as_deref(),
+            Self::Unreadable(place) => place.group.as_deref(),
+        }
+    }
+
+    pub fn followed(&self) -> bool {
+        match self {
+            Self::Reads(place) => place.followed,
+            Self::Unreadable(place) => place.followed,
+        }
+    }
+
+    /// The place, when its record reads.
+    pub fn reads(self) -> Option<SocialPlace> {
+        match self {
+            Self::Reads(place) => Some(*place),
+            Self::Unreadable(_) => None,
+        }
+    }
+}
+
+impl Store {
+    /// The place `id`, as `account` keeps it, whether or not its record
+    /// reads; `None` when it is not here.
+    pub fn social_kept_place(&self, account: &str, id: &str) -> StoreResult<Option<KeptPlace>> {
+        self.find(PLACE, KEY, &scoped(account, id))?
+            .map(|kept| kept_place(&kept))
+            .transpose()
+    }
+
+    /// Every place `account` keeps, those that do not read among them, by
+    /// id.
+    pub fn social_kept_places(&self, account: &str) -> StoreResult<Vec<KeptPlace>> {
+        let kept = self.social_where(PLACE, "account", &social_account_key(account))?;
+        Ok(by_id(
+            kept.iter().map(kept_place).collect::<StoreResult<_>>()?,
+        ))
+    }
+
+    /// Every channel of the group at `uri` that `account` keeps, those that
+    /// do not read among them, by id.
+    pub fn social_kept_places_of_group(
+        &self,
+        account: &str,
+        uri: &str,
+    ) -> StoreResult<Vec<KeptPlace>> {
+        let account = social_account_key(account);
+        let mut places = Vec::new();
+        for kept in self.social_where(PLACE, "group", uri)? {
+            if kept.str("account")? == account {
+                places.push(kept_place(&kept)?);
+            }
+        }
+        Ok(by_id(places))
+    }
+
+    /// The ids of all the places of `account`, with those that do not read.
+    pub(super) fn all_social_place_ids(&self, account: &str) -> StoreResult<Vec<String>> {
+        let kept = self.social_where(PLACE, "account", &social_account_key(account))?;
+        kept.iter().map(place_id).collect()
+    }
+
+    /// Keep the channel `id` apart from its group, as one followed without
+    /// joining is. Of one whose record does not read, only the field it is
+    /// found by its group with changes: the record is rewritten whole when
+    /// the place is repaired ([`Store::keep_or_repair_social_place`]).
+    /// Nothing happens when it is not here.
+    pub fn ungroup_social_place(&self, account: &str, id: &str) -> StoreResult<()> {
+        self.social_locked(|| {
+            let Some(kept) = self.find(PLACE, KEY, &scoped(account, id))? else {
+                return Ok(());
+            };
+            match kept_place(&kept)? {
+                KeptPlace::Reads(mut place) => {
+                    place.group = None;
+                    self.write_social_place(&place)
+                }
+                KeptPlace::Unreadable(_) => {
+                    self.db_update(PLACE, kept.id(), FieldsBuilder::new().null("group").build())
+                }
+            }
+        })
+    }
+
+    /// [`Store::keep_social_place`], but a place here whose record does not
+    /// read is repaired rather than left: `fresh`, as its provider gives
+    /// it, is written in its place. What the old record knew of the place
+    /// is lost but for what its messages, which stay, still say. Of its
+    /// sides nothing is known, so each begins again from its newest page.
+    /// It is read up to the newest of its messages that is read (or, with
+    /// none read, up to the oldest kept), so that what comes after counts
+    /// as new and nothing is taken to be read that was not. Gives the
+    /// place as kept, and what was here of it.
+    pub fn keep_or_repair_social_place(
+        &self,
+        fresh: SocialPlace,
+        keep: impl FnOnce(SocialPlace, SocialPlace) -> SocialPlace,
+    ) -> StoreResult<(SocialPlace, PlaceWas)> {
+        self.social_locked(|| {
+            let (place, was) = match self.social_kept_place(&fresh.account, &fresh.id)? {
+                Some(KeptPlace::Reads(kept)) => (keep(*kept, fresh), PlaceWas::Read),
+                Some(KeptPlace::Unreadable(_)) => {
+                    tracing::info!(account = %fresh.account, place = %fresh.id, "a place that did not read is repaired");
+                    let read_marker = self.read_by_messages(&fresh.account, &fresh.id)?;
+                    let place = SocialPlace {
+                        cursors: PlaceCursors::unread(),
+                        read_marker,
+                        ..fresh
+                    };
+                    (place, PlaceWas::Unreadable)
+                }
+                None => (fresh, PlaceWas::NotHere),
+            };
+            self.write_social_place(&place)?;
+            Ok((place, was))
+        })
+    }
+
+    /// The message a place is read up to by what its messages say: the
+    /// newest read, or with none read the oldest; `None` with none here.
+    fn read_by_messages(&self, account: &str, place: &str) -> StoreResult<Option<String>> {
+        let prefix = message_key(account, place, "");
+        let mut newest_read = None;
+        let mut oldest = None;
+        for scalars in self.social_where(MESSAGE, "place", &scoped(account, place))? {
+            let key = scalars.str(KEY)?;
+            let Some(id) = key.strip_prefix(&prefix) else {
+                return Err(StoreError::corrupt(
+                    MESSAGE,
+                    scalars.id(),
+                    format!("key {key:?}"),
+                ));
+            };
+            let at = (scalars.datetime("created")?, id.to_owned());
+            if !scalars.bool("unread")? && newest_read.as_ref().is_none_or(|n| *n < at) {
+                newest_read = Some(at.clone());
+            }
+            if oldest.as_ref().is_none_or(|o| *o > at) {
+                oldest = Some(at);
+            }
+        }
+        Ok(newest_read.or(oldest).map(|(_, id)| id))
+    }
+}
+
+/// What is kept of the place in `kept`.
+fn kept_place(kept: &Fields) -> StoreResult<KeptPlace> {
+    match kept.json(super::RECORD) {
+        Ok(place) => Ok(KeptPlace::Reads(Box::new(place))),
+        Err(StoreError::Corrupt { .. }) => Ok(KeptPlace::Unreadable(UnreadablePlace {
+            account: kept.str("account")?,
+            id: place_id(kept)?,
+            kind: kept
+                .opt_str("kind")
+                .ok()
+                .flatten()
+                .and_then(|k| PlaceKind::from_name(&k)),
+            group: kept.opt_str("group").ok().flatten(),
+            followed: kept.bool("followed").unwrap_or(false),
+        })),
+        Err(error) => Err(error),
+    }
+}
+
+/// The id of the place in `kept`, from its key.
+fn place_id(kept: &Fields) -> StoreResult<String> {
+    let key = kept.str(KEY)?;
+    let account = kept.str("account")?;
+    key.strip_prefix(&scoped(&account, ""))
+        .map(str::to_owned)
+        .ok_or_else(|| StoreError::corrupt(PLACE, kept.id(), format!("key {key:?}")))
+}
+
+/// Sorted by id (one account's).
+fn by_id(mut places: Vec<KeptPlace>) -> Vec<KeptPlace> {
+    places.sort_by(|a, b| a.id().cmp(b.id()));
+    places
+}

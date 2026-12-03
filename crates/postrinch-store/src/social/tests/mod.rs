@@ -11,6 +11,7 @@ mod reading;
 mod removals;
 mod threads;
 mod timeline;
+mod unreadable;
 mod writing;
 
 use serde_json::json;

@@ -8,7 +8,7 @@ use postrinch_ofscp::ofscp_core::{Actor, DmId, LocalId};
 use super::apply::{self, Arrival, Came, collect};
 use super::session::{End, Live, ends_session};
 use super::{LiveEvent, markers, notices};
-use crate::sync::Run;
+use crate::sync::{IfUnreadable, Run};
 use crate::uris::{channel_uri, group_uri};
 use crate::{SocialError, SocialResult};
 
@@ -193,7 +193,9 @@ impl Live<'_> {
     }
 
     /// Make sure the conversation `dm` is kept, reading it from home if it
-    /// is new (someone wrote first), and subscribe it.
+    /// is new (someone wrote first), or if what is here of it does not read
+    /// (it is repaired, so that what came is kept and shown), and subscribe
+    /// it.
     async fn know_conversation(&mut self, dm: &DmId) -> SocialResult<()> {
         let (account, place) = (self.cx.actor(), dm.to_string());
         let kept = self
@@ -213,10 +215,11 @@ impl Live<'_> {
         Ok(())
     }
 
-    /// Keep a conversation as a place, and subscribe it.
+    /// Keep a conversation as a place, and subscribe it. One here whose
+    /// record does not read is repaired from it: something came to it.
     async fn keep_conversation(&mut self, conversation: &DmConversation) -> SocialResult<()> {
         Run::new(&self.cx.social, &self.cx.identity)
-            .conversation(conversation)
+            .conversation(conversation, IfUnreadable::Repair)
             .await?;
         self.cx.tell(LiveEvent::Place {
             account: self.cx.actor(),

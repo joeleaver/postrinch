@@ -98,10 +98,12 @@ impl Run<'_> {
 
     /// Forget the channels kept for being in one of the person's groups or
     /// followed that are not among `places` (no longer listed, followed or
-    /// readable), except what is spared. Private conversations stay: a
-    /// sync reads only the newest of them.
+    /// readable), except what is spared. One listed whose record here does
+    /// not read is not gone; one that is goes, as one that reads would.
+    /// Private conversations stay: a sync reads only the newest of them.
     pub(super) async fn forget_places(&mut self, places: &HashSet<String>) -> SocialResult<()> {
-        let (account, places, spared) = (self.actor(), places.clone(), self.spared.clone());
+        let (account, spared) = (self.actor(), self.spared.clone());
+        let places: HashSet<String> = places.union(&self.unreadable).cloned().collect();
         self.social
             .blocking(move |store| {
                 let members: HashSet<String> = store
@@ -110,14 +112,13 @@ impl Run<'_> {
                     .filter(|g| g.found == GroupFound::Member)
                     .map(|g| g.uri)
                     .collect();
-                for place in store.social_places(&account)? {
-                    let group = place.group.as_ref();
-                    let ours = place.followed || group.is_some_and(|g| members.contains(g));
-                    let spared =
-                        spared.contains(&place.id) || group.is_some_and(|g| spared.contains(g));
-                    let gone = !places.contains(&place.id);
-                    if place.kind == PlaceKind::Channel && ours && gone && !spared {
-                        store.remove_social_place(&account, &place.id)?;
+                for place in store.social_kept_places(&account)? {
+                    let (id, group) = (place.id(), place.group());
+                    let ours = place.followed() || group.is_some_and(|g| members.contains(g));
+                    let spared = spared.contains(id) || group.is_some_and(|g| spared.contains(g));
+                    let gone = !places.contains(id);
+                    if place.kind() == Some(PlaceKind::Channel) && ours && gone && !spared {
+                        store.remove_social_place(&account, id)?;
                     }
                 }
                 Ok(())
@@ -127,16 +128,18 @@ impl Run<'_> {
 }
 
 /// Forget group `uri` with its channels, all but those in `followed`: they
-/// are kept apart from it, as a channel followed without joining is.
+/// are kept apart from it, as a channel followed without joining is. A
+/// channel whose record here does not read goes, or is kept apart, as one
+/// that reads would.
 pub(super) fn forget_group(
     store: &Store,
     account: &str,
     uri: &str,
     followed: &HashSet<String>,
 ) -> StoreResult<()> {
-    for place in store.social_places_of_group(account, uri)? {
-        if followed.contains(&place.id) {
-            store.change_social_place(account, &place.id, |p| p.group = None)?;
+    for place in store.social_kept_places_of_group(account, uri)? {
+        if followed.contains(place.id()) {
+            store.ungroup_social_place(account, place.id())?;
         }
     }
     store.remove_social_group(account, uri)

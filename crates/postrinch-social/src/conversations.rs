@@ -11,7 +11,7 @@ use postrinch_ofscp::ofscp_core::{Actor, Authority, dm_id};
 use postrinch_store::{PlaceKind, SocialPlace, social_account_key};
 
 use crate::live::{Control, LiveEvent};
-use crate::sync::Run;
+use crate::sync::{IfUnreadable, Run};
 use crate::{Social, SocialError, SocialResult, parse_actor};
 
 impl Social {
@@ -20,7 +20,8 @@ impl Social {
     /// sent: the conversation is kept here so a first message can be
     /// queued to it, and home learns of it when that message is sent (its
     /// conversation pointer, §7.4). A conversation already kept is given
-    /// as it is.
+    /// as it is; one kept whose record does not read is repaired from the
+    /// conversation as it is started.
     ///
     /// `with` is looked up at their provider first, so a mistyped address
     /// fails here rather than as a refused message
@@ -61,7 +62,7 @@ impl Social {
             metadata: Vec::new(),
         };
         Run::new(self, &identity)
-            .conversation(&conversation)
+            .conversation(&conversation, IfUnreadable::Repair)
             .await?;
         let name = actor.to_string();
         self.live.tell(LiveEvent::Place {

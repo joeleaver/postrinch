@@ -29,6 +29,8 @@ mod places;
 
 pub(crate) mod message;
 
+pub(crate) use places::IfUnreadable;
+
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -127,6 +129,9 @@ pub(crate) struct Run<'a> {
     /// Groups (by URI) and places (by id) whose provider's answer did not
     /// say what became of them: what is kept of them stays as it is.
     spared: HashSet<String>,
+    /// Places listed whose record here does not read: left as they are,
+    /// with their messages, and not taken for gone.
+    unreadable: HashSet<String>,
     synced: Synced,
 }
 
@@ -164,6 +169,7 @@ impl<'a> Run<'a> {
             marks_known: false,
             guessed: HashSet::new(),
             spared: HashSet::new(),
+            unreadable: HashSet::new(),
             synced: Synced::default(),
         }
     }
