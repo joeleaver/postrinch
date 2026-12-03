@@ -42,6 +42,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # LC_NUMERIC set to "C" before anything else runs, as libmpv needs.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+# SIGTERM and SIGINT quit through rinch's normal shutdown (signals.rs).
+signal-hook = "0.3"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
