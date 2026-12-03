@@ -237,9 +237,20 @@ impl Commands {
         Ok(tally)
     }
 
-    /// The places a view selects, as kept, of the accounts this caller
-    /// sees.
+    /// The places a view shows, as kept, of the accounts this caller
+    /// sees: those it selects, with a channel in several accounts once
+    /// ([`Self::one_per_channel`]).
     pub(crate) fn view_places(&self, entry: &SocialViewEntry) -> CommandResult<Vec<SocialPlace>> {
+        let selected = self.view_places_selected(entry)?;
+        self.one_per_channel(selected)
+    }
+
+    /// The places a view selects, as kept, of the accounts this caller
+    /// sees, a channel once in each account it is in.
+    pub(crate) fn view_places_selected(
+        &self,
+        entry: &SocialViewEntry,
+    ) -> CommandResult<Vec<SocialPlace>> {
         let mut out = Vec::new();
         match entry.built_in {
             Some(BuiltInView::Drafts | BuiltInView::AllChannels) => {}

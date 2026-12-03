@@ -39,6 +39,7 @@ pub fn world() -> World {
             profile: None,
             settings: None,
             key_id: Some("dk_1".into()),
+            added: None,
         })
         .unwrap();
     store

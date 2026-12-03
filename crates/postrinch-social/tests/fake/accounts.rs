@@ -13,6 +13,7 @@ async fn adding_registers_a_key_and_signs_every_request_with_it() {
     let h = home().await;
     let added = h.add().await;
     assert_eq!(added.account.state, SocialAccountState::Active);
+    assert!(added.account.added.is_some(), "when it was added is kept");
     let key_id = added.account.key_id.clone().expect("the key's id is kept");
     let entry = h.key_entry().expect("the key is in the keychain");
     assert!(entry.contains(&key_id), "{entry}");
@@ -159,7 +160,8 @@ async fn a_failed_first_sync_keeps_nothing_and_revokes_the_key() {
 #[tokio::test]
 async fn signing_in_again_replaces_the_key_and_revokes_the_old_one() {
     let h = home().await;
-    let old = h.add().await.account.key_id.unwrap();
+    let first = h.add().await.account;
+    let old = first.key_id.unwrap();
     h.provider.faults().revoke_key(&old);
     let error = h.social.sync(&h.account()).await.unwrap_err();
     assert!(matches!(error, SocialError::Unusable { .. }), "{error}");
@@ -170,6 +172,8 @@ async fn signing_in_again_replaces_the_key_and_revokes_the_old_one() {
         .await
         .expect("signed in again");
     assert_eq!(account.state, SocialAccountState::Active);
+    // Still the account added then, not a new one.
+    assert_eq!(account.added, first.added);
     let new = account.key_id.unwrap();
     assert_ne!(new, old);
     assert!(h.key_entry().unwrap().contains(&new));

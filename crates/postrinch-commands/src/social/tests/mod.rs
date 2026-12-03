@@ -15,6 +15,7 @@ mod places;
 mod posting;
 mod scope;
 mod search;
+mod twins;
 mod views;
 
 use postrinch_store::{
@@ -136,6 +137,7 @@ fn account(actor: &str, name: &str) -> SocialAccount {
         profile: Some(json!({ "handle": actor.split('@').next(), "displayName": name })),
         settings: None,
         key_id: Some("dk_1".into()),
+        added: None,
     }
 }
 

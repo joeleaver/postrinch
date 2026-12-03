@@ -277,3 +277,53 @@ fn a_places_last_message_is_its_newest_replies_and_all() {
     }
     assert_eq!(last().unwrap().id, "m3");
 }
+
+#[test]
+fn the_last_post_is_the_newest_the_account_wrote_in_that_place() {
+    let (_dir, store) = ada_with_general();
+    let other = "https://groups.example/api/groups/g1/channels/other";
+    store.put_social_place(&channel(ADA, other, None)).unwrap();
+    assert_eq!(store.social_last_posted(ADA, GENERAL).unwrap(), None);
+    let own = |place: &str, id: &str, created: i64, author: &str| SocialMessage {
+        author: author.into(),
+        ..message(ADA, place, id, created)
+    };
+    // Bob's message is not hers; nor is her newer one elsewhere.
+    store
+        .put_social_message(&message(ADA, GENERAL, "b1", 50), "")
+        .unwrap();
+    store
+        .put_social_message(&own(other, "o1", 90, ADA), "")
+        .unwrap();
+    store
+        .put_social_message(&own(GENERAL, "a1", 10, ADA), "")
+        .unwrap();
+    // A reply counts.
+    let mut answer = own(GENERAL, "a2", 30, ADA);
+    answer.parent = Some("b1".into());
+    store.put_social_message(&answer, "").unwrap();
+    assert_eq!(store.social_last_posted(ADA, GENERAL).unwrap(), Some(30));
+    // Asked in another spelling, her messages are still found.
+    assert_eq!(
+        store
+            .social_last_posted("Ada@Groups.Example", GENERAL)
+            .unwrap(),
+        Some(30)
+    );
+}
+
+#[test]
+fn the_last_post_is_found_as_the_account_was_signed_in_as() {
+    let (_dir, store) = store();
+    let spelled = "Ada@Groups.Example";
+    store.put_social_account(&account(spelled)).unwrap();
+    store
+        .put_social_place(&channel(ADA, GENERAL, None))
+        .unwrap();
+    let mine = SocialMessage {
+        author: spelled.into(),
+        ..message(ADA, GENERAL, "a1", 20)
+    };
+    store.put_social_message(&mine, "").unwrap();
+    assert_eq!(store.social_last_posted(ADA, GENERAL).unwrap(), Some(20));
+}
