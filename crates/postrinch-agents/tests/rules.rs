@@ -1,5 +1,8 @@
 //! An agent's rules calls, over a real loopback connection.
 
+#[path = "support/ink.rs"]
+mod ink;
+
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
@@ -121,6 +124,7 @@ fn an_agent_makes_rules_and_proposes_the_ones_that_send() {
         postrinch_agents::serve::Hooks {
             on_change: Arc::new(move |c: &Changed| seen.lock().unwrap().push(c.clone())),
             remote: Some(Arc::new(FakeRemote(store.clone()))),
+            ink: ink::inked(),
         },
     )
     .unwrap();
@@ -305,6 +309,7 @@ fn an_agent_makes_labels_and_runs_rules_over_old_mail() {
         postrinch_agents::serve::Hooks {
             on_change: Arc::new(|_: &Changed| {}),
             remote: Some(Arc::new(FakeRemote(store.clone()))),
+            ink: ink::inked(),
         },
     )
     .unwrap();

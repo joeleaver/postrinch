@@ -15,7 +15,7 @@ or once per release (`.github/workflows/ci.yml`).
 | Tier | When it runs | What runs |
 |---|---|---|
 | **Per PR** | a pull request into `develop` | one job on Linux: `cargo fmt --check`, `clippy -D warnings`, `cargo test --workspace` |
-| **Per landing** | every push to `develop`; a pull request into `main` | the above, plus the GreenMail smoke test (`tools/greenmail-smoke.sh`) and the Linux video test |
+| **Per landing** | every push to `develop`; a pull request into `main` | the above, plus the GreenMail smoke test (`tools/greenmail-smoke.sh`), the Linux video test and the ink sweep (every character the rule editor shows is drawn with ink, `rule_field_ink_tests.rs`) |
 | **Per release** | every push to `main` (a promotion); tags; nightly on `develop`; on demand (`gh workflow run ci.yml --ref <branch>`) | everything on Linux and Windows: tests, the Windows version check, video on both. macOS too on a major release tag (`v1.0.0`…) |
 
 A newer push to `develop` (or to a PR) cancels the run it supersedes, so

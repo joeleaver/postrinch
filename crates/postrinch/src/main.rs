@@ -29,6 +29,7 @@ mod closing;
 mod conversations;
 mod dates;
 mod edit_saves;
+mod fonts;
 mod imap_folders;
 mod imap_settings_run;
 mod import_thunderbird;
@@ -50,6 +51,8 @@ mod remote_line;
 mod remote_mail;
 mod remote_search;
 mod rule_draft;
+#[cfg(test)]
+mod rule_field_ink_tests;
 #[cfg(test)]
 mod rule_field_tests;
 mod rule_run_now;
@@ -127,14 +130,6 @@ use postrinch_store::Store;
 use rinch::prelude::*;
 use tracing_subscriber::prelude::*;
 
-const FONTS: &[AppFont] = &[
-    AppFont::sans_serif(include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf")),
-    AppFont::sans_serif(include_bytes!("../assets/fonts/IBMPlexSans-Medium.ttf")),
-    AppFont::sans_serif(include_bytes!("../assets/fonts/IBMPlexSans-SemiBold.ttf")),
-    AppFont::sans_serif(include_bytes!("../assets/fonts/IBMPlexSans-Italic.ttf")),
-    AppFont::monospace(include_bytes!("../assets/fonts/IBMPlexMono-Regular.ttf")),
-];
-
 fn main() -> ExitCode {
     // Before any thread: libmpv needs numbers written with a point.
     video_library::numeric_locale_c();
@@ -207,13 +202,6 @@ fn main() -> ExitCode {
         }
     };
     upkeep(&store);
-    let theme = ThemeProviderProps {
-        primary_color: Some("blue".into()),
-        default_radius: Some("md".into()),
-        font_family: Some("'IBM Plex Sans', sans-serif".into()),
-        font_family_monospace: Some("'IBM Plex Mono', monospace".into()),
-        ..Default::default()
-    };
     let state = state::State::new();
     let shown = instance::listen(&data_dir, move |token, shown| {
         rinch::run_on_main_thread(move || {
@@ -241,8 +229,8 @@ fn main() -> ExitCode {
     signals::quit_on_signals();
     App::new(move |scope| ui::app(scope, state, store))
         .window_props(window)
-        .fonts(FONTS)
-        .theme(theme)
+        .fonts(fonts::FONTS)
+        .theme(fonts::theme())
         .spellcheck(spelling::config())
         .menu(menus::menus(state))
         .run();

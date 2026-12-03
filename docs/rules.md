@@ -122,8 +122,12 @@ the editor can show it just as it is (it has no words for "not" of some
 conditions, nor for sizes finer than 0.01 MB, and its one-line fields drop line
 breaks, don't show invisible characters, and are narrow: what runs off one
 after a stretch of spaces looks like nothing more, so a value has no space at
-its ends or beside another. Emoji sequences, and joiners that shape Indic or
-Arabic-script words, do show; `postrinch_rules::visible` says which). Nor
+its ends or beside another. Nor has it a character the window's fonts draw
+with no ink, as some draw U+1D159 MUSICAL SYMBOL NULL NOTEHEAD: rinch's
+`inkless_chars` answers for the field's own stack, and a run of such
+characters would look like a run of spaces. Emoji sequences, and joiners that
+shape Indic or Arabic-script words, do show; `postrinch_rules::visible` says
+which). Nor
 does an agent name a label so. Everything else is refused, with
 a message that the person does it in Settings › Rules. On IMAP, renaming a
 folder no rule uses also renames the folders in it, which a rule may use:

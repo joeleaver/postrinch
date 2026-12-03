@@ -13,6 +13,17 @@
 //! before it, a zero width joiner joining emoji, and a zero width joiner or
 //! non-joiner beside a virama or keeping two Arabic-script letters apart.
 //! Anywhere else they hide.
+//!
+//! Unicode alone can't say what a font draws: U+1D159 MUSICAL SYMBOL NULL
+//! NOTEHEAD is an ordinary symbol, yet some faces draw it as an empty glyph
+//! with an advance, a gap like a space's. So the fonts the field draws with
+//! are asked too ([`Ink`]): a character they draw with no ink hides, wherever
+//! it stands, but for the spaces and the joiners and selectors above, which
+//! draw nothing by nature and are judged by where they stand. Each blank
+//! character hides, so a run of them, which would look like a run of spaces,
+//! never shows.
+
+use std::ops::Range;
 
 use unicode_joining_type::{JoiningType, get_joining_type};
 use unicode_normalization::char::canonical_combining_class;
@@ -25,10 +36,33 @@ const NON_JOINER: char = '\u{200c}';
 const JOINER: char = '\u{200d}';
 const KEYCAP: char = '\u{20e3}';
 
-/// Whether a field of one line shows all of `value`, as the module says.
-pub fn on_one_line(value: &str) -> bool {
+/// Which characters of a text the field's fonts draw with no ink.
+///
+/// The app answers with the faces its fields draw in; a test can answer
+/// with a fixed list. An answer that reports too much only refuses more.
+pub trait Ink: Send + Sync {
+    /// The byte ranges in `text` of the characters drawn with no ink, one
+    /// per character. Spaces and joiners may be among them.
+    fn inkless(&self, text: &str) -> Vec<Range<usize>>;
+}
+
+/// Whether a field of one line shows all of `value`, as the module says,
+/// with `ink` telling which characters its fonts draw blank.
+pub fn on_one_line(value: &str, ink: &dyn Ink) -> bool {
     let chars: Vec<char> = value.chars().collect();
-    (0..chars.len()).all(|i| shows(&chars, i))
+    if !(0..chars.len()).all(|i| shows(&chars, i)) {
+        return false;
+    }
+    let blank = ink.inkless(value);
+    value
+        .char_indices()
+        .all(|(at, c)| drawn_by_nature_blank(c) || !blank.iter().any(|r| r.contains(&at)))
+}
+
+/// The characters that draw no ink of their own and show by where they
+/// stand: spaces, and the selectors and joiners [`shows`] judges.
+fn drawn_by_nature_blank(c: char) -> bool {
+    is_space(c) || matches!(c, TEXT_STYLE | EMOJI_STYLE | JOINER | NON_JOINER)
 }
 
 /// Whether the character at `i` shows where it stands.

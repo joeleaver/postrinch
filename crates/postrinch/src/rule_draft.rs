@@ -444,7 +444,12 @@ mod tests {
                     ..Rule::new(1, "R")
                 };
                 let same = Draft::of(&rule).rule() == rule;
-                assert_eq!(rule.editor_shows(), same, "{:?}", rule.conditions);
+                assert_eq!(
+                    rule.editor_shows(&crate::fonts::FieldInk),
+                    same,
+                    "{:?}",
+                    rule.conditions
+                );
             }
         }
     }

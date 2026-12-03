@@ -76,7 +76,11 @@ pub fn start(commands: Commands, state: State, sync: Option<SyncHandle>) {
         state.revision.update_send(|n| *n += 1);
     });
     let addr = wire::addr();
-    let hooks = serve::Hooks { on_change, remote };
+    let hooks = serve::Hooks {
+        on_change,
+        remote,
+        ink: Arc::new(crate::fonts::FieldInk),
+    };
     if let Err(e) = serve::start(&addr, commands, path, hooks) {
         // Another Postrinch is answering there, or something else holds it.
         tracing::warn!("agents cannot connect: listening at {addr} failed: {e}");

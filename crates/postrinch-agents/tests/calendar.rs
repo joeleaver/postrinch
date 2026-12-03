@@ -1,6 +1,9 @@
 //! An agent's calendar calls over a real loopback connection: events,
 //! free time, and answering an invitation, which waits for the person.
 
+#[path = "support/ink.rs"]
+mod ink;
+
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
@@ -163,6 +166,7 @@ fn an_agent_reads_calendars_and_proposes_answers() {
         postrinch_agents::serve::Hooks {
             on_change: Arc::new(move |c: &Changed| seen.lock().unwrap().push(c.clone())),
             remote: None,
+            ink: ink::inked(),
         },
     )
     .unwrap();

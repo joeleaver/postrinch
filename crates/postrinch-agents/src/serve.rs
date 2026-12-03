@@ -18,17 +18,20 @@ use crate::registry::{Agent, Agents, Reach};
 use crate::remote::Remote;
 use crate::views;
 use crate::wire::{Changed, Greeting, Hello, MAX_LINE, Outcome, Request, Response};
+use postrinch_rules::visible::Ink;
 
 /// Called after an agent changed mail or rules: the window shows it and
 /// sync sends it.
 pub type OnChange = Arc<dyn Fn(&Changed) + Send + Sync>;
 
-/// What the app gives the server: told of changes, and the providers' own
-/// calls ([`Remote`]) when sync runs.
+/// What the app gives the server: told of changes, the providers' own
+/// calls ([`Remote`]) when sync runs, and which characters the window's
+/// fonts draw blank ([`Ink`]), for what agents write that the person reads.
 #[derive(Clone)]
 pub struct Hooks {
     pub on_change: OnChange,
     pub remote: Option<Arc<dyn Remote>>,
+    pub ink: Arc<dyn Ink>,
 }
 
 /// Listen at `addr` (see [`crate::wire::addr`]) in the background.
@@ -171,6 +174,7 @@ impl Link {
             agents,
             remote: self.hooks.remote.as_deref(),
             on_change: &self.hooks.on_change,
+            ink: &*self.hooks.ink,
         };
         match views::run(&commands, call, &asker) {
             Ok(value) => {

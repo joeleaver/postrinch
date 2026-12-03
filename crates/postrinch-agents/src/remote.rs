@@ -8,6 +8,7 @@
 
 use postrinch_commands::Commands;
 use postrinch_model::EmailAddress;
+use postrinch_rules::visible::Ink;
 use serde_json::{Value, json};
 
 use crate::views::say;
@@ -57,10 +58,11 @@ pub(crate) fn run(
     commands: &Commands,
     call: Call,
     remote: Option<&dyn Remote>,
+    ink: &dyn Ink,
 ) -> Result<Value, String> {
     match call {
         Call::CreateLabel { account, name } => {
-            let name = label_name(&name)?;
+            let name = label_name(&name, ink)?;
             commands.check(&account).map_err(say)?;
             // Asking twice makes one label.
             if let Some(same) = find(commands, &account, &name)? {
@@ -74,7 +76,7 @@ pub(crate) fn run(
             label,
             name,
         } => {
-            let name = label_name(&name)?;
+            let name = label_name(&name, ink)?;
             let (id, _) = user_label(commands, &account, &label)?;
             not_guarded(commands, &account, &id)?;
             if let Some((other, _)) = find(commands, &account, &name)?
@@ -104,8 +106,9 @@ pub(crate) fn run(
     }
 }
 
-/// A label's name as the provider takes it: `Parent/Child` nests.
-fn label_name(name: &str) -> Result<String, String> {
+/// A label's name as the provider takes it: `Parent/Child` nests. Each part
+/// must read as it is in the window's fonts (`ink`).
+fn label_name(name: &str, ink: &dyn Ink) -> Result<String, String> {
     let parts: Vec<&str> = name.split('/').map(str::trim).collect();
     if parts.iter().any(|p| p.is_empty()) {
         return Err(format!(
@@ -114,10 +117,10 @@ fn label_name(name: &str) -> Result<String, String> {
     }
     if !parts
         .iter()
-        .all(|p| postrinch_rules::visible::on_one_line(p))
+        .all(|p| postrinch_rules::visible::on_one_line(p, ink))
     {
         return Err(format!(
-            "{name:?} is not a label name an agent gives: write it with no line breaks, no invisible or formatting characters, and no space beside another, so that it reads as it is."
+            "{name:?} is not a label name an agent gives: write it with no line breaks, no invisible or formatting characters, none Postrinch's fonts draw blank, and no space beside another, so that it reads as it is."
         ));
     }
     let name = parts.join("/");
@@ -168,7 +171,33 @@ fn user_label(
 
 #[cfg(test)]
 mod tests {
+    use std::ops::Range;
+
     use super::*;
+
+    /// Faces that draw U+1D159 MUSICAL SYMBOL NULL NOTEHEAD and spaces
+    /// blank.
+    struct Faces;
+
+    impl Ink for Faces {
+        fn inkless(&self, text: &str) -> Vec<Range<usize>> {
+            text.char_indices()
+                .filter(|(_, c)| matches!(c, ' ' | '\u{1d159}'))
+                .map(|(at, c)| at..at + c.len_utf8())
+                .collect()
+        }
+    }
+
+    fn label_name(name: &str) -> Result<String, String> {
+        super::label_name(name, &Faces)
+    }
+
+    #[test]
+    fn a_label_name_the_fonts_draw_blank_in_is_refused() {
+        assert_eq!(label_name("Work / Clients").unwrap(), "Work/Clients");
+        let blank = label_name("Work\u{1d159}\u{1d159}Clients").unwrap_err();
+        assert!(blank.contains("draw blank"), "{blank}");
+    }
 
     #[test]
     fn label_names_nest_and_are_trimmed() {
