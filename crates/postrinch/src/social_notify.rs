@@ -7,6 +7,7 @@
 //! in, on its place's tab.
 
 use postrinch_commands::SocialArrived;
+use postrinch_model::name_for_window;
 use rinch::batch;
 use rinch::notification::Notification;
 
@@ -35,19 +36,21 @@ pub fn where_from(a: &SocialArrived) -> String {
     if a.conversation {
         return "private messages".to_owned();
     }
+    let place = name_for_window(&a.place_name);
     match &a.group_name {
-        Some(group) => format!("{group} \u{203a} {}", a.place_name),
-        None => a.place_name.clone(),
+        Some(group) => format!("{} \u{203a} {place}", name_for_window(group)),
+        None => place,
     }
 }
 
 /// A notice's title and body for one message, as the person's settings
 /// say what a notice shows.
 pub fn one(a: &SocialArrived, shows: Shows) -> (String, String) {
+    let author = name_for_window(&a.author);
     let who = if a.conversation {
-        a.author.clone()
+        author
     } else {
-        format!("{} in {}", a.author, where_from(a))
+        format!("{author} in {}", where_from(a))
     };
     match shows {
         Shows::Everything => {
@@ -70,14 +73,15 @@ pub fn one(a: &SocialArrived, shows: Shows) -> (String, String) {
 /// them unless notices show nothing.
 pub fn all(found: &[SocialArrived], shows: Shows) -> (String, String) {
     let mut places: Vec<String> = Vec::new();
-    let mut who: Vec<&str> = Vec::new();
+    let mut who: Vec<String> = Vec::new();
     for a in found {
         let place = where_from(a);
         if !places.contains(&place) {
             places.push(place);
         }
-        if !who.contains(&a.author.as_str()) {
-            who.push(&a.author);
+        let author = name_for_window(&a.author);
+        if !who.contains(&author) {
+            who.push(author);
         }
     }
     let title = format!("{} new messages in {}", found.len(), places.join(", "));

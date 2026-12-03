@@ -8,6 +8,7 @@
 use postrinch_commands::{
     ALL_CHANNELS, CommandResult, Commands, SocialItem, SocialPage, SocialPlaceInfo,
 };
+use postrinch_model::name_for_window;
 use postrinch_store::{PlaceRef, social_account_key};
 
 use crate::notice_board::Attempt;
@@ -179,12 +180,14 @@ pub fn place_of(places: &[SocialPlaceInfo], item: &SocialItem) -> Option<String>
     Some(place_label(info))
 }
 
-/// A place's name with its group's: "Rust Audio › # general".
+/// A place's name with its group's: "Rust Audio › # general", each name
+/// made safe to show.
 pub fn place_label(info: &SocialPlaceInfo) -> String {
     let glyph = crate::social_shown::place_glyph(info);
+    let name = name_for_window(&info.name);
     match &info.group_name {
-        Some(group) => format!("{group} › {glyph} {}", info.name),
-        None => format!("{glyph} {}", info.name),
+        Some(group) => format!("{} › {glyph} {name}", name_for_window(group)),
+        None => format!("{glyph} {name}"),
     }
 }
 

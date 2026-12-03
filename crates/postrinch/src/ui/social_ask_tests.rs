@@ -130,7 +130,7 @@ fn a_sync_leaves_the_person_typing_in_the_note() {
     w.sync("Tape Loops renamed");
     assert_eq!(
         w.app.query(".sdir-name").unwrap().text_content().as_deref(),
-        Some("Tape Loops renamed"),
+        Some("\u{2068}Tape Loops renamed\u{2069}"),
         "the row says what is new"
     );
     w.app.type_text("lo");

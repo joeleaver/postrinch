@@ -323,7 +323,10 @@ impl State {
         });
         self.change_social_edit(|e| {
             if new {
-                e.draft.name = name.filter(|n| *n != group.uri).unwrap_or_default();
+                e.draft.name = name
+                    .filter(|n| *n != group.uri)
+                    .map(|n| postrinch_model::plain_name(&n))
+                    .unwrap_or_default();
             }
             e.add_group(group);
         });

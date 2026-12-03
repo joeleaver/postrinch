@@ -6,6 +6,11 @@ use rinch::prelude::Signal;
 use super::*;
 use crate::notices::Several;
 
+/// A name as a notice shows it: isolated for bidirectional text.
+fn i(name: &str) -> String {
+    format!("\u{2068}{name}\u{2069}")
+}
+
 fn arrived(id: &str, conversation: bool) -> SocialArrived {
     SocialArrived {
         place: PlaceRef {
@@ -39,7 +44,12 @@ fn a_notice_says_who_where_and_what_as_the_settings_ask() {
     assert_eq!(
         one(&channel, Shows::Everything),
         (
-            "mira@forumall.example in Rust Audio \u{203a} general".to_owned(),
+            format!(
+                "{} in {} \u{203a} {}",
+                i("mira@forumall.example"),
+                i("Rust Audio"),
+                i("general")
+            ),
             "could you post the mixer benchmark?".to_owned()
         )
     );
@@ -47,12 +57,16 @@ fn a_notice_says_who_where_and_what_as_the_settings_ask() {
     assert_eq!(
         one(&channel, Shows::Nothing),
         (
-            "New message in Rust Audio \u{203a} general".to_owned(),
+            format!(
+                "New message in {} \u{203a} {}",
+                i("Rust Audio"),
+                i("general")
+            ),
             String::new()
         )
     );
     let dm = arrived("d1", true);
-    assert_eq!(one(&dm, Shows::Everything).0, "mira@forumall.example");
+    assert_eq!(one(&dm, Shows::Everything).0, i("mira@forumall.example"));
     assert_eq!(one(&dm, Shows::Nothing).0, "New private message");
 }
 
@@ -84,8 +98,12 @@ fn several_messages_become_one_notice_as_the_settings_ask() {
     assert_eq!(
         all(&found, Shows::Everything),
         (
-            "3 new messages in Rust Audio \u{203a} general, private messages".to_owned(),
-            "mira@forumall.example".to_owned()
+            format!(
+                "3 new messages in {} \u{203a} {}, private messages",
+                i("Rust Audio"),
+                i("general")
+            ),
+            i("mira@forumall.example")
         )
     );
     assert_eq!(all(&found, Shows::Nothing).1, "");

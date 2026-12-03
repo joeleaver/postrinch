@@ -107,7 +107,7 @@ fn found(state: State) -> NodeHandle {
             {head(__scope, "Groups and messages".into(), adding(ui))}
             div { class: "add-found",
                 div { class: "add-row",
-                    span { class: "add-who", {provider.name.clone()} }
+                    span { class: "add-who", {postrinch_model::name_for_window(&provider.name)} }
                     span { class: "add-spacer" }
                     span { class: "social-ok", {version} }
                 }

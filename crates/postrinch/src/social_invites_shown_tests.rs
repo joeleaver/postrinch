@@ -4,6 +4,11 @@ use serde_json::json;
 
 use super::*;
 
+/// A name as the window shows it: isolated for bidirectional text.
+fn i(name: &str) -> String {
+    format!("\u{2068}{name}\u{2069}")
+}
+
 const ME: &str = "sam@forumall.example";
 const RUST: &str = "https://forumall.example/api/groups/rust";
 const MIN: i64 = 60_000;
@@ -86,14 +91,14 @@ fn invite() -> GroupInvite {
 #[test]
 fn the_roles_offered_are_the_groups_own() {
     let names = |g| -> Vec<String> { role_choices(&g).into_iter().map(|(_, l)| l).collect() };
-    assert_eq!(names(group(json!({}))), ["Member", "Admin"]);
+    assert_eq!(names(group(json!({}))), ["Member".to_owned(), i("Admin")]);
     let object = json!({
-        "roles": [{ "name": "mod", "label": "Moderator" }, { "name": "member" }],
+        "roles": [{ "name": "mod", "label": "Mod\u{202e}erator" }, { "name": "member" }],
         "permissions": { "moderate": ["admin", "mod", "elder"] },
     });
     assert_eq!(
         names(group(object.clone())),
-        ["Member", "Moderator", "Admin"]
+        ["Member".to_owned(), i("Mod\u{202e}erator"), i("Admin")]
     );
     let values: Vec<String> = role_choices(&group(object))
         .into_iter()
@@ -108,7 +113,10 @@ fn the_channels_offered_are_the_groups_after_none() {
         channel_choices(&group(json!({}))),
         [
             (PLAIN.to_owned(), "No channel".to_owned()),
-            (format!("{RUST}/channels/general"), "# general".to_owned()),
+            (
+                format!("{RUST}/channels/general"),
+                format!("# {}", i("general"))
+            ),
         ]
     );
 }
@@ -116,7 +124,10 @@ fn the_channels_offered_are_the_groups_after_none() {
 #[test]
 fn an_invite_says_where_it_lands_and_what_is_left_of_it() {
     let g = group(json!({}));
-    assert_eq!(invite_title(&invite(), Some(&g)), "# general \u{b7} member");
+    assert_eq!(
+        invite_title(&invite(), Some(&g)),
+        format!("# {} \u{b7} {}", i("general"), i("member"))
+    );
     assert_eq!(
         invite_about(&invite(), ME, &now()),
         "0 of 10 used \u{b7} expires in 7 days \u{b7} by you, just now"
@@ -131,16 +142,22 @@ fn an_invite_says_where_it_lands_and_what_is_left_of_it() {
         created_at: now_ms() - 27 * DAY,
         ..invite()
     };
-    assert_eq!(invite_title(&old, Some(&g)), "admin");
+    assert_eq!(invite_title(&old, Some(&g)), i("admin"));
     assert_eq!(
         invite_about(&old, ME, &now()),
-        "14 used \u{b7} never expires \u{b7} by mira@forumall.example, 3 Nov"
+        format!(
+            "14 used \u{b7} never expires \u{b7} by {}, 3 Nov",
+            i("mira@forumall.example")
+        )
     );
     let gone = GroupInvite {
         channel: Some("https://forumall.example/api/groups/rust/channels/x".into()),
         ..invite()
     };
-    assert_eq!(invite_title(&gone, Some(&g)), "a channel \u{b7} member");
+    assert_eq!(
+        invite_title(&gone, Some(&g)),
+        format!("a channel \u{b7} {}", i("member"))
+    );
 }
 
 #[test]

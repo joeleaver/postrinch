@@ -4,6 +4,7 @@
 //! its unread count and, when the view spans groups, the group it is in.
 
 use postrinch_commands::{ALL_CHANNELS, SocialPlaceInfo};
+use postrinch_model::name_for_window;
 use rinch::prelude::*;
 
 use crate::social_directory::opened_head;
@@ -146,8 +147,8 @@ fn tab(
             .map_or(0, |p| p.unread)
     });
     let where_shown = Memo::new(move || tabs_say_where(&places.get()));
-    let label = format!("{} {}", place_glyph(&place), place.name);
-    let group = place.group_name.clone().unwrap_or_default();
+    let label = format!("{} {}", place_glyph(&place), name_for_window(&place.name));
+    let group = name_for_window(place.group_name.as_deref().unwrap_or_default());
     rsx! {
         button {
             class: {move || if on.get() { "social-tab on" } else { "social-tab" }},

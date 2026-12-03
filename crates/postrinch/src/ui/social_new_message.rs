@@ -2,6 +2,7 @@
 //! Social mockup's "Messages: new": From where there are several accounts,
 //! To, the people offered, and Cancel and Start.
 
+use postrinch_model::name_for_window;
 use rinch::prelude::*;
 
 use crate::social_add_flow::shown_actor;
@@ -115,10 +116,11 @@ fn row(state: State, offer: Offer, to: Memo<Option<String>>) -> NodeHandle {
     let letter = initial(&name);
     let address = shown_actor(&user);
     let title = user.clone();
-    let mut under = address.clone();
+    let mut under = name_for_window(&address);
     if let Some(group) = group {
-        under += &format!(" \u{b7} in {group}");
+        under += &format!(" \u{b7} in {}", name_for_window(&group));
     }
+    let name = name_for_window(&name);
     let on = {
         let user = user.clone();
         Memo::new(move || to.get().is_some_and(|to| to.eq_ignore_ascii_case(&user)))

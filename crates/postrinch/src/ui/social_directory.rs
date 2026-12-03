@@ -4,6 +4,7 @@
 //! person manages, and the channels of each to open and follow.
 
 use postrinch_commands::{SocialDirectoryGroup, SocialPlaceInfo};
+use postrinch_model::name_for_window;
 use rinch::prelude::*;
 
 use crate::social_directory::{
@@ -198,7 +199,7 @@ fn ask_button(__scope: &mut RenderScope, state: State, at: &GroupAt) -> NodeHand
 fn channel_row(__scope: &mut RenderScope, state: State, channel: SocialPlaceInfo) -> NodeHandle {
     let r = place_ref(&channel);
     let followed = channel.place.followed;
-    let (glyph, name) = (place_glyph(&channel), channel.name.clone());
+    let (glyph, name) = (place_glyph(&channel), name_for_window(&channel.name));
     rsx! {
         div { class: "sdir-channel",
             div { class: "sdir-open", role: "button", onclick: move || state.open_directory_channel(r.clone()),

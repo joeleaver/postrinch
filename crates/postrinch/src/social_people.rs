@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 
+use postrinch_model::name_for_window;
 use postrinch_ofscp::ofscp_core::wire::Availability;
 use postrinch_social::{LiveEvent, Social};
 use postrinch_store::social_account_key;
@@ -90,11 +91,11 @@ fn refresh(people: &mut People, social: &Social, account: Option<&str>) {
 }
 
 impl State {
-    /// What to call `user`, as `account` knows them.
+    /// What to call `user`, as `account` knows them, made safe to show.
     pub fn person_name(self, account: &str, user: &str) -> String {
         self.social
             .people
-            .with(|people| name_of(people, account, user))
+            .with(|people| name_for_window(&name_of(people, account, user)))
     }
 
     /// `user`'s about line, as `account` read it.
