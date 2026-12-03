@@ -37,10 +37,17 @@ fi
 # 2. Registered to this repository only. A local registration GitHub no
 # longer has (deleted on the site or by the API) is cleared and made again:
 # the runner can't start with it.
+# Only a definite answer clears it: a failed lookup stops the install
+# (set -e) instead of looking like a missing runner.
 name="$(hostname -s)-warm"
-if [ -f "$RUNNER/.runner" ] && ! gh api "repos/$REPO/actions/runners" --paginate \
-        --jq '.runners[].name' | grep -qx "$(jq -r .agentName "$RUNNER/.runner")"; then
-    rm -f -- "$RUNNER/.runner" "$RUNNER/.credentials" "$RUNNER/.credentials_rsaparams"
+command -v jq >/dev/null || { echo "install: needs jq" >&2; exit 1; }
+if [ -f "$RUNNER/.runner" ]; then
+    agent=$(jq -r '.agentName // empty' "$RUNNER/.runner")
+    [ -n "$agent" ] || { echo "install: $RUNNER/.runner names no runner" >&2; exit 1; }
+    registered=$(gh api "repos/$REPO/actions/runners" --paginate --jq '.runners[].name')
+    if ! grep -qxF -- "$agent" <<<"$registered"; then
+        rm -f -- "$RUNNER/.runner" "$RUNNER/.credentials" "$RUNNER/.credentials_rsaparams"
+    fi
 fi
 if [ ! -f "$RUNNER/.runner" ]; then
     token=$(gh api -X POST "repos/$REPO/actions/runners/registration-token" --jq .token)
