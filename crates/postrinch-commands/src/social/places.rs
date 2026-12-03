@@ -32,6 +32,10 @@ pub struct SocialPlaceInfo {
     /// The types of the messages it may answer: `None` for any.
     pub may_reply_to: Option<Vec<String>>,
     pub may_react: bool,
+    /// Whether it may delete other people's messages here (§5.2
+    /// `moderate`); never in a private conversation.
+    #[serde(default)]
+    pub may_moderate: bool,
     /// The last change to the place still on its way, if any.
     pub pending: Option<SocialPending>,
 }
@@ -287,6 +291,7 @@ impl Commands {
             may_reply: standing.reply_kinds(),
             may_reply_to: standing.answerable(),
             may_react: standing.may_react(),
+            may_moderate: standing.may_moderate(),
             pending,
             place,
         })

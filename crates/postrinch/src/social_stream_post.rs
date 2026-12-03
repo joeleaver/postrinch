@@ -75,6 +75,7 @@ mod tests {
             may_reply: Vec::new(),
             may_reply_to: None,
             may_react: true,
+            may_moderate: false,
             pending: None,
         }
     }

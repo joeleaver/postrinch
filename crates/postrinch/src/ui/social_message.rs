@@ -27,6 +27,9 @@ use crate::ui::social_media;
 pub struct Context {
     /// Whether the place takes reactions.
     pub may_react: bool,
+    /// Whether the person may delete others' messages there (§5.2
+    /// `moderate`).
+    pub may_moderate: bool,
     /// Whether it is in a private conversation, where people are called by
     /// their names and the person's own messages say "You".
     pub private: bool,
@@ -266,7 +269,7 @@ fn tools(
     let delete_item = item.clone();
     let give_up_item = item.clone();
     let mine = is_mine(m);
-    let deletable = may_delete(&item);
+    let deletable = may_delete(&item, context.may_moderate);
     let tools = rsx! {
         div {
             class: {move || match open_menu.get() {

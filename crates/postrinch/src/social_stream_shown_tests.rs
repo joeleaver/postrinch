@@ -303,7 +303,7 @@ fn what_was_refused_can_be_given_up_and_a_refused_post_not_deleted() {
     let mine = "sam@forumall.example";
     let mut i = item(message("m1", mine, 0));
     assert_eq!(refused_change(&i), None);
-    assert!(may_delete(&i));
+    assert!(may_delete(&i, false));
     i.pending = Some(SocialPending {
         client_id: "c1".into(),
         attempts: 1,
@@ -313,15 +313,30 @@ fn what_was_refused_can_be_given_up_and_a_refused_post_not_deleted() {
     });
     assert_eq!(refused_change(&i), None, "on its way");
     i.posted = false;
-    assert!(may_delete(&i), "taken back");
+    assert!(may_delete(&i, false), "taken back");
     i.pending.as_mut().unwrap().refused = true;
     assert_eq!(refused_change(&i), Some("c1"));
-    assert!(!may_delete(&i));
+    assert!(!may_delete(&i, false));
     i.posted = true;
-    assert!(may_delete(&i));
+    assert!(may_delete(&i, false));
     i.message.deleted = true;
-    assert!(!may_delete(&i));
-    assert!(!may_delete(&item(message("m2", "bob@far.example", 0))));
+    assert!(!may_delete(&i, false));
+    assert!(!may_delete(
+        &item(message("m2", "bob@far.example", 0)),
+        false
+    ));
+}
+
+#[test]
+fn a_moderator_is_offered_delete_on_others_messages_not_gone() {
+    let mut bobs = item(message("m2", "bob@far.example", 0));
+    assert!(!may_delete(&bobs, false), "not theirs to delete");
+    assert!(may_delete(&bobs, true));
+    bobs.message.deleted = true;
+    assert!(!may_delete(&bobs, true), "gone already");
+    // Their own is theirs, moderator or not.
+    let mine = item(message("m1", "sam@forumall.example", 0));
+    assert!(may_delete(&mine, false) && may_delete(&mine, true));
 }
 
 #[test]

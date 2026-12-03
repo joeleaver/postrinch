@@ -96,7 +96,7 @@ fn a_tab_shows_all_that_is_kept_of_its_place() {
 }
 
 #[test]
-fn a_filtered_view_shows_what_is_held_and_asks_nobody() {
+fn a_filtered_view_shows_all_it_holds_and_asks_the_place_going_least_far_back() {
     let w = world();
     let mut m = crate::social_test_world::message(GENERAL, "m1", BOB, 1);
     m.mentions_me = true;
@@ -106,8 +106,10 @@ fn a_filtered_view_shows_what_is_held_and_asks_nobody() {
         ..ask(50)
     };
     let l = load_with(&w, &ask, &[reach(GENERAL, 1), reach(HELP, 5)]);
+    // Below HELP's reach, so "All" of a whole view would hide it.
     assert_eq!(ids(&l), ["m1"]);
-    assert_eq!(l.ask, None);
+    // "Look further back" goes on where least is kept.
+    assert_eq!(l.ask, Some(to(HELP).place));
 }
 
 #[test]

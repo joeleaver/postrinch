@@ -1,7 +1,7 @@
 //! Loading the open view's stream and its thread, on the loader's thread
 //! (loader.rs): the newest messages up to the stream's limit, or down to
-//! where the person reads and, in "All", no further back than every place
-//! goes (social_stream_older.rs), each body
+//! where the person reads and, in "All" of a view shown whole, no further
+//! back than every place goes (social_stream_older.rs), each body
 //! cleaned for showing (`render_social`), in "All" the place each is in,
 //! the view's places, and the open thread's messages.
 
@@ -50,19 +50,21 @@ fn load(
         ),
     };
     // How far back the places go is read before their messages: a page
-    // kept in between is shown from the floor it had, not with a gap.
-    // Only a view showing its places whole goes on at their providers: a
-    // filtered one would have to walk all of them for a few matches.
-    let reaches = if whole {
+    // kept in between is shown from the floor it had, not with a gap. A
+    // filtered view goes on at their providers too, a page each time the
+    // person asks (social_stream_older.rs, `Older::further`).
+    let reaches = {
         let shown: Vec<&SocialPlaceInfo> = places
             .iter()
             .filter(|p| ask.tab.as_ref().is_none_or(|tab| is_place(p, tab)))
             .collect();
         reaches(&shown)
-    } else {
-        Vec::new()
     };
-    let floor = floor(&reaches).filter(|_| ask.tab.is_none() && places.len() > 1);
+    // Only a view shown whole keeps to the floor, so it never shows a gap.
+    // A filtered view shows every match it holds: its matches are few,
+    // and hiding one held because another place goes less far back would
+    // lose it until the person looked further back there.
+    let floor = floor(&reaches).filter(|_| whole && ask.tab.is_none() && places.len() > 1);
     let page = read(commands, ask, floor)?;
     // In "All" of a view of several places, each message says where it is.
     let named = ask.tab.is_none() && places.len() > 1;

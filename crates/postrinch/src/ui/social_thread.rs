@@ -151,6 +151,7 @@ fn written_for(t: &LoadedThread) -> String {
 fn messages(state: State, t: LoadedThread, composer: Composer) -> NodeHandle {
     let context = Context {
         may_react: t.place.may_react,
+        may_moderate: t.place.may_moderate,
         private: t.place.place.kind == PlaceKind::Conversation,
         in_thread: true,
     };

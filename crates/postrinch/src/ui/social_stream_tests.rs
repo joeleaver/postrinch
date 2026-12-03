@@ -176,12 +176,26 @@ fn the_line_comes_and_goes_without_moving_anything() {
 }
 
 #[test]
-fn a_line_that_was_not_asked_of_whole_places_does_not_show() {
+fn a_filtered_view_shows_its_own_ask_and_not_one_from_before() {
     let mut w = Window::open(range(100, 140));
     let mut l = stream(w.state, range(100, 140));
     l.whole = false;
+    l.ask = Some(to(GENERAL).place);
     w.load(l);
+    w.app.settle();
+    assert_eq!(w.app.text(".sstream-older").trim(), "Look further back");
     let _ = w.ask();
+    w.app.settle();
+    // Asking: the line says so, and there is nothing to press meanwhile.
+    assert_eq!(
+        w.app.text(".sstream-older").trim(),
+        "Getting older messages\u{2026}"
+    );
+    // Another view is opened: what was asked for the last is not its own.
+    w.state.social.stream.older.update(|o| o.reset());
+    let mut l = stream(w.state, range(100, 140));
+    l.whole = false;
+    w.load(l);
     w.app.settle();
     assert_eq!(w.app.text(".sstream-older").trim(), "");
 }

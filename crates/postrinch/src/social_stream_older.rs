@@ -2,8 +2,10 @@
 //! "Scrolling back"): which of its places' providers is asked for older
 //! messages and when, below what time nothing is shown until then, what
 //! the line at the stream's top says, and how many messages to show once a
-//! page is in. Where a place begins is for the engine to say, with each
-//! load: it keeps that with the history, and forgets it with it. Pure, so
+//! page is in. A view that shows its places whole asks as it is scrolled
+//! back; a filtered one asks a page at a time, when the person says to.
+//! Where a place begins is for the engine to say, with each load: it
+//! keeps that with the history, and forgets it with it. Pure, so
 //! it is tested without a window (social_stream_older_tests.rs);
 //! social_write.rs asks, and social_stream_reach.rs reads how far back each
 //! place goes.
@@ -206,13 +208,33 @@ impl Older {
                 false => Step::Nothing,
             };
         }
-        if self.asking.is_some() || self.failed.is_some() || !(near_top || self.again) {
+        // A filtered view asks only when the person says to (`further`):
+        // its few matches could take every place's whole history.
+        if !loaded.whole
+            || self.asking.is_some()
+            || self.failed.is_some()
+            || !(near_top || self.again)
+        {
             return Step::Nothing;
         }
         match &loaded.ask {
             Some(place) => Step::Ask(place.clone()),
             None => Step::Nothing,
         }
+    }
+}
+
+impl Older {
+    /// The place "Look further back" asks, in a filtered view that shows
+    /// all the store holds of it: `None` where nothing more may be had,
+    /// where the view shows its places whole (it asks by itself), and
+    /// while an ask is on its way or failed.
+    pub fn further(&self, loaded: &Loaded) -> Option<PlaceRef> {
+        let idle = self.asking.is_none() && self.failed.is_none();
+        let current = loaded.at == self.stamp();
+        (!loaded.whole && !loaded.older && idle && current)
+            .then(|| loaded.ask.clone())
+            .flatten()
     }
 }
 
