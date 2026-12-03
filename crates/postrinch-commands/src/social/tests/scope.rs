@@ -194,3 +194,21 @@ fn an_agent_proposes_what_speaks_for_the_person_and_changes_the_rest() {
 fn says<T: std::fmt::Debug>(result: crate::CommandResult<T>) -> bool {
     refused(result).contains("propose it")
 }
+
+#[test]
+fn a_place_is_known_while_its_account_is_seen_and_it_is_not_left() {
+    let world = world();
+    assert!(world.commands.knows_social_place(ADA, GENERAL).unwrap());
+    assert!(!world.commands.knows_social_place(ADA, "nowhere").unwrap());
+    assert!(
+        !world
+            .commands
+            .knows_social_place("nobody", GENERAL)
+            .unwrap()
+    );
+    let agent = world.commands.limited(&[], &[CARL]);
+    assert!(!agent.knows_social_place(ADA, GENERAL).unwrap());
+    assert!(agent.knows_social_place(CARL, CARL_CHANNEL).unwrap());
+    world.store.remove_social_place(ADA, GENERAL).unwrap();
+    assert!(!world.commands.knows_social_place(ADA, GENERAL).unwrap());
+}

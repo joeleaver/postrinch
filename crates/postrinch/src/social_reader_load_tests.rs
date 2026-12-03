@@ -169,6 +169,34 @@ fn answered(id: &str, open: &str, held: &str) -> (State, Option<LoadedPost>) {
 }
 
 #[test]
+fn a_post_whose_place_was_left_or_account_removed_is_gone() {
+    let w = world();
+    keep(&w, &published());
+    assert!(load(&w.commands, &at("p1")).unwrap().is_some());
+    w.store.remove_social_place(ADA, GENERAL).unwrap();
+    assert_eq!(load(&w.commands, &at("p1")).unwrap(), None);
+    let w = world();
+    keep(&w, &published());
+    w.store.remove_social_account(ADA).unwrap();
+    assert_eq!(load(&w.commands, &at("p1")).unwrap(), None);
+}
+
+#[test]
+fn a_post_whose_place_was_left_closes_the_reader() {
+    let w = world();
+    keep(&w, &published());
+    let state = State::new();
+    let reader = state.social.reader;
+    reader.open.set(Some(at("p1")));
+    reader.loaded.set(load(&w.commands, &at("p1")).unwrap());
+    w.store.remove_social_place(ADA, GENERAL).unwrap();
+    let loading = state.error.start_unasked("load a post", "");
+    answer(&w.commands, state, at("p1"), loading);
+    assert_eq!(reader.open.get(), None);
+    assert_eq!(reader.loaded.get(), None);
+}
+
+#[test]
 fn a_post_gone_meanwhile_closes_the_reader() {
     let (state, _) = answered("gone", "gone", "gone");
     assert_eq!(state.social.reader.open.get(), None);

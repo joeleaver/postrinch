@@ -41,6 +41,9 @@ pub fn draft_item(draft: &SocialDraft) -> (SocialItem, Vec<(String, Media)>) {
             author: account.clone(),
             kind: kind.to_owned(),
             created: draft.updated,
+            // A draft has no place among its place's messages yet; the
+            // store sets this when it keeps one.
+            seq: 0,
             parent: draft.reply_to.clone(),
             deleted: false,
             mentions_me: false,

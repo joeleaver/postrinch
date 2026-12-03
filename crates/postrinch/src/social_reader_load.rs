@@ -41,8 +41,12 @@ pub fn answer(commands: &Commands, state: State, at: MessageAt, loading: Attempt
     }
 }
 
-/// The post `at` as loaded; `None` when it is gone.
+/// The post `at` as loaded; `None` when it is gone, or its place is.
 pub fn load(commands: &Commands, at: &MessageAt) -> CommandResult<Option<LoadedPost>> {
+    // Its place left, or its account removed: it is gone, not unreadable.
+    if !commands.knows_social_place(&at.account, &at.place)? {
+        return Ok(None);
+    }
     let Some(thread) = commands.social_thread(&at.account, &at.place, &at.id)? else {
         return Ok(None);
     };
