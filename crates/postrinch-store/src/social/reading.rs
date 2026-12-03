@@ -64,7 +64,9 @@ impl Store {
     ///
     /// A marker naming a message not kept here is older than all that is,
     /// as kept history runs back from the newest page, if `newest_kept`
-    /// says that page was just kept. Else the marker may be newer than what
+    /// says that page was just kept. (Or it is in a gap kept history has
+    /// below that page: what is older than it then reads unread, never
+    /// read.) Else the marker may be newer than what
     /// is kept, and nothing changes: `None`, still a guess. Otherwise how
     /// many messages changed; `Some(0)` too for a place no longer here or
     /// not a guess.

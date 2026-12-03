@@ -76,8 +76,10 @@ impl Social {
         run.home(account, pages).await?;
         let targets = run.places().await?;
         for target in &targets {
-            if pages == Pages::Unresumable && run.resumable(target).await? {
-                run.correct(target, false).await?;
+            // A guess home's markers can correct now is corrected by them
+            // against the newest page, which only a fetch makes sure of.
+            if pages == Pages::Unresumable && !run.corrects(target) && run.resumable(target).await?
+            {
                 run.mark_read(target).await?;
                 continue;
             }
@@ -190,13 +192,19 @@ impl<'a> Run<'a> {
         Ok(())
     }
 
+    /// Whether `target`'s read state is a guess home's markers correct in
+    /// this sync.
+    fn corrects(&self, target: &places::Target) -> bool {
+        self.marks_known && self.guessed.contains(&target.place)
+    }
+
     /// Read `target` as home's marker says, where an earlier sync guessed
     /// what of it was read; `reached` says its newest page was just kept.
     /// What the person read here since is unread again: never the other
     /// way. Home's markers list no marker for a scope with nothing read,
     /// or one it keeps none for: either way, nothing of it is known read.
     async fn correct(&self, target: &places::Target, reached: bool) -> SocialResult<()> {
-        if !self.marks_known || !self.guessed.contains(&target.place) {
+        if !self.corrects(target) {
             return Ok(());
         }
         let read = match &target.marker {

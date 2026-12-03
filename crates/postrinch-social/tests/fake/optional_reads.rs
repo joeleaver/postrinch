@@ -10,7 +10,7 @@ use postrinch_ofscp::ofscp_core::{LocalId, dm_id};
 use serde_json::json;
 
 use crate::common::{Home, channel_uri, home, in_time};
-use crate::live::{live, user};
+use crate::live::{Told, live, options, user};
 
 /// Whether each of a place's messages is unread, oldest first.
 fn unread(h: &Home, place: &str) -> Vec<bool> {
@@ -274,5 +274,34 @@ async fn a_guess_is_corrected_by_a_marker_ahead_of_what_is_kept() {
     read_on_phone(&h, &channel, &three.id).await;
     h.social.sync(&account).await.unwrap();
     assert_eq!(unread(&h, &place), [false, false, false, true]);
+    assert!(!guessed(&h, &place));
+}
+
+/// The app syncs only places live events cannot resume (`Pages::Unresumable`)
+/// after adding an account. A guessed place is still corrected there, even
+/// by a marker older than all of its kept page.
+#[tokio::test]
+async fn a_guess_is_corrected_when_going_live() {
+    let h = home().await;
+    let (bob, group, channel) = h.bob_with_group();
+    let place = channel_uri(&h.provider, &group, &channel);
+    // More than a page: the oldest is not kept when the account is added.
+    let first = h.provider.post_as(&bob, &group, &channel, "0");
+    for n in 1..=50 {
+        h.provider.post_as(&bob, &group, &channel, &n.to_string());
+    }
+    h.provider.faults().no_read_markers(true);
+    h.add().await;
+    assert!(unread(&h, &place).iter().all(|u| !u), "taken as read");
+
+    h.provider.faults().no_read_markers(false);
+    read_on_phone(&h, &channel, &first.id).await;
+    let social = h.social.clone().with_live_options(options());
+    let mut told = Told::new(&social);
+    in_time(social.go_live(&h.account())).await.expect("live");
+    told.caught_up(1).await;
+    let kept = unread(&h, &place);
+    assert_eq!(kept.len(), 50);
+    assert!(kept.iter().all(|u| *u), "read only up to the oldest");
     assert!(!guessed(&h, &place));
 }
