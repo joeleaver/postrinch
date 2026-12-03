@@ -56,6 +56,10 @@ fn said_as(error: &SocialError, retry: Retry) -> String {
         }
         SocialError::Transport(error) => said_transport(error, retry),
         SocialError::Socket(error) => said_on_socket(error, retry),
+        SocialError::EndlessPages { provider, .. } => format!(
+            "{provider} sends this place's older messages in pages that never end, so they \
+             can't be read."
+        ),
         SocialError::Store(_) | SocialError::Task(_) => {
             "Postrinch could not do this on this computer. Try again; if it keeps happening, \
              the log says why."

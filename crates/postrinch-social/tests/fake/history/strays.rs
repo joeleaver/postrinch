@@ -28,7 +28,7 @@ pub async fn all_older(h: &Home, place: &str) {
 pub async fn go_live(h: &Home, sessions: usize) -> (Social, Told) {
     let social = h.social.clone().with_live_options(options());
     let mut told = Told::new(&social);
-    social.go_live(&h.account()).await.unwrap();
+    in_time(social.go_live(&h.account())).await.unwrap();
     told.caught_up(sessions).await;
     (social, told)
 }

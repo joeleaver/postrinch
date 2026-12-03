@@ -1,6 +1,5 @@
 //! Asking a side for the page older than what is kept of it.
 
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use postrinch_ofscp::Identity;
@@ -11,6 +10,7 @@ use postrinch_store::Mark;
 use super::Tried;
 use super::sides::{At, Side, Target};
 use crate::outbox::outcome::is_not_found;
+use crate::paging::{CAME_BACK, MAX_WALK_PAGES, Walked, endless};
 use crate::sync::message::{self, Held, held_by};
 use crate::{Social, SocialError, SocialResult};
 
@@ -61,12 +61,21 @@ impl Social {
                     let page = page?;
                     tried.cursors.push(cursor.to_owned());
                     let next = page.page.next_cursor;
+                    // One this ask went on from already goes round: it is
+                    // no end of the place's history.
+                    if next
+                        .as_ref()
+                        .is_some_and(|next| tried.cursors.contains(next))
+                    {
+                        let holder = side.holder.to_string();
+                        return Err(endless(&holder, &at.place.id, CAME_BACK));
+                    }
                     let marks = asking.marks(&page.items);
                     return Ok(Reached::Page(Box::new(Found {
                         marks,
                         side: side.clone(),
                         held: held_by(&side.holder, page.items),
-                        next: next.filter(|next| !tried.cursors.contains(next)),
+                        next,
                         first: None,
                     })));
                 }
@@ -152,7 +161,8 @@ impl Asking<'_> {
     async fn below(&self, bottom: &Mark) -> SocialResult<Found> {
         // Newest first.
         let mut below: Vec<(Mark, Held)> = Vec::new();
-        let mut asked = HashSet::new();
+        let holder = self.side.holder.to_string();
+        let mut walked = Walked::new(&holder, &self.at.place.id, MAX_WALK_PAGES);
         let mut request = PageRequest::newest().limit(100);
         loop {
             let MessagesPage { items, page } = self.fetch(&request).await?;
@@ -172,13 +182,16 @@ impl Asking<'_> {
                     below.push((mark, held));
                 }
             }
-            // A cursor given before goes round in a circle.
-            let next = page.next_cursor.filter(|next| asked.insert(next.clone()));
-            match next {
+            match page.next_cursor {
                 Some(next) if !passed => {
+                    // One that goes round, or on for ever, is no end of it.
+                    walked.follow(&next)?;
                     request = PageRequest::after(next, Direction::Backward).limit(100);
                 }
+                // Where the walk stops, a cursor given before says nothing
+                // of what is below.
                 next => {
+                    let next = next.filter(|next| !walked.followed(next));
                     let (marks, mut held): (Vec<_>, Vec<_>) = below.into_iter().unzip();
                     held.reverse();
                     return Ok(Found {

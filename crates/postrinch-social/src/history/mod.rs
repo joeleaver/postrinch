@@ -209,7 +209,7 @@ impl Social {
 #[derive(Default)]
 struct Tried {
     /// The cursors it asked with: one given again goes round in a circle,
-    /// and is the end.
+    /// and the ask fails.
     cursors: Vec<String>,
 }
 

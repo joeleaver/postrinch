@@ -14,6 +14,23 @@ use postrinch_store::{SocialMessage, Store, social_account_key};
 use postrinch_sync_core::MemorySecrets;
 
 pub const PASSWORD: &str = "a-test-password-0123";
+
+/// The longest a test waits for one thing: longer than a request takes
+/// before it is given up, retries and all.
+pub const LONGEST: Duration = Duration::from_secs(120);
+
+/// What `asked` comes to, failing where that takes for ever ([`LONGEST`]),
+/// with the line that waited: a hang fails the test, with where it hung,
+/// instead of holding up the run.
+#[track_caller]
+pub fn in_time<T>(asked: impl Future<Output = T>) -> impl Future<Output = T> {
+    let at = std::panic::Location::caller();
+    async move {
+        tokio::time::timeout(LONGEST, asked)
+            .await
+            .unwrap_or_else(|_| panic!("no end in {LONGEST:?} to the wait at {at}"))
+    }
+}
 pub const DEVICE: &str = "Postrinch under test";
 
 /// A transport that trusts the fakes, with quick retries.
@@ -45,11 +62,9 @@ pub async fn home() -> Home {
     let ada = provider.add_user("ada", PASSWORD);
     let transport = transport();
     let endpoint = Endpoint::new(provider.authority());
-    let phone = transport
-        .provider(endpoint.clone())
-        .sign_in("ada", PASSWORD, "phone")
-        .await
-        .expect("the phone signs in");
+    let phone = transport.provider(endpoint.clone());
+    let phone = in_time(phone.sign_in("ada", PASSWORD, "phone")).await;
+    let phone = phone.expect("the phone signs in");
     let phone = transport.client(Arc::new(phone), endpoint);
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path()).unwrap();
@@ -81,8 +96,12 @@ impl Home {
 
     /// Add Ada's account.
     pub async fn add(&self) -> Added {
-        let found = self.social.look_up(&self.account()).await.expect("look-up");
-        self.social.add(&found, PASSWORD).await.expect("add")
+        let account = self.account();
+        let found = in_time(self.social.look_up(&account)).await;
+        let found = found.expect("look-up");
+        in_time(self.social.add(&found, PASSWORD))
+            .await
+            .expect("add")
     }
 
     /// The keychain entry kept for Ada.
