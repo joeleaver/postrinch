@@ -21,7 +21,7 @@ or once per release (`.github/workflows/ci.yml`).
 A newer push to `develop` (or to a PR) cancels the run it supersedes, so
 while merges come in quickly each landing run covers several of them. Runs
 on `main` and on tags are never cancelled: each has a concurrency group of
-its own commit.
+its own ref and commit.
 
 The libmpv workflow (`libmpv.yml`, the video library built and run in each
 Linux distribution and on Windows) runs on a push to `develop` or `main` that
