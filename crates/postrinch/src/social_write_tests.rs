@@ -1,7 +1,8 @@
 use super::*;
 use crate::social_stream::{Loaded, PAGE};
 use crate::social_stream_older::Line;
-use crate::social_test_world::{GENERAL, HELP, to, world};
+use crate::social_stream_shown::Shown;
+use crate::social_test_world::{GENERAL, HELP, message, to, world};
 
 fn state() -> State {
     let state = State::new();
@@ -12,8 +13,13 @@ fn state() -> State {
 
 /// The stream loaded as it is asked for now.
 fn show(state: State, ask: Option<&str>) {
+    state.social.stream.loaded.set(Some(loaded(state, ask)));
+}
+
+/// The stream as loaded when asked for now.
+fn loaded(state: State, ask: Option<&str>) -> Loaded {
     let stream = state.social.stream;
-    stream.loaded.set(Some(Loaded {
+    Loaded {
         view: "v".into(),
         tab: None,
         whole: true,
@@ -24,7 +30,7 @@ fn show(state: State, ask: Option<&str>) {
         at: stream.older.get().wants().at,
         places: Vec::new(),
         thread: None,
-    }));
+    }
 }
 
 /// An ask as it would be out.
@@ -186,4 +192,81 @@ fn a_messages_error_goes_once_its_action_succeeds() {
         act(state, &lost);
         assert!(!told(), "it succeeded");
     }
+}
+
+/// The stream loaded with `items`, at once.
+fn show_items(state: State, items: &[SocialItem]) {
+    let shown = |item: &SocialItem| Shown {
+        item: item.clone(),
+        html: String::new(),
+        place: None,
+        media: Vec::new(),
+    };
+    let messages = items.iter().map(shown).collect();
+    let loaded = Loaded {
+        messages,
+        ..loaded(state, None)
+    };
+    state.social.stream.loaded.set(Some(loaded));
+}
+
+/// An error on a message stays while the message shows, and goes once it
+/// doesn't: a post sent shows under its provider's id, a message deleted
+/// by its provider shows a tombstone with nothing to act on, and another
+/// stream shows other messages.
+#[test]
+fn a_messages_error_goes_once_the_message_no_longer_shows() {
+    type Then = fn(&mut SocialItem) -> bool;
+    let ways: [(&str, Then); 3] = [
+        ("sent", |i| {
+            i.message.id = "provider-id".into();
+            i.posted = true;
+            true
+        }),
+        ("deleted by someone", |i| {
+            i.message.deleted = true;
+            true
+        }),
+        ("still there", |i| {
+            i.replies = 2;
+            false
+        }),
+    ];
+    let _w = world();
+    for (way, then) in ways {
+        let state = State::with(crate::appearance::Settings::default());
+        state.watch_gone();
+        let mut post = SocialItem {
+            message: message(HELP, "client-id", "ada@groups.example", 1),
+            posted: false,
+            replies: 0,
+            pending: None,
+        };
+        show_items(state, std::slice::from_ref(&post));
+        // There is no such message: it fails.
+        state.react_social(&post, "heart");
+        assert!(state.error.shown().is_some(), "{way}");
+        let gone = then(&mut post);
+        show_items(state, &[post]);
+        assert_eq!(state.error.shown().is_none(), gone, "{way}");
+    }
+}
+
+/// Leaving the stream takes its messages' errors with it.
+#[test]
+fn a_messages_error_goes_with_its_stream() {
+    let _w = world();
+    let state = State::with(crate::appearance::Settings::default());
+    state.watch_gone();
+    let post = SocialItem {
+        message: message(HELP, "m", "ada@groups.example", 1),
+        posted: true,
+        replies: 0,
+        pending: None,
+    };
+    show_items(state, std::slice::from_ref(&post));
+    state.react_social(&post, "heart");
+    assert!(state.error.shown().is_some());
+    show_items(state, &[]);
+    assert!(state.error.shown().is_none());
 }

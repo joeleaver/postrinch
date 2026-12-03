@@ -58,8 +58,8 @@ impl State {
     }
 
     /// Watch the things notices can be about. An event is gone when it is
-    /// deleted here (calendar_edit.rs); messages and drafts go only with
-    /// their account.
+    /// deleted here (calendar_edit.rs); mail and drafts go only with their
+    /// account, and a social message once it no longer shows.
     pub fn watch_gone(self) {
         let watch = |here: Box<dyn Fn() -> Option<HashSet<Thing>>>| {
             watch([self.error, self.notice], here);
@@ -115,6 +115,7 @@ impl State {
         watch(Box::new(move || {
             Some(self.shown_stream().into_iter().collect())
         }));
+        watch(Box::new(move || self.shown_messages()));
         watch(Box::new(move || {
             let search = self.search.get().map(Thing::Search);
             Some(search.into_iter().collect())

@@ -5,7 +5,7 @@
 //! (social_stream_load.rs); what the person does to the messages is
 //! social_write.rs's.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use postrinch_commands::{BuiltInView, Commands, SocialItem, SocialPlaceInfo, SocialViewEntry};
 use postrinch_social::DraftFileUpload;
@@ -290,6 +290,25 @@ impl State {
         let entry = self.social.open_entry()?;
         let tab = self.social.open_tab();
         streams(&entry, tab.as_ref()).then(|| Thing::stream(&entry.view.id, tab.as_ref()))
+    }
+
+    /// The messages the stream and its thread show, as notices know them:
+    /// what fails on one is told while it shows. A tombstone its provider
+    /// has shows nothing to act on; `None` before anything is loaded.
+    ///
+    /// A post sent shows under its provider's id, so what failed on it
+    /// while unsent goes then, on purpose: that id can't be acted on again.
+    /// Anywhere else that shows messages with ☺ or ⋯ must add them here,
+    /// or their errors stay.
+    pub fn shown_messages(self) -> Option<HashSet<Thing>> {
+        self.social.stream.loaded.with(|loaded| {
+            let loaded = loaded.as_ref()?;
+            let thread = loaded.thread.iter();
+            let thread = thread.flat_map(|t| std::iter::once(&t.root).chain(&t.replies));
+            let shown = loaded.messages.iter().chain(thread);
+            let live = shown.filter(|s| !s.message().deleted || s.item.pending.is_some());
+            Some(live.map(|s| Thing::social_message(s.message())).collect())
+        })
     }
 
     /// A stream about to load, its thread with it, as with `opening`: what

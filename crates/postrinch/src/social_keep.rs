@@ -14,7 +14,7 @@ use rinch::batch;
 
 use crate::edit_saves::{Removal, save_soon};
 use crate::social_edit::SocialEdit;
-use crate::state::State;
+use crate::state::{State, View};
 
 impl State {
     /// ✎ on a view's row: open the panel on it, or close it when it is
@@ -155,6 +155,17 @@ impl State {
     pub fn social_stream_hidden(self) -> bool {
         let covers = self.social.messages.narrow.get() || self.in_messages();
         self.making_social_view() || (covers && self.social_panel_open())
+    }
+
+    /// Escape with a message's ☺ or ⋯ menu open in Social: close it, as a
+    /// click elsewhere does. `false` when none is.
+    pub fn escape_social_menu(self) -> bool {
+        let menu = self.social.stream.menu;
+        if self.view.get() != View::Social || menu.with(Option::is_none) {
+            return false;
+        }
+        menu.set(None);
+        true
     }
 
     /// Escape: close the panel that has the right pane. `false` when none

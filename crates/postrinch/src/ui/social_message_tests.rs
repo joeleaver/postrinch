@@ -1,6 +1,7 @@
 use rinch::testing::TestApp;
 
 use super::*;
+use crate::state::View;
 use crate::ui::social_test_window::{Window, at, row_at};
 
 const BOB: &str = "bob@far.example";
@@ -133,4 +134,17 @@ fn no_pencil_once_the_edit_window_has_passed() {
     assert!(!pencil_of(&mut w, 0));
     // Another's message is never edited here.
     assert!(!pencil_of(&mut w, 1));
+}
+
+/// Escape closes a message's menu, ☺'s or ⋯'s, as a click elsewhere does.
+#[test]
+fn escape_closes_a_messages_menu() {
+    let mut w = Window::open(messages(None));
+    w.state.view.set(View::Social);
+    press_more(&mut w.app, 39);
+    assert!(w.app.query(".smsg-menu").is_some());
+    w.app.press_key("Escape");
+    w.app.settle();
+    assert!(w.app.query(".smsg-menu").is_none(), "closed");
+    assert_eq!(w.state.social.stream.menu.get(), None);
 }

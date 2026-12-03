@@ -8,7 +8,8 @@ use crate::ui::thread_actions;
 use postrinch_commands::{Start, ThreadAction};
 
 /// Listen for the window's keys: j and k (or the arrows) move through the
-/// list, Escape steps back out of a search, Settings or an open thread, and
+/// list, Escape closes a social message's menu (from a text field too) or
+/// steps back out of a search, Settings or an open thread, and
 /// Gmail's keys act on the open thread (see [`act`]).
 pub fn listen(root: NodeHandle, state: State) {
     on_app_key(move |key: &KeyEventData| {
@@ -31,6 +32,9 @@ pub fn listen(root: NodeHandle, state: State) {
             .is_some_and(|id| id == crate::ui::list_bar::FILTER_ID);
         if key.is_down() && in_filter && key.key == "Escape" {
             state.filter_list(String::new());
+            return true;
+        }
+        if key.is_down() && key.key == "Escape" && state.escape_social_menu() {
             return true;
         }
         // An open menu's keys are its own: rinch's menus listen for keys
