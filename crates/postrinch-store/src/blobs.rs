@@ -76,7 +76,16 @@ impl Blobs {
         }
         let path = self.path_of(&hash);
         if path.exists() {
-            return Ok(hash);
+            // As new as if it were written now: a collection's grace spares
+            // it from whoever stored it until they refer to it, however
+            // long ago the bytes first came.
+            match touch(&path) {
+                Ok(()) => return Ok(hash),
+                // Deleted in between by a collection that began before:
+                // written again below.
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
         }
         let parent = path.parent().expect("blob paths have a parent");
         fs::create_dir_all(parent)?;
@@ -199,7 +208,7 @@ impl Blobs {
     }
 
     /// `ab/cdef….zst`: two levels keep any one directory small.
-    fn path_of(&self, hash: &str) -> PathBuf {
+    pub(crate) fn path_of(&self, hash: &str) -> PathBuf {
         self.dir
             .join(&hash[..2])
             .join(format!("{}{BLOB_SUFFIX}", &hash[2..]))
@@ -220,6 +229,14 @@ impl Blobs {
         }
         Ok(())
     }
+}
+
+/// Mark the file at `path` modified now, without writing it.
+fn touch(path: &Path) -> io::Result<()> {
+    fs::File::options()
+        .write(true)
+        .open(path)?
+        .set_modified(SystemTime::now())
 }
 
 /// Make a rename in `dir` durable. On Unix that takes an fsync of the

@@ -276,11 +276,17 @@ fn attach_parent_console() {
 #[cfg(not(windows))]
 fn attach_parent_console() {}
 
+/// How new a file must be to be left by the collection at startup, though
+/// nothing refers to it: whatever is writing it (a sync, a draft) stores
+/// the file before what refers to it.
+const GARBAGE_GRACE: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
 /// The store's upkeep after it opens, on a thread of its own: the latest
 /// activity of threads stored before threads kept it filled in, and who
 /// answered each last (lists and searches are right meanwhile, only
 /// slower), then the one full compaction its files need
-/// after an engine upgrade (postrinch-store's upkeep.rs).
+/// after an engine upgrade (postrinch-store's upkeep.rs), then the files
+/// nothing refers to any more: the raw messages of mail deleted since.
 fn upkeep(store: &Store) {
     let store = store.clone();
     let spawned = std::thread::Builder::new()
@@ -305,6 +311,11 @@ fn upkeep(store: &Store) {
                 Ok(false) => {}
                 Ok(true) => tracing::info!("compacted the store in {:?}", started.elapsed()),
                 Err(e) => tracing::warn!("compacting the store: {e}"),
+            }
+            match store.collect_garbage(GARBAGE_GRACE) {
+                Ok(0) => {}
+                Ok(n) => tracing::info!("deleted {n} files nothing refers to any more"),
+                Err(e) => tracing::warn!("deleting files nothing refers to: {e}"),
             }
         });
     if let Err(e) = spawned {

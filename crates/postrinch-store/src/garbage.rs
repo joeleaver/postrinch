@@ -211,6 +211,50 @@ mod tests {
         assert_eq!(store.collect_unused().unwrap(), (1, false));
     }
 
+    /// Make the blob `hash` look written `ago`.
+    fn age(store: &Store, hash: &str, ago: Duration) {
+        let file = std::fs::File::options()
+            .write(true)
+            .open(store.blobs.path_of(hash))
+            .unwrap();
+        file.set_modified(std::time::SystemTime::now() - ago)
+            .unwrap();
+    }
+
+    #[test]
+    fn a_grace_spares_new_files_and_not_old_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let old = store.blobs.put(b"a raw message, deleted since").unwrap();
+        let new = store.blobs.put(b"a raw message, being stored").unwrap();
+        age(&store, &old, Duration::from_secs(2 * 60 * 60));
+
+        assert_eq!(
+            store.collect_garbage(Duration::from_secs(60 * 60)).unwrap(),
+            1
+        );
+        assert!(!store.blobs.contains(&old));
+        assert!(store.blobs.contains(&new));
+    }
+
+    #[test]
+    fn a_grace_leaves_an_old_file_picked_again_for_a_post() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let first = store.blobs.put(b"a picture").unwrap();
+        age(&store, &first, Duration::from_secs(2 * 60 * 60));
+        // The same bytes picked now: the file is not written again, but it
+        // is as new as if it were.
+        let picked = store.put_social_kept_bytes(b"a picture").unwrap();
+        assert_eq!(picked, first);
+
+        assert_eq!(
+            store.collect_garbage(Duration::from_secs(60 * 60)).unwrap(),
+            0
+        );
+        assert!(store.social_kept_bytes(&picked).unwrap().is_some());
+    }
+
     #[test]
     fn a_removal_leaves_what_is_picked_for_a_social_post() {
         let dir = tempfile::tempdir().unwrap();
