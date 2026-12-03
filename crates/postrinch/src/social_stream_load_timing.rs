@@ -35,6 +35,7 @@ fn ask(view: &str, limit: usize) -> StreamAsk {
         keep: None,
         older: Wants::default(),
         reaches: None,
+        apart: Vec::new(),
     }
 }
 

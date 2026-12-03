@@ -36,10 +36,13 @@ pub fn minutes(n: i64, minute: i64, author: &str) -> Shown {
             posted: true,
             replies: 0,
             pending: None,
+            apart: false,
+            newest_unread_reply: None,
         },
         html: "<p>hi</p>".into(),
         place: None,
         media: Vec::new(),
+        answering: None,
     }
 }
 

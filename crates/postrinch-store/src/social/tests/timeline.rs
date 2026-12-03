@@ -12,7 +12,7 @@ fn put(store: &Store, id: &str, created: i64) -> SocialMessage {
 
 fn newest(store: &Store, before: Option<(i64, &str)>) -> Vec<String> {
     store
-        .newest_social_messages(ADA, GENERAL, before)
+        .newest_social_messages(ADA, GENERAL, before, &[])
         .unwrap()
         .map(|m| m.unwrap().id)
         .collect()
@@ -180,4 +180,31 @@ fn a_put_interrupted_then_repeated_otherwise_is_where_the_repeat_says() {
     store.put_social_message(&b, "b").unwrap();
     assert_eq!(newest(&store, None), ["a"]);
     assert_eq!(store.social_replies(ADA, GENERAL, "a").unwrap().len(), 1);
+}
+
+#[test]
+fn a_reply_begins_the_order_until_what_it_answers_comes() {
+    let (dir, store) = ada_with_general();
+    put(&store, "a", 1);
+    assert_eq!(newest(&store, None), ["a"]);
+    // Kept after a read: what r5 answers is older than what is kept, and
+    // r6 answers r5.
+    let mut r5 = message(ADA, GENERAL, "r5", 5);
+    r5.parent = Some("m0".into());
+    store.put_social_message(&r5, "r5").unwrap();
+    let mut r6 = message(ADA, GENERAL, "r6", 6);
+    r6.parent = Some("r5".into());
+    store.put_social_message(&r6, "r6").unwrap();
+    assert_eq!(newest(&store, None), ["r5", "a"]);
+    // What it answers comes: the thread begins with that now.
+    put(&store, "m0", 0);
+    assert_eq!(newest(&store, None), ["a", "m0"]);
+    let listed: Vec<String> = store
+        .newest_social_messages(ADA, GENERAL, None, &["r5", "a", "nowhere"])
+        .unwrap()
+        .map(|m| m.unwrap().id)
+        .collect();
+    assert_eq!(listed, ["r5", "a", "m0"], "held apart, once each");
+    let (order, _) = afresh(&dir, store);
+    assert_eq!(order, ["a", "m0"]);
 }

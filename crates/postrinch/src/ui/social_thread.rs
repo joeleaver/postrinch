@@ -12,6 +12,7 @@ use rinch::{Effect, untracked};
 use crate::social_compose::{Composer, WriteTo};
 use crate::social_stream::{LoadedThread, MessageAt};
 use crate::social_stream_shown::{Shown, replies_line, when_of};
+use crate::social_thread_start::{Seeking, seeking_line};
 use crate::social_ui::place_ref;
 use crate::state::State;
 use crate::ui::social_composer::{Target, Targets, social_composer};
@@ -166,6 +167,11 @@ fn messages(state: State, t: LoadedThread, composer: Composer) -> NodeHandle {
         composer,
         context,
     );
+    let start = t
+        .root
+        .item
+        .apart
+        .then(|| further_back(__scope, state, MessageAt::of(&t.root.item)));
     let count = replies_line(t.replies.len()).map(|line| rsx! { div { class: "sday", {line} } });
     let replies: Vec<NodeHandle> = t
         .replies
@@ -174,9 +180,40 @@ fn messages(state: State, t: LoadedThread, composer: Composer) -> NodeHandle {
         .collect();
     rsx! {
         div {
+            {start}
             {root}
             {count}
             {replies}
+        }
+    }
+}
+
+/// Above a thread that begins further back than its place keeps: saying
+/// so, and "Look further back", which fetches older pages until its start
+/// is here (social_thread_start.rs).
+#[component]
+fn further_back(state: State, from: MessageAt) -> NodeHandle {
+    let seek = state.social.stream.seek;
+    let now = {
+        let from = from.clone();
+        Memo::new(move || seek.with(|s| s.as_ref().filter(|s| s.from == from).map(|s| s.state)))
+    };
+    let line = Memo::new(move || now.get().map(seeking_line).unwrap_or_default());
+    let button = Memo::new(move || match now.get() {
+        None | Some(Seeking::NotYet) => Some("Look further back"),
+        Some(Seeking::Failed { retry: true }) => Some("Try again"),
+        Some(Seeking::Looking | Seeking::Gone | Seeking::Failed { retry: false }) => None,
+    });
+    rsx! {
+        div { class: "sthread-start",
+            b { "Started further back" }
+            span { "The start of this thread is older than what is kept here." }
+            span { class: "sthread-seek", style: {move || if line.get().is_empty() { "display: none" } else { "" }},
+                {move || line.get()}
+            }
+            if let Some(label) = button.get() {
+                button { class: "sthread-look", onclick: move || state.seek_thread_start(), {label} }
+            }
         }
     }
 }
@@ -199,6 +236,10 @@ pub const CSS: &str = r#"
 .sthread-head h2 { flex: 1; margin: 0; font-size: 16px; font-weight: 600; }
 .sthread-sub { color: var(--faint); font-size: 12.5px; font-weight: 400; margin-left: 8px; }
 .sthread-close { display: flex; align-items: center; height: 30px; border: 1px solid var(--field); border-radius: 6px; background: var(--surface); color: var(--ink-2); font-size: 12.5px; padding: 0 10px; cursor: pointer; }
+.sthread-start { display: flex; flex-direction: column; gap: 6px; border: 1px dashed var(--field); border-radius: 8px; padding: 10px 12px; margin: 4px 0 10px; font-size: 12.5px; color: var(--muted); }
+.sthread-start b { color: var(--ink-2); font-weight: 600; }
+.sthread-seek { color: var(--ink-2); }
+.sthread-look { align-self: flex-start; height: 28px; border: 1px solid var(--field); border-radius: 6px; background: var(--surface); color: var(--ink-2); font-size: 12.5px; padding: 0 10px; cursor: pointer; }
 .sthread-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 14px; }
 "#;
 

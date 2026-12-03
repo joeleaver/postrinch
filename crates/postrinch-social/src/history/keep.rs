@@ -114,9 +114,19 @@ pub(super) fn keep(
         .collect();
 
     let new = || kept.put.iter().filter(|p| p.new).map(|p| &p.message);
+    // Listed are those that begin what is kept of a thread: a reply whose
+    // parent is older still is listed too.
+    let (key, mut shown) = (social_account_key(&account), 0);
+    for m in new() {
+        let begins = match &m.parent {
+            None => true,
+            Some(parent) => store.social_message(&key, place, parent)?.is_none(),
+        };
+        shown += usize::from(begins);
+    }
     let page = OlderPage {
         kept: new().count(),
-        shown: new().filter(|m| m.parent.is_none()).count(),
+        shown,
         newest: new().map(|m| m.created).max(),
         more: At::read(store, me, place)?.is_some_and(|at| at.has_older()),
     };

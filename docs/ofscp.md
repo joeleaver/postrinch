@@ -202,7 +202,15 @@ provider**, not by provider or group.
     when that time passes, `social_edit_window.rs`), and more: Delete… on your own, and on
     anyone's where the group lets you `moderate` (§5.2; never in a private conversation),
     after asking;
-  - "N replies" opens the thread beside the stream;
+  - "N replies" opens the thread beside the stream. It counts every message under its
+    message, replies to replies among them (§7.2 allows any parent); the thread shows them
+    flat, oldest first, and one that answers a reply says whose ("↩ to Priya");
+  - a reply whose thread begins further back than what is kept shows at its own time, sat
+    in, under "↩ in a thread further back" (design/mockups/ofscp-unkept-replies.html). Its
+    thread pane says "Started further back" above what is held, and "Look further back"
+    fetches older pages of that place, at most 20 a press, until the start is here. Once
+    it is, the reply goes under it the next time the view or tab is opened, never while it
+    is read (`SocialListing::apart`);
   - your own message shows faded until the provider confirms it.
   - scrolled near its top, a stream shows more of what the store holds. Once that runs out
     it asks the provider for the next older page (*Scrolling back*, below). So does one too
@@ -591,7 +599,8 @@ when an account is deleted.
     page is kept, so a marker naming a message not yet here is never taken as older than all
     of it; a place out of reach stays a guess until a sync reaches it. It errs toward unread.
   Showing a place's messages whole marks them read: a tab, or "All" of a view without
-  filters. Mentions, and a view with "Only" filters or kinds, mark nothing, since a marker
+  filters. A message shown with "N replies" stands for the replies under it, so their
+  newest unread is marked too. Mentions, and a view with "Only" filters or kinds, mark nothing, since a marker
   is per place and up to a time, and would take the messages they don't show with it. A
   thread open beside a stream marks only where its view does.
 - **Groups on other providers** are kept as pointers at home (`/api/me/groups`, updated live

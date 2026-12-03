@@ -127,7 +127,7 @@ impl Store {
             .str("author", message.author.clone())
             .str("kind", message.kind.clone())
             .datetime("created", message.created)
-            .opt_str("parent", parent)
+            .opt_str("parent", parent.clone())
             .bool("deleted", message.deleted)
             .bool("mentions_me", message.mentions_me)
             .bool("unread", message.unread);
@@ -143,12 +143,23 @@ impl Store {
                 self.timelines.forget(&place);
             }
             _ => {
-                if kept.is_none() && message.parent.is_none() {
-                    let at = At {
-                        created: message.created,
-                        key: key.clone(),
+                if kept.is_none() {
+                    // It begins what is kept of its thread when what it
+                    // answers isn't here; and the replies that answer it
+                    // no longer do.
+                    let begins = match &parent {
+                        None => true,
+                        Some(parent) => self.find(MESSAGE, KEY, parent)?.is_none(),
                     };
-                    self.timelines.added(&place, at);
+                    if !self.social_where(MESSAGE, "parent", &key)?.is_empty() {
+                        self.timelines.forget(&place);
+                    } else if begins {
+                        let at = At {
+                            created: message.created,
+                            key: key.clone(),
+                        };
+                        self.timelines.added(&place, at);
+                    }
                 }
                 if kept.as_ref().map(unread) != Some(unread(message)) {
                     self.timelines.unread(&place, &key, unread(message));
@@ -192,56 +203,6 @@ impl Store {
             Some(content) => content.opt_str("search_text"),
             None => Ok(None),
         }
-    }
-
-    /// Up to `limit` of a place's messages that answer none, newest first,
-    /// from just before `before` (the `created` and id of the oldest one
-    /// shown) or from the newest.
-    pub fn social_messages(
-        &self,
-        account: &str,
-        place: &str,
-        before: Option<(i64, &str)>,
-        limit: usize,
-    ) -> StoreResult<Vec<SocialMessage>> {
-        self.newest_social_messages(account, place, before)?
-            .take(limit)
-            .collect()
-    }
-
-    /// The messages that answer `parent` in a place, oldest first.
-    pub fn social_replies(
-        &self,
-        account: &str,
-        place: &str,
-        parent: &str,
-    ) -> StoreResult<Vec<SocialMessage>> {
-        let mut found = self.social_replies_scalars(account, place, parent)?;
-        found.sort_by(|a, b| a.0.cmp(&b.0));
-        self.decode_social_messages(found.into_iter().map(|(_, s)| s), usize::MAX)
-    }
-
-    /// How many messages answer `parent` in a place.
-    pub fn social_reply_count(
-        &self,
-        account: &str,
-        place: &str,
-        parent: &str,
-    ) -> StoreResult<usize> {
-        Ok(self.social_replies_scalars(account, place, parent)?.len())
-    }
-
-    fn social_replies_scalars(
-        &self,
-        account: &str,
-        place: &str,
-        parent: &str,
-    ) -> StoreResult<Vec<((i64, String), Fields)>> {
-        let parent = message_key(account, place, parent);
-        self.social_where(MESSAGE, "parent", &parent)?
-            .into_iter()
-            .map(|s| Ok(((s.datetime("created")?, s.str(KEY)?), s)))
-            .collect()
     }
 
     /// A place's newest message, replies among them.
@@ -391,7 +352,7 @@ impl Store {
     }
 
     /// The first `limit` of `scalars` that have their content, decoded.
-    fn decode_social_messages(
+    pub(super) fn decode_social_messages(
         &self,
         scalars: impl Iterator<Item = Fields>,
         limit: usize,

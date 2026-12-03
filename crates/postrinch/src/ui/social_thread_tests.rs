@@ -43,9 +43,12 @@ impl Window {
     }
 
     fn show(&mut self, replies: Vec<Shown>) {
+        self.show_from(at(0, BOB), replies);
+    }
+
+    fn show_from(&mut self, root: Shown, replies: Vec<Shown>) {
         let view = self.world.view();
         let places = self.world.commands.social_view_places(&view).unwrap();
-        let root = at(0, BOB);
         let mut loaded = stream(self.state, vec![root.clone()]);
         loaded.thread = Some(LoadedThread {
             at: MessageAt::of(&root.item),
@@ -86,4 +89,52 @@ fn the_persons_own_new_reply_goes_to_the_end_and_anothers_does_not() {
     let list = w.list();
     let left = list.scroll_height() - list.client_height() - list.scroll_top();
     assert!(left < 12.0, "{left}");
+}
+
+/// The unkept-replies mockup: a thread that begins further back says so
+/// above what is held, offers to look further back, and says while it
+/// does; a reply to a reply names whom it answers.
+#[test]
+fn a_thread_that_begins_further_back_says_so_and_offers_to_look() {
+    let mut w = Window::open(replies(30, 0));
+    assert!(w.app.query(".sthread-start").is_none(), "a whole thread");
+    let mut root = at(0, BOB);
+    root.item.apart = true;
+    let mut answers = at(1, BOB);
+    answers.answering = Some("priya".into());
+    w.show_from(root.clone(), vec![answers]);
+    assert!(
+        w.app
+            .text(".sthread-start")
+            .contains("Started further back")
+    );
+    assert_eq!(w.app.text(".sthread-look"), "Look further back");
+    assert_eq!(w.app.text(".smsg-above"), "\u{21a9} to priya");
+
+    let from = MessageAt::of(&root.item);
+    let seeking = |state| {
+        Some(crate::social_thread_start::Seek {
+            from: from.clone(),
+            state,
+            pages: 0,
+        })
+    };
+    use crate::social_thread_start::Seeking;
+    w.state.social.stream.seek.set(seeking(Seeking::Looking));
+    w.app.settle();
+    assert_eq!(w.app.text(".sthread-seek"), "Looking further back\u{2026}");
+    assert!(
+        w.app.query(".sthread-look").is_none(),
+        "nothing to press meanwhile"
+    );
+    w.state
+        .social
+        .stream
+        .seek
+        .set(seeking(Seeking::Failed { retry: true }));
+    w.app.settle();
+    assert_eq!(w.app.text(".sthread-look"), "Try again");
+    w.state.social.stream.seek.set(seeking(Seeking::Gone));
+    w.app.settle();
+    assert!(w.app.query(".sthread-look").is_none());
 }

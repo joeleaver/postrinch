@@ -68,6 +68,7 @@ fn a_streams_failed_load_is_told_while_it_is_open() {
             keep: None,
             older: Wants::default(),
             reaches: None,
+            apart: Vec::new(),
         };
         state.loading_stream(&ask)
     };
@@ -143,6 +144,7 @@ fn with_thread() -> (crate::social_test_world::World, State, MessageAt) {
         html: String::new(),
         place: None,
         media: Vec::new(),
+        answering: None,
     };
     let loaded = Loaded {
         view,

@@ -25,6 +25,9 @@ pub struct Shown {
     pub place: Option<String>,
     /// The pictures and files under the body.
     pub media: Vec<crate::social_media::Media>,
+    /// In a thread, who wrote the reply it answers ("↩ to Priya"), when
+    /// that is not the message the thread begins with.
+    pub answering: Option<String>,
 }
 
 impl Shown {
@@ -38,11 +41,13 @@ impl Shown {
         // Nothing shows whether it is read, which showing it changes.
         let mut item = self.item.clone();
         item.message.unread = false;
+        item.newest_unread_reply = None;
         let m = &item.message;
         let all = serde_json::to_string(&item).unwrap_or_else(|_| format!("{item:?}"));
         let place = self.place.as_deref().unwrap_or_default();
+        let answering = self.answering.as_deref().unwrap_or_default();
         format!(
-            "{}|{}|{}|{}|{}|{place}",
+            "{}|{}|{}|{}|{}|{place}|{answering}",
             m.account,
             m.place,
             m.id,
@@ -76,7 +81,7 @@ impl Row {
 pub fn rows(shown: &[Shown], now: &Zoned) -> Vec<Row> {
     let tz = now.time_zone();
     let mut out = Vec::with_capacity(shown.len() + 4);
-    let mut last: Option<(&SocialMessage, jiff::civil::Date)> = None;
+    let mut last: Option<(&Shown, jiff::civil::Date)> = None;
     for s in shown {
         let m = s.message();
         let Some(day) = date_of(m.created, tz) else {
@@ -87,8 +92,12 @@ pub fn rows(shown: &[Shown], now: &Zoned) -> Vec<Row> {
             out.push(Row::Day(day_heading(day, now)));
         }
         let cont = !new_day
+            // A reply listed apart shows by itself, under its own line.
+            && !s.item.apart
             && last.is_some_and(|(prev, _)| {
-                same_author(prev, m)
+                let (apart, prev) = (prev.item.apart, prev.message());
+                !apart
+                    && same_author(prev, m)
                     && prev.place == m.place
                     && !prev.deleted
                     && !m.deleted
@@ -98,7 +107,7 @@ pub fn rows(shown: &[Shown], now: &Zoned) -> Vec<Row> {
             shown: Box::new(s.clone()),
             cont,
         });
-        last = Some((m, day));
+        last = Some((s, day));
     }
     out
 }
@@ -294,41 +303,48 @@ pub fn lasting(item: &SocialItem) -> MessageAt {
 }
 
 /// The newest message shown in each place that is still unread: what
-/// showing them marks read, by account, place and message.
+/// showing them marks read, by account, place and message. A message shown
+/// with "N replies" shows the messages under it too.
 pub fn to_mark<'a>(
     shown: impl IntoIterator<Item = &'a SocialItem>,
     kept_unread: &[MessageAt],
 ) -> Vec<(String, String, String)> {
-    let mut newest: Vec<(String, String, &SocialMessage)> = Vec::new();
+    let mut newest: Vec<(String, String, (i64, &str))> = Vec::new();
     for item in shown {
         let m = &item.message;
-        if !item.posted || !m.unread {
+        if !item.posted {
             continue;
+        }
+        let mut unread = Vec::with_capacity(2);
+        if m.unread {
+            unread.push((m.created, m.id.as_str()));
+        }
+        if let Some(reply) = &item.newest_unread_reply {
+            unread.push((reply.created, reply.id.as_str()));
         }
         let account = social_account_key(&m.account);
         // A place's marker takes everything before it with it, so one
         // message kept unread keeps its place as it is.
-        if kept_unread
-            .iter()
-            .any(|k| k.place == m.place && social_account_key(&k.account) == account)
+        if unread.is_empty()
+            || kept_unread
+                .iter()
+                .any(|k| k.place == m.place && social_account_key(&k.account) == account)
         {
             continue;
         }
-        match newest
-            .iter_mut()
-            .find(|(a, p, _)| *a == account && *p == m.place)
-        {
-            Some((_, _, kept)) => {
-                if (m.created, &m.id) > (kept.created, &kept.id) {
-                    *kept = m;
-                }
+        for at in unread {
+            match newest
+                .iter_mut()
+                .find(|(a, p, _)| *a == account && *p == m.place)
+            {
+                Some((_, _, kept)) => *kept = (*kept).max(at),
+                None => newest.push((account.clone(), m.place.clone(), at)),
             }
-            None => newest.push((account, m.place.clone(), m)),
         }
     }
     newest
         .into_iter()
-        .map(|(a, p, m)| (a, p, m.id.clone()))
+        .map(|(a, p, (_, id))| (a, p, id.to_owned()))
         .collect()
 }
 

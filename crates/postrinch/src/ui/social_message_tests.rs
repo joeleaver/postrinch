@@ -148,3 +148,34 @@ fn escape_closes_a_messages_menu() {
     assert!(w.app.query(".smsg-menu").is_none(), "closed");
     assert_eq!(w.state.social.stream.menu.get(), None);
 }
+
+/// The unkept-replies mockup: a reply whose thread begins further back
+/// sits in, under a line that opens its thread.
+#[test]
+fn a_reply_shown_apart_sits_in_under_a_line_that_opens_its_thread() {
+    let mut all = messages(None);
+    all[38].item.apart = true;
+    let mut w = Window::open(all);
+    let apart = w.app.bounds(format!("{} .smsg", row_at(38)).as_str());
+    let other = w.app.bounds(format!("{} .smsg", row_at(39)).as_str());
+    assert!(
+        (apart.x - other.x - 28.0).abs() < 1.0,
+        "{} {}",
+        apart.x,
+        other.x
+    );
+    let line = format!("{} .smsg-above", row_at(38));
+    assert_eq!(
+        w.app.text(line.as_str()),
+        "\u{21a9} in a thread further back"
+    );
+    assert!(
+        w.app
+            .query(format!("{} .smsg-above", row_at(39)).as_str())
+            .is_none()
+    );
+    w.app.click_on(line.as_str());
+    w.app.settle();
+    let open = w.state.social.stream.thread.get();
+    assert_eq!(open.map(|t| t.id), Some("m38".to_owned()));
+}
