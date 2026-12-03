@@ -8,6 +8,7 @@
 //! and per release, by CI's "ink sweep" job (`.github/workflows/ci.yml`).
 
 use std::ops::RangeInclusive;
+use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use postrinch_rules::visible::on_one_line;
 use rinch::prelude::*;
@@ -26,6 +27,22 @@ const BLANK_NOTEHEAD: AppFont = AppFont::sans_serif(include_bytes!(
     "../assets/fonts/test/PostrinchBlankTest.ttf"
 ));
 
+/// Rinch keeps one registry of faces for the process, with the faces of
+/// every app alive in it. A test that mounts [`BLANK_NOTEHEAD`] holds this
+/// alone while its app lives, and the sweeps hold it together while they ask
+/// and draw, so that no sweep is answered from a face the window doesn't have.
+static FACES: RwLock<()> = RwLock::new(());
+
+/// For a test that adds faces the window doesn't have.
+fn more_faces() -> RwLockWriteGuard<'static, ()> {
+    FACES.write().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// For a sweep, of the window's faces only.
+fn window_faces() -> RwLockReadGuard<'static, ()> {
+    FACES.read().unwrap_or_else(PoisonError::into_inner)
+}
+
 #[test]
 fn the_ink_is_asked_of_the_stack_the_field_draws_in() {
     let field = Field::new();
@@ -35,6 +52,7 @@ fn the_ink_is_asked_of_the_stack_the_field_draws_in() {
 
 #[test]
 fn a_blank_notehead_is_not_said_to_show() {
+    let _faces = more_faces();
     let mut field = Field::with(&[BLANK_NOTEHEAD]);
     // The field draws no ink for it: alone at the end it changes nothing.
     let (_, a) = field.shows("a");
@@ -58,6 +76,7 @@ fn a_blank_notehead_is_not_said_to_show() {
 
 #[test]
 fn the_sweep_sees_a_blank_character() {
+    let _faces = more_faces();
     let mut fields = Fields::with(&[BLANK_NOTEHEAD]);
     assert_eq!(
         fields.blank(&['x', NULL_NOTEHEAD, '\u{e9}']),
@@ -131,13 +150,17 @@ fn the_smp_symbols_said_to_show_are_drawn_with_ink() {
 /// drawn by the field with some ink, but for the spaces: they draw none,
 /// and show as the gap they leave, which is why the editor shows one only
 /// between other characters (`postrinch_rules::visible`).
+///
+/// The fields are mounted before the editor is asked, so that it is answered
+/// from the window's faces, which are registered while an app lives.
 fn sweep(codes: RangeInclusive<u32>) {
+    let _faces = window_faces();
+    let mut fields = Fields::new();
     let shown: Vec<char> = codes
         .filter_map(char::from_u32)
         .filter(|c| !c.is_whitespace())
         .filter(|c| on_one_line(&format!("a{c}b"), &FieldInk))
         .collect();
-    let mut fields = Fields::new();
     let blank: Vec<char> = shown
         .chunks(Fields::MANY)
         .flat_map(|chunk| fields.blank(chunk))

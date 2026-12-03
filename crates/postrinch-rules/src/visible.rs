@@ -42,7 +42,9 @@ const KEYCAP: char = '\u{20e3}';
 /// with a fixed list. An answer that reports too much only refuses more.
 pub trait Ink: Send + Sync {
     /// The byte ranges in `text` of the characters drawn with no ink, one
-    /// per character. Spaces and joiners may be among them.
+    /// per character, each starting where its character starts: a range
+    /// over several characters counts only the first. Spaces and joiners
+    /// may be among them.
     fn inkless(&self, text: &str) -> Vec<Range<usize>>;
 }
 
