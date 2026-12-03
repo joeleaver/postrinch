@@ -86,6 +86,33 @@ fn leaving_asks_saying_who_is_told_and_what_goes() {
     );
 }
 
+/// Channels the person follows stay, as home's follows bring them back:
+/// the question says so, and counts only what goes.
+#[test]
+fn followed_channels_are_said_to_stay() {
+    let mut spec = group(SPEC, "OFSCP spec", member());
+    spec.channels[0].place.followed = true;
+    let rest = question(&spec, WayOut::Leave).1;
+    assert!(rest.contains(" Its channel goes from"), "{rest}");
+    assert!(
+        rest.contains(" The channel you follow stays until you unfollow it."),
+        "{rest}"
+    );
+    let mut synth = group(SYNTH, "Synth Makers", unsure());
+    for c in &mut synth.channels {
+        c.place.followed = true;
+    }
+    let rest = question(&synth, WayOut::Remove).1;
+    assert!(
+        rest.contains(" It goes from this computer and from your list on"),
+        "{rest}"
+    );
+    assert!(
+        rest.contains(" The 2 channels you follow stay until you unfollow them."),
+        "{rest}"
+    );
+}
+
 #[test]
 fn removing_asks_saying_that_no_one_is_told() {
     let (bold, rest) = question(&group(SYNTH, "Synth Makers", unsure()), WayOut::Remove);

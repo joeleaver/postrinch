@@ -56,6 +56,28 @@ async fn leaving_a_group_elsewhere_tells_its_provider_and_forgets_it_everywhere(
     a.assert_forgotten().await;
 }
 
+/// A channel of the group the person follows stays, with its messages and
+/// in their views, as home's follows bring it back: the question to leave
+/// says so (`social_leave::question`).
+#[tokio::test]
+async fn a_followed_channel_stays_when_its_group_is_left() {
+    let a = Away::new().await;
+    a.follow().await;
+    a.sync().await;
+    views(&a);
+    a.h.social
+        .leave_group(&a.h.account(), &a.uri())
+        .await
+        .expect("left");
+    let store = a.h.social.store();
+    assert!(store.social_groups(&a.h.account()).unwrap().is_empty());
+    let kept = store.social_place(&a.h.account(), &a.place()).unwrap();
+    assert!(kept.is_some_and(|p| p.followed), "the channel stays");
+    assert_eq!(a.h.messages(&a.place()).len(), 1);
+    let view = store.social_view("channel").unwrap().expect("a view");
+    assert_eq!(view.places.len(), 1, "still in the view");
+}
+
 #[tokio::test]
 async fn leaving_a_group_at_home_forgets_it() {
     let h = home().await;

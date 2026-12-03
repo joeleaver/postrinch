@@ -47,14 +47,19 @@ impl Social {
             }
             result => self.checked(&identity, &client, result).await?,
         }
-        let off = self.off_the_list(&identity, &account.actor, &uri).await;
+        // Left: only home still listing it keeps it listed.
+        let listed = self.drop_pointer(&identity, &uri).await;
+        let off = match listed {
+            Ok(()) => self.forget_here(&account.actor, &uri).await,
+            Err(error) => Err(SocialError::LeftButListed {
+                group: uri,
+                home: identity.actor().domain().to_string(),
+                source: Box::new(error),
+            }),
+        };
         drop(held);
         self.groups_changed(&account.actor);
-        off.map_err(|error| SocialError::LeftButListed {
-            group: uri,
-            home: identity.actor().domain().to_string(),
-            source: Box::new(error),
-        })
+        off
     }
 
     /// Remove the group at `group` (its URI) from `actor`'s list, telling
@@ -69,23 +74,17 @@ impl Social {
         let held = self.hold(&actor).await;
         let account = self.account(&actor).await?;
         let identity = self.identity(&account).await?;
-        self.off_the_list(&identity, &account.actor, &uri).await?;
+        self.drop_pointer(&identity, &uri).await?;
+        let off = self.forget_here(&account.actor, &uri).await;
         drop(held);
         self.groups_changed(&account.actor);
-        Ok(())
+        off
     }
 
-    /// Take group `uri` off `account`'s list: drop its pointer at home, if
-    /// it is on another provider (home lists its own groups by
-    /// membership), then forget it here, all but its channels followed,
-    /// which are kept apart from it as a sync keeps them, and take what
-    /// was forgotten out of the views.
-    async fn off_the_list(
-        &self,
-        identity: &Arc<Identity>,
-        account: &str,
-        uri: &str,
-    ) -> SocialResult<()> {
+    /// Drop group `uri`'s pointer at home, if it is on another provider
+    /// (home lists its own groups by membership), so the person's devices
+    /// stop listing it.
+    async fn drop_pointer(&self, identity: &Arc<Identity>, uri: &str) -> SocialResult<()> {
         let object = ObjectUri::parse(uri).map_err(|_| SocialError::NotAGroup(uri.to_owned()))?;
         let home = identity.actor().domain();
         if object.authority() != home {
@@ -93,6 +92,13 @@ impl Social {
             let dropped = client.delete_group_pointer(&object).await;
             self.checked(identity, &client, dropped).await?;
         }
+        Ok(())
+    }
+
+    /// Forget group `uri` here, all but its channels followed, which are
+    /// kept apart from it as a sync keeps them, and take what was
+    /// forgotten out of the views.
+    async fn forget_here(&self, account: &str, uri: &str) -> SocialResult<()> {
         let (account, uri) = (account.to_owned(), uri.to_owned());
         self.blocking(move |store| {
             let (followed, forgotten): (Vec<_>, Vec<_>) = store

@@ -190,7 +190,8 @@ pub fn question(group: &SocialDirectoryGroup, way: WayOut) -> (String, String) {
     match way {
         WayOut::Leave => {
             let provider = uri_provider(&group.uri).unwrap_or_default();
-            let channels = match group.channels.len() {
+            let (gone, kept) = channels_off(group);
+            let channels = match gone {
                 0 => "It goes".to_owned(),
                 1 => "Its channel goes".to_owned(),
                 n => format!("Its {n} channels go"),
@@ -199,20 +200,46 @@ pub fn question(group: &SocialDirectoryGroup, way: WayOut) -> (String, String) {
                 format!("Leave {name}?"),
                 format!(
                     " This is sent to {provider} as you, and the group\u{2019}s members will see \
-                     that you left. {channels} from your list, here and on your other devices. \
-                     To come back, you join again."
+                     that you left. {channels} from your list, here and on your other devices.\
+                     {} To come back, you join again.",
+                    followed_stay(kept)
                 ),
             )
         }
-        WayOut::Remove => (
-            format!("Remove {name} from your list?"),
-            format!(
-                " No one is told, and if you are still in it, you stay in. It goes from this \
-                 computer, with its channels and their messages, and from your list on {}, so \
-                 your other devices stop listing it too. To see it again, you join again.",
-                home_of(&group.account)
-            ),
-        ),
+        WayOut::Remove => {
+            let (gone, kept) = channels_off(group);
+            let channels = match gone {
+                0 => "",
+                1 => ", with its channel and its messages,",
+                _ => ", with its channels and their messages,",
+            };
+            (
+                format!("Remove {name} from your list?"),
+                format!(
+                    " No one is told, and if you are still in it, you stay in. It goes from \
+                     this computer{channels} and from your list on {}, so your other devices \
+                     stop listing it too.{} To see it again, you join again.",
+                    home_of(&group.account),
+                    followed_stay(kept)
+                ),
+            )
+        }
+    }
+}
+
+/// How many of `group`'s channels kept here go with it, and how many
+/// stay: those the person follows, which home's follows bring back.
+fn channels_off(group: &SocialDirectoryGroup) -> (usize, usize) {
+    let kept = group.channels.iter().filter(|c| c.place.followed).count();
+    (group.channels.len() - kept, kept)
+}
+
+/// What is said of the `kept` channels the person follows, which stay.
+fn followed_stay(kept: usize) -> String {
+    match kept {
+        0 => String::new(),
+        1 => " The channel you follow stays until you unfollow it.".to_owned(),
+        n => format!(" The {n} channels you follow stay until you unfollow them."),
     }
 }
 
