@@ -47,6 +47,32 @@ fn a_saved_body_places_its_pictures_by_where_they_are_kept() {
 }
 
 #[test]
+fn a_link_to_a_picture_or_a_file_names_it_as_the_draft_keeps_it() {
+    let pictures = [(4, file("shown.png")), (6, file("linked.png"))];
+    let files = [(2, file("take.mp4"))];
+    let body =
+        "![](attachment:tile.4) [the picture](attachment:tile.6) [the take](attachment:tile.2)\n";
+    let kept = stored(body, &pictures, &files);
+    assert_eq!(
+        kept.body,
+        "![](attachment:draft.0) [the picture](attachment:draft.1) [the take](attachment:draft.2)\n"
+    );
+    assert_eq!(
+        kept.attachments,
+        [file("shown.png"), file("linked.png"), file("take.mp4")]
+    );
+    // Opened again, the picture only linked to is among the files, and the
+    // link still names it.
+    let open = editing(&kept.body, kept.attachments.clone(), true, from(20));
+    assert_eq!(open.pictures, [(20, file("shown.png"))]);
+    assert_eq!(
+        open.files,
+        [(21, file("linked.png")), (22, file("take.mp4"))]
+    );
+    assert!(open.body.contains("[the picture](attachment:tile.21)"));
+}
+
+#[test]
 fn a_picture_taken_out_in_the_editor_is_not_kept() {
     let pictures = [(1, file("gone.png")), (2, file("kept.png"))];
     // The editor's own undo may bring tile 1 back; until then it is out.

@@ -102,8 +102,9 @@ impl Writer {
 
 impl State {
     /// ✎ New post in a view's header: the article or memo left being
-    /// written for one of the view's places comes back; otherwise a new
-    /// one starts, where the header is when that takes a post.
+    /// written for one of the view's places, or for no place from one of
+    /// their accounts, comes back; otherwise a new one starts, where the
+    /// header is when that takes a post.
     pub fn new_post(self) {
         let social = self.social;
         let places = social.open_places();
@@ -190,15 +191,24 @@ impl State {
     }
 }
 
-/// Whether `draft` is an article or memo written for one of `places`.
+/// Whether `draft` is an article or memo to come back to in a view of
+/// `places`: written for one of them, or for no place now (its place went,
+/// or it never had one) from one of their accounts.
 fn written_for(draft: &SocialDraft, places: &[SocialPlaceInfo]) -> bool {
     let post = matches!(draft.kind, ContentKind::Article | ContentKind::Memo);
-    let place = draft.place.as_ref().map(|id| PlaceRef {
-        account: draft.account.clone(),
-        id: id.clone(),
-    });
-    post && draft.reply_to.is_none()
-        && place.is_some_and(|p| places.iter().any(|info| is_place(info, &p)))
+    let here = match &draft.place {
+        Some(id) => {
+            let place = PlaceRef {
+                account: draft.account.clone(),
+                id: id.clone(),
+            };
+            places.iter().any(|info| is_place(info, &place))
+        }
+        None => places
+            .iter()
+            .any(|info| info.place.account.eq_ignore_ascii_case(&draft.account)),
+    };
+    post && draft.reply_to.is_none() && here
 }
 
 #[cfg(test)]

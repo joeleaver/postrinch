@@ -55,14 +55,16 @@ pub fn first_choice(
     Some((kind, place_ref(place)))
 }
 
-/// Where a post switched to `kind` goes: `to` still, when it takes one;
-/// else nowhere yet, to be chosen again.
+/// Where a `kind` going to `to` goes: `to` still, when it takes one, or
+/// when `places` are not loaded yet to say (Publish is refused there if
+/// it doesn't); else nowhere yet, to be chosen again.
 pub fn kept_place(
     places: &[SocialPlaceInfo],
     to: Option<&PlaceRef>,
     kind: ContentKind,
 ) -> Option<PlaceRef> {
-    to.filter(|t| takes(places, t, kind)).cloned()
+    to.filter(|t| places.is_empty() || takes(places, t, kind))
+        .cloned()
 }
 
 /// The places of a view, `places`, that take chat only, said at the foot

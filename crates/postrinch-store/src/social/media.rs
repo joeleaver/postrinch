@@ -87,6 +87,13 @@ impl Store {
         Ok(self.held.hold_open(hash))
     }
 
+    /// Hold the kept bytes `blob` names, which something stored refers to
+    /// now (a draft opened), until the hold returned is dropped: they stay
+    /// once it no longer does (a picture taken out, to be put back).
+    pub fn hold_social_kept(&self, blob: &str) -> KeptHold {
+        self.held.hold_open(blob.to_owned())
+    }
+
     /// The picked or pasted bytes kept under `blob`, if they are still
     /// here.
     pub fn social_kept_bytes(&self, blob: &str) -> StoreResult<Option<Vec<u8>>> {

@@ -59,22 +59,13 @@ pub use views_built_in::{ALL_CHANNELS, BuiltInView, DRAFTS, HOME, MENTIONS, MESS
 
 /// The protocol's name for a kind: a message's `type` (§5.3).
 pub fn type_name(kind: ContentKind) -> &'static str {
-    match kind {
-        ContentKind::Chat => "message",
-        ContentKind::Memo => "memo",
-        ContentKind::Article => "article",
-    }
+    kind.type_name()
 }
 
 /// The kind a message's `type` names; `None` for a type this version does
 /// not know, shown as a generic message (§2.3).
 pub fn kind_of(type_name: &str) -> Option<ContentKind> {
-    match type_name {
-        "message" => Some(ContentKind::Chat),
-        "memo" => Some(ContentKind::Memo),
-        "article" => Some(ContentKind::Article),
-        _ => None,
-    }
+    ContentKind::of_type_name(type_name)
 }
 
 /// The time now, in milliseconds since the epoch, as the store keeps it.

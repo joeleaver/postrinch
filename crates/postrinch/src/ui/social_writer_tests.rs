@@ -87,3 +87,26 @@ fn a_memo_has_its_text_and_tray_and_discard_asks_first() {
     assert!(!shown(&app, ".swr"));
     assert!(w.drafts().is_empty());
 }
+
+#[test]
+fn a_reopened_drafts_file_shows_its_size_once_it_is_looked_at() {
+    let (_w, state, mut app) = window();
+    state.new_post();
+    let writer = state.social.writer;
+    writer.set_kind(postrinch_store::ContentKind::Memo);
+    let item = crate::social_compose::TrayItem {
+        n: crate::social_writer::tile_number(),
+        ..crate::social_test_world::file("take.mp4")
+    };
+    let n = item.n;
+    writer.files.set(vec![item]);
+    app.settle();
+    assert!(!app.text(".swr-memo .satt-lbl").contains("KB"));
+    writer.looked(vec![(n, (Some(4096), None))]);
+    app.settle();
+    assert!(
+        app.text(".swr-memo .satt-lbl").contains("4 KB"),
+        "{}",
+        app.text(".swr-memo .satt-lbl")
+    );
+}

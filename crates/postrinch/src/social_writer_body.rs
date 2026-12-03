@@ -50,8 +50,8 @@ pub struct Stored {
 }
 
 /// The editor's `body`, placing some of `pictures`, and the `files` after
-/// it, as a draft keeps them. A picture the body no longer places (taken
-/// out in the editor) is not kept; a reference to it in the body goes.
+/// it, as a draft keeps them. A picture the body places, or links to, is
+/// kept; one it no longer names (taken out in the editor) is not.
 pub fn stored(body: &str, pictures: &[Numbered], files: &[Numbered]) -> Stored {
     let mut attachments = Vec::new();
     let mut index: HashMap<u64, usize> = HashMap::new();
@@ -63,7 +63,7 @@ pub fn stored(body: &str, pictures: &[Numbered], files: &[Numbered]) -> Stored {
     };
     // The pictures first, in the order they are read.
     change_attachment_refs(body, |r: Ref<'_>| {
-        if let Some(n) = tile_index(r.id).filter(|_| r.picture)
+        if let Some(n) = tile_index(r.id)
             && let Some((_, media)) = pictures.iter().find(|(p, _)| *p == n)
         {
             place(n, media);

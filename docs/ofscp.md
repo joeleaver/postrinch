@@ -331,7 +331,8 @@ provider**, not by provider or group.
     at the caret. The editor has an image node but no video node, and Markdown has no video
     syntax: the node is [rinch#3091](https://github.com/joeleaver/rinch/issues/3091), and how inline media is referenced in a body goes into
     spec question 14.
-  - Memo: a title, plain text and pictures.
+  - Memo: plain text, sent as `text/plain`, with pictures and files under it. A memo carries
+    no title (spec §5.3, re-ofscp#68) and the editor gives it no tags.
   - Drafts save as you type and are listed in Drafts. Preview shows the post exactly as a
     reader will see it.
   - Publish is the rightmost button.

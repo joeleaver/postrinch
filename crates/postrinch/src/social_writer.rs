@@ -27,6 +27,10 @@ pub struct Writer {
     pub kind: Signal<ContentKind>,
     /// Where it goes; `None` until chosen.
     pub to: Signal<Option<PlaceRef>>,
+    /// Where it last went: the draft keeps it while `to` is asked for
+    /// again (switched to a kind that place doesn't take), so that ✎ New
+    /// post in its view still finds it.
+    pub(crate) went: Signal<Option<PlaceRef>>,
     /// The account it is written from.
     pub account: Signal<String>,
     /// The draft's id: the post's client id.
@@ -96,6 +100,7 @@ impl Writer {
             open: Signal::new(false),
             kind: Signal::new(ContentKind::Article),
             to: Signal::new(None),
+            went: Signal::new(None),
             account: Signal::new(String::new()),
             draft: Signal::new(None),
             title: Signal::new(String::new()),
@@ -129,23 +134,30 @@ impl Writer {
     pub fn open_draft(self, draft: SocialDraft, kept: bool, from: &str) {
         self.close();
         let article = draft.kind == ContentKind::Article;
+        let commands = crate::actions::commands();
+        // Its kept bytes stay while the editor has them, also once the
+        // draft no longer does (a picture taken out, then put back).
         let numbered = |(n, media): Numbered| TrayItem {
             n,
+            hold: commands.as_ref().and_then(|c| c.hold_social_kept(&media)),
             ..item_of(media)
         };
         let cover = draft.cover.clone().map(|m| numbered((tile_number(), m)));
         let open = editing(&draft.body, draft.attachments, article, tile_number);
         let pictures: Vec<TrayItem> = open.pictures.into_iter().map(numbered).collect();
         let files: Vec<TrayItem> = open.files.into_iter().map(numbered).collect();
-        let to = draft.place.map(|id| PlaceRef {
+        let went = draft.place.map(|id| PlaceRef {
             account: draft.account.clone(),
             id,
         });
+        // Asked for again where it doesn't take this kind.
+        let to = kept_place(&self.places.get(), went.as_ref(), draft.kind);
         batch(|| {
             self.session.update(|s| *s += 1);
             self.kind.set(draft.kind);
             self.picking.set(to.is_none());
             self.to.set(to);
+            self.went.set(went);
             self.account.set(draft.account);
             self.draft.set(Some(draft.id));
             self.title.set(draft.title.unwrap_or_default());
@@ -194,6 +206,7 @@ impl Writer {
             self.session.update(|s| *s += 1);
             self.open.set(false);
             self.draft.set(None);
+            self.went.set(None);
             self.cover.set(None);
             self.pictures.set(Vec::new());
             self.files.set(Vec::new());
@@ -210,7 +223,7 @@ impl Writer {
 
     /// Article or Memo. A memo takes the pictures an article's body placed
     /// under its text; the place stays when it takes the other kind, and
-    /// is otherwise asked for again.
+    /// is otherwise asked for again, the draft keeping it meanwhile.
     pub fn set_kind(self, kind: ContentKind) {
         let was = self.kind.get();
         if was == kind {
@@ -266,6 +279,7 @@ impl Writer {
             self.kept.set(Vec::new());
             self.account.set(social_account_key(&place.account));
         }
+        self.went.set(Some(place.clone()));
         self.to.set(Some(place));
         self.save();
     }
@@ -331,7 +345,7 @@ impl Writer {
         Some(SocialDraft {
             id,
             account: social_account_key(&self.account.get()),
-            place: self.to.get().map(|p| p.id),
+            place: self.to.get().or_else(|| self.went.get()).map(|p| p.id),
             reply_to: None,
             updated: 0,
             kind,

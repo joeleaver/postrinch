@@ -18,7 +18,7 @@ use crate::social_writer::Writer;
 use crate::social_writer_body::tile_ref;
 use crate::social_writer_files::Goes;
 use crate::social_writer_pictures::tile_source;
-use crate::ui::social_tray::tray_tile;
+use crate::ui::social_tray::{row, tray_tile};
 
 /// Where pictures being read are to go, by what asked for them.
 #[derive(Default)]
@@ -277,7 +277,9 @@ pub fn file_tile(
     let media = item.media.clone();
     let upload = Memo::new(move || w.tile_upload(&media));
     let n = item.n;
-    tray_tile(__scope, item, upload, move || w.remove_file(n))
+    tray_tile(__scope, row(w.files, item), upload, move || {
+        w.remove_file(n)
+    })
 }
 
 /// What a pasted picture is called, by its kind.

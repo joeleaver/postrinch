@@ -189,3 +189,40 @@ fn a_tag_is_added_once_and_taken_out() {
     writer.remove_tag("Rust");
     assert!(writer.tags.get().is_empty());
 }
+
+#[test]
+fn a_pasted_picture_taken_out_of_a_reopened_article_stays_to_be_put_back() {
+    let w = world();
+    let kept = w
+        .commands
+        .keep_social_bytes("p.png", Some("image/png"), b"pasted pixels")
+        .unwrap();
+    let media = kept.media.clone();
+    let mut draft = w
+        .commands
+        .start_social_draft(ADA, Some(GENERAL), None, ContentKind::Article)
+        .unwrap();
+    draft.body = "Look:\n\n![](attachment:draft.0)\n".into();
+    draft.attachments = vec![media.clone()];
+    let draft = w.commands.save_social_draft(&draft).unwrap();
+    // As after a restart: only the draft refers to the bytes.
+    drop(kept);
+
+    let writer = Writer::new(Signal::new(Vec::new()));
+    writer.open_draft(draft, true, "both");
+    assert!(writer.pictures.get()[0].hold.is_some());
+    // Taken out in the editor: the draft no longer has it.
+    writer.typed_body("Look:\n".into());
+    writer.save();
+    assert!(w.drafts()[0].attachments.is_empty());
+    let collect = || w.store.collect_garbage(std::time::Duration::ZERO).unwrap();
+    collect();
+    assert!(
+        w.commands.social_kept_bytes(&media).unwrap().is_some(),
+        "undo can put it back"
+    );
+    // Closed, nothing has it.
+    writer.close();
+    collect();
+    assert!(w.commands.social_kept_bytes(&media).unwrap().is_none());
+}

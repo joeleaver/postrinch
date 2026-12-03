@@ -79,6 +79,8 @@ fn switching_kind_keeps_the_place_only_when_it_takes_the_other() {
     assert_eq!(kept_place(&all, Some(&blog), Memo), Some(blog.clone()));
     assert_eq!(kept_place(&all, Some(&proposals), Memo), None);
     assert_eq!(kept_place(&all, None, Article), None);
+    // Before the places are loaded nothing says it doesn't: it stays.
+    assert_eq!(kept_place(&[], Some(&proposals), Memo), Some(proposals));
 }
 
 #[test]

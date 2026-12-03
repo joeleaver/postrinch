@@ -6,13 +6,13 @@
 use std::collections::HashSet;
 
 use postrinch_store::{
-    DraftMedia, ReactionSum, SocialChange, SocialContent, SocialGroup, SocialMessage,
+    ContentKind, DraftMedia, ReactionSum, SocialChange, SocialContent, SocialGroup, SocialMessage,
     SocialOutboxEntry, SocialPlace, SocialPost,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{str_at, type_name};
+use super::{kind_of, str_at, type_name};
 
 /// A change of the person's still on its way to its provider.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -108,7 +108,8 @@ impl PlaceOutbox {
                     message: id,
                     content,
                 } if *id == message.id => {
-                    edit(&mut message.message, content, entry.created);
+                    let kind = kind_of(&message.kind).unwrap_or(ContentKind::Chat);
+                    edit(&mut message.message, kind, content, entry.created);
                     pending = Some(SocialPending::of(entry, Some(content.clone())));
                 }
                 SocialChange::Delete { message: id } if *id == message.id => {
@@ -254,7 +255,7 @@ fn queued_item(
     if let Some(parent) = &post.reply_to {
         object["reference"] = json!({ "type": "reply", "id": parent });
     }
-    set_content(&mut object, &post.content);
+    set_content(&mut object, post.kind, &post.content);
     SocialItem {
         message: SocialMessage {
             account: account.to_owned(),
@@ -278,16 +279,16 @@ fn queued_item(
     }
 }
 
-/// A message's object with `content` in place of what it said.
-fn edit(object: &mut Value, content: &SocialContent, at: i64) {
-    set_content(object, content);
+/// A message's object, a `kind`, with `content` in place of what it said.
+fn edit(object: &mut Value, kind: ContentKind, content: &SocialContent, at: i64) {
+    set_content(object, kind, content);
     object["editedAt"] = json!(rfc3339(at));
 }
 
-/// Write `content` into a message's object: its body, title, tags, cover
-/// and the attachments already uploaded.
-fn set_content(object: &mut Value, content: &SocialContent) {
-    object["content"] = json!({ "mime": "text/markdown", "text": content.body });
+/// Write `content` into a `kind`'s object: its body, in the kind's media
+/// type, title, tags, cover and the attachments already uploaded.
+fn set_content(object: &mut Value, kind: ContentKind, content: &SocialContent) {
+    object["content"] = json!({ "mime": kind.body_mime(), "text": content.body });
     object["tags"] = json!(content.tags);
     object["attachments"] = Value::Array(content.attachments.iter().filter_map(uploaded).collect());
     match &content.title {

@@ -15,9 +15,6 @@ use postrinch_ofscp::ofscp_core::{Actor, LocalId};
 use postrinch_render::social::{RefChange, change_attachment_refs, draft_index};
 use postrinch_store::{ContentKind, DraftMedia, SocialContent, SocialPost};
 
-/// The media type of every body this engine writes: Markdown.
-const MARKDOWN: &str = "text/markdown";
-
 /// Why a change cannot be sent as it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum NotReady {
@@ -77,25 +74,32 @@ fn attachment(media: &DraftMedia) -> Result<Attachment, NotReady> {
     }
 }
 
-/// The body as the wire carries it: a draft's references to its files
-/// (`attachment:draft.<n>`, postrinch-render's `draft_ref`) name them by
-/// the ids their uploads gave them (§5.3 *Inline attachments*). One naming
-/// no file it carries is left as it is, and readers show its caption.
-fn body(content: &SocialContent) -> Result<Content, NotReady> {
-    let ids = content
-        .attachments
-        .iter()
-        .map(|media| attachment(media).map(|a| a.id))
-        .collect::<Result<Vec<LocalId>, NotReady>>()?;
-    let text = change_attachment_refs(&content.body, |r| {
-        match draft_index(r.id).and_then(|n| ids.get(n)) {
-            Some(id) => RefChange::Name(id.as_str().to_owned()),
-            None => RefChange::Keep,
-        }
-    });
+/// The body of a `kind` as the wire carries it, in the kind's media type
+/// (a memo's plain text, Markdown otherwise). An article's references to
+/// its files (`attachment:draft.<n>`, postrinch-render's `draft_ref`), as
+/// the article editor keeps them, name them by the ids their uploads gave
+/// them (§5.3 *Inline attachments*); one naming no file it carries is left
+/// as it is, and readers show its caption. Nothing else writes those
+/// references, so another kind's body goes as it was written.
+fn body(content: &SocialContent, kind: ContentKind) -> Result<Content, NotReady> {
+    let text = if kind == ContentKind::Article {
+        let ids = content
+            .attachments
+            .iter()
+            .map(|media| attachment(media).map(|a| a.id))
+            .collect::<Result<Vec<LocalId>, NotReady>>()?;
+        change_attachment_refs(&content.body, |r| {
+            match draft_index(r.id).and_then(|n| ids.get(n)) {
+                Some(id) => RefChange::Name(id.as_str().to_owned()),
+                None => RefChange::Keep,
+            }
+        })
+    } else {
+        content.body.clone()
+    };
     Ok(Content {
         text,
-        mime: MARKDOWN.to_owned(),
+        mime: kind.body_mime().to_owned(),
     })
 }
 
@@ -125,7 +129,7 @@ pub(crate) fn channel_post(
     Ok(MessageCreate {
         client_message_id: Some(client_id.to_owned()),
         kind: Some(message_type(post.kind)),
-        content: body(&post.content)?,
+        content: body(&post.content, post.kind)?,
         attachments: some_if_any(media.attachments),
         reference: parent,
         tags: some_if_any(post.content.tags.clone()),
@@ -149,24 +153,25 @@ pub(crate) fn dm_post(
     Ok(DmMessageCreate {
         client_message_id: client_id.to_owned(),
         to: Some(to.clone()),
-        content: body(&post.content)?,
+        content: body(&post.content, ContentKind::Chat)?,
         attachments: some_if_any(media.attachments),
         mentions: None,
         reference: parent,
     })
 }
 
-/// New content for a message (§7.1 *Editing*): its body and files
-/// replaced, and its tags in a channel; an article's title and cover too,
-/// each taken away when the edit has none.
+/// New content for a message of `kind` (§7.1 *Editing*): its body and
+/// files replaced, and its tags in a channel; an article's title and cover
+/// too, each taken away when the edit has none.
 pub(crate) fn edit(
     content: &SocialContent,
-    article: bool,
+    kind: ContentKind,
     in_channel: bool,
 ) -> Result<MessageUpdate, NotReady> {
+    let article = kind == ContentKind::Article;
     let media = media(content, article)?;
     let mut update = MessageUpdate {
-        content: Some(body(content)?),
+        content: Some(body(content, kind)?),
         attachments: Some(media.attachments),
         tags: in_channel.then(|| content.tags.clone()),
         ..MessageUpdate::default()
@@ -236,8 +241,34 @@ mod tests {
             create.content.text,
             "![Rig](attachment:a1)\n\n[file](attachment:a2) ![gone](attachment:draft.9) `attachment:draft.0`"
         );
-        let update = edit(&post.content, true, true).unwrap();
+        let update = edit(&post.content, ContentKind::Article, true).unwrap();
         assert_eq!(update.content.unwrap().text, create.content.text);
+    }
+
+    #[test]
+    fn only_an_articles_references_are_named_and_a_memo_is_plain_text() {
+        let typed = "See ![x](attachment:draft.0) and [y](attachment:draft.1)";
+        let mut post = article();
+        post.content.body = typed.into();
+        for kind in [ContentKind::Chat, ContentKind::Memo] {
+            post.kind = kind;
+            let create = channel_post("c1", &post, None).unwrap();
+            assert_eq!(create.content.text, typed, "{kind:?} goes as typed");
+            let update = edit(&post.content, kind, true).unwrap();
+            assert_eq!(update.content.unwrap().text, typed);
+        }
+        let mut mime = |kind| {
+            post.kind = kind;
+            channel_post("c1", &post, None).unwrap().content.mime
+        };
+        assert_eq!(mime(ContentKind::Memo), "text/plain");
+        assert_eq!(mime(ContentKind::Chat), "text/markdown");
+        assert_eq!(mime(ContentKind::Article), "text/markdown");
+        let update = edit(&post.content, ContentKind::Memo, true).unwrap();
+        assert_eq!(update.content.unwrap().mime, "text/plain");
+        let to = Actor::parse_canonical("bob@home.example").unwrap();
+        let dm = dm_post("c1", &to, &post, None).unwrap();
+        assert_eq!(dm.content.text, typed);
     }
 
     #[test]
@@ -247,7 +278,7 @@ mod tests {
         let create = channel_post("c1", &post, None).unwrap();
         assert_eq!(create.title, None);
         assert_eq!(create.cover, None);
-        let update = edit(&post.content, false, false).unwrap();
+        let update = edit(&post.content, ContentKind::Chat, false).unwrap();
         assert!(update.title.is_keep() && update.cover.is_keep());
         assert_eq!(update.tags, None);
     }
@@ -257,7 +288,7 @@ mod tests {
         let mut content = article().content;
         content.title = None;
         content.cover = None;
-        let update = edit(&content, true, true).unwrap();
+        let update = edit(&content, ContentKind::Article, true).unwrap();
         assert_eq!(update.title, Patch::Clear);
         assert_eq!(update.cover, Patch::Clear);
         assert_eq!(update.tags, Some(vec!["news".to_owned()]));
