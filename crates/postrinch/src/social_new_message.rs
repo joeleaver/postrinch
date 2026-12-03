@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use postrinch_commands::{SocialAccountInfo, SocialConversation};
+use postrinch_commands::SocialAccountInfo;
 use postrinch_social::{Groupmate, SocialError};
 use postrinch_store::{PlaceRef, SocialAccountState, social_account_key};
 use rinch::prelude::*;
@@ -14,13 +14,9 @@ use rinch::{Effect, batch, untracked};
 use crate::social_accounts::on_engine;
 use crate::social_add_flow::{domain_of, shown_actor};
 use crate::social_join::OFF;
-use crate::social_people::{People, name_of};
-use crate::social_stream_shown::author_names;
+pub use crate::social_new_message_offers::{Offer, chosen, offers, whole};
 use crate::social_ui::is_place;
 use crate::state::State;
-
-/// How many people are offered at once.
-const OFFERED: usize = 8;
 
 /// What Messages keeps besides its list and stream. `Copy`, like the
 /// window's state.
@@ -104,92 +100,6 @@ impl MessagesUi {
         self.awaited.set(None);
         self.turn.update(|n| *n += 1);
     }
-}
-
-/// Someone offered to write to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Offer {
-    pub user: String,
-    pub name: String,
-    /// A group shared with them, where no conversation is.
-    pub group: Option<String>,
-}
-
-/// The address that was typed whole, if one was: it goes to them, whoever
-/// else is offered.
-pub fn whole(typed: &str) -> Option<String> {
-    let typed = typed.trim();
-    let typed = typed.strip_prefix('@').unwrap_or(typed);
-    typed
-        .split_once('@')
-        .is_some_and(|(handle, domain)| !handle.is_empty() && !domain.is_empty())
-        .then(|| typed.to_owned())
-}
-
-/// The people offered to write to as `from` for what was typed: those it
-/// has conversations with, the latest first, then those it shares a group
-/// with.
-pub fn offers(
-    typed: &str,
-    from: &str,
-    conversations: &[SocialConversation],
-    mates: &[Groupmate],
-    people: &People,
-) -> Vec<Offer> {
-    let typed = typed.trim().to_lowercase();
-    let typed = typed.strip_prefix('@').unwrap_or(&typed);
-    let partners = conversations
-        .iter()
-        .filter(|c| c.place.place.account.eq_ignore_ascii_case(from))
-        .map(|c| (c.place.name.as_str(), None, None));
-    let mates = mates.iter().map(|m| {
-        let group = m.group_name.as_deref();
-        (m.user.as_str(), m.nickname.as_deref(), group)
-    });
-    let mut found: Vec<Offer> = Vec::new();
-    for (user, nickname, group) in partners.chain(mates) {
-        if user.eq_ignore_ascii_case(from) {
-            continue;
-        }
-        if found.iter().any(|o| o.user.eq_ignore_ascii_case(user)) {
-            continue;
-        }
-        let profile = name_of(people, from, user);
-        let handle = author_names(user).0;
-        let name = match nickname {
-            Some(nickname) if profile == handle => nickname.to_owned(),
-            _ => profile,
-        };
-        let matches = [name.as_str(), nickname.unwrap_or_default(), user]
-            .iter()
-            .any(|said| said.to_lowercase().contains(typed));
-        if matches {
-            found.push(Offer {
-                user: user.to_owned(),
-                name,
-                group: group.map(str::to_owned),
-            });
-            if found.len() == OFFERED {
-                break;
-            }
-        }
-    }
-    found
-}
-
-/// Whom Start writes to: the address typed whole, or else the one marked
-/// of those offered. An address typed whole gives way only to the arrow
-/// keys. Nobody, where the one marked is offered no more: another is not
-/// written to in their place.
-pub fn chosen(typed: &str, marked: Option<&str>, offered: &[Offer]) -> Option<String> {
-    if let Some(marked) = marked {
-        let offer = offered.iter().find(|o| o.user == marked)?;
-        return Some(offer.user.clone());
-    }
-    whole(typed).or_else(|| {
-        let first = (!typed.trim().is_empty()).then(|| offered.first())??;
-        Some(first.user.clone())
-    })
 }
 
 /// Why a conversation with `with` could not be started.
@@ -300,7 +210,8 @@ impl State {
             self.social.conversations.with(|list| {
                 let list = list.as_deref().unwrap_or_default();
                 let people = self.social.people;
-                people.with(|people| offers(&typed, &from, list, mates, people))
+                let marked = ui.marked.get();
+                people.with(|people| offers(&typed, &from, list, mates, people, marked.as_deref()))
             })
         })
     }

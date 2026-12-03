@@ -8,7 +8,9 @@ use postrinch_ofscp::ofscp_core::wire::Availability;
 use postrinch_store::PlaceRef;
 use rinch::prelude::*;
 
-use crate::social_messages::{head_line, last_line, presence_class, presence_word, row_to};
+use crate::social_messages::{
+    Awaited, head_line, last_line, presence_class, presence_word, row_to,
+};
 use crate::social_new_message::off_line;
 use crate::social_stream_shown::{author_names, face_color, initial};
 use crate::social_ui::{is_place, place_ref};
@@ -157,20 +159,32 @@ fn none_yet(state: State) -> bool {
 /// The conversation's place while there are none.
 #[component]
 pub fn nobody(state: State) -> NodeHandle {
+    let awaited = Memo::new(move || state.awaited_conversation());
     let none = Memo::new(move || none_yet(state));
+    let shown = Memo::new(move || awaited.get().is_some() || none.get());
     rsx! {
-        div { class: "sdm-nobody", style: {move || if none.get() { "" } else { "display: none" }},
-            b { "No private messages yet" }
-            span { {move || if state.may_message() {
-                "Write to anyone who has an account on a social provider."
+        div { class: "sdm-nobody", style: {move || if shown.get() { "" } else { "display: none" }},
+            // One chosen and waited for is said first, not "no messages yet".
+            if let Some(awaited) = awaited.get() {
+                span { class: "sdm-awaited", role: "status",
+                    {match awaited {
+                        Awaited::Opening => "Opening the conversation\u{2026}",
+                        Awaited::Gone => "This conversation is no longer here: its account was removed.",
+                    }}
+                }
             } else {
-                "Add a social account in Settings, then write to anyone who has one."
-            }} }
-            button {
-                class: "social-btn filled",
-                disabled: {move || !state.may_message()},
-                onclick: move || state.start_message(),
-                "New message"
+                b { "No private messages yet" }
+                span { {move || if state.may_message() {
+                    "Write to anyone who has an account on a social provider."
+                } else {
+                    "Add a social account in Settings, then write to anyone who has one."
+                }} }
+                button {
+                    class: "social-btn filled",
+                    disabled: {move || !state.may_message()},
+                    onclick: move || state.start_message(),
+                    "New message"
+                }
             }
         }
     }

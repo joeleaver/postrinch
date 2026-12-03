@@ -168,3 +168,33 @@ fn an_isolated_name_takes_the_room_of_its_letters() {
         );
     }
 }
+
+/// A conversation chosen that is not listed says so in its place.
+#[test]
+fn a_conversation_waited_for_says_so() {
+    use crate::social_new_message::tests::account;
+    use postrinch_store::SocialAccountState::Active;
+    let state = messages();
+    let accounts = state.social.messages.accounts;
+    accounts.set(vec![account(ADA, Active)]);
+    state.choose_social_tab(Some(postrinch_store::PlaceRef {
+        account: ADA.into(),
+        id: "dm_new".into(),
+    }));
+    let mut app = TestApp::builder(move |__scope| {
+        rsx! { div { style { {CSS} } {nobody(__scope, state)} } }
+    })
+    .size(600, 300)
+    .mount();
+    app.settle();
+    assert_eq!(
+        texts(&app, ".sdm-awaited"),
+        ["Opening the conversation\u{2026}"]
+    );
+    accounts.set(Vec::new());
+    app.settle();
+    assert_eq!(
+        texts(&app, ".sdm-awaited"),
+        ["This conversation is no longer here: its account was removed."]
+    );
+}

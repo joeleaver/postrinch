@@ -15,6 +15,14 @@ use crate::social_stream_load::place_label;
 use crate::social_ui::place_ref;
 use crate::state::State;
 
+/// A conversation chosen that is not listed: on its way (a notice's, or
+/// one just started), or gone with its account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Awaited {
+    Opening,
+    Gone,
+}
+
 /// The line under a row's name: the last thing said, "You:" before the
 /// person's own.
 pub fn last_line(last: Option<&SocialLast>) -> String {
@@ -98,6 +106,30 @@ impl State {
             .open_places()
             .into_iter()
             .find(|p| crate::social_ui::is_place(p, &tab))
+    }
+
+    /// What Messages says while the conversation chosen is not listed
+    /// ([`State::keep_conversation`] waits for it): `None` while it is, or
+    /// none is chosen.
+    pub fn awaited_conversation(self) -> Option<Awaited> {
+        if !self.in_messages() || self.social.open_tab().is_some() {
+            return None;
+        }
+        let tab = self.social.tab.get()?;
+        // Before the accounts are loaded, none is known gone.
+        if self.social.open_entry().is_none() {
+            return Some(Awaited::Opening);
+        }
+        let kept = self.social.messages.accounts.with(|accounts| {
+            accounts
+                .iter()
+                .any(|a| a.actor.eq_ignore_ascii_case(&tab.account))
+        });
+        Some(if kept {
+            Awaited::Opening
+        } else {
+            Awaited::Gone
+        })
     }
 
     /// Have Messages show a conversation: the newest, when none is chosen

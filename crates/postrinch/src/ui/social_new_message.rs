@@ -34,6 +34,9 @@ pub fn social_new_message(state: State) -> NodeHandle {
     }
     rsx! {
         div { class: "snew",
+            // Escape cancels wherever the focus is: on Start once it was
+            // clicked, too.
+            onkeydown: move |k: &KeyEventData| escape(state, k),
             div { class: "social-head",
                 div { class: "social-head-row", h2 { class: "social-title", span { class: "social-name", "New message" } } }
             }
@@ -69,8 +72,7 @@ pub fn social_new_message(state: State) -> NodeHandle {
     }
 }
 
-/// The arrows go through those offered; Escape cancels. Enter is the
-/// input's own.
+/// To's: the arrows go through those offered. Enter is the input's own.
 fn keys(state: State, k: &KeyEventData) -> bool {
     if !k.is_down() {
         return false;
@@ -78,10 +80,18 @@ fn keys(state: State, k: &KeyEventData) -> bool {
     match k.key.as_str() {
         "ArrowDown" => state.mark_message_to(1),
         "ArrowUp" => state.mark_message_to(-1),
-        "Escape" => state.cancel_message(),
         _ => return false,
     }
     true
+}
+
+/// The whole picker's: Escape cancels.
+fn escape(state: State, k: &KeyEventData) -> bool {
+    let cancels = k.is_down() && k.key == "Escape";
+    if cancels {
+        state.cancel_message();
+    }
+    cancels
 }
 
 /// Which account it is from.
@@ -154,3 +164,36 @@ pub const CSS: &str = r#"
 .snew-hint { font-size: 12.5px; color: var(--muted); }
 .snew-foot { display: flex; justify-content: flex-end; gap: 8px; }
 "#;
+
+#[cfg(test)]
+mod tests {
+    use postrinch_store::SocialAccountState::Active;
+    use rinch::testing::TestApp;
+
+    use super::*;
+    use crate::social_messages::tests::{ADA, messages};
+    use crate::social_new_message::tests::account;
+
+    /// Escape cancels the picker with the focus on Start, once Start was
+    /// clicked and it could not start (here, with no engine).
+    #[test]
+    fn escape_cancels_after_start_was_clicked() {
+        let state = messages();
+        let ui = state.social.messages;
+        ui.accounts.set(vec![account(ADA, Active)]);
+        state.start_message();
+        let mut app = TestApp::builder(move |__scope| {
+            rsx! { div { {social_new_message(__scope, state)} } }
+        })
+        .size(800, 500)
+        .mount();
+        state.type_message_to("@mira@far.example".into());
+        app.settle();
+        app.click_on(".snew-foot .social-btn.filled");
+        app.settle();
+        assert!(ui.picking.get(), "still picking");
+        app.press_key("Escape");
+        app.settle();
+        assert!(!ui.picking.get(), "Escape cancelled it");
+    }
+}

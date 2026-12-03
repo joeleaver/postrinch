@@ -210,3 +210,34 @@ fn with_several_accounts_it_says_which_is_meant() {
         "@bob@far.example \u{b7} online \u{b7} you are @ada@groups.example"
     );
 }
+
+#[test]
+fn a_conversation_chosen_not_listed_is_opening_or_gone_with_its_account() {
+    use postrinch_store::SocialAccountState::Active;
+
+    use crate::social_new_message::tests::account;
+
+    let state = messages();
+    let accounts = state.social.messages.accounts;
+    accounts.set(vec![account(ADA, Active)]);
+    let listed = state.social.conversations.get().unwrap()[0]
+        .place
+        .place
+        .clone();
+    state.choose_social_tab(Some(PlaceRef {
+        account: listed.account.clone(),
+        id: listed.id.clone(),
+    }));
+    assert_eq!(state.awaited_conversation(), None, "listed: shown");
+    let new = PlaceRef {
+        account: ADA.into(),
+        id: "dm_new".into(),
+    };
+    state.choose_social_tab(Some(new.clone()));
+    assert_eq!(state.awaited_conversation(), Some(Awaited::Opening));
+    accounts.set(Vec::new());
+    assert_eq!(state.awaited_conversation(), Some(Awaited::Gone));
+    // Elsewhere, Messages says nothing.
+    state.social.open.set(postrinch_commands::HOME.into());
+    assert_eq!(state.awaited_conversation(), None);
+}
