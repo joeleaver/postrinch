@@ -110,8 +110,14 @@ type Message {
 type MessageContent {
     key: String @unique
     message: Message @on_delete(cascade)
-    // Subject, names and addresses, and body, for full-text search.
+    // Subject, names and addresses, then the body: what full-text search
+    // matches against, and the only copy of the body.
     search_text: String @fulltext(analyzer: "english")
+    // Where in search_text the body begins, in bytes (messages.rs).
+    body_start: u64
+    // Null from format 6 on, when the body went to search_text alone; it
+    // held the body before. It stays in the schema because rhypedb retires
+    // a field only at the cost of every later read of the type.
     body_text: String
     headers: Json
     attachments: Json
