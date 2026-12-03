@@ -262,6 +262,8 @@ impl Composer {
                 .to
                 .with(|to| to.as_ref().is_some_and(|t| gone(&t.place.account)))
             {
+                // The view loads again once the account is gone, and its
+                // load chooses where to post next.
                 self.to.set(None);
             }
             if self

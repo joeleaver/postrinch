@@ -46,7 +46,8 @@ fn social_row(state: State, row: SocialAccountRow) -> NodeHandle {
                 if here { "account-row chosen" } else { "account-row" }
             }},
             onclick: move || {
-                // What was said of another account is no longer what is shown.
+                // The person moved on: what was said before (the account
+                // just removed, say) no longer stands.
                 state.notice.drop_said();
                 accounts.shown.set(Some(clicked.clone()));
             },

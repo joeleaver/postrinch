@@ -157,10 +157,10 @@ fn pane(state: State) -> NodeHandle {
             }
             if picking.get() {
                 ""
-            } else if browsing.get() {
-                {social_directory::social_directory(__scope, state)}
             } else if no_account.get() {
                 {no_account_yet(__scope, state)}
+            } else if browsing.get() {
+                {social_directory::social_directory(__scope, state)}
             } else if placeless.get() {
                 div { class: "social-unmade", {move || placeless_line(state)} }
             } else if streams.get() {

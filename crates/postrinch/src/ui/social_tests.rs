@@ -1,6 +1,6 @@
 //! Social mode laid out in a window of its own, off screen.
 
-use postrinch_commands::{HOME, MESSAGES};
+use postrinch_commands::{ALL_CHANNELS, HOME, MESSAGES};
 use rinch::testing::TestApp;
 
 use super::*;
@@ -98,6 +98,10 @@ fn with_no_account_each_view_says_how_to_add_one() {
     app.click_on(".sdm-nobody .social-btn");
     app.settle();
     assert!(state.social.accounts.add.step.get().is_some());
+    // All channels has nothing to browse without one.
+    state.social.open.set(ALL_CHANNELS.into());
+    app.settle();
+    assert!(shown(&app, ".sdm-nobody"));
     // Messages says so its own way.
     state.social.open.set(MESSAGES.into());
     app.settle();

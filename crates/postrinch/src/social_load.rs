@@ -1,7 +1,7 @@
 //! Loading Social mode, on the loader's thread (loader.rs): the views, each
 //! one's unread count and the groups its places are in, the open view's
-//! places, the social accounts, and, while the view panel is open, every group and place to
-//! choose from.
+//! places, the social accounts, and, while the view panel is open, every
+//! group and place to choose from.
 
 use std::collections::HashMap;
 
