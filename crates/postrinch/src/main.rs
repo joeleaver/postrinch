@@ -285,8 +285,10 @@ const GARBAGE_GRACE: std::time::Duration = std::time::Duration::from_secs(60 * 6
 /// activity of threads stored before threads kept it filled in, and who
 /// answered each last (lists and searches are right meanwhile, only
 /// slower), then the one full compaction its files need
-/// after an engine upgrade (postrinch-store's upkeep.rs), then the files
-/// nothing refers to any more: the raw messages of mail deleted since.
+/// after an engine upgrade (postrinch-store's upkeep.rs), then the one
+/// split of raw messages stored whole that keeps their big attachments
+/// apart, then the files nothing refers to any more: the raw messages of
+/// mail deleted since.
 fn upkeep(store: &Store) {
     let store = store.clone();
     let spawned = std::thread::Builder::new()
@@ -311,6 +313,17 @@ fn upkeep(store: &Store) {
                 Ok(false) => {}
                 Ok(true) => tracing::info!("compacted the store in {:?}", started.elapsed()),
                 Err(e) => tracing::warn!("compacting the store: {e}"),
+            }
+            let started = std::time::Instant::now();
+            match store.split_raw_messages() {
+                Ok(r) if r.split == 0 && r.unreadable == 0 => {}
+                Ok(r) => tracing::info!(
+                    "kept the attachments of {} messages apart in {:?}; {} could not be read",
+                    r.split,
+                    started.elapsed(),
+                    r.unreadable
+                ),
+                Err(e) => tracing::warn!("keeping messages' attachments apart: {e}"),
             }
             match store.collect_garbage(GARBAGE_GRACE) {
                 Ok(0) => {}

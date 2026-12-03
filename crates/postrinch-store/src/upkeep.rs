@@ -7,12 +7,15 @@
 //! compaction rewrites them. The background compaction rewrites a store's
 //! biggest file only rarely, so the first open after such an upgrade
 //! compacts everything once, and says so in the store.
+//!
+//! Raw messages stored before attachments were kept apart are split once
+//! too, so an attachment many of them carry is kept once (blobs/).
 
 use rhypedb_engine::EngineError;
 use rhypedb_engine::object::Value;
 
 use crate::codec::{Fields, FieldsBuilder};
-use crate::{Store, StoreResult};
+use crate::{SplitReport, Store, StoreResult};
 
 const INFO: &str = "StoreInfo";
 const COMPACTED_KEY: &str = "compacted";
@@ -80,6 +83,19 @@ impl Store {
         self.release_memory();
         Ok(true)
     }
+
+    /// Keep each raw message stored whole that has big attachments as a
+    /// skeleton and its attachments instead, once: messages are stored so
+    /// from the start now. Reads every raw message, so it takes a while on
+    /// a big store: run it off the window's thread. Each message stays
+    /// readable throughout, and a run stopped part way is finished by the
+    /// next.
+    pub fn split_raw_messages(&self) -> StoreResult<SplitReport> {
+        // As a message being stored does, so that a collection either ends
+        // before a message is split or sees all it stores.
+        let hold = || self.referring.read().unwrap_or_else(|e| e.into_inner());
+        Ok(self.blobs.split_whole_messages(hold)?)
+    }
 }
 
 #[cfg(test)]
@@ -94,5 +110,27 @@ mod tests {
         assert!(store.compact_once().unwrap());
         assert!(!store.needs_compaction().unwrap());
         assert!(!store.compact_once().unwrap());
+    }
+
+    #[test]
+    fn messages_are_split_only_where_no_collection_can_begin() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let picture = crate::blobs::test_mail::picture(100_000, 1);
+        let raw = crate::blobs::test_mail::mail_with(&picture, "the picture");
+        store.blobs.put(&raw).unwrap();
+        let (done, finished) = std::sync::mpsc::channel();
+        // As a collection beginning does.
+        let beginning = store.referring.write().unwrap();
+        let splitting = store.clone();
+        let split = std::thread::spawn(move || {
+            let report = splitting.split_raw_messages().unwrap();
+            done.send(()).unwrap();
+            report
+        });
+        let wait = std::time::Duration::from_millis(300);
+        assert!(finished.recv_timeout(wait).is_err(), "split while held");
+        drop(beginning);
+        assert_eq!(split.join().unwrap().split, 1);
     }
 }
