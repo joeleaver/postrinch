@@ -86,7 +86,7 @@ pub struct SocialUi {
     /// The post open in the reader (social_reader.rs).
     pub reader: crate::social_reader::ReaderUi,
     /// The drafts Drafts lists (social_drafts.rs), once loaded for it.
-    pub drafts: Signal<Option<Vec<postrinch_store::SocialDraft>>>,
+    pub drafts: Signal<Option<Vec<crate::social_drafts::Listed>>>,
 }
 
 /// What the panel offers to put in a view.

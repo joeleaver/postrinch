@@ -251,6 +251,7 @@ pub(super) fn draft(account: &str, id: &str, place: Option<&str>) -> SocialDraft
             path: "/tmp/picture.png".into(),
             mime: Some("image/png".into()),
         }],
+        edits: None,
     }
 }
 

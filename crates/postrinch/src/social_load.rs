@@ -112,7 +112,8 @@ pub fn answer(commands: &Commands, state: State, ask: Ask) {
     if drafts {
         let loading = load("list your drafts", DRAFTS);
         if let Some(drafts) = loading.ended(commands.social_drafts()) {
-            state.social.drafts.send(Some(drafts));
+            let listed = crate::social_drafts::listed(commands, drafts);
+            state.social.drafts.send(Some(listed));
         }
     }
     if ask.writer || drafts {

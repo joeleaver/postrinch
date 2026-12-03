@@ -30,6 +30,7 @@ impl Commands {
             tags: Vec::new(),
             cover: None,
             attachments: Vec::new(),
+            edits: None,
         };
         self.checked_draft(&draft)
     }
@@ -75,11 +76,22 @@ impl Commands {
     }
 
     /// `draft` as it is kept: its account by key, its place one the account
-    /// knows, and the message it answers one that answers none.
+    /// knows, and the message it answers one that answers none. Changes to
+    /// a post published already are an article's or a memo's, kept for its
+    /// place, answering nothing.
     pub(crate) fn checked_draft(&self, draft: &SocialDraft) -> CommandResult<SocialDraft> {
         let account = self.check_social(&draft.account)?;
         let mut draft = draft.clone();
         draft.account = social_account_key(&account.actor);
+        if draft.edits.is_some()
+            && (draft.place.is_none()
+                || draft.reply_to.is_some()
+                || !matches!(draft.kind, ContentKind::Article | ContentKind::Memo))
+        {
+            return Err(CommandError::Invalid(
+                "Changes to a post are an article's or a memo's, kept where it is.".into(),
+            ));
+        }
         match (&draft.place, &draft.reply_to) {
             (Some(place), reply_to) => {
                 let place = self.check_place(&draft.account, place)?;

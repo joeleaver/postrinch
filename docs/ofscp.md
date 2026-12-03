@@ -352,19 +352,27 @@ provider**, not by provider or group.
   - Memo: plain text, sent as `text/plain`, with pictures and files under it. A memo carries
     no title (spec §5.3, re-ofscp#68) and the editor gives it no tags.
   - Drafts save as you type and are listed in Drafts (`social_drafts.rs`,
-    `ui/social_drafts.rs`): articles and memos, newest first, each with its kind, where it
-    goes (or "no place yet"), when it was saved, its title and first words, beside the
-    editor. Choosing one opens it there; one emptied is deleted as it saves, and leaves the
-    list. ✎ New post in Drafts starts one with where it goes still to choose. Preview shows
-    the post exactly as a reader will see it.
+    `ui/social_drafts.rs`): articles and memos, and replies and messages left unsent in a
+    composer, newest first, each with its kind, where it goes (or "no place yet"), when it
+    was saved, its title and first words ("Reply · Rust Audio › # general · to Mira" for a
+    reply), and an article's cover drawn small (64×48) from the draft's kept bytes.
+    Choosing an article or memo opens it in the editor beside the list; one emptied is
+    deleted as it saves, and leaves the list. Choosing a reply or message opens its place
+    (and the thread or post a reply answers) with the composer there holding it
+    (`social_drafts_open.rs`); what was being written there is kept as a draft of its own.
+    ✎ New post in Drafts starts one with where it goes still to choose. Preview shows the
+    post exactly as a reader will see it.
   - Publish is the rightmost button.
 - **Editing a published post** uses the same editor (`social_writer_edit.rs`): ✎ on one's
   own article or memo opens it with its kind and place fixed ("Editing your article in
-  <place> as @account · published <when>"). Changes are kept as they are typed, for as long
-  as the window is open, never as a draft; readers see them only once Save (rightmost, with
-  Discard changes to its left, which asks first) queues them as an edit through the outbox.
-  Its files already up are drawn from their provider (`social_writer_posted.rs`); files
-  added go up with the edit.
+  <place> as @account · published <when>"). Changes are kept in the store as they are
+  typed ("Changes kept HH:MM"), as a draft naming the post (`SocialDraft::edits`), so ✎ on
+  the post brings them back, also after the window was closed. Drafts does not list them:
+  they are the post's, not something new. Readers see them only once Save (rightmost, with
+  Discard changes to its left, which asks first) queues them as an edit through the outbox,
+  which takes the draft and its uploads; Discard changes deletes the draft, and so does the
+  post being deleted or its place going. Its files already up are drawn from their provider
+  (`social_writer_posted.rs`); files added upload as they are added, as a new post's do.
 
 ### Crates
 

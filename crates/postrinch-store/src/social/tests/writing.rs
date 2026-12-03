@@ -207,3 +207,82 @@ fn a_change_reads_back_as_queued_with_the_blobs_it_uploads() {
     };
     assert!(read.blobs().is_empty());
 }
+
+/// Changes kept for Ada's own post `m1` in #general, as draft `id`.
+fn kept_edit(id: &str) -> SocialDraft {
+    SocialDraft {
+        reply_to: None,
+        edits: Some("m1".into()),
+        ..draft(ADA, id, Some(GENERAL))
+    }
+}
+
+/// Ada's own post `m1` in #general.
+fn own_post() -> SocialMessage {
+    SocialMessage {
+        author: ADA.into(),
+        kind: "article".into(),
+        ..message(ADA, GENERAL, "m1", 5)
+    }
+}
+
+#[test]
+fn changes_kept_for_a_post_are_found_by_the_post_and_survive_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    store.put_social_draft(&kept_edit("e1")).unwrap();
+    store
+        .put_social_draft(&draft(ADA, "d1", Some(GENERAL)))
+        .unwrap();
+    drop(store);
+
+    let store = Store::open(dir.path()).unwrap();
+    let found = store.social_edit_draft(ADA, GENERAL, "m1").unwrap();
+    assert_eq!(found, Some(kept_edit("e1")));
+    assert_eq!(store.social_edit_draft(ADA, GENERAL, "m2").unwrap(), None);
+    // A draft written before the field was: something new.
+    assert_eq!(store.social_draft("d1").unwrap().unwrap().edits, None);
+}
+
+#[test]
+fn changes_kept_for_a_post_go_once_it_is_deleted() {
+    let (_dir, store) = store();
+    store.put_social_message(&own_post(), "post").unwrap();
+    store.put_social_draft(&kept_edit("e1")).unwrap();
+    store
+        .put_social_draft(&draft(ADA, "d1", Some(GENERAL)))
+        .unwrap();
+    // Changed, not deleted: they stay.
+    let mut changed = own_post();
+    changed.message = json!({ "id": "m1", "content": { "text": "changed" } });
+    store.put_social_message(&changed, "changed").unwrap();
+    assert!(store.social_draft("e1").unwrap().is_some());
+    let deleted = SocialMessage {
+        deleted: true,
+        ..changed
+    };
+    store.put_social_message(&deleted, "").unwrap();
+    assert_eq!(store.social_draft("e1").unwrap(), None);
+    assert!(
+        store.social_draft("d1").unwrap().is_some(),
+        "only the edit's"
+    );
+}
+
+#[test]
+fn changes_kept_for_a_post_go_with_its_place_and_other_drafts_stay() {
+    let (_dir, store) = store();
+    store.put_social_account(&super::account(ADA)).unwrap();
+    store.put_social_group(&super::group(ADA, GROUP)).unwrap();
+    store
+        .put_social_place(&super::channel(ADA, GENERAL, None))
+        .unwrap();
+    store.put_social_draft(&kept_edit("e1")).unwrap();
+    store
+        .put_social_draft(&draft(ADA, "d1", Some(GENERAL)))
+        .unwrap();
+    store.remove_social_place(ADA, GENERAL).unwrap();
+    assert_eq!(store.social_draft("e1").unwrap(), None);
+    let left = store.social_draft("d1").unwrap().unwrap();
+    assert_eq!(left.place, None);
+}

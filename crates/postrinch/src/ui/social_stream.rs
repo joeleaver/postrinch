@@ -320,10 +320,7 @@ fn row_key(row: &Row, places: &[SocialPlaceInfo]) -> String {
 
 /// What the stream is of, which its composer writes for: a view's tab.
 fn written_for(l: &Loaded) -> String {
-    match &l.tab {
-        Some(tab) => format!("{}|{}|{}", l.view, tab.account, tab.id),
-        None => l.view.clone(),
-    }
+    crate::social_compose_held::tab_key(&l.view, l.tab.as_ref())
 }
 
 /// Whether `shown`'s place takes reactions.

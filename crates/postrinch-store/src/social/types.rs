@@ -404,6 +404,11 @@ pub struct SocialDraft {
     pub tags: Vec<String>,
     pub cover: Option<DraftMedia>,
     pub attachments: Vec<DraftMedia>,
+    /// The account's own article or memo, published already in `place`,
+    /// whose changes this holds until they are saved as an edit of it;
+    /// `None` for something new.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edits: Option<String>,
 }
 
 /// A file of a draft, uploaded as it joined the draft's tray, before the

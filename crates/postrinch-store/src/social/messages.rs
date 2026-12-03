@@ -149,6 +149,10 @@ impl Store {
             .bool("mentions_me", message.mentions_me)
             .bool("unread", message.unread);
         let id = self.social_put(MESSAGE, KEY, &key, scalars)?;
+        // The changes kept for one's own post deleted have nothing to edit.
+        if own && message.deleted && kept.as_ref().is_none_or(|k| !k.deleted) {
+            self.remove_social_edits_of(&message.account, &message.place, &message.id)?;
+        }
         // What its place's timeline holds of it (social/timeline.rs).
         let place = scoped(&message.account, &message.place);
         let unread = |m: &SocialMessage| m.unread.then_some(m.mentions_me);

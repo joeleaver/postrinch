@@ -19,22 +19,18 @@ use crate::state::State;
 impl Writer {
     /// Keep the draft as it is now, and upload the files it has come to
     /// have; those it no longer has stop going up. With nothing left in
-    /// it, the draft goes. A post being edited keeps its changes for the
-    /// window instead (social_writer_edit.rs).
+    /// it, the draft goes; changes to a post published already are kept
+    /// also when they empty it, as Save then says.
     pub(crate) fn save(self) {
         let Some(draft) = self.draft_now() else {
             return;
         };
-        if self.is_editing() {
-            self.keep_edit(draft);
-            return;
-        }
         let Some(commands) = crate::actions::commands() else {
             return;
         };
         self.dirty.set(false);
         let before = self.kept.get();
-        if is_empty(&draft) {
+        if is_empty(&draft) && !self.is_editing() {
             if self.saved.get().is_some() {
                 if let Err(error) = discard_draft(self.uploads, &draft.id, &draft.account) {
                     self.error.set(Some(error));
@@ -92,14 +88,9 @@ impl Writer {
     }
 
     /// Discard, once asked: the draft is deleted with its uploads, and the
-    /// editor closes. Discard changes, editing a post: it stays as
-    /// published, and the changes kept for it go.
+    /// editor closes. Discard changes, editing a post: the changes kept
+    /// for it go so, and it stays as published.
     pub fn discard(self) {
-        if let Some(edit) = self.editing.get() {
-            self.forget_edit(&edit.at);
-            self.clear();
-            return;
-        }
         if let Some(id) = self.draft.get()
             && let Err(error) = discard_draft(self.uploads, &id, &self.account.get())
         {
@@ -227,7 +218,7 @@ fn written_for(draft: &SocialDraft, places: &[SocialPlaceInfo]) -> bool {
             .iter()
             .any(|info| info.place.account.eq_ignore_ascii_case(&draft.account)),
     };
-    post && draft.reply_to.is_none() && here
+    post && draft.reply_to.is_none() && draft.edits.is_none() && here
 }
 
 #[cfg(test)]

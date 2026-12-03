@@ -163,8 +163,7 @@ fn target_of(state: State, loaded: &LoadedPost) -> Target {
 /// composer names it (ui/social_thread.rs), so that a reply begun in
 /// either is the same draft.
 fn written_for(loaded: &LoadedPost) -> String {
-    let at = &loaded.at;
-    format!("{}|{}|{}", at.account, at.place, at.id)
+    crate::social_compose_held::thread_key(&loaded.at)
 }
 
 /// How the replies under `loaded` are shown: in a channel's thread, with

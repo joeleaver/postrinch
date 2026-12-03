@@ -1,30 +1,28 @@
 //! Editing a published article or memo (docs/ofscp.md "Writing", the
 //! authoring mockup's "Editing a published article"): ✎ on the person's own
 //! post opens it in the same editor, its kind and place fixed. Changes are
-//! kept as they are typed, for as long as the window is open, but readers
-//! see them only once Save sends them as an edit (§7.1 *Editing*, through
-//! the outbox); Discard changes leaves it as published.
+//! kept as they are typed, in a draft of their own that names the post
+//! ([`postrinch_store::SocialDraft::edits`]), so that ✎ on it brings them
+//! back, also after the window was closed; files added upload as they are
+//! added, as a new post's do. Readers see the changes only once Save
+//! sends them as an edit (§7.1 *Editing*, through the outbox), which takes
+//! the draft and its uploads; Discard changes deletes the draft and leaves
+//! the post as published. Drafts does not list them: they are the post's,
+//! not something new being written.
 //!
-//! An edit is no draft: nothing of it is kept in the store until Save
-//! queues it, as with a chat message edited in a composer. Its files
-//! already up are the post's own (`DraftMedia::Uploaded`); those added are
-//! uploaded by the outbox with the edit, and pasted bytes are held while
-//! the kept changes name them.
-
-use std::collections::HashMap;
+//! The draft names the post's files as a new post's does: those already up
+//! are its own (`DraftMedia::Uploaded`), drawn from their provider
+//! (social_writer_posted.rs).
 
 use postrinch_commands::SocialItem;
 use postrinch_render::social::{ATTACHMENT, RefChange, change_attachment_refs, draft_ref};
-use postrinch_store::{
-    ContentKind, DraftMedia, KeptHold, SocialContent, SocialDraft, SocialMessage,
-    social_account_key,
-};
+use postrinch_store::{ContentKind, DraftMedia, SocialContent, SocialMessage};
 use serde_json::Value;
 
+use crate::notice_object::Object;
 use crate::social_said::said_command;
 use crate::social_stream::MessageAt;
 use crate::social_stream_shown::written_text;
-use crate::social_writer::{Writer, media_of};
 use crate::state::State;
 
 /// The post the editor is editing.
@@ -36,24 +34,6 @@ pub struct PostEdit {
     pub message: SocialMessage,
 }
 
-/// Changes to a post, kept while the window is open.
-#[derive(Debug, Clone, PartialEq)]
-pub struct KeptEdit {
-    pub draft: SocialDraft,
-    /// When they were kept, in milliseconds.
-    pub saved: i64,
-    /// The pasted bytes the changes name, held while they are kept.
-    holds: Vec<KeptHold>,
-}
-
-/// The changes kept, by post ([`edit_key`]), while the window is open.
-pub type KeptEdits = HashMap<String, KeptEdit>;
-
-/// What the changes kept for the post `at` are filed under.
-pub fn edit_key(at: &MessageAt) -> String {
-    format!("{}|{}|{}", social_account_key(&at.account), at.place, at.id)
-}
-
 /// The kind of post a message's `type` is, if it is one the editor edits.
 pub fn post_kind(kind: &str) -> Option<ContentKind> {
     match kind {
@@ -63,31 +43,20 @@ pub fn post_kind(kind: &str) -> Option<ContentKind> {
     }
 }
 
-/// `item`, an article or memo, as the editor opens it to edit: what an
-/// edit still on its way makes it, else what its provider has. Its body
-/// names its files as a draft does (`attachment:draft.<n>`, by their
-/// place among its attachments), so that the editor places them and the
-/// outbox names them by their ids again. `None` for what is not a post.
-pub fn edit_draft(item: &SocialItem) -> Option<SocialDraft> {
+/// `item`, an article or memo, as the editor opens it to edit: its kind,
+/// and what an edit still on its way makes it, else what its provider
+/// has. Its body names its files as a draft does (`attachment:draft.<n>`,
+/// by their place among its attachments), so that the editor places them
+/// and the outbox names them by their ids again. `None` for what is not a
+/// post.
+pub fn edit_content(item: &SocialItem) -> Option<(ContentKind, SocialContent)> {
     let m = &item.message;
     let kind = post_kind(&m.kind)?;
     let content = match item.pending.as_ref().and_then(|p| p.content.clone()) {
         Some(pending) => pending,
         None => published(m, kind),
     };
-    Some(SocialDraft {
-        id: m.id.clone(),
-        account: social_account_key(&m.account),
-        place: Some(m.place.clone()),
-        reply_to: None,
-        updated: m.created,
-        kind,
-        title: content.title,
-        body: content.body,
-        tags: content.tags,
-        cover: content.cover,
-        attachments: content.attachments,
-    })
+    Some((kind, content))
 }
 
 /// What message `m`, a `kind`, says, as content to change.
@@ -153,108 +122,73 @@ fn published(m: &SocialMessage, kind: ContentKind) -> SocialContent {
     }
 }
 
-impl Writer {
-    /// ✎ on the person's own article or memo, `item`, in the view `from`:
-    /// it opens to be edited, with the changes kept for it, if any.
-    pub fn open_edit(self, item: &SocialItem, from: &str) {
-        let at = MessageAt::of(item);
-        let kept = self.edits.with(|e| e.get(&edit_key(&at)).cloned());
-        let draft = match &kept {
-            Some(kept) => kept.draft.clone(),
-            None => match edit_draft(item) {
-                Some(draft) => draft,
-                None => return,
-            },
-        };
-        let edit = PostEdit {
-            at,
-            message: item.message.clone(),
-        };
-        self.show(draft, false, Some(edit), from);
-        self.saved.set(kept.map(|k| k.saved));
-    }
-
-    /// Whether a published post is being edited.
-    pub fn is_editing(self) -> bool {
-        self.editing.with(Option::is_some)
-    }
-
-    /// Keep the changes `draft` holds, for as long as the window is open.
-    pub(crate) fn keep_edit(self, draft: SocialDraft) {
-        let Some(edit) = self.editing.get() else {
-            return;
-        };
-        let named = media_of(&draft);
-        let holds = self
-            .cover
-            .get()
-            .into_iter()
-            .chain(self.pictures.get())
-            .chain(self.files.get())
-            .filter(|i| named.contains(&i.media))
-            .filter_map(|i| i.hold)
-            .collect();
-        let saved = jiff::Timestamp::now().as_millisecond();
-        let kept = KeptEdit {
-            draft,
-            saved,
-            holds,
-        };
-        self.dirty.set(false);
-        self.edits.update(|e| {
-            e.insert(edit_key(&edit.at), kept);
-        });
-        self.saved.set(Some(saved));
-    }
-
-    /// Forget the changes kept for the post `at`.
-    pub(crate) fn forget_edit(self, at: &MessageAt) {
-        self.edits.update(|e| {
-            e.remove(&edit_key(at));
-        });
-    }
-}
-
 impl State {
-    /// Save, editing: the post's new content is queued as an edit, and the
-    /// editor closes. Its added files go up with it.
-    pub(crate) fn save_post_edit(self) {
-        let writer = self.social.writer;
-        let Some(edit) = writer.editing.get() else {
-            return;
+    /// ✎ on the person's own article or memo: it opens in the editor, with
+    /// the changes kept for it, if any; else as it is now.
+    pub fn edit_social_post(self, item: &SocialItem) {
+        self.social.stream.menu.set(None);
+        let from = self.social.open.get();
+        let at = MessageAt::of(item);
+        let edit = PostEdit {
+            at: at.clone(),
+            message: item.message.clone(),
         };
         let Some(commands) = crate::actions::commands() else {
             return;
         };
-        let Some(draft) = writer.draft_now() else {
+        let attempt = self.error.start(
+            "edit a post",
+            Object::place(&at.account, &at.place).part(&at.id),
+        );
+        let kept = commands.social_edit_draft(&at.account, &at.place, &at.id);
+        let Some(kept) = attempt.ended(kept) else {
             return;
         };
-        let content = SocialContent {
-            body: draft.body,
-            title: draft.title,
-            tags: draft.tags,
-            cover: draft.cover,
-            attachments: draft.attachments,
+        let writer = self.social.writer;
+        if let Some(draft) = kept {
+            writer.show(draft, true, Some(edit), &from);
+            return;
+        }
+        let Some((_, content)) = edit_content(item) else {
+            return;
         };
-        let at = &edit.at;
-        match commands.edit_social_message(&at.account, &at.place, &at.id, &content) {
-            Ok(_) => {
-                writer.forget_edit(at);
-                writer.clear();
-                self.queued_social(&at.account);
-            }
-            Err(e) => writer.error.set(Some(said_command(&e))),
+        let attempt = self.error.start(
+            "edit a post",
+            Object::place(&at.account, &at.place).part(&at.id),
+        );
+        let started = commands.start_social_edit(&at.account, &at.place, &at.id, content);
+        if let Some(draft) = attempt.ended(started) {
+            writer.show(draft, false, Some(edit), &from);
         }
     }
 
-    /// ✎ on the person's own article or memo: it opens in the editor.
-    pub fn edit_social_post(self, item: &SocialItem) {
-        self.social.stream.menu.set(None);
-        let from = self.social.open.get();
-        self.social.writer.open_edit(item, &from);
+    /// Save, editing: the changes are kept as they are, then queued as the
+    /// post's edit, its files up already going with it, and the editor
+    /// closes.
+    pub(crate) fn save_post_edit(self) {
+        let writer = self.social.writer;
+        let Some(commands) = crate::actions::commands() else {
+            return;
+        };
+        // Kept first, so what was taken out stops going up.
+        writer.save();
+        let Some(draft) = writer.draft_now() else {
+            return;
+        };
+        match commands.send_social_edit(&draft) {
+            Ok(_) => {
+                writer.clear();
+                self.queued_social(&draft.account);
+            }
+            Err(e) => writer.error.set(Some(said_command(&e))),
+        }
     }
 }
 
 #[cfg(test)]
 #[path = "social_writer_edit_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "social_writer_edit_fake_tests.rs"]
+mod fake_tests;

@@ -159,8 +159,7 @@ fn named(to: WriteTo, label: String) -> Target {
 /// What the thread is of, which its composer writes for: the message it
 /// answers.
 fn written_for(t: &LoadedThread) -> String {
-    let root = MessageAt::of(&t.root.item);
-    format!("{}|{}|{}", root.account, root.place, root.id)
+    crate::social_compose_held::thread_key(&MessageAt::of(&t.root.item))
 }
 
 /// The message answered, "N replies", and the replies.

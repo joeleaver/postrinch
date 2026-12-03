@@ -65,6 +65,26 @@ impl Commands {
         }))
     }
 
+    /// The message `id` of a place, as shown; `None` for one the place does
+    /// not have.
+    pub fn social_message(
+        &self,
+        account: &str,
+        place: &str,
+        id: &str,
+    ) -> CommandResult<Option<SocialItem>> {
+        let place = self.check_place(account, place)?;
+        let account = social_account_key(&place.account);
+        if self
+            .store
+            .social_message(&account, &place.id, id)?
+            .is_none()
+        {
+            return Ok(None);
+        }
+        self.message_item(&place, id).map(Some)
+    }
+
     /// The message that begins what is kept of the thread `id` is in: up
     /// from it, the first that answers none or answers one not here.
     fn thread_root(

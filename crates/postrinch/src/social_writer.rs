@@ -17,7 +17,7 @@ use rinch::prelude::*;
 use crate::social_compose::TrayItem;
 use crate::social_compose_draft::{item_of, save_soon};
 use crate::social_writer_body::{Numbered, as_memo, editing, stored};
-use crate::social_writer_edit::{KeptEdits, PostEdit};
+use crate::social_writer_edit::PostEdit;
 use crate::social_writer_places::kept_place;
 
 /// The editor's signals. `Copy`, like the window's state.
@@ -87,10 +87,8 @@ pub struct Writer {
     /// Which opening this is: what was asked for one before is not
     /// wanted by the next.
     pub(crate) session: Signal<u64>,
-    /// The published post being edited, in place of a draft.
+    /// The published post being edited: the draft holds changes to it.
     pub editing: Signal<Option<PostEdit>>,
-    /// The changes kept for posts being edited, while the window is open.
-    pub(crate) edits: Signal<KeptEdits>,
 }
 
 /// Tiles' numbers, across the window: a picture's is in the name its
@@ -136,7 +134,6 @@ impl Writer {
             keys: Signal::new(0),
             session: Signal::new(0),
             editing: Signal::new(None),
-            edits: Signal::new(KeptEdits::new()),
         }
     }
 
@@ -147,9 +144,9 @@ impl Writer {
         self.show(draft, kept, None, from);
     }
 
-    /// Open `draft`, as [`Writer::open_draft`] does; with `edit`, it is
-    /// the post published already that is edited (social_writer_edit.rs):
-    /// its kind and place are fixed, and nothing of it is kept as a draft.
+    /// Open `draft`, as [`Writer::open_draft`] does; with `edit`, it holds
+    /// changes to that post, published already (social_writer_edit.rs):
+    /// its kind and place are fixed.
     pub(crate) fn show(self, draft: SocialDraft, kept: bool, edit: Option<PostEdit>, from: &str) {
         self.close();
         let article = draft.kind == ContentKind::Article;
@@ -175,7 +172,6 @@ impl Writer {
             Some(_) => went.clone(),
             None => kept_place(&self.places.get(), went.as_ref(), draft.kind),
         };
-        let id = edit.is_none().then_some(draft.id);
         batch(|| {
             self.session.update(|s| *s += 1);
             self.kind.set(draft.kind);
@@ -183,7 +179,7 @@ impl Writer {
             self.to.set(to);
             self.went.set(went);
             self.account.set(draft.account);
-            self.draft.set(id);
+            self.draft.set(Some(draft.id));
             self.editing.set(edit);
             self.title.set(draft.title.unwrap_or_default());
             self.tags.set(draft.tags);
@@ -358,11 +354,15 @@ impl Writer {
         save_soon(self.keys, move || self.save());
     }
 
-    /// The draft as it is now; `None` before it has one. A post being
-    /// edited is its own draft, by its id.
+    /// Whether a published post is being edited.
+    pub fn is_editing(self) -> bool {
+        self.editing.with(Option::is_some)
+    }
+
+    /// The draft as it is now; `None` before it has one.
     pub fn draft_now(self) -> Option<SocialDraft> {
+        let id = self.draft.get()?;
         let editing = self.editing.with(|e| e.as_ref().map(|e| e.at.id.clone()));
-        let id = self.draft.get().or(editing.clone())?;
         let kind = self.kind.get();
         let article = kind == ContentKind::Article;
         let numbered = |items: Vec<TrayItem>| -> Vec<Numbered> {
@@ -392,6 +392,7 @@ impl Writer {
             },
             cover: self.cover.get().filter(|_| article).map(|c| c.media),
             attachments: kept.attachments,
+            edits: editing,
         })
     }
 

@@ -28,6 +28,15 @@ use crate::sync::SyncHandle;
 struct Services {
     commands: Rc<Commands>,
     sync: Option<SyncHandle>,
+    /// The OFSCP engine and the runtime it works on: sync's, while it runs.
+    engine: Option<Engine>,
+}
+
+/// The OFSCP engine, and the runtime its work is spawned on.
+#[derive(Clone)]
+pub(crate) struct Engine {
+    pub runtime: tokio::runtime::Handle,
+    pub social: postrinch_social::Social,
 }
 
 thread_local! {
@@ -50,8 +59,31 @@ pub fn finished(keys: &[(String, String)]) {
 }
 
 pub fn init(commands: Rc<Commands>, sync: Option<SyncHandle>) {
+    let engine = sync.as_ref().map(|sync| Engine {
+        runtime: sync.runtime.clone(),
+        social: sync.social.clone(),
+    });
+    set_services(Services {
+        commands,
+        sync,
+        engine,
+    });
+}
+
+/// Set what the window acts through with an engine but no mail sync, as
+/// tests that talk to a fake OFSCP provider need.
+#[cfg(test)]
+pub fn init_with_engine(commands: Rc<Commands>, engine: Engine) {
+    set_services(Services {
+        commands,
+        sync: None,
+        engine: Some(engine),
+    });
+}
+
+fn set_services(services: Services) {
     SERVICES.with(|s| {
-        if s.set(Services { commands, sync }).is_err() {
+        if s.set(services).is_err() {
             tracing::error!("the window's services were set twice");
         }
     });
@@ -63,6 +95,11 @@ pub(crate) fn commands() -> Option<Rc<Commands>> {
 
 pub(crate) fn sync() -> Option<SyncHandle> {
     SERVICES.with(|s| s.get().and_then(|s| s.sync.clone()))
+}
+
+/// The OFSCP engine, while sync runs.
+pub(crate) fn engine() -> Option<Engine> {
+    SERVICES.with(|s| s.get().and_then(|s| s.engine.clone()))
 }
 
 impl State {

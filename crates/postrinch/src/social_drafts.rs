@@ -1,74 +1,133 @@
-//! Drafts, after the authoring mockup's "Drafts": the articles and memos
-//! being written, newest first, in a list beside the editor
-//! (ui/social_drafts.rs). Choosing one opens it in the editor; one emptied
-//! there is deleted as it is saved (social_writer_draft.rs), and goes from
-//! the list. The list loads with Social while Drafts is open
-//! (social_load.rs), and again whenever the open draft is saved.
+//! Drafts, after the authoring mockup's "Drafts": what is being written,
+//! newest first, in a list beside the editor (ui/social_drafts.rs):
+//! articles and memos, and replies and messages left unsent in a
+//! composer. Choosing an article or memo opens it in the editor; one
+//! emptied there is deleted as it is saved (social_writer_draft.rs), and
+//! goes from the list. Choosing a reply or message opens its place with
+//! the composer holding it (social_drafts_open.rs). Changes kept for a
+//! post published already are the post's, brought back by ✎ on it
+//! (social_writer_edit.rs), and are not listed. The list loads with Social
+//! while Drafts is open (social_load.rs), and again whenever the open
+//! draft is saved.
 
 use jiff::Zoned;
-use postrinch_commands::{DRAFTS, SocialPlaceInfo};
+use postrinch_commands::{Commands, SocialPlaceInfo};
 use postrinch_model::Timestamp;
 use postrinch_render::social::{article_title, markdown_snippet};
-use postrinch_store::{ContentKind, PlaceRef, SocialDraft};
+use postrinch_store::{ContentKind, DraftMedia, PlaceKind, PlaceRef, SocialDraft};
 
-use crate::notice_object::Object;
 use crate::social_stream_load::place_label;
 use crate::social_writer_places::{POST_KINDS, info_of};
-use crate::state::State;
 
 /// How long a row's snippet is, at most, in characters.
 const SNIPPET: usize = 110;
+
+/// A draft as Drafts lists it: with a reply, who wrote what it answers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Listed {
+    pub draft: SocialDraft,
+    /// The author of the message a reply answers; `None` for what is no
+    /// reply, and for a message no longer here.
+    pub answers: Option<String>,
+}
+
+/// `drafts` as Drafts lists them, each reply with who wrote what it
+/// answers, as the store has it now.
+pub fn listed(commands: &Commands, drafts: Vec<SocialDraft>) -> Vec<Listed> {
+    drafts
+        .into_iter()
+        .map(|draft| {
+            let answers = match (&draft.place, &draft.reply_to) {
+                (Some(place), Some(id)) => commands
+                    .social_message(&draft.account, place, id)
+                    .ok()
+                    .flatten()
+                    .map(|item| item.message.author),
+                _ => None,
+            };
+            Listed { draft, answers }
+        })
+        .collect()
+}
 
 /// A draft as its row in Drafts shows it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DraftRow {
     pub id: String,
-    /// "Article", "Memo".
+    /// "Article", "Memo", "Reply", "Message".
     pub kind: &'static str,
     /// Where it goes: "Synth Makers › ▤ blog", or "no place yet".
     pub place: String,
     /// When it was last saved, as a list's dates are.
     pub when: String,
-    /// An article's title, "Untitled" while it has none; a memo's first
-    /// line.
+    /// An article's title, "Untitled" while it has none; a memo's or a
+    /// message's first line; whom a reply answers, "to Mira".
     pub title: String,
     /// The first words after that.
     pub snippet: String,
+    /// An article's cover, drawn small beside its words.
+    pub cover: Option<DraftMedia>,
 }
 
-/// The rows of Drafts: the articles and memos among `drafts`, newest
-/// first, their places named as `places` name them. A reply or message
-/// left in a composer comes back in its composer instead.
+/// The rows of Drafts: what is being written among `drafts`, newest
+/// first, their places named as `places` name them, and people as `name`
+/// does (`account`, `user`). Changes kept for a post published already
+/// are not listed.
 pub fn draft_rows(
-    drafts: &[SocialDraft],
+    drafts: &[Listed],
     places: &[SocialPlaceInfo],
+    name: &dyn Fn(&str, &str) -> String,
     now: &Zoned,
 ) -> Vec<DraftRow> {
-    let mut posts: Vec<&SocialDraft> = drafts
-        .iter()
-        .filter(|d| POST_KINDS.contains(&d.kind) && d.reply_to.is_none())
-        .collect();
-    posts.sort_by(|a, b| b.updated.cmp(&a.updated).then_with(|| a.id.cmp(&b.id)));
-    posts.into_iter().map(|d| row_of(d, places, now)).collect()
+    let mut shown: Vec<&Listed> = drafts.iter().filter(|l| is_listed(&l.draft)).collect();
+    shown.sort_by(|a, b| {
+        let (a, b) = (&a.draft, &b.draft);
+        b.updated.cmp(&a.updated).then_with(|| a.id.cmp(&b.id))
+    });
+    shown
+        .into_iter()
+        .map(|l| row_of(l, places, name, now))
+        .collect()
 }
 
-fn row_of(d: &SocialDraft, places: &[SocialPlaceInfo], now: &Zoned) -> DraftRow {
-    let (kind, (title, snippet)) = match d.kind {
-        ContentKind::Article => ("Article", article_lines(d)),
+/// Whether Drafts lists `d`: an article or memo being written, or a
+/// message or reply left in a composer.
+pub fn is_listed(d: &SocialDraft) -> bool {
+    let post = POST_KINDS.contains(&d.kind) && d.reply_to.is_none();
+    d.edits.is_none() && (post || d.kind == ContentKind::Chat)
+}
+
+fn row_of(
+    l: &Listed,
+    places: &[SocialPlaceInfo],
+    name: &dyn Fn(&str, &str) -> String,
+    now: &Zoned,
+) -> DraftRow {
+    let d = &l.draft;
+    let (kind, (title, snippet)) = match (d.kind, &d.reply_to) {
+        (ContentKind::Article, _) => ("Article", article_lines(d)),
+        (ContentKind::Chat, Some(_)) => ("Reply", reply_lines(l, name)),
+        (ContentKind::Chat, None) => ("Message", memo_lines(&d.body)),
         _ => ("Memo", memo_lines(&d.body)),
     };
     DraftRow {
         id: d.id.clone(),
         kind,
-        place: place_named(d, places),
+        place: place_named(d, places, name),
         when: crate::dates::short(Timestamp::from_millis(d.updated), now),
         title,
         snippet,
+        cover: d.cover.clone().filter(|_| d.kind == ContentKind::Article),
     }
 }
 
-/// Where `d` goes, as its row says.
-fn place_named(d: &SocialDraft, places: &[SocialPlaceInfo]) -> String {
+/// Where `d` goes, as its row says: a channel with its group, a private
+/// conversation by the person's name.
+fn place_named(
+    d: &SocialDraft,
+    places: &[SocialPlaceInfo],
+    name: &dyn Fn(&str, &str) -> String,
+) -> String {
     let Some(id) = &d.place else {
         return "no place yet".into();
     };
@@ -77,11 +136,24 @@ fn place_named(d: &SocialDraft, places: &[SocialPlaceInfo]) -> String {
         id: id.clone(),
     };
     match info_of(places, &to) {
+        Some(info) if info.place.kind == PlaceKind::Conversation => {
+            name(&info.place.account, &info.name)
+        }
         Some(info) => place_label(info),
         // Until the places load, nothing; a place left since says so.
         None if places.is_empty() => String::new(),
         None => "a place no longer yours".into(),
     }
+}
+
+/// Whom a reply answers, "to Mira", and its words.
+fn reply_lines(l: &Listed, name: &dyn Fn(&str, &str) -> String) -> (String, String) {
+    let to = match &l.answers {
+        Some(author) => format!("to {}", name(&l.draft.account, author)),
+        None => "to a message no longer here".into(),
+    };
+    let words = l.draft.body.split_whitespace().collect();
+    (to, cut(words))
 }
 
 /// An article's title, as its own or as its body gives it, and its first
@@ -120,60 +192,6 @@ fn cut(words: Vec<&str>) -> String {
         out.push_str(w);
     }
     out
-}
-
-impl State {
-    /// Whether Drafts is the open view.
-    pub fn in_drafts(self) -> bool {
-        self.social.open.with(|open| open == DRAFTS)
-    }
-
-    /// A row of Drafts chosen: its draft opens in the editor beside the
-    /// list, as it is kept now.
-    pub fn open_listed_draft(self, id: &str) {
-        let writer = self.social.writer;
-        if writer.draft.with(|d| d.as_deref() == Some(id)) {
-            return;
-        }
-        let Some(commands) = crate::actions::commands() else {
-            return;
-        };
-        let attempt = self.error.start("open a draft", Object::new(""));
-        let Some(drafts) = attempt.ended(commands.social_drafts()) else {
-            return;
-        };
-        match drafts.into_iter().find(|d| d.id == id) {
-            Some(draft) => writer.open_draft(draft, true, DRAFTS),
-            // Gone since the list was loaded: the list loads again.
-            None => self.social.changed.update(|n| *n += 1),
-        }
-    }
-
-    /// ✎ New post in Drafts, which has no places of its own: a new
-    /// article, or a memo from an account that may post only those, with
-    /// where it goes still to be chosen.
-    pub(crate) fn new_draft_post(self) {
-        let places = self.social.writer.places.get();
-        let Some(place) = places
-            .iter()
-            .find(|p| POST_KINDS.iter().any(|k| p.may_post.contains(k)))
-        else {
-            return;
-        };
-        let Some(commands) = crate::actions::commands() else {
-            return;
-        };
-        let kind = POST_KINDS
-            .into_iter()
-            .find(|k| place.may_post.contains(k))
-            .unwrap_or(ContentKind::Article);
-        let account = place.place.account.clone();
-        let attempt = self.error.start("start a post", Object::new(""));
-        let started = commands.start_social_draft(&account, None, None, kind);
-        if let Some(draft) = attempt.ended(started) {
-            self.social.writer.open_draft(draft, false, DRAFTS);
-        }
-    }
 }
 
 #[cfg(test)]

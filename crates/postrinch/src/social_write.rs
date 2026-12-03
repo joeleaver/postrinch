@@ -22,11 +22,17 @@ impl State {
     /// "N replies" or ↩: open the thread `item` is in beside the stream,
     /// where an open panel stands, which closes, its changes kept.
     pub fn open_social_thread(self, item: &SocialItem) {
+        self.open_social_thread_at(MessageAt::of(item));
+    }
+
+    /// Open the thread the message `at` is in beside the stream, as
+    /// [`State::open_social_thread`] does.
+    pub fn open_social_thread_at(self, at: MessageAt) {
         self.close_social_panel();
         batch(|| {
             self.social.stream.menu.set(None);
             self.social.reader.open.set(None);
-            self.social.stream.thread.set(Some(MessageAt::of(item)));
+            self.social.stream.thread.set(Some(at));
         });
     }
 

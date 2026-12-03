@@ -67,11 +67,47 @@ impl Store {
         })
     }
 
+    /// The changes kept for `account`'s own post `message` in `place`
+    /// ([`SocialDraft::edits`]), if any.
+    pub fn social_edit_draft(
+        &self,
+        account: &str,
+        place: &str,
+        message: &str,
+    ) -> StoreResult<Option<SocialDraft>> {
+        let drafts = self.social_drafts_for(account, place)?;
+        Ok(drafts
+            .into_iter()
+            .find(|d| d.edits.as_deref() == Some(message)))
+    }
+
+    /// Forget the changes kept for `account`'s post `message` in `place`,
+    /// which is deleted, with the uploads of their files. Called with the
+    /// social lock held.
+    pub(super) fn remove_social_edits_of(
+        &self,
+        account: &str,
+        place: &str,
+        message: &str,
+    ) -> StoreResult<()> {
+        for draft in self.social_drafts_for(account, place)? {
+            if draft.edits.as_deref() == Some(message) {
+                self.remove_social_draft_locked(&draft.id)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Take the place (and the message answered there) off the drafts
-    /// written for the place whose key is `place`, which is going.
+    /// written for the place whose key is `place`, which is going. The
+    /// changes kept for a post there go: there is nothing left to edit.
     pub(super) fn unplace_social_drafts(&self, place: &str) -> StoreResult<()> {
         for found in self.social_where(DRAFT, "place", place)? {
             let mut draft: SocialDraft = found.json(RECORD)?;
+            if draft.edits.is_some() {
+                self.remove_social_draft_locked(&draft.id)?;
+                continue;
+            }
             draft.place = None;
             draft.reply_to = None;
             let fields = FieldsBuilder::new()

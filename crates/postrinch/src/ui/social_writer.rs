@@ -21,11 +21,6 @@ const ARTICLE_FOOT: &str = "Written as Markdown. Pictures go where the caret is;
     other files are shown after the text, until rinch\u{2019}s editor can place a video \
     (rinch#3091). Everything uploads as you add it.";
 
-/// What an article's foot says of how it is written, editing it once
-/// published: what is added goes up with the edit.
-const ARTICLE_EDIT_FOOT: &str = "Written as Markdown. Pictures go where the caret is; videos and \
-    other files are shown after the text (rinch#3091). What you add uploads when you save.";
-
 /// What a memo's foot says of what it is.
 const MEMO_FOOT: &str = "A memo is a short post: plain text, and pictures shown under it.";
 
@@ -66,11 +61,7 @@ fn foot(__scope: &mut RenderScope, w: Writer, article: Memo<bool>) -> NodeHandle
     rsx! {
         div { class: "swr-foot",
             span { class: "swr-foot-says",
-                {move || match (article.get(), w.is_editing()) {
-                    (true, false) => ARTICLE_FOOT,
-                    (true, true) => ARTICLE_EDIT_FOOT,
-                    (false, _) => MEMO_FOOT,
-                }}
+                {move || if article.get() { ARTICLE_FOOT } else { MEMO_FOOT }}
             }
             span { class: "swr-foot-status", {move || status.get()} }
             span { class: "swr-foot-length",

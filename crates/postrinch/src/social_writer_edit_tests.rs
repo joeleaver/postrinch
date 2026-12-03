@@ -48,24 +48,23 @@ fn ids(media: &[DraftMedia]) -> Vec<String> {
 #[test]
 fn a_post_opens_to_edit_with_its_files_named_by_place_and_its_cover_apart() {
     let w = world();
-    let draft = edit_draft(&article(&w)).unwrap();
-    assert_eq!(draft.kind, ContentKind::Article);
-    assert_eq!(draft.place.as_deref(), Some(GENERAL));
-    assert_eq!(draft.title.as_deref(), Some("Ladders"));
-    assert_eq!(draft.tags, vec!["dsp".to_owned()]);
-    assert_eq!(ids(draft.cover.as_slice()), vec!["c1"]);
-    assert_eq!(ids(&draft.attachments), vec!["p1", "f1"]);
+    let (kind, content) = edit_content(&article(&w)).unwrap();
+    assert_eq!(kind, ContentKind::Article);
+    assert_eq!(content.title.as_deref(), Some("Ladders"));
+    assert_eq!(content.tags, vec!["dsp".to_owned()]);
+    assert_eq!(ids(content.cover.as_slice()), vec!["c1"]);
+    assert_eq!(ids(&content.attachments), vec!["p1", "f1"]);
     assert_eq!(
-        draft.body,
+        content.body,
         "Intro.\n\n![The sweep](attachment:draft.0)\n\nMore."
     );
     // A chat message is no post to open so.
     let chat = item(&w, &w.put("m1", ADA, 2_000).id);
-    assert_eq!(edit_draft(&chat), None);
+    assert_eq!(edit_content(&chat), None);
 }
 
 #[test]
-fn editing_a_post_keeps_its_kind_and_place_and_keeps_no_draft() {
+fn editing_a_post_keeps_its_kind_and_place_and_its_changes_apart_from_drafts() {
     let w = world();
     let state = w.window();
     let post = article(&w);
@@ -80,10 +79,14 @@ fn editing_a_post_keeps_its_kind_and_place_and_keeps_no_draft() {
     writer.choose(to(HELP).place);
     assert_eq!(writer.kind.get(), ContentKind::Article);
     assert_eq!(writer.to.get(), Some(to(GENERAL).place));
-    // Changes are kept for the window, not as a draft.
+    // Changes are kept in the store, as the post's, not as a new post.
     writer.typed_title("Ladders, again".into());
     writer.save();
-    assert!(w.drafts().is_empty());
+    let kept = w.drafts();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].edits.as_deref(), Some("a1"));
+    assert_eq!(kept[0].title.as_deref(), Some("Ladders, again"));
+    assert!(!crate::social_drafts::is_listed(&kept[0]));
     assert!(writer.saved.get().is_some());
 }
 
@@ -134,9 +137,45 @@ fn changes_kept_come_back_until_discarded() {
     writer.discard();
     assert!(!writer.open.get());
     assert!(item(&w, "a1").pending.is_none());
+    assert!(w.drafts().is_empty(), "the changes went");
     state.edit_social(w.c, &post);
     assert_eq!(writer.title.get(), "Ladders");
     assert_eq!(writer.saved.get(), None);
+}
+
+#[test]
+fn changes_kept_survive_the_window_and_save_sends_one_edit() {
+    let w = world();
+    let post = article(&w);
+    {
+        let state = w.window();
+        state.edit_social(w.c, &post);
+        let writer = state.social.writer;
+        writer.typed_title("Kept over a restart".into());
+        writer.close();
+    }
+    // A window anew, over the same store.
+    let state = w.window();
+    let writer = state.social.writer;
+    state.edit_social(w.c, &post);
+    assert!(writer.open.get() && writer.is_editing());
+    assert_eq!(writer.title.get(), "Kept over a restart");
+    assert!(
+        writer.saved.get().is_some(),
+        "the bar says when they were kept"
+    );
+    state.publish_post();
+    assert_eq!(writer.error.get(), None);
+    let page = w
+        .commands
+        .social_place_page(ADA, GENERAL, None, 10)
+        .unwrap();
+    assert_eq!(page.items.len(), 1, "an edit, not a new post");
+    let pending = page.items[0].pending.clone().expect("one edit queued");
+    let content = pending.content.expect("it changes the content");
+    assert_eq!(content.title.as_deref(), Some("Kept over a restart"));
+    assert_eq!(w.store.social_outbox(ADA).unwrap().len(), 1);
+    assert!(w.drafts().is_empty());
 }
 
 #[test]
@@ -151,11 +190,11 @@ fn a_memo_is_edited_as_plain_text_with_its_pictures() {
         "content": { "mime": "text/plain", "text": "Meetup ![not a ref](attachment:p1)" },
     });
     w.store.put_social_message(&m, "Meetup").unwrap();
-    let draft = edit_draft(&item(&w, "m2")).unwrap();
-    assert_eq!(draft.kind, ContentKind::Memo);
+    let (kind, content) = edit_content(&item(&w, "m2")).unwrap();
+    assert_eq!(kind, ContentKind::Memo);
     // A memo's text is not Markdown: nothing in it is renamed.
-    assert_eq!(draft.body, "Meetup ![not a ref](attachment:p1)");
-    assert_eq!(ids(&draft.attachments), vec!["p1"]);
-    assert_eq!(draft.cover, None);
-    assert_eq!(draft.title, None);
+    assert_eq!(content.body, "Meetup ![not a ref](attachment:p1)");
+    assert_eq!(ids(&content.attachments), vec!["p1"]);
+    assert_eq!(content.cover, None);
+    assert_eq!(content.title, None);
 }

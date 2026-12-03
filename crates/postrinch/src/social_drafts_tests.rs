@@ -1,18 +1,29 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use postrinch_store::ContentKind;
+use postrinch_store::{ContentKind, DraftMedia};
 
 use super::*;
 use crate::social_test_world::{ADA, GENERAL, HELP, World, world};
-use crate::state::View;
+use crate::state::{State, View};
+use postrinch_commands::DRAFTS;
 
 /// The window with Drafts open, its drafts loaded as Social loads them.
 fn drafts_open(w: &World) -> State {
     let state = w.window();
     state.social.open.set(DRAFTS.to_owned());
-    state.social.drafts.set(Some(w.drafts()));
     state
+        .social
+        .drafts
+        .set(Some(listed(&w.commands, w.drafts())));
+    state
+}
+
+/// The rows of `drafts` as `w`'s store has what they answer, people named
+/// as "Name of <user>".
+fn rows_of(w: &World, drafts: Vec<SocialDraft>, places: &[SocialPlaceInfo]) -> Vec<DraftRow> {
+    let name = |_: &str, user: &str| format!("Name of {user}");
+    draft_rows(&listed(&w.commands, drafts), places, &name, &noon())
 }
 
 /// A draft kept now, of `kind`, for `place`, saying `body`.
@@ -49,12 +60,14 @@ fn draft(
         tags: Vec::new(),
         cover: None,
         attachments: Vec::new(),
+        edits: None,
     }
 }
 
 #[test]
-fn drafts_lists_articles_and_memos_newest_first_saying_what_each_is() {
+fn drafts_lists_what_is_being_written_newest_first_saying_what_each_is() {
     let w = world();
+    w.put("m1", "bob", 1_000);
     let places = w.commands.social_places().unwrap();
     let today = noon().timestamp().as_millisecond();
     let mut titled = draft(
@@ -99,9 +112,27 @@ fn drafts_lists_articles_and_memos_newest_first_saying_what_each_is() {
         ),
         reply,
     ];
-    let rows = draft_rows(&drafts, &places, &noon());
+    // Changes kept for a post published already are the post's, not a
+    // draft of something new.
+    let mut changes = draft("e1", ContentKind::Article, Some(GENERAL), today, "Changed.");
+    changes.edits = Some("p1".into());
+    let mut drafts = drafts;
+    drafts.push(changes);
+    let rows = rows_of(&w, drafts, &places);
     let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
-    assert_eq!(ids, ["a1", "m1", "a2", "a3"]);
+    assert_eq!(ids, ["c1", "r1", "a1", "m1", "a2", "a3"]);
+    let (message, reply) = (&rows[0], &rows[1]);
+    assert_eq!(
+        (message.kind, message.title.as_str()),
+        ("Message", "left in a composer")
+    );
+    assert!(message.place.contains("general"), "{}", message.place);
+    assert_eq!(
+        (reply.kind, reply.title.as_str(), reply.snippet.as_str()),
+        ("Reply", "to Name of bob", "a reply")
+    );
+    assert!(reply.place.contains("general"), "{}", reply.place);
+    let rows = &rows[2..];
     let first = &rows[0];
     assert_eq!((first.kind, first.title.as_str()), ("Article", "Ladders"));
     assert_eq!(first.snippet, "Part three ended.");
@@ -160,7 +191,7 @@ fn a_draft_emptied_is_deleted_and_drafts_loads_again_to_drop_it() {
     writer.save();
     assert!(w.drafts().is_empty());
     assert!(asks.get() > before, "Drafts loads again once one goes");
-    assert!(draft_rows(&w.drafts(), &[], &noon()).is_empty());
+    assert!(rows_of(&w, w.drafts(), &[]).is_empty());
 }
 
 #[test]
@@ -187,4 +218,28 @@ fn new_post_in_drafts_starts_one_with_where_it_goes_to_be_chosen() {
         .into_iter()
         .find(|d| d.body == "Begun in Drafts.");
     assert_eq!(begun.map(|d| d.place), Some(None));
+}
+
+#[test]
+fn a_reply_to_a_message_no_longer_here_says_so() {
+    let w = world();
+    let mut reply = draft("r1", ContentKind::Chat, Some(GENERAL), 0, "still here");
+    reply.reply_to = Some("gone".into());
+    let rows = rows_of(&w, vec![reply], &[]);
+    assert_eq!(rows[0].title, "to a message no longer here");
+}
+
+#[test]
+fn an_articles_row_has_its_cover_and_a_memos_none() {
+    let w = world();
+    let cover = DraftMedia::Uploaded {
+        attachment: serde_json::json!({ "id": "c", "mime": "image/png" }),
+    };
+    let mut article = draft("a1", ContentKind::Article, Some(GENERAL), 2, "Words.");
+    article.cover = Some(cover.clone());
+    let mut memo = draft("m1", ContentKind::Memo, Some(GENERAL), 1, "Words.");
+    memo.cover = Some(cover.clone());
+    let rows = rows_of(&w, vec![article, memo], &[]);
+    assert_eq!(rows[0].cover, Some(cover));
+    assert_eq!(rows[1].cover, None);
 }

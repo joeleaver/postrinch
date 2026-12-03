@@ -19,6 +19,7 @@ mod accounts;
 mod conversations;
 mod directory;
 mod drafts;
+mod editing;
 mod filters;
 mod media;
 mod notices;

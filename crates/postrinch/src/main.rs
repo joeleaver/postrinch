@@ -76,6 +76,7 @@ mod social_crop;
 mod social_directory;
 mod social_draft_uploads;
 mod social_drafts;
+mod social_drafts_open;
 mod social_edit;
 mod social_edit_window;
 mod social_engine;
