@@ -5,7 +5,7 @@
 //! provider can take the place of one.
 
 use super::messages::{MESSAGE, message_key};
-use super::places::PLACE;
+use super::places::{PLACE, readable};
 use super::{KEY, PlaceCursors, PlaceKind, SocialPlace, scoped, social_account_key};
 use crate::codec::{Fields, FieldsBuilder};
 use crate::{Store, StoreError, StoreResult};
@@ -93,9 +93,15 @@ impl Store {
     /// id.
     pub fn social_kept_places(&self, account: &str) -> StoreResult<Vec<KeptPlace>> {
         let kept = self.social_where(PLACE, "account", &social_account_key(account))?;
-        Ok(by_id(
-            kept.iter().map(kept_place).collect::<StoreResult<_>>()?,
-        ))
+        let mut places = Vec::new();
+        for kept in &kept {
+            // One whose very key does not read names no place to keep or
+            // remove: the others are listed all the same.
+            if let Some(place) = readable(kept_place(kept))? {
+                places.push(place);
+            }
+        }
+        Ok(by_id(places))
     }
 
     /// Every channel of the group at `uri` that `account` keeps, those that
@@ -148,10 +154,12 @@ impl Store {
     /// it, is written in its place. What the old record knew of the place
     /// is lost but for what its messages, which stay, still say. Of its
     /// sides nothing is known, so each begins again from its newest page.
-    /// It is read up to the newest of its messages that is read (or, with
-    /// none read, up to the oldest kept), so that what comes after counts
-    /// as new and nothing is taken to be read that was not. Gives the
-    /// place as kept, and what was here of it.
+    /// It is read up to the newest of its messages that is read, so that
+    /// what comes after counts as new and nothing is taken to be read that
+    /// was not; with none read it has no marker, as a place nothing of
+    /// which was read (reading it here then moves home's marker, which a
+    /// marker naming an unread message would not). Gives the place as
+    /// kept, and what was here of it.
     pub fn keep_or_repair_social_place(
         &self,
         fresh: SocialPlace,
@@ -178,11 +186,10 @@ impl Store {
     }
 
     /// The message a place is read up to by what its messages say: the
-    /// newest read, or with none read the oldest; `None` with none here.
+    /// newest read; `None` with none read.
     fn read_by_messages(&self, account: &str, place: &str) -> StoreResult<Option<String>> {
         let prefix = message_key(account, place, "");
         let mut newest_read = None;
-        let mut oldest = None;
         for scalars in self.social_where(MESSAGE, "place", &scoped(account, place))? {
             let key = scalars.str(KEY)?;
             let Some(id) = key.strip_prefix(&prefix) else {
@@ -194,13 +201,10 @@ impl Store {
             };
             let at = (scalars.datetime("created")?, id.to_owned());
             if !scalars.bool("unread")? && newest_read.as_ref().is_none_or(|n| *n < at) {
-                newest_read = Some(at.clone());
-            }
-            if oldest.as_ref().is_none_or(|o| *o > at) {
-                oldest = Some(at);
+                newest_read = Some(at);
             }
         }
-        Ok(newest_read.or(oldest).map(|(_, id)| id))
+        Ok(newest_read.map(|(_, id)| id))
     }
 }
 

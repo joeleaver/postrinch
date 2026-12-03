@@ -13,7 +13,7 @@ pub(super) const PLACE: &str = "SocialPlace";
 /// [`StoreError::Corrupt`]). It is removed by its id as one that reads
 /// would be, and repaired only by [`Store::keep_or_repair_social_place`]
 /// (see [`super::unreadable`]).
-fn readable<T>(read: StoreResult<T>) -> StoreResult<Option<T>> {
+pub(super) fn readable<T>(read: StoreResult<T>) -> StoreResult<Option<T>> {
     match read {
         Ok(read) => Ok(Some(read)),
         Err(error @ StoreError::Corrupt { .. }) => {

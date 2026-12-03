@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::StoreError;
+use crate::social::places::PLACE;
 
 const DM: &str = "dm_abc";
 
@@ -132,12 +133,14 @@ fn a_repaired_place_is_read_up_to_its_newest_message_read() {
 }
 
 #[test]
-fn a_repaired_place_with_nothing_read_is_read_up_to_its_oldest_message() {
+fn a_repaired_place_with_nothing_read_has_no_marker() {
     let (_dir, store) = spoilt_general();
     let (repaired, _) = store
         .keep_or_repair_social_place(channel(ADA, GENERAL, None), |kept, _| kept)
         .unwrap();
-    assert_eq!(repaired.read_marker.as_deref(), Some("m1"));
+    // A marker naming an unread message would keep reading it here from
+    // moving home's marker.
+    assert_eq!(repaired.read_marker, None);
     assert_eq!(store.social_unread_count(ADA, GENERAL).unwrap(), 2);
 
     // With no messages, nothing says how far it was read.
@@ -195,4 +198,27 @@ fn search_leaves_out_the_messages_of_a_place_that_does_not_read() {
     let mut found = store.search_social_messages("rocket", 10).unwrap();
     found.sort_by(|a, b| a.id.cmp(&b.id));
     assert_eq!(ids(&found), ["m1", "m2", "r1"]);
+}
+
+/// A place whose very key does not read names nothing to keep or remove:
+/// the account's other places are listed all the same.
+#[test]
+fn a_place_whose_key_does_not_read_is_passed_over() {
+    let (_dir, store) = spoilt_general();
+    let mut dm = channel(ADA, DM, None);
+    (dm.kind, dm.group) = (PlaceKind::Conversation, None);
+    store.put_social_place(&dm).unwrap();
+    let kept = store
+        .find(PLACE, KEY, &scoped(ADA, GENERAL))
+        .unwrap()
+        .unwrap();
+    let key = FieldsBuilder::new().str(KEY, "not a place key").build();
+    store.db_update(PLACE, kept.id(), key).unwrap();
+    let ids: Vec<_> = store
+        .social_kept_places(ADA)
+        .unwrap()
+        .iter()
+        .map(|p| p.id().to_owned())
+        .collect();
+    assert_eq!(ids, [DM]);
 }
