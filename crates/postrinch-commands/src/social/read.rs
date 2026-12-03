@@ -150,7 +150,9 @@ impl Commands {
                     .store
                     .social_place_messages(&account, &place.id)?
                     .into_iter()
-                    .find(|m| held_at_home(&m.id) && m.created <= newest.created);
+                    .find(|m| {
+                        held_at_home(&m.id) && (m.created, m.seq) <= (newest.created, newest.seq)
+                    });
                 Ok(received.map(|m| m.id))
             }
         }

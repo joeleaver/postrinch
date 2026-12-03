@@ -84,6 +84,27 @@ impl Store {
         Ok(true)
     }
 
+    /// Have the next [`Store::compact_once`] compact the whole database
+    /// again: after an upgrade that rewrote much of it, whose old copies go
+    /// only when the files holding them are rewritten. The links are
+    /// rewritten again too, as [`Store::compact_once`] always does first:
+    /// minutes more on a big store, once.
+    pub(crate) fn compact_again(&self) -> StoreResult<()> {
+        let fields = || {
+            FieldsBuilder::new()
+                .str("key", COMPACTED_KEY)
+                .u32("version", 0)
+        };
+        self.upsert(
+            INFO,
+            "key",
+            COMPACTED_KEY,
+            fields().build(),
+            fields().build(),
+        )?;
+        Ok(())
+    }
+
     /// Keep each raw message stored whole that has big attachments as a
     /// skeleton and its attachments instead, once: messages are stored so
     /// from the start now. Reads every raw message, so it takes a while on
@@ -110,6 +131,10 @@ mod tests {
         assert!(store.compact_once().unwrap());
         assert!(!store.needs_compaction().unwrap());
         assert!(!store.compact_once().unwrap());
+        store.compact_again().unwrap();
+        assert!(store.needs_compaction().unwrap());
+        assert!(store.compact_once().unwrap());
+        assert!(!store.needs_compaction().unwrap());
     }
 
     #[test]

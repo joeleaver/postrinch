@@ -10,21 +10,38 @@ pub(crate) const TYPE: &str = "Message";
 pub(crate) const CONTENT: &str = "MessageContent";
 pub(crate) const THREAD: &str = "Thread";
 
-/// Subject, then everyone it was from or to, then the body: what full-text
-/// search matches against.
-fn search_text(message: &Message) -> String {
-    let people: Vec<String> = message
-        .headers
+/// What full-text search matches against: the subject, then everyone the
+/// message was from or to, then the body. With it, where the body begins:
+/// it is kept there alone (see schema.rhype), and [`body_of`] reads it back.
+pub(crate) fn search_text(headers: &MessageHeaders, body: &str) -> (String, u64) {
+    let people: Vec<String> = headers
         .participants()
         .iter()
         .map(|m| m.to_string())
         .collect();
-    format!(
-        "{}\n{}\n{}",
-        message.subject(),
-        people.join(", "),
-        message.body_text
-    )
+    let subject = headers.subject.as_deref().unwrap_or("");
+    let mut text = format!("{subject}\n{}\n", people.join(", "));
+    let start = text.len() as u64;
+    text.push_str(body);
+    (text, start)
+}
+
+/// A message's body, from its content: the end of its search text, or,
+/// for one stored before format 6 and not yet kept once, its `body_text`
+/// (bodies_once.rs).
+fn body_of(content: &Fields) -> StoreResult<String> {
+    let Some(start) = content.opt_u64("body_start")? else {
+        return content.str("body_text");
+    };
+    let mut text = content.str("search_text")?;
+    let start = usize::try_from(start)
+        .ok()
+        .filter(|&start| text.is_char_boundary(start))
+        .ok_or_else(|| {
+            StoreError::corrupt(CONTENT, content.id(), "body_start is not in search_text")
+        })?;
+    text.drain(..start);
+    Ok(text)
 }
 
 impl Store {
@@ -101,16 +118,22 @@ impl Store {
 
         // What the message says, kept apart (see schema.rhype). Last of
         // the message's own writes: once it is in, the message is there.
+        let (search_text, body_start) = search_text(&message.headers, &message.body_text);
         let content = FieldsBuilder::new()
-            .str("search_text", search_text(message))
+            .str("search_text", search_text)
+            .u64("body_start", body_start)
+            .null("body_text")
             .json("headers", &message.headers)
-            .str("body_text", message.body_text.clone())
             .json("attachments", &message.attachments);
         let create = content
             .clone()
             .str("key", key.clone())
             .relation("message", id);
-        self.upsert(CONTENT, "key", &key, create.build(), content.build())?;
+        {
+            // Not while one stored before has its body kept once.
+            let _content = self.content_lock.read().unwrap_or_else(|e| e.into_inner());
+            self.upsert(CONTENT, "key", &key, create.build(), content.build())?;
+        }
         // Once its content is in, as both read the thread's written
         // messages: its latest activity, and who answered it last.
         self.thread_has(thread_id, message.received.as_millis())?;
@@ -336,7 +359,7 @@ impl Store {
                 starred: fields.bool("starred")?,
             },
             snippet: fields.str("snippet")?,
-            body_text: content.str("body_text")?,
+            body_text: body_of(&content)?,
             attachments: content.json("attachments")?,
             size: fields.u64("size")?,
             downloaded: fields.bool("downloaded")?,

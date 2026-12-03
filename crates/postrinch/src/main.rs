@@ -284,8 +284,9 @@ const GARBAGE_GRACE: std::time::Duration = std::time::Duration::from_secs(60 * 6
 /// The store's upkeep after it opens, on a thread of its own: the latest
 /// activity of threads stored before threads kept it filled in, and who
 /// answered each last (lists and searches are right meanwhile, only
-/// slower), then the one full compaction its files need
-/// after an engine upgrade (postrinch-store's upkeep.rs), then the one
+/// slower), then the bodies of messages stored before format 6 kept once
+/// (postrinch-store's bodies_once.rs), then the one full compaction its
+/// files need after an engine upgrade or that one (upkeep.rs), then the one
 /// split of raw messages stored whole that keeps their big attachments
 /// apart, then the files nothing refers to any more: the raw messages of
 /// mail deleted since.
@@ -307,6 +308,16 @@ fn upkeep(store: &Store) {
                     started.elapsed()
                 ),
                 Err(e) => tracing::warn!("keeping who answered threads last: {e}"),
+            }
+            // Before the compaction, which gives back what it frees.
+            let started = std::time::Instant::now();
+            match store.keep_bodies_once() {
+                Ok(0) => {}
+                Ok(n) => tracing::info!(
+                    "kept the bodies of {n} messages once in {:?}",
+                    started.elapsed()
+                ),
+                Err(e) => tracing::warn!("keeping messages' bodies once: {e}"),
             }
             let started = std::time::Instant::now();
             match store.compact_once() {
