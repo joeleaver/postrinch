@@ -33,16 +33,32 @@ impl Store {
         if self.find(INFO, "key", DONE_KEY)?.is_some() {
             return Ok(0);
         }
-        let snapshot = self.db.storage().read_snapshot();
         let mut cursor = 0;
         let mut kept = 0;
+        let mut compacting = false;
         loop {
+            // Each chunk as the store is now: rhypedb does not hold a
+            // snapshot taken earlier against its compaction. Each content is
+            // read again before it is written, and every content written
+            // meanwhile is kept once already.
+            let snapshot = self.db.storage().read_snapshot();
             let chunk =
                 self.db
                     .scan_chunk_projected(CONTENT, snapshot, cursor, CHUNK, &["body_start"])?;
             for object in chunk.objects {
                 let content = Fields::new(CONTENT, object);
-                if content.opt_u64("body_start")?.is_none() && self.keep_body_once(content.id())? {
+                // A body_start of another type is read again, and passed
+                // over, by keep_body_once.
+                if matches!(content.opt_u64("body_start"), Ok(Some(_))) {
+                    continue;
+                }
+                // Before the first is kept once, so that a run stopped
+                // after the last still has its old copies compacted away.
+                if !compacting {
+                    self.compact_again()?;
+                    compacting = true;
+                }
+                if self.keep_body_once(content.id())? {
                     kept += 1;
                 }
             }
@@ -50,9 +66,6 @@ impl Store {
                 Some(next) if chunk.more => cursor = next,
                 _ => break,
             }
-        }
-        if kept > 0 {
-            self.compact_again()?;
         }
         let done = || FieldsBuilder::new().str("key", DONE_KEY).u32("version", 1);
         self.upsert(INFO, "key", DONE_KEY, done().build(), done().build())?;
@@ -70,8 +83,15 @@ impl Store {
             Err(EngineError::ObjectNotFound { .. }) => return Ok(false),
             Err(e) => return Err(e.into()),
         };
-        let Some(fields) = kept_once(&content)? else {
-            return Ok(false);
+        let fields = match kept_once(&content) {
+            Ok(Some(fields)) => fields,
+            Ok(None) => return Ok(false),
+            // A content whose fields do not read is left as it is: its
+            // message did not read before either, and the rest are kept once.
+            Err(error) => {
+                tracing::warn!(content = id, %error, "a message's content does not read; it is left as it is");
+                return Ok(false);
+            }
         };
         match self.db_update(CONTENT, id, fields) {
             Ok(()) => Ok(true),

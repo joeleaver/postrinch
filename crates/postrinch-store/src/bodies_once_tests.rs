@@ -189,8 +189,9 @@ fn a_run_stopped_part_way_is_finished_by_the_next() {
         as_format_5(&store, &m);
     }
 
-    // Two contents are kept once, then every write fails.
-    store.fail_writes_after(Some(2));
+    // The compaction is asked for and two contents are kept once, then
+    // every write fails.
+    store.fail_writes_after(Some(3));
     assert!(store.keep_bodies_once().is_err());
     store.fail_writes_after(None);
     for m in messages() {
@@ -281,6 +282,48 @@ fn no_content_is_written_while_a_body_is_kept_once() {
     drop(keeping);
     storing.join().unwrap();
     assert_eq!(store.message(&me(), &new.id).unwrap(), Some(new));
+}
+
+#[test]
+fn a_body_is_not_kept_once_while_a_content_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store(dir.path());
+    let m = message("m1", Some("Lunch"), "At the café?");
+    store.put_message(&m, None).unwrap();
+    as_format_5(&store, &m);
+    let id = content_id(&store, "m1");
+    let (done, finished) = std::sync::mpsc::channel();
+    // As put_message does while it writes the content.
+    let writing = store.content_lock.read().unwrap();
+    let keeper = store.clone();
+    let keeping = std::thread::spawn(move || {
+        let kept = keeper.keep_body_once(id).unwrap();
+        done.send(()).unwrap();
+        kept
+    });
+    let wait = std::time::Duration::from_millis(300);
+    assert!(finished.recv_timeout(wait).is_err(), "kept once while held");
+    drop(writing);
+    assert!(keeping.join().unwrap());
+    assert_eq!(store.message(&me(), &m.id).unwrap(), Some(m));
+}
+
+#[test]
+fn a_run_stopped_after_the_last_still_compacts() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store(dir.path());
+    let m = message("m1", Some("Lunch"), "At the café?");
+    store.put_message(&m, None).unwrap();
+    as_format_5(&store, &m);
+    // Kept once, then stopped before the run was recorded done.
+    store.compact_once().unwrap();
+    assert!(store.keep_body_once(content_id(&store, "m1")).unwrap());
+    store.compact_once().unwrap();
+    // As keep_bodies_once leaves it after its first content.
+    store.compact_again().unwrap();
+    assert!(store.needs_compaction().unwrap());
+    assert_eq!(store.keep_bodies_once().unwrap(), 0);
+    assert!(store.needs_compaction().unwrap());
 }
 
 #[test]

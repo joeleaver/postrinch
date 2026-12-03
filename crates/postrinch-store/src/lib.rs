@@ -137,6 +137,7 @@ pub struct Store {
     referring: Arc<RwLock<()>>,
     /// Read while a message's content is written; written while one
     /// stored before format 6 has its body kept once (bodies_once.rs).
+    /// Taken after `referring`, before `gate`.
     content_lock: Arc<RwLock<()>>,
     /// Held while a removed account's data is deleted (removal.rs).
     erase_lock: Arc<Mutex<()>>,

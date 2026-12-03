@@ -86,7 +86,9 @@ impl Store {
 
     /// Have the next [`Store::compact_once`] compact the whole database
     /// again: after an upgrade that rewrote much of it, whose old copies go
-    /// only when the files holding them are rewritten.
+    /// only when the files holding them are rewritten. The links are
+    /// rewritten again too, as [`Store::compact_once`] always does first:
+    /// minutes more on a big store, once.
     pub(crate) fn compact_again(&self) -> StoreResult<()> {
         let fields = || {
             FieldsBuilder::new()
