@@ -190,6 +190,11 @@ provider**, not by provider or group.
 - **A view with several places** shows them as tabs in its header, with "All" merging them.
   In "All", each message says where it comes from, and the composer says where it posts: the
   last place posted to, or the place of the message being answered. ▾ changes it.
+- **A channel two accounts are in shows once.** Each account keeps its own copy of the channel
+  and its messages (`postrinch-commands`, `social/twins.rs`). A view shows one copy, and one tab
+  for it: the copy of the account the person last posted as there, else of the account added
+  first, else the first by name. Reading or unreading a message there does the same to the
+  other copies, and a notice tells of the message once.
 - **One view type for both modes?** Not yet. Mail's `SavedView` is a query over mail; a social
   view is a selection of places plus filters. They share the panel's design and the sidebar
   behaviour, not the type. Merging them is a later question, once both are used.
