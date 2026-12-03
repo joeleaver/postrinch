@@ -8,7 +8,7 @@
 //! (chooser.rs).
 
 use postrinch_commands::{SocialGroupInfo, SocialPlaceInfo};
-use postrinch_model::name_for_window;
+use postrinch_model::{name_for_window, plain_name};
 use postrinch_store::{GroupRef, Notices, PlaceKind, PlaceRef};
 use rinch::prelude::*;
 
@@ -146,10 +146,12 @@ fn offers(
     if typed.is_empty() {
         return Vec::new();
     }
+    // Matched as read: the isolates round each name are taken out, or
+    // "# gen" would not find "general" isolated (U+2068 … U+2069).
     let matches = |s: &Shown| {
         [&s.before, &s.name, &s.detail]
             .iter()
-            .any(|t| t.to_lowercase().contains(&typed))
+            .any(|t| plain_name(t).to_lowercase().contains(&typed))
     };
     let groups = choices
         .groups

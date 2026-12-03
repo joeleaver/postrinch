@@ -158,6 +158,9 @@ fn offers_match_what_is_typed_in_name_group_or_provider() {
             .collect()
     };
     assert_eq!(names("  STAND "), [format!("# {}", i("standup"))]);
+    // What is typed is matched as it reads, across the isolates.
+    assert_eq!(names("# stand"), [format!("# {}", i("standup"))]);
+    assert_eq!(names("audio \u{203a}").len(), 2);
     assert_eq!(names("rust audio").len(), 3);
     assert_eq!(names("forumall").len(), 4);
     assert!(names("nowhere").is_empty());
