@@ -303,13 +303,12 @@ impl Writer {
     }
 }
 
-/// What the editor's foot says of its files: those still being read, and
-/// whether Publish waits for them, else which is going up, of how many.
-pub fn files_status(joining: usize, publishing: bool, uploading: Option<(usize, usize)>) -> String {
+/// What the editor's foot says of its files: that some are still being
+/// read, else which is going up, of how many.
+pub fn files_status(joining: usize, uploading: Option<(usize, usize)>) -> String {
     match (joining, uploading) {
         (0, Some((at, of))) => format!("Uploading {at} of {of}\u{2026}"),
         (0, None) => String::new(),
-        _ if publishing => "Attaching\u{2026} Publish waits for it".to_owned(),
         _ => "Attaching\u{2026}".to_owned(),
     }
 }

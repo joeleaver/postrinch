@@ -66,7 +66,7 @@ fn foot(__scope: &mut RenderScope, w: Writer, article: Memo<bool>) -> NodeHandle
 fn status_line(w: Writer) -> String {
     let joining = w.joining.get();
     let uploading = if joining > 0 { None } else { w.uploading() };
-    files_status(joining, w.publish.get(), uploading)
+    files_status(joining, uploading)
 }
 
 pub const CSS: &str = r#"

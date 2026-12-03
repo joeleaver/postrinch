@@ -114,14 +114,8 @@ fn a_picture_the_caret_could_not_take_goes_after_the_text_and_can_be_taken_out()
 
 #[test]
 fn the_foot_says_what_is_being_read_or_going_up() {
-    assert_eq!(files_status(0, false, None), "");
-    assert_eq!(
-        files_status(0, false, Some((1, 3))),
-        "Uploading 1 of 3\u{2026}"
-    );
-    assert_eq!(files_status(2, false, None), "Attaching\u{2026}");
-    assert_eq!(
-        files_status(1, true, Some((1, 2))),
-        "Attaching\u{2026} Publish waits for it"
-    );
+    assert_eq!(files_status(0, None), "");
+    assert_eq!(files_status(0, Some((1, 3))), "Uploading 1 of 3\u{2026}");
+    assert_eq!(files_status(2, None), "Attaching\u{2026}");
+    assert_eq!(files_status(1, Some((1, 2))), "Attaching\u{2026}");
 }
