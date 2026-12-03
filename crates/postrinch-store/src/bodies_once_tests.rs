@@ -309,7 +309,7 @@ fn a_body_is_not_kept_once_while_a_content_is_written() {
 }
 
 #[test]
-fn a_run_stopped_after_its_first_still_has_the_store_compacted() {
+fn a_run_stopped_part_way_still_has_the_store_compacted() {
     let dir = tempfile::tempdir().unwrap();
     let store = store(dir.path());
     for m in messages() {
@@ -319,8 +319,9 @@ fn a_run_stopped_after_its_first_still_has_the_store_compacted() {
     store.compact_once().unwrap();
     assert!(!store.needs_compaction().unwrap());
 
-    // As many writes as there are contents, then every write fails: the
-    // run stops with one content left.
+    // As many writes as there are contents, then every write fails. The
+    // first goes to asking for compaction, so the run stops with one
+    // content left; asked for after the last, it would never be.
     store.fail_writes_after(Some(messages().len()));
     assert!(store.keep_bodies_once().is_err());
     store.fail_writes_after(None);
