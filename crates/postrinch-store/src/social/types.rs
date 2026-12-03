@@ -3,6 +3,7 @@
 //! `postrinch-ofscp`, and the store keeps whatever a provider sent, fields
 //! it does not know included. Times are milliseconds since the epoch.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,14 @@ pub struct SocialAccount {
     /// The id the home provider gave this computer's device key. The key
     /// itself is in the OS keychain; `None` while signed out.
     pub key_id: Option<String>,
+    /// The places (by id) whose read state is a guess: the first sync
+    /// found no read markers at home (§7.7 leaves them out of what a
+    /// provider must offer) and took what it found in them as read. Once
+    /// home offers markers, they say what is read in each instead, as the
+    /// `404` may have been a fault of the moment
+    /// ([`crate::Store::correct_social_read_guess`]).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub read_guessed: BTreeSet<String>,
 }
 
 /// Whether a social account can talk to its provider.
