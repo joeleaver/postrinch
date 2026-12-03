@@ -228,7 +228,7 @@ fn escape_on_an_edit_asks_only_when_it_changed() {
     let mut w = Window::open(vec![own_until(0, later)]);
     w.state.view.set(View::Social);
     let composer = w.state.social.stream.composer;
-    let mut edit = |w: &mut Window| {
+    let edit = |w: &mut Window| {
         assert!(pencil_of(w, 0));
         w.app
             .click_on(format!("{} [title=Edit]", row_at(0)).as_str());
