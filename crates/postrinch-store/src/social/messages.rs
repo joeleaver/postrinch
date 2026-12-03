@@ -144,7 +144,7 @@ impl Store {
             .str("kind", message.kind.clone())
             .datetime("created", message.created)
             .i64("seq", message.seq)
-            .opt_str("parent", parent)
+            .opt_str("parent", parent.clone())
             .bool("deleted", message.deleted)
             .bool("mentions_me", message.mentions_me)
             .bool("unread", message.unread);
@@ -160,13 +160,24 @@ impl Store {
                 self.timelines.forget(&place);
             }
             _ => {
-                if kept.is_none() && message.parent.is_none() {
-                    let at = At {
-                        created: message.created,
-                        seq: message.seq,
-                        key: key.clone(),
+                if kept.is_none() {
+                    // It begins what is kept of its thread when what it
+                    // answers isn't here; and the replies that answer it
+                    // no longer do.
+                    let begins = match &parent {
+                        None => true,
+                        Some(parent) => self.find(MESSAGE, KEY, parent)?.is_none(),
                     };
-                    self.timelines.added(&place, at);
+                    if !self.social_where(MESSAGE, "parent", &key)?.is_empty() {
+                        self.timelines.forget(&place);
+                    } else if begins {
+                        let at = At {
+                            created: message.created,
+                            seq,
+                            key: key.clone(),
+                        };
+                        self.timelines.added(&place, at);
+                    }
                 }
                 if kept.as_ref().map(unread) != Some(unread(message)) {
                     self.timelines.unread(&place, &key, unread(message));

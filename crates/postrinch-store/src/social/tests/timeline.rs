@@ -12,7 +12,7 @@ fn put(store: &Store, id: &str, created: i64) -> SocialMessage {
 
 fn newest(store: &Store, before: Option<(i64, i64)>) -> Vec<String> {
     store
-        .newest_social_messages(ADA, GENERAL, before)
+        .newest_social_messages(ADA, GENERAL, before, &[])
         .unwrap()
         .map(|m| m.unwrap().id)
         .collect()
@@ -182,4 +182,96 @@ fn a_put_interrupted_then_repeated_otherwise_is_where_the_repeat_says() {
     store.put_social_message(&b, "b").unwrap();
     assert_eq!(newest(&store, None), ["a"]);
     assert_eq!(store.social_replies(ADA, GENERAL, "a").unwrap().len(), 1);
+}
+
+#[test]
+fn a_reply_begins_the_order_until_what_it_answers_comes() {
+    let (dir, store) = ada_with_general();
+    put(&store, "a", 1);
+    assert_eq!(newest(&store, None), ["a"]);
+    // Kept after a read: what r5 answers is older than what is kept, and
+    // r6 answers r5.
+    let mut r5 = message(ADA, GENERAL, "r5", 5);
+    r5.parent = Some("m0".into());
+    store.put_social_message(&r5, "r5").unwrap();
+    let mut r6 = message(ADA, GENERAL, "r6", 6);
+    r6.parent = Some("r5".into());
+    store.put_social_message(&r6, "r6").unwrap();
+    assert_eq!(newest(&store, None), ["r5", "a"]);
+    // What it answers comes: the thread begins with that now.
+    put(&store, "m0", 0);
+    assert_eq!(newest(&store, None), ["a", "m0"]);
+    let listed: Vec<String> = store
+        .newest_social_messages(ADA, GENERAL, None, &["r5", "a", "nowhere"])
+        .unwrap()
+        .map(|m| m.unwrap().id)
+        .collect();
+    assert_eq!(listed, ["r5", "a", "m0"], "held apart, once each");
+    let (order, _) = afresh(&dir, store);
+    assert_eq!(order, ["a", "m0"]);
+}
+
+fn reply(store: &Store, id: &str, parent: &str, created: i64) -> SocialMessage {
+    let mut reply = message(ADA, GENERAL, id, created);
+    reply.parent = Some(parent.into());
+    store.put_social_message(&reply, id).unwrap();
+    reply
+}
+
+#[test]
+fn a_removed_parent_leaves_its_replies_beginning_the_order() {
+    let (dir, store) = ada_with_general();
+    put(&store, "a", 1);
+    reply(&store, "r", "a", 2);
+    assert_eq!(newest(&store, None), ["a"]);
+    store.remove_social_message(ADA, GENERAL, "a").unwrap();
+    assert_eq!(newest(&store, None), ["r"]);
+    let (order, _) = afresh(&dir, store);
+    assert_eq!(order, ["r"]);
+}
+
+#[test]
+fn a_parent_put_interrupted_then_repeated_ends_its_replies_beginning() {
+    let (dir, store) = ada_with_general();
+    reply(&store, "r", "a", 2);
+    let a = put(&store, "a", 1);
+    // As if a's put had stopped between the message and its content.
+    let key = format!("{ADA}\u{1f}{GENERAL}\u{1f}a");
+    let content = store
+        .find(crate::social::messages::CONTENT, KEY, &key)
+        .unwrap()
+        .unwrap();
+    store
+        .db_delete(crate::social::messages::CONTENT, content.id())
+        .unwrap();
+    assert!(
+        newest(&store, None).is_empty(),
+        "a can't be read, r answers it"
+    );
+    store.put_social_message(&a, "a").unwrap();
+    assert_eq!(newest(&store, None), ["a"]);
+    let (order, _) = afresh(&dir, store);
+    assert_eq!(order, ["a"]);
+}
+
+#[test]
+fn an_older_page_keeps_its_replies_where_they_begin() {
+    let (dir, store) = ada_with_general();
+    put(&store, "c", 3);
+    assert_eq!(newest(&store, None), ["c"]);
+    let older = |id: &str, parent: Option<&str>, created| OlderMessage {
+        message: SocialMessage {
+            parent: parent.map(Into::into),
+            ..message(ADA, GENERAL, id, created)
+        },
+        search_text: id.into(),
+    };
+    // r2 answers one older still; r1 answers r2.
+    let page = vec![older("r2", Some("gone"), 2), older("r1", Some("r2"), 1)];
+    store
+        .keep_older_social_messages(ADA, GENERAL, page, |_, _| None, |_| true)
+        .unwrap();
+    assert_eq!(newest(&store, None), ["c", "r2"]);
+    let (order, _) = afresh(&dir, store);
+    assert_eq!(order, ["c", "r2"]);
 }

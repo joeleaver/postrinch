@@ -16,6 +16,7 @@ fn ask(limit: usize) -> StreamAsk {
         keep: None,
         older: Wants::default(),
         reaches: None,
+        apart: Vec::new(),
     }
 }
 
@@ -307,4 +308,48 @@ fn a_load_says_whether_it_failed() {
     answer(&w.commands, state, ask(PAGE), attempt());
     assert!(!stream.failed.get());
     assert!(stream.loaded.get().is_some());
+}
+
+/// A reply from `author` to `parent` in #general.
+fn reply(w: &World, id: &str, parent: &str, author: &str, created: i64) -> MessageAt {
+    let mut m = crate::social_test_world::message(GENERAL, id, author, created);
+    m.parent = Some(parent.into());
+    w.store.put_social_message(&m, "hi").unwrap();
+    MessageAt {
+        account: ADA.into(),
+        place: GENERAL.into(),
+        id: id.into(),
+    }
+}
+
+/// The unkept-replies mockup: a reply whose thread begins further back
+/// shows by itself, and goes on doing so once that start comes; in its
+/// thread, a reply to a reply names whom it answers.
+#[test]
+fn a_reply_further_back_shows_apart_and_its_thread_says_whom_each_answers() {
+    let w = world();
+    let priya = reply(&w, "p", "start", "priya@far.example", 5);
+    reply(&w, "s", "p", "sam@far.example", 6);
+    reply(&w, "t", "s", BOB, 7);
+    let mut asked = ask(PAGE);
+    asked.thread = Some(priya.clone());
+    let loaded = load_with(&w, &asked, &[]);
+    assert_eq!(ids(&loaded), ["p"]);
+    assert!(loaded.messages[0].item.apart);
+    let thread = loaded.thread.unwrap();
+    assert!(thread.root.item.apart);
+    let answering: Vec<_> = thread.replies.iter().map(|r| r.answering.clone()).collect();
+    let sam = postrinch_model::name_for_window("sam");
+    assert_eq!(answering, [None, Some(sam)], "the first answers the start");
+
+    // The start comes: held apart, the reply stays where it is.
+    w.put("start", BOB, 1);
+    assert_eq!(ids(&load_with(&w, &ask(PAGE), &[])), ["start"]);
+    asked.apart = vec![priya];
+    let loaded = load_with(&w, &asked, &[]);
+    assert_eq!(ids(&loaded), ["start", "p"]);
+    assert!(loaded.messages[1].item.apart);
+    let thread = loaded.thread.unwrap();
+    assert_eq!(thread.root.message().id, "start");
+    assert!(!thread.root.item.apart);
 }

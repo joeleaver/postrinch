@@ -14,7 +14,7 @@ fn put(store: &Store, id: &str) {
 /// The place's messages, newest first, as a stream and as sync read them.
 fn newest(store: &Store) -> Vec<String> {
     let shown: Vec<String> = store
-        .social_messages(ADA, GENERAL, None, 100)
+        .social_messages(ADA, GENERAL, None, 100, &[])
         .unwrap()
         .into_iter()
         .map(|m| m.id)

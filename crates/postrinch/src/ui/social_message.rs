@@ -83,6 +83,25 @@ pub fn social_message(
     if !item.posted || item.pending.as_ref().is_some_and(|p| !p.refused) {
         class.push_str(" sending");
     }
+    // A reply the stream shows by itself sits in, under where it is.
+    let apart = item.apart && !context.in_thread;
+    if apart {
+        class.push_str(" apart");
+    }
+    let above = if apart {
+        let item = item.clone();
+        Some(rsx! {
+            button { class: "smsg-above link", title: "Open the thread",
+                onclick: move || state.open_social_thread(&item),
+                "\u{21a9} in a thread further back"
+            }
+        })
+    } else {
+        shown.answering.clone().map(|name| {
+            let line = format!("\u{21a9} to {name}");
+            rsx! { div { class: "smsg-above", {line} } }
+        })
+    };
     let (face_style, face_letter) = (
         format!("background: {}", face_color(&m.author)),
         initial(&m.author),
@@ -174,6 +193,7 @@ pub fn social_message(
         div { class: class,
             {face}
             div { class: "smsg-main",
+                {above}
                 {who}
                 {body}
                 {media}
@@ -394,6 +414,10 @@ pub const CSS: &str = r#"
 .smsg-react { border: 1px solid var(--line); border-radius: 10px; padding: 0 7px; font-size: 12px; background: var(--surface); color: var(--ink); cursor: pointer; }
 .smsg-react.mine { border-color: var(--accent); background: var(--accent-tint); color: var(--accent-ink); }
 .smsg-react[disabled] { cursor: default; }
+.smsg.apart { margin-left: 28px; }
+.smsg-above { display: block; border: none; background: none; padding: 0; margin-bottom: 1px; font-size: 12px; color: var(--muted); text-align: left; }
+.smsg-above.link { cursor: pointer; }
+.smsg-above.link:hover { color: var(--accent); }
 .smsg-replies { margin-top: 4px; border: none; background: none; padding: 0; font-size: 12.5px; color: var(--accent); font-weight: 600; cursor: pointer; }
 .smsg-tools { position: absolute; right: 8px; top: -10px; display: none; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 2px; box-shadow: 0 2px 6px rgba(0,0,0,.08); z-index: 2; }
 .smsg-tool { width: 26px; height: 24px; display: flex; align-items: center; justify-content: center; border: none; border-radius: 4px; background: none; font-size: 13px; color: var(--ink-2); cursor: pointer; }

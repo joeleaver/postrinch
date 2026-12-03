@@ -1,67 +1,17 @@
-//! Reading a place's messages: pages of it, a message's replies, what is
-//! unread, mentions of the person, and search. The writes are in
+//! Reading a place's messages: its newest, what is unread, mentions of the
+//! person, and search. Pages and replies are in `threads.rs`, the writes in
 //! `messages.rs`.
 
 use std::cmp::Reverse;
 
 use rhypedb_engine::CompareOp;
 
-use super::messages::{CONTENT, MESSAGE, message_key, order_of};
+use super::messages::{CONTENT, MESSAGE, order_of};
 use super::{SocialMessage, scoped};
 use crate::codec::Fields;
 use crate::{Store, StoreResult};
 
 impl Store {
-    /// Up to `limit` of a place's messages that answer none, newest first,
-    /// from just before `before` (the `created` and `seq` of the oldest one
-    /// shown) or from the newest.
-    pub fn social_messages(
-        &self,
-        account: &str,
-        place: &str,
-        before: Option<(i64, i64)>,
-        limit: usize,
-    ) -> StoreResult<Vec<SocialMessage>> {
-        self.newest_social_messages(account, place, before)?
-            .take(limit)
-            .collect()
-    }
-
-    /// The messages that answer `parent` in a place, oldest first.
-    pub fn social_replies(
-        &self,
-        account: &str,
-        place: &str,
-        parent: &str,
-    ) -> StoreResult<Vec<SocialMessage>> {
-        let mut found = self.social_replies_scalars(account, place, parent)?;
-        found.sort_by_key(|f| f.0);
-        self.decode_social_messages(found.into_iter().map(|(_, s)| s), usize::MAX)
-    }
-
-    /// How many messages answer `parent` in a place.
-    pub fn social_reply_count(
-        &self,
-        account: &str,
-        place: &str,
-        parent: &str,
-    ) -> StoreResult<usize> {
-        Ok(self.social_replies_scalars(account, place, parent)?.len())
-    }
-
-    fn social_replies_scalars(
-        &self,
-        account: &str,
-        place: &str,
-        parent: &str,
-    ) -> StoreResult<Vec<((i64, i64), Fields)>> {
-        let parent = message_key(account, place, parent);
-        self.social_where(MESSAGE, "parent", &parent)?
-            .into_iter()
-            .map(|s| Ok((order_of(&s)?, s)))
-            .collect()
-    }
-
     /// A place's newest message, replies among them.
     pub fn social_last_message(
         &self,

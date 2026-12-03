@@ -1,6 +1,8 @@
 //! Pages of messages: a place's, or a view's, its places merged by when
-//! each message was made (docs/ofscp.md "Organizing", "Reading"). Only
-//! messages that answer none are listed; replies are a thread's
+//! each message was made (docs/ofscp.md "Organizing", "Reading"). Listed
+//! are the messages that begin what is kept of a thread: those that answer
+//! none, and replies whose thread begins further back than what is kept
+//! ([`SocialItem::apart`]). Other replies are their thread's
 //! ([`super::threads`]), but for Mentions, which lists every message that
 //! mentions the person. Newest first, a page at a time, each page going on
 //! from the oldest message of the one before.
@@ -21,6 +23,23 @@ pub struct SocialPage {
     pub items: Vec<SocialItem>,
     /// Where the next older page starts; `None` when this is the last.
     pub older: Option<SocialCursor>,
+}
+
+/// How a list shows replies, beyond what every list does.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SocialListing {
+    /// Replies to go on listing by themselves, whatever they answer: those
+    /// a list showed so, which stay where they are while it is read once
+    /// what they answer comes.
+    pub apart: Vec<SocialMessageRef>,
+}
+
+/// A message, by its account, place and id.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SocialMessageRef {
+    pub account: String,
+    pub place: String,
+    pub id: String,
 }
 
 /// Where a page starts: just older than this message.
@@ -75,6 +94,19 @@ impl Commands {
         before: Option<&SocialCursor>,
         limit: usize,
     ) -> CommandResult<SocialPage> {
+        self.social_view_page_listed(view, tab, before, limit, &SocialListing::default())
+    }
+
+    /// [`Commands::social_view_page`], with replies listed as `listing`
+    /// says.
+    pub fn social_view_page_listed(
+        &self,
+        view: &str,
+        tab: Option<&PlaceRef>,
+        before: Option<&SocialCursor>,
+        limit: usize,
+        listing: &SocialListing,
+    ) -> CommandResult<SocialPage> {
         check_limit(limit)?;
         let entry = self.social_view(view)?;
         if let Some(kind) = entry.built_in.filter(|k| !k.shows_messages()) {
@@ -106,15 +138,15 @@ impl Commands {
         } else {
             let mut items = Vec::new();
             for place in &places {
-                items.extend(self.place_items(place, before, limit, &filter)?);
+                items.extend(self.place_items(place, before, limit, &filter, listing)?);
             }
             items
         };
         Ok(page(items, limit))
     }
 
-    /// Up to `limit` of a place's messages that answer none, from just
-    /// before `before` or from the newest.
+    /// Up to `limit` of the messages that begin a place's threads, from
+    /// just before `before` or from the newest.
     pub fn social_place_page(
         &self,
         account: &str,
@@ -122,30 +154,53 @@ impl Commands {
         before: Option<&SocialCursor>,
         limit: usize,
     ) -> CommandResult<SocialPage> {
+        self.social_place_page_listed(account, place, before, limit, &SocialListing::default())
+    }
+
+    /// [`Commands::social_place_page`], with replies listed as `listing`
+    /// says.
+    pub fn social_place_page_listed(
+        &self,
+        account: &str,
+        place: &str,
+        before: Option<&SocialCursor>,
+        limit: usize,
+        listing: &SocialListing,
+    ) -> CommandResult<SocialPage> {
         check_limit(limit)?;
         let place = self.check_place(account, place)?;
-        let items = self.place_items(&place, before, limit, &Filter::default())?;
+        let items = self.place_items(&place, before, limit, &Filter::default(), listing)?;
         Ok(page(items, limit))
     }
 
-    /// Up to `limit + 1` of a place's messages that answer none and that
-    /// `filter` keeps, older than `before`, newest first: those sync kept
-    /// and those being sent, with their pending changes made.
+    /// Up to `limit + 1` of the messages that begin a place's threads and
+    /// that `filter` keeps, older than `before`, newest first: those sync
+    /// kept and those being sent, with their pending changes made.
     pub(crate) fn place_items(
         &self,
         place: &SocialPlace,
         before: Option<&SocialCursor>,
         limit: usize,
         filter: &Filter,
+        listing: &SocialListing,
     ) -> CommandResult<Vec<SocialItem>> {
         let (account, id) = (social_account_key(&place.account), place.id.as_str());
         let outbox = self.place_outbox(&account, id)?;
+        let apart: Vec<&str> = listing
+            .apart
+            .iter()
+            .filter(|m| social_account_key(&m.account) == account && m.place == id)
+            .map(|m| m.id.as_str())
+            .collect();
         // From the cursor's time on, those made at that very time sorted
         // out below by the whole order.
         let from = before.map(|c| (c.created.saturating_add(1), i64::MIN));
         let mut items = Vec::new();
         let mut kept = HashSet::new();
-        for message in self.store.newest_social_messages(&account, id, from)? {
+        for message in self
+            .store
+            .newest_social_messages(&account, id, from, &apart)?
+        {
             let message = message?;
             kept.extend(client_ids([&message]));
             if before.is_none_or(|c| older(&message, c)) {
@@ -167,7 +222,11 @@ impl Commands {
         );
         newest_first(&mut items);
         items.truncate(limit + 1);
-        self.count_replies(&outbox, &mut items)?;
+        for item in &mut items {
+            self.fill_thread(&outbox, item)?;
+            // Listed apart, it stays so once what it answers comes.
+            item.apart |= item.message.parent.is_some();
+        }
         Ok(items)
     }
 
@@ -202,44 +261,11 @@ impl Commands {
             };
             let mut item = outbox.lay_over(message);
             if filter.keeps(&item.message) {
-                item.replies = self.replies_of(outbox, &item)?;
+                self.fill_thread(outbox, &mut item)?;
                 items.push(item);
             }
         }
         Ok(items)
-    }
-
-    /// Fill in how many messages answer each of `items`, all of one place.
-    pub(crate) fn count_replies(
-        &self,
-        outbox: &PlaceOutbox,
-        items: &mut [SocialItem],
-    ) -> CommandResult<()> {
-        for item in items {
-            item.replies = self.replies_of(outbox, item)?;
-        }
-        Ok(())
-    }
-
-    /// How many messages answer `item`, those being sent among them.
-    pub(crate) fn replies_of(
-        &self,
-        outbox: &PlaceOutbox,
-        item: &SocialItem,
-    ) -> CommandResult<usize> {
-        if !item.posted {
-            return Ok(0);
-        }
-        let m = &item.message;
-        let kept = self.store.social_reply_count(&m.account, &m.place, &m.id)?;
-        let queued = outbox.queued_replies(&m.id);
-        if queued.is_empty() {
-            return Ok(kept);
-        }
-        // A post sync has kept, its change not yet taken off the outbox,
-        // is counted once.
-        let sent = client_ids(&self.store.social_replies(&m.account, &m.place, &m.id)?);
-        Ok(kept + queued.into_iter().filter(|id| !sent.contains(*id)).count())
     }
 }
 

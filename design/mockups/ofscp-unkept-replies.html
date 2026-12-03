@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Social: replies whose thread starts further back</title>
+<!--
+  Mockup for Overboard card cmx7r9xq2000ykaf0om2kdys0: a reply whose thread
+  root is older than what is kept shows nowhere today, yet it raises the
+  place's unread count, and showing the stream can't mark it read.
+
+  Two options are drawn here, in the window's own colours and the stream of
+  ofscp-social.html:
+  1. The reply shows in the stream at its own time, marked "↩ in a thread
+     further back". Opening it shows what is held of that thread.
+  3. The same, and a page-back runs in the background to fetch the thread's
+     start; once found, the mark quotes it.
+  Both include a reply to a reply (§7.2 allows any parent).
+-->
+<style>
+:root {
+  --surface:#fff; --panel:#f4f5f7; --ink:#16181d; --ink-2:#3a3f4a; --muted:#5b6170; --faint:#8a909c;
+  --line:#dfe2e7; --line-soft:#eceef1; --field:#d4d8de; --hover:#eaecef; --row-hover:#f8f9fa;
+  --accent:#2456b8; --accent-tint:#e6eefb; --accent-ink:#173d84;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --surface:#16181d; --panel:#1d2026; --ink:#e7e9ee; --ink-2:#c4c8d0; --muted:#949aa6; --faint:#6b717d;
+  --line:#2d3139; --line-soft:#262a31; --field:#3a3f49; --hover:#2a2e36; --row-hover:#1f2329;
+  --accent:#6f9cf0; --accent-tint:#1f2d48; --accent-ink:#b6cdf7;
+}}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--panel); color: var(--ink); font: 14px/1.45 "IBM Plex Sans", "Inter", system-ui, sans-serif; }
+.states { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface); align-items: center; }
+.states .lbl { font-size: 12px; color: var(--muted); margin: 0 4px 0 10px; }
+.states button { font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 12px; border: 1px solid var(--field); background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.states button.on { background: var(--accent-tint); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.note { max-width: 1100px; margin: 12px auto 0; padding: 0 16px; color: var(--muted); font-size: 13px; }
+.note b { color: var(--ink); }
+.window { max-width: 1100px; margin: 10px auto 16px; display: grid; grid-template-columns: 210px 1fr; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 10px; overflow: hidden; height: 600px; }
+.sidebar { background: var(--panel); border-right: 1px solid var(--line); padding: 10px 8px; }
+.side-head { padding: 2px 10px 8px; font-weight: 700; font-size: 15px; }
+.folder { min-height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 10px; border-radius: 6px; }
+.folder.chosen { background: var(--accent-tint); color: var(--accent-ink); font-weight: 600; }
+.folder .name { flex: 1; }
+.badge { background: var(--accent); color: #fff; border-radius: 9px; font-size: 11px; font-weight: 600; padding: 0 6px; line-height: 17px; }
+.main { display: grid; grid-template-columns: 1fr; min-width: 0; overflow: hidden; }
+.main.thread { grid-template-columns: 1fr 340px; }
+.pane { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.pane + .pane { border-left: 1px solid var(--line); }
+.head { border-bottom: 1px solid var(--line-soft); padding: 12px 16px; font-weight: 700; font-size: 16px; display: flex; gap: 8px; align-items: center; }
+.head .sub { color: var(--muted); font-size: 12.5px; font-weight: 400; }
+.head .x { margin-left: auto; color: var(--muted); font-weight: 400; cursor: pointer; }
+.scroll { overflow-y: auto; flex: 1; padding: 10px 14px; display: flex; flex-direction: column; justify-content: flex-end; }
+.composer { border-top: 1px solid var(--line); padding: 10px 14px 12px; }
+.composer .box { border: 1px solid var(--field); border-radius: 8px; padding: 8px 10px; color: var(--faint); font-size: 13px; }
+.msg { display: grid; grid-template-columns: 40px 1fr; gap: 8px; padding: 5px 8px; border-radius: 6px; }
+.msg:hover { background: var(--row-hover); }
+.msg.cont { padding-top: 0; } .msg.cont > .av { visibility: hidden; height: 0; }
+.msg.reply { margin-left: 28px; }
+.msg.new { box-shadow: inset 3px 0 0 var(--accent); }
+.who { font-size: 13px; } .who b { font-weight: 600; } .who time { color: var(--faint); margin-left: 8px; font-size: 12px; }
+.av { width: 34px; height: 34px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; }
+.a1 { background: #c2621a; } .a2 { background: #3a6fb0; } .a3 { background: #2f8a55; } .a4 { background: #7a55b8; }
+.replies { margin-top: 4px; font-size: 12.5px; color: var(--accent); font-weight: 600; cursor: pointer; }
+.day { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--faint); margin: 10px 0 6px; } .day::before, .day::after { content: ""; flex: 1; height: 1px; background: var(--line-soft); }
+/* The new part: a reply shown in the stream on its own */
+.further { grid-column: 2; white-space: nowrap; min-width: 0; overflow: hidden; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; cursor: pointer; margin-bottom: 1px; }
+.further:hover { color: var(--accent); }
+.further .q { color: var(--ink-2); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 2px solid var(--line); padding-left: 6px; }
+.spin { width: 10px; height: 10px; border: 1.5px solid var(--field); border-top-color: var(--accent); border-radius: 50%; display: inline-block; animation: s 1s linear infinite; }
+@keyframes s { to { transform: rotate(360deg); } }
+.start { border: 1px dashed var(--field); border-radius: 8px; padding: 10px 12px; margin: 4px 0 10px; color: var(--muted); font-size: 12.5px; display: flex; flex-direction: column; gap: 6px; }
+.start b { color: var(--ink-2); font-weight: 600; }
+.ghost { align-self: flex-start; height: 28px; border: 1px solid var(--field); border-radius: 6px; background: var(--surface); color: var(--ink-2); font: inherit; font-size: 12.5px; padding: 0 10px; }
+.to { font-size: 12px; color: var(--muted); }
+.count { font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line-soft); padding-bottom: 6px; margin-bottom: 6px; }
+.explain { max-width: 1100px; margin: 0 auto 40px; padding: 0 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; font-size: 13px; }
+.card h3 { margin: 0 0 6px; font-size: 14px; }
+.card ul { margin: 6px 0; padding-left: 18px; } .card li { margin: 3px 0; }
+.card.rec { border-color: var(--accent); }
+@media (max-width: 760px) { .window { grid-template-columns: 1fr; } .sidebar { display: none; } .main.thread { grid-template-columns: 1fr; } .explain { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="states" id="states">
+  <span class="lbl">Option 1</span>
+  <button data-s="o1-stream" class="on">Stream</button>
+  <button data-s="o1-thread">Thread opened</button>
+  <span class="lbl">Option 3</span>
+  <button data-s="o3-finding">Stream, finding the start</button>
+  <button data-s="o3-found">Start found</button>
+  <button data-s="o3-thread">Thread opened</button>
+  <span class="lbl">Both</span>
+  <button data-s="later">Opened again later</button>
+  <span class="lbl">Inline replies (a later setting)</span>
+  <button data-s="inline">Option 1, inline</button>
+</div>
+<p class="note" id="note"></p>
+<div class="window">
+  <div class="sidebar">
+    <div class="side-head">Social</div>
+    <div class="folder chosen"><span class="name"># general</span><span class="badge" id="badge">3</span></div>
+    <div class="folder"><span class="name"># releases</span></div>
+    <div class="folder"><span class="name">Mentions</span></div>
+  </div>
+  <div class="main" id="main"></div>
+</div>
+<div class="explain">
+  <div class="card">
+    <h3>Both options</h3>
+    <ul>
+      <li>A reply whose thread starts before what is kept shows in the stream at its own time, under "↩ in a thread further back". Clicking that line, or its "N replies", opens the thread beside the stream.</li>
+      <li>A reply to such a reply goes under it as "1 reply", as any reply does. Only the oldest held message of a thread shows on its own.</li>
+      <li>The thread pane says where its start is ("Started further back") above what is held. A reply to a reply says whom it answers ("↩ to Priya").</li>
+      <li><b>Unread:</b> what shows in the stream is marked read when the stream is seen, so the badge clears. The same goes for new replies under a root the stream shows: its "N replies" stands for them.</li>
+      <li><b>A reply to a reply</b> anywhere: its thread opens on the root, and the root's "N replies" counts it.</li>
+      <li><b>Inline replies</b> (a separate card: a setting for Forumall-style chat, where every reply shows in the stream quoting what it answers): the same rule holds. A reply whose parent is kept quotes it; one whose parent is further back says "↩ to a message further back" in place of the quote. Only the mark changes, so the listing decides per reply which mark it gets.</li>
+      <li>Once the start is kept (scrolled back to, or found by option 3), the next time the stream is opened the replies fold under it, as "Opened again later" shows. They never jump while someone is reading.</li>
+    </ul>
+  </div>
+  <div class="card rec">
+    <h3>Recommendation: option 1</h3>
+    <ul>
+      <li>The reply reads well on its own, and the thread pane shows everything held of it. That fixes what is broken today: nothing hidden, the badge clears.</li>
+      <li>Option 3 pays a lot for the quoted line. The start of a busy thread can be days and hundreds of messages back, so each such reply can mean many pages fetched and kept, in every place, unasked. It also needs the older-pages engine to run outside a scroll, beside the stream-load work going on now (PR #119).</li>
+      <li>If you want the start sometimes, a "Look further back" button in the thread pane (shown dashed in option 1's thread) pages back that one place when asked. Cheap to add with option 1; say if you want it.</li>
+    </ul>
+  </div>
+</div>
+<script>
+const people = { sam: ['a1', 'S', 'Sam Ortiz'], priya: ['a2', 'P', 'Priya N'], lee: ['a3', 'L', 'Lee Wu'], ana: ['a4', 'A', 'Ana B'] };
+const msg = (who, t, body, o = {}) => { const [c, i, n] = people[who];
+  return `<div class="msg ${o.cont ? 'cont' : ''} ${o.new ? 'new' : ''} ${o.above ? 'reply' : ''}">${o.above || ''}<span class="av ${c}">${i}</span><div>
+  ${o.cont ? '' : `<div class="who"><b>${n}</b><time>${t}</time></div>`}${o.to ? `<div class="to">↩ to ${o.to}</div>` : ''}
+  <div class="body">${body}</div>${o.replies ? `<div class="replies" onclick="go('${o.open}')">${o.replies}</div>` : ''}</div></div>`; };
+const further = (open, extra = '') => `<div class="further" onclick="go('${open}')">↩ in a thread further back${extra}</div>`;
+const root = 'Has anyone tried the new resampler on 48k input? I get clicks at buffer edges.';
+const inlineQuote = (who, text) => `<div class="further"><span>↩ ${who}</span> <span class="q">“${text}”</span></div>`;
+const quoted = (open) => `<div class="further" onclick="go('${open}')">↩ in Sam Ortiz's thread from Mon <span class="q">“${root}”</span></div>`;
+const stream = (mark, open) => `<div class="pane"><div class="head"># general <span class="sub">Rust Audio</span></div><div class="scroll">
+  <div class="day">Today</div>
+  ${msg('lee', '9:02', 'Morning all. Release notes for 0.14 are up.', { replies: '2 replies', open })}
+  ${msg('ana', '9:40', 'Thanks Lee, reading now.')}
+  ${msg('priya', '10:15', 'Fixed it for me: set <code>block_size</code> to a multiple of 64 and the clicks stop.', { above: mark, replies: '1 reply', open, new: true })}
+  ${msg('lee', '10:21', 'Nice. Can we put that in the docs?', { new: true })}
+  </div><div class="composer"><div class="box">Message # general</div></div></div>`;
+const threadPane = (top, rootShown) => `<div class="pane"><div class="head">Thread <span class="sub"># general</span><span class="x" onclick="go(cur.startsWith('o3') ? 'o3-found' : 'o1-stream')">✕</span></div>
+  <div class="scroll" style="justify-content:flex-start">
+  ${top}
+  ${rootShown ? '' : '<div class="count">2 replies held</div>'}
+  ${msg('priya', 'Today 10:15', 'Fixed it for me: set <code>block_size</code> to a multiple of 64 and the clicks stop.')}
+  ${msg('sam', 'Today 10:19', 'That did it, thank you!', { to: 'Priya' })}
+  </div><div class="composer"><div class="box">Reply…</div></div></div>`;
+const startUnkept = `<div class="start"><b>Started further back</b><span>The start of this thread is older than what # general keeps.</span>
+  <button class="ghost" style="border-style:dashed">Look further back</button></div>`;
+const startRoot = `${msg('sam', 'Mon 16:40', root)}<div class="count">14 replies</div><div class="to" style="margin:-2px 0 6px 48px">12 earlier replies</div>`;
+const states = {
+  'o1-stream': ['<b>Option 1.</b> Priya answered Sam\'s thread from Monday, older than what is kept. Her reply shows at 10:15 under "↩ in a thread further back"; Sam\'s answer to her is its "1 reply". Seeing the stream clears the badge.',
+    () => stream(further('o1-thread'), 'o1-thread'), 0],
+  'o1-thread': ['<b>Option 1, thread opened.</b> The pane shows what is held, oldest first, under a note that the thread started further back. The dashed button is the optional add-on (see the recommendation).',
+    () => stream(further('o1-thread'), 'o1-thread') + threadPane(startUnkept, false), 0],
+  'o3-finding': ['<b>Option 3.</b> As option 1, and the window pages # general back in the background to find the start.',
+    () => stream(further('o3-thread', ' · <span class="spin"></span> finding its start'), 'o3-thread'), 0],
+  'o3-found': ['<b>Option 3, start found.</b> The reply stays where it is, now quoting the thread\'s start. Paging back kept every message on the way.',
+    () => stream(quoted('o3-thread'), 'o3-thread'), 0],
+  'o3-thread': ['<b>Option 3, thread opened.</b> The whole thread, its start at the top.',
+    () => stream(quoted('o3-thread'), 'o3-thread') + threadPane(startRoot, true), 0],
+  'later': ['<b>Opened again later</b> (either option, once the start is kept). The replies are under Sam\'s message from Monday, scrolled back; today shows only what started today. Under option 1 this happens once the person scrolls back that far.',
+    () => `<div class="pane"><div class="head"># general <span class="sub">Rust Audio</span></div><div class="scroll">
+      <div class="day">Monday</div>${msg('sam', '16:40', root, { replies: '14 replies' })}
+      <div class="day">Today</div>${msg('lee', '9:02', 'Morning all. Release notes for 0.14 are up.', { replies: '2 replies' })}${msg('ana', '9:40', 'Thanks Lee, reading now.')}${msg('lee', '10:21', 'Nice. Can we put that in the docs?')}
+      </div><div class="composer"><div class="box">Message # general</div></div></div>`, 0],
+};
+states.inline = ['<b>Option 1 with inline replies</b> (the setting on its own card). Every reply is in the stream, quoting what it answers. Priya\'s parent is further back, so hers says so in place of a quote; Sam\'s answer quotes Priya.',
+  () => `<div class="pane"><div class="head"># general <span class="sub">Rust Audio</span></div><div class="scroll">
+    <div class="day">Today</div>${msg('lee', '9:02', 'Morning all. Release notes for 0.14 are up.')}
+    ${msg('ana', '9:20', 'Is the resampler change in this one?', { above: inlineQuote('Lee Wu', 'Morning all. Release notes for 0.14 are up.') })}
+    ${msg('ana', '9:40', 'Thanks Lee, reading now.')}
+    ${msg('priya', '10:15', 'Fixed it for me: set <code>block_size</code> to a multiple of 64 and the clicks stop.', { above: '<div class="further">↩ to a message further back</div>', new: true })}
+    ${msg('sam', '10:19', 'That did it, thank you!', { above: inlineQuote('Priya N', 'Fixed it for me: set block_size to a multiple of 64 and the clicks stop.'), new: true })}
+    ${msg('lee', '10:21', 'Nice. Can we put that in the docs?', { new: true })}
+    </div><div class="composer"><div class="box">Message # general</div></div></div>`, 0];
+let cur = 'o1-stream';
+function go(s) {
+  cur = s;
+  const [note, draw] = states[s];
+  document.getElementById('note').innerHTML = note;
+  const main = document.getElementById('main');
+  main.className = 'main' + (s.endsWith('thread') ? ' thread' : '');
+  main.innerHTML = draw();
+  document.getElementById('badge').style.display = 'none';
+  document.querySelectorAll('#states button').forEach(b => b.classList.toggle('on', b.dataset.s === s));
+}
+document.querySelectorAll('#states button').forEach(b => b.onclick = () => go(b.dataset.s));
+go(cur);
+</script>
+</body>
+</html>

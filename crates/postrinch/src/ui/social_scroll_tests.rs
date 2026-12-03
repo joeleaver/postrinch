@@ -30,10 +30,13 @@ fn message(place: &str, id: char, author: &str, posted: bool) -> Shown {
             posted,
             replies: 0,
             pending: None,
+            apart: false,
+            newest_unread_reply: None,
         },
         html: String::new(),
         place: None,
         media: Vec::new(),
+        answering: None,
     }
 }
 

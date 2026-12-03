@@ -94,25 +94,7 @@ impl State {
         let unasked = asked.clone();
         let started = on_engine(
             move |social| async move { social.fetch_older(&account, &id).await },
-            move |answer| {
-                let answer = match answer {
-                    Ok(Ok(page)) => Answer::Page {
-                        shown: page.shown,
-                        more: page.more,
-                    },
-                    Ok(Err(e)) => {
-                        tracing::warn!(error = %e, "older messages were not fetched");
-                        Answer::Failed {
-                            retry: e.worth_retrying(),
-                        }
-                    }
-                    Err(e) => {
-                        tracing::warn!(error = e, "older messages were not fetched");
-                        Answer::Failed { retry: true }
-                    }
-                };
-                self.older_social_came(&asked, answer);
-            },
+            move |answer| self.older_social_came(&asked, older_answer(answer)),
         );
         if !started {
             self.older_social_came(&unasked, Answer::Failed { retry: false });
@@ -287,6 +269,28 @@ impl State {
     /// What the stream and the counts show changed here: load them again.
     fn bump_social_stream(self) {
         self.social.changed.update(|n| *n += 1);
+    }
+}
+
+/// What an ask for an older page came to, as the stream takes it.
+pub(crate) fn older_answer(
+    answer: Result<postrinch_social::SocialResult<postrinch_social::OlderPage>, String>,
+) -> Answer {
+    match answer {
+        Ok(Ok(page)) => Answer::Page {
+            shown: page.shown,
+            more: page.more,
+        },
+        Ok(Err(e)) => {
+            tracing::warn!(error = %e, "older messages were not fetched");
+            Answer::Failed {
+                retry: e.worth_retrying(),
+            }
+        }
+        Err(e) => {
+            tracing::warn!(error = e, "older messages were not fetched");
+            Answer::Failed { retry: true }
+        }
     }
 }
 

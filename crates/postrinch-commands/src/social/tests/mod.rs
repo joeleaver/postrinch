@@ -15,6 +15,7 @@ mod places;
 mod posting;
 mod scope;
 mod search;
+mod threads;
 mod views;
 
 use postrinch_store::{

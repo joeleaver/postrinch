@@ -201,6 +201,7 @@ fn show_items(state: State, items: &[SocialItem]) {
         html: String::new(),
         place: None,
         media: Vec::new(),
+        answering: None,
     };
     let messages = items.iter().map(shown).collect();
     let loaded = Loaded {
@@ -241,6 +242,8 @@ fn a_messages_error_goes_once_the_message_no_longer_shows() {
             posted: false,
             replies: 0,
             pending: None,
+            apart: false,
+            newest_unread_reply: None,
         };
         show_items(state, std::slice::from_ref(&post));
         // There is no such message: it fails.
@@ -263,6 +266,8 @@ fn a_messages_error_goes_with_its_stream() {
         posted: true,
         replies: 0,
         pending: None,
+        apart: false,
+        newest_unread_reply: None,
     };
     show_items(state, std::slice::from_ref(&post));
     state.react_social(&post, "heart");

@@ -21,6 +21,7 @@ use crate::social_engine;
 use crate::social_stream_older::{Older, Stamp, Wants};
 use crate::social_stream_reach::Reaches;
 use crate::social_stream_shown::{Shown, to_mark};
+use crate::social_thread_start::Seek;
 use crate::state::{State, View};
 
 /// How many messages the stream shows at first, and how many more each
@@ -52,6 +53,12 @@ pub struct StreamUi {
     /// Messages the person marked unread: showing them doesn't mark their
     /// places read again until a view or tab is opened.
     pub kept_unread: Signal<Vec<MessageAt>>,
+    /// Replies the stream has shown by themselves (their thread begins
+    /// further back): they stay where they are, once what they answer
+    /// comes, until a view or tab is opened.
+    pub apart: Signal<Vec<MessageAt>>,
+    /// Looking further back for where the open thread begins.
+    pub seek: Signal<Option<Seek>>,
     /// The composers' files on their way up.
     pub uploads: Signal<Vec<DraftFileUpload>>,
     /// The stream's composer and the thread's: they outlive a look at
@@ -105,6 +112,8 @@ pub struct StreamAsk {
     pub tab: Option<PlaceRef>,
     pub limit: usize,
     pub thread: Option<MessageAt>,
+    /// Replies to go on showing by themselves ([`StreamUi::apart`]).
+    pub apart: Vec<MessageAt>,
     /// A message to show, with all newer ones, whatever the limit: the
     /// oldest shown, while the person reads back.
     pub keep: Option<Keep>,
@@ -170,6 +179,8 @@ impl StreamUi {
             posting_to: Signal::new(HashMap::new()),
             menu: Signal::new(None),
             kept_unread: Signal::new(Vec::new()),
+            apart: Signal::new(Vec::new()),
+            seek: Signal::new(None),
             uploads,
             composer: Composer::new(uploads),
             thread_composer: Composer::new(uploads),
@@ -188,6 +199,8 @@ impl StreamUi {
         self.thread.set(None);
         self.menu.set(None);
         self.kept_unread.set(Vec::new());
+        self.apart.set(Vec::new());
+        self.seek.set(None);
         self.failed.set(false);
     }
 
@@ -242,6 +255,7 @@ impl State {
                 tab,
                 limit: self.social.stream.limit.get(),
                 thread: self.social.stream.thread.get(),
+                apart: untracked(|| self.social.stream.apart.get()),
                 keep: untracked(|| self.social.stream.keep()),
                 older: older.get(),
                 reaches: crate::actions::sync().map(|sync| Reaches::new(sync.store)),
@@ -278,7 +292,10 @@ impl State {
             let Some(loaded) = self.social.stream.loaded.get() else {
                 return;
             };
-            untracked(|| self.mark_shown_read(&loaded));
+            untracked(|| {
+                self.hold_apart(&loaded);
+                self.mark_shown_read(&loaded);
+            });
         });
     }
 
@@ -328,6 +345,24 @@ impl State {
         loaded.view == self.social.open.get()
             && loaded.tab == self.social.open_tab()
             && self.social.stream.older.with(|o| o.shows(loaded.at))
+    }
+
+    /// Keep showing by themselves the replies `loaded` shows so, if it is
+    /// of what is open.
+    fn hold_apart(self, loaded: &Loaded) {
+        if !self.is_open_social(loaded) {
+            return;
+        }
+        let shown = loaded.messages.iter().filter(|s| s.item.apart);
+        let new: Vec<MessageAt> = self.social.stream.apart.with(|held| {
+            shown
+                .map(|s| MessageAt::of(&s.item))
+                .filter(|at| !held.contains(at))
+                .collect()
+        });
+        if !new.is_empty() {
+            self.social.stream.apart.update(|held| held.extend(new));
+        }
     }
 
     /// Mark read what `loaded` shows, if it is still what the window shows.

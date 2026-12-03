@@ -6,7 +6,8 @@
 //! the view's places, and the open thread's messages.
 
 use postrinch_commands::{
-    ALL_CHANNELS, CommandResult, Commands, SocialCursor, SocialItem, SocialPage, SocialPlaceInfo,
+    ALL_CHANNELS, CommandResult, Commands, SocialCursor, SocialItem, SocialListing,
+    SocialMessageRef, SocialPage, SocialPlaceInfo, SocialThread,
 };
 use postrinch_model::name_for_window;
 use postrinch_store::{PlaceRef, social_account_key};
@@ -73,22 +74,13 @@ fn load(
         .into_iter()
         .map(|item| {
             let place = named.then(|| place_of(&places, &item)).flatten();
-            shown(commands, item, place)
+            shown(commands, item, place, None)
         })
         .collect::<CommandResult<Vec<_>>>()?;
     messages.reverse();
     let thread = match &ask.thread {
         Some(at) => match commands.social_thread(&at.account, &at.place, &at.id)? {
-            Some(t) => Some(LoadedThread {
-                at: at.clone(),
-                root: shown(commands, t.root, None)?,
-                replies: t
-                    .replies
-                    .into_iter()
-                    .map(|r| shown(commands, r, None))
-                    .collect::<CommandResult<_>>()?,
-                place: t.place,
-            }),
+            Some(t) => Some(loaded_thread(commands, at, t)?),
             // Gone meanwhile (deleted and dropped, or the place left).
             None => None,
         },
@@ -108,6 +100,55 @@ fn load(
     })
 }
 
+/// An open thread as shown: each reply that answers another says whose.
+fn loaded_thread(
+    commands: &Commands,
+    at: &MessageAt,
+    t: SocialThread,
+) -> CommandResult<LoadedThread> {
+    let root_id = t.root.message.id.clone();
+    let authors: Vec<(String, String)> = std::iter::once(&t.root)
+        .chain(&t.replies)
+        .map(|i| (i.message.id.clone(), i.message.author.clone()))
+        .collect();
+    let answering = |item: &SocialItem| {
+        let parent = item.message.parent.as_ref().filter(|p| **p != root_id)?;
+        let (_, author) = authors.iter().find(|(id, _)| id == parent)?;
+        Some(name_for_window(
+            &crate::social_stream_shown::author_names(author).0,
+        ))
+    };
+    let replies = t
+        .replies
+        .into_iter()
+        .map(|r| {
+            let to = answering(&r);
+            shown(commands, r, None, to)
+        })
+        .collect::<CommandResult<_>>()?;
+    Ok(LoadedThread {
+        at: at.clone(),
+        root: shown(commands, t.root, None, None)?,
+        replies,
+        place: t.place,
+    })
+}
+
+/// The replies to go on listing by themselves.
+fn listing(ask: &StreamAsk) -> SocialListing {
+    SocialListing {
+        apart: ask
+            .apart
+            .iter()
+            .map(|at| SocialMessageRef {
+                account: at.account.clone(),
+                place: at.place.clone(),
+                id: at.id.clone(),
+            })
+            .collect(),
+    }
+}
+
 /// The channel opened from All channels, which holds no messages of its
 /// own: the channel is read by itself, and whole.
 fn opened(ask: &StreamAsk) -> Option<&PlaceRef> {
@@ -117,9 +158,13 @@ fn opened(ask: &StreamAsk) -> Option<&PlaceRef> {
 /// The messages to show: the newest `limit`, and more down to the one to
 /// keep, but none below `floor` unless it is shown already.
 fn read(commands: &Commands, ask: &StreamAsk, floor: Option<i64>) -> CommandResult<SocialPage> {
+    let listing = listing(ask);
     let page_of = |before: Option<&SocialCursor>, limit: usize| match opened(ask) {
-        Some(at) => commands.social_place_page(&at.account, &at.id, before, limit),
-        None => commands.social_view_page(&ask.view, ask.tab.as_ref(), before, limit),
+        Some(at) => commands.social_place_page_listed(&at.account, &at.id, before, limit, &listing),
+        None => {
+            let tab = ask.tab.as_ref();
+            commands.social_view_page_listed(&ask.view, tab, before, limit, &listing)
+        }
     };
     let mut page = page_of(None, ask.limit)?;
     // Down to the message to keep, a page at a time from where the last
@@ -155,7 +200,12 @@ fn reaches_to(page: &SocialPage, keep: &Keep) -> bool {
 
 /// A message with its body cleaned for showing. Its pictures and files
 /// show below it (social_media.rs).
-fn shown(commands: &Commands, item: SocialItem, place: Option<String>) -> CommandResult<Shown> {
+fn shown(
+    commands: &Commands,
+    item: SocialItem,
+    place: Option<String>,
+    answering: Option<String>,
+) -> CommandResult<Shown> {
     let html = if item.message.deleted {
         String::new()
     } else {
@@ -172,6 +222,7 @@ fn shown(commands: &Commands, item: SocialItem, place: Option<String>) -> Comman
         html,
         place,
         media,
+        answering,
     })
 }
 

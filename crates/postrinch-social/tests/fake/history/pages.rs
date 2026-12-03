@@ -197,8 +197,10 @@ async fn a_page_of_replies_is_kept_for_their_thread() {
     s.post(50);
     s.h.add().await;
     s.sync().await;
+    // What they answer is older still: they are listed, by themselves.
     let page = s.older().await.unwrap();
-    assert_eq!((page.kept, page.shown, page.more), (50, 0, true));
+    assert_eq!((page.kept, page.shown, page.more), (50, 50, true));
+    // The rest come with what they answer, which alone is listed.
     let page = s.older().await.unwrap();
     assert_eq!((page.kept, page.shown, page.more), (11, 1, false));
     let replies =

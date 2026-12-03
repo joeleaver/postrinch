@@ -39,6 +39,8 @@ fn item(m: SocialMessage) -> SocialItem {
         posted: true,
         replies: 0,
         pending: None,
+        apart: false,
+        newest_unread_reply: None,
     }
 }
 
@@ -48,6 +50,7 @@ fn shown(m: SocialMessage) -> Shown {
         html: "<p>hi</p>".into(),
         place: None,
         media: Vec::new(),
+        answering: None,
     }
 }
 
@@ -93,6 +96,23 @@ fn a_deleted_message_or_another_place_breaks_a_run() {
         shown(gone),
         shown(message("c", "mira@forumall.app", at(&now, 8))),
         shown(elsewhere),
+    ];
+    assert_eq!(conts(&rows(&list, &now)), ["[Today]", "a", "b", "c", "d"]);
+}
+
+#[test]
+fn a_reply_listed_apart_shows_by_itself() {
+    let now = now();
+    let apart = |id: &str, ago: i64| {
+        let mut s = shown(message(id, "mira@forumall.app", at(&now, ago)));
+        s.item.apart = true;
+        s
+    };
+    let list = [
+        shown(message("a", "mira@forumall.app", at(&now, 10))),
+        apart("b", 9),
+        apart("c", 8),
+        shown(message("d", "mira@forumall.app", at(&now, 7))),
     ];
     assert_eq!(conts(&rows(&list, &now)), ["[Today]", "a", "b", "c", "d"]);
 }
@@ -201,6 +221,46 @@ fn showing_marks_read_the_newest_unread_of_each_place() {
     assert_eq!(
         to_mark(&items, &kept),
         [("sam@forumall.example".into(), "ofscp".into(), "c".into())]
+    );
+}
+
+#[test]
+fn showing_a_message_marks_read_the_newest_unread_reply_under_it() {
+    use postrinch_commands::SocialReplyAt;
+    let now = now();
+    let with_reply = |id: &str, ago: i64, unread: bool, reply: &str, reply_ago: i64| {
+        let mut m = message(id, "mira@forumall.app", at(&now, ago));
+        m.unread = unread;
+        let mut item = item(m);
+        item.replies = 2;
+        item.newest_unread_reply = Some(SocialReplyAt {
+            id: reply.into(),
+            created: at(&now, reply_ago),
+            seq: 0,
+        });
+        item
+    };
+    let general = |id: &str| {
+        (
+            "sam@forumall.example".to_owned(),
+            "general".to_owned(),
+            id.to_owned(),
+        )
+    };
+    // Read itself, a newer reply under it unread.
+    assert_eq!(
+        to_mark(&[with_reply("a", 10, false, "r", 2)], &[]),
+        [general("r")]
+    );
+    // A newer message shown takes the older reply with it.
+    let newer = {
+        let mut m = message("b", "mira@forumall.app", at(&now, 1));
+        m.unread = true;
+        item(m)
+    };
+    assert_eq!(
+        to_mark(&[with_reply("a", 10, true, "r", 5), newer], &[]),
+        [general("b")]
     );
 }
 
