@@ -80,7 +80,7 @@ pub(crate) fn menu_name(place: &Place) -> String {
 #[component]
 pub fn move_menu(state: State) -> NodeHandle {
     let moving = state.picking.moving;
-    let several = move || places(state, Acting::Targets).len() > 1;
+    let several = Memo::new(move || places(state, Acting::Targets).len() > 1);
     rsx! {
         Popover {
             opened_fn: move || moving.get(),
@@ -101,8 +101,8 @@ pub fn move_menu(state: State) -> NodeHandle {
                 div { class: "label-menu",
                     div { class: "label-choices move-choices",
                         for (account, list) in places(state, Acting::Targets) {
-                            div { key: format!("{}|{list:?}", account.key()), class: "label-account",
-                                {account_name(__scope, several(), account.clone())}
+                            div { key: format!("{}|{list:?}", account.key()), class: "menu-account",
+                                {account_name(__scope, several, account.clone())}
                                 for place in list.clone() {
                                     div { key: format!("{place:?}"),
                                         {place_button(__scope, state, account.clone(), place.clone())}

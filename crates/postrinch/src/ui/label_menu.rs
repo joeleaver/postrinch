@@ -103,7 +103,7 @@ pub(crate) fn toggle(state: State, acting: Acting, account: &EmailAddress, label
 #[component]
 pub fn label_menu(state: State) -> NodeHandle {
     let filter = Signal::new(String::new());
-    let several = move || state.label_choices.with(|c| c.len() > 1);
+    let several = Memo::new(move || choices(state, Acting::Targets, &filter.get()).len() > 1);
     rsx! {
         Popover {
             opened_fn: move || state.labelling.get(),
@@ -136,8 +136,8 @@ pub fn label_menu(state: State) -> NodeHandle {
                     }
                     div { class: "label-choices",
                         for (account, labels) in choices(state, Acting::Targets, &filter.get()) {
-                            div { key: format!("{}|{labels:?}", account.key()), class: "label-account",
-                                {account_name(__scope, several(), account.clone())}
+                            div { key: format!("{}|{labels:?}", account.key()), class: "menu-account",
+                                {account_name(__scope, several, account.clone())}
                                 for choice in labels.clone() {
                                     div { key: format!("{choice:?}"),
                                         {label_choice(__scope, state, account.clone(), choice.clone())}
@@ -156,14 +156,16 @@ pub fn label_menu(state: State) -> NodeHandle {
     }
 }
 
-/// An account's address over its labels, when the menu has several.
+/// An account's address over its labels, while the menu shows several
+/// accounts. `shown` follows the menu: a heading is kept while what the
+/// menu acts on changes, and a second account can join later.
 #[component]
-pub(crate) fn account_name(shown: bool, account: EmailAddress) -> NodeHandle {
+pub(crate) fn account_name(shown: Memo<bool>, account: EmailAddress) -> NodeHandle {
     let name = account.to_string();
     rsx! {
         div {
-            class: "label-account-name",
-            style: {if shown { "" } else { "display: none" }},
+            class: "menu-account-name",
+            style: {move || if shown.get() { "" } else { "display: none" }},
             {name.clone()}
         }
     }
@@ -249,8 +251,8 @@ pub const CSS: &str = r#"
     max-height: 250px;
     overflow-y: auto;
 }
-.label-account { display: flex; flex-direction: column; }
-.label-account-name { padding: 6px 8px 2px; font-size: 11.5px; color: var(--muted); }
+.menu-account { display: flex; flex-direction: column; }
+.menu-account-name { padding: 6px 8px 2px; font-size: 11.5px; color: var(--muted); }
 .label-choice {
     display: flex; align-items: center;
     height: 34px; padding: 0 8px;

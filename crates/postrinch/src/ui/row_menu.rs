@@ -67,7 +67,7 @@ impl Item {
 #[component]
 pub fn row_menu(state: State) -> NodeHandle {
     let rows = move || state.acting_on(Acting::MenuRow);
-    let several = move || choices(state, Acting::MenuRow, "").len() > 1;
+    let several = Memo::new(move || choices(state, Acting::MenuRow, "").len() > 1);
     rsx! {
         ContextMenuDropdown {
             div { class: "row-menu-head", {move || count(&rows())} }
@@ -79,8 +79,8 @@ pub fn row_menu(state: State) -> NodeHandle {
             DropdownMenuDivider {}
             DropdownMenuSub { label: "Label",
                 for (account, labels) in choices(state, Acting::MenuRow, "") {
-                    div { key: format!("{}|{labels:?}", account.key()), class: "label-account",
-                        {account_name(__scope, several(), account.clone())}
+                    div { key: format!("{}|{labels:?}", account.key()), class: "menu-account",
+                        {account_name(__scope, several, account.clone())}
                         for choice in labels.clone() {
                             div { key: format!("{choice:?}"),
                                 {label_item(__scope, state, account.clone(), choice.clone())}
@@ -92,8 +92,8 @@ pub fn row_menu(state: State) -> NodeHandle {
             }
             DropdownMenuSub { label: "Move to",
                 for (account, list) in places(state, Acting::MenuRow) {
-                    div { key: format!("{}|{list:?}", account.key()), class: "label-account",
-                        {account_name(__scope, several(), account.clone())}
+                    div { key: format!("{}|{list:?}", account.key()), class: "menu-account",
+                        {account_name(__scope, several, account.clone())}
                         for place in list.clone() {
                             div { key: format!("{place:?}"),
                                 {place_item(__scope, state, account.clone(), place.clone())}

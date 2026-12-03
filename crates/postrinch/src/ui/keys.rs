@@ -40,7 +40,7 @@ pub fn listen(root: NodeHandle, state: State) {
         }
         // An open menu's keys are its own: rinch's menus listen for keys
         // as this does, but were registered after it (rinch#3090).
-        if state.ordering.get() {
+        if menu_open(state) {
             return false;
         }
         if !key.is_down() || in_field || key.alt {
@@ -59,6 +59,17 @@ pub fn listen(root: NodeHandle, state: State) {
             key => act(state, key),
         }
     });
+}
+
+/// Whether one of the list's menus is open: the order menu, the right-click
+/// menu, or the toolbar's Label or Move to menu. Its keys are its own, and
+/// a shortcut under it would act behind it (a trash question over the
+/// right-click menu, say).
+fn menu_open(state: State) -> bool {
+    state.ordering.get()
+        || state.picking.menu_open.get()
+        || state.labelling.get()
+        || state.picking.moving.get()
 }
 
 /// Open the next (`by` = 1) or previous (-1) thread in the list, letting
