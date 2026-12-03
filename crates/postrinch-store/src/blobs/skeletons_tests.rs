@@ -59,7 +59,7 @@ fn messages_kept_whole_are_split_once() {
         .collect();
     let before = stored_size(&blobs);
 
-    let report = blobs.split_whole_messages().unwrap();
+    let report = blobs.split_whole_messages(|| ()).unwrap();
     assert_eq!(
         report,
         SplitReport {
@@ -82,7 +82,7 @@ fn messages_kept_whole_are_split_once() {
     // Done once: a message kept whole since is left.
     let late = blobs.put(&mail_with(&picture(200_000, 4), "late")).unwrap();
     assert_eq!(
-        blobs.split_whole_messages().unwrap(),
+        blobs.split_whole_messages(|| ()).unwrap(),
         SplitReport::default()
     );
     assert!(blobs.path_of(&late).is_file());
@@ -96,7 +96,7 @@ fn a_split_that_stopped_part_way_is_finished() {
     // Stopped after writing the skeleton, before deleting the whole.
     let split = split::split(&raw, sha256).unwrap();
     blobs.write_split(&hash, &split).unwrap();
-    assert_eq!(blobs.split_whole_messages().unwrap().split, 1);
+    assert_eq!(blobs.split_whole_messages(|| ()).unwrap().split, 1);
     assert!(!blobs.path_of(&hash).exists());
     assert_eq!(blobs.get(&hash).unwrap().unwrap(), raw);
 }
@@ -109,7 +109,7 @@ fn a_skeleton_that_does_not_read_is_written_again() {
     let other = mail_with(&picture(100_000, 7), "another");
     let split = split::split(&other, sha256).unwrap();
     blobs.write_split(&hash, &split).unwrap();
-    assert_eq!(blobs.split_whole_messages().unwrap().split, 1);
+    assert_eq!(blobs.split_whole_messages(|| ()).unwrap().split, 1);
     assert_eq!(blobs.get(&hash).unwrap().unwrap(), raw);
 }
 
@@ -119,7 +119,7 @@ fn a_damaged_message_is_left_as_it_is() {
     let raw = mail_with(&picture(100_000, 8), "the picture");
     let hash = blobs.put(&raw).unwrap();
     fs::write(blobs.path_of(&hash), b"not zstd").unwrap();
-    let report = blobs.split_whole_messages().unwrap();
+    let report = blobs.split_whole_messages(|| ()).unwrap();
     assert_eq!(
         report,
         SplitReport {
@@ -128,4 +128,41 @@ fn a_damaged_message_is_left_as_it_is() {
         }
     );
     assert_eq!(fs::read(blobs.path_of(&hash)).unwrap(), b"not zstd");
+}
+
+#[test]
+fn each_message_is_split_while_held() {
+    let (_dir, blobs) = blobs();
+    for i in 0..3 {
+        blobs
+            .put(&mail_with(&picture(100_000, 10 + i), "the picture"))
+            .unwrap();
+    }
+    let skeletons = || blobs.files().unwrap().iter().filter(|f| f.2).count();
+    // Each hold notes how many skeletons there were when it was taken, and
+    // checks on release that at most one more was written meanwhile.
+    struct Hold<'a>(usize, &'a dyn Fn() -> usize, &'a std::cell::Cell<usize>);
+    impl Drop for Hold<'_> {
+        fn drop(&mut self) {
+            let written = (self.1)() - self.0;
+            assert!(written <= 1);
+            self.2.set(self.2.get() + written);
+        }
+    }
+    let within = std::cell::Cell::new(0);
+    let report = blobs
+        .split_whole_messages(|| Hold(skeletons(), &skeletons, &within))
+        .unwrap();
+    assert_eq!(report.split, 3);
+    assert_eq!(within.get(), 3, "every skeleton was written while held");
+}
+
+#[test]
+fn a_damaged_skeleton_is_written_again_when_its_message_is_stored() {
+    let (_dir, blobs) = blobs();
+    let raw = mail_with(&picture(100_000, 20), "the picture");
+    let hash = blobs.put_message(&raw).unwrap();
+    fs::write(blobs.file(&hash, SKELETON), b"not zstd").unwrap();
+    assert_eq!(blobs.put_message(&raw).unwrap(), hash);
+    assert_eq!(blobs.get(&hash).unwrap().unwrap(), raw);
 }

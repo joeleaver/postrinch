@@ -110,12 +110,50 @@ fn a_skeleton_whose_part_was_collected_is_written_again() {
 }
 
 #[test]
-fn grace_spares_a_skeleton_and_so_its_parts() {
+fn grace_spares_a_skeleton_and_so_its_old_parts() {
     let dir = tempfile::tempdir().unwrap();
     let blobs = Blobs::open(dir.path().to_path_buf()).unwrap();
-    let raw = mail_with(&picture(100_000, 4), "the picture");
+    let png = picture(100_000, 4);
+    let raw = mail_with(&png, "the picture");
     let hash = blobs.put_message(&raw).unwrap();
+    // The part came long ago, with another message.
+    let part = blobs.path_of(&hex(&Sha256::digest(&png)));
+    let long_ago = std::time::SystemTime::now() - Duration::from_secs(7200);
+    fs::File::options()
+        .write(true)
+        .open(&part)
+        .unwrap()
+        .set_modified(long_ago)
+        .unwrap();
     let grace = Duration::from_secs(3600);
     assert_eq!(blobs.collecting().retain(|_| false, grace).unwrap(), 0);
     assert_eq!(blobs.get(&hash).unwrap().unwrap(), raw);
+}
+
+#[test]
+fn a_part_that_is_a_skeleton_keeps_its_own_parts() {
+    let dir = tempfile::tempdir().unwrap();
+    let blobs = Blobs::open(dir.path().to_path_buf()).unwrap();
+    // A message kept split, then forwarded whole as an attachment.
+    let inner = mail_with(&picture(100_000, 6), "the picture");
+    blobs.put_message(&inner).unwrap();
+    let outer = mail_with(&inner, "Fwd: the picture");
+    let hash = blobs.put_message(&outer).unwrap();
+    let keep = |h: &str| h == hash;
+    assert_eq!(blobs.collecting().retain(keep, Duration::ZERO).unwrap(), 0);
+    assert_eq!(blobs.get(&hash).unwrap().unwrap(), outer);
+}
+
+#[test]
+fn a_damaged_skeleton_does_not_stop_a_collection() {
+    let dir = tempfile::tempdir().unwrap();
+    let blobs = Blobs::open(dir.path().to_path_buf()).unwrap();
+    let kept = blobs
+        .put_message(&mail_with(&picture(100_000, 7), "kept"))
+        .unwrap();
+    fs::write(blobs.file(&kept, crate::blobs::SKELETON), b"not zstd").unwrap();
+    let dropped = blobs.put(b"dropped").unwrap();
+    let keep = |h: &str| h == kept;
+    assert!(blobs.collecting().retain(keep, Duration::ZERO).unwrap() >= 1);
+    assert!(!blobs.contains(&dropped));
 }

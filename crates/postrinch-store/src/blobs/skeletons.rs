@@ -79,7 +79,12 @@ impl Blobs {
 
     /// Split every message here that is kept whole and has big
     /// attachments, once: they were all kept whole before skeletons.
-    pub(crate) fn split_whole_messages(&self) -> io::Result<SplitReport> {
+    ///
+    /// `hold()` is held while each message is split, and must keep a
+    /// collection from beginning meanwhile, as storing a message does: one
+    /// that began in between would list neither its skeleton nor what its
+    /// parts are needed for, and delete them.
+    pub(crate) fn split_whole_messages<G>(&self, hold: impl Fn() -> G) -> io::Result<SplitReport> {
         let done = self.dir.join(SPLIT_DONE);
         let mut report = SplitReport::default();
         if done.exists() {
@@ -89,7 +94,10 @@ impl Blobs {
             if skeleton {
                 continue;
             }
-            match self.split_whole(&hash, &path) {
+            let held = hold();
+            let split = self.split_whole(&hash, &path);
+            drop(held);
+            match split {
                 Ok(true) => report.split += 1,
                 Ok(false) => {}
                 Err(e) if e.kind() == io::ErrorKind::InvalidData => {
@@ -149,8 +157,14 @@ pub(super) fn parts_of(path: &Path) -> io::Result<Option<Vec<String>>> {
         Err(e) => return Err(e),
     };
     let mut decoder = zstd::Decoder::new(file)?;
-    let cuts = split::read_cuts(&mut decoder)
-        .map_err(|e| io::Error::new(e.kind(), format!("skeleton {}: {e}", path.display())))?;
+    let cuts = split::read_cuts(&mut decoder).map_err(|e| {
+        // Cut short, not zstd, or not a skeleton: damaged.
+        let kind = match e.kind() {
+            io::ErrorKind::UnexpectedEof | io::ErrorKind::Other => io::ErrorKind::InvalidData,
+            kind => kind,
+        };
+        io::Error::new(kind, format!("skeleton {} is damaged: {e}", path.display()))
+    })?;
     Ok(Some(cuts.iter().map(|c| hex(&c.sha256)).collect()))
 }
 

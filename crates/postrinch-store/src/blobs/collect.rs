@@ -113,8 +113,16 @@ impl Blobs {
             .map(|(_, path, _)| path.clone())
             .collect();
         while let Some(skeleton) = to_read.pop() {
-            let Some(parts) = skeletons::parts_of(&skeleton)? else {
-                continue;
+            let parts = match skeletons::parts_of(&skeleton) {
+                Ok(Some(parts)) => parts,
+                Ok(None) => continue,
+                // Its message reads as damaged whatever stays; the rest of
+                // the collection goes on.
+                Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+                    tracing::warn!("{e}");
+                    continue;
+                }
+                Err(e) => return Err(e),
             };
             for part in parts {
                 if !needed.insert(part.clone()) {

@@ -139,8 +139,15 @@ impl Blobs {
         if depth >= MAX_DEPTH {
             return Err(damaged(hash, "its parts nest too deep"));
         }
-        let Some(parts) = skeletons::parts_of(&skeleton)? else {
-            return Ok(false);
+        let parts = match skeletons::parts_of(&skeleton) {
+            Ok(Some(parts)) => parts,
+            Ok(None) => return Ok(false),
+            // Written again by the caller, from the bytes it has.
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+                remove_if_there(&skeleton)?;
+                return Ok(false);
+            }
+            Err(e) => return Err(e),
         };
         for part in parts {
             self.mark_stored(&part);
@@ -182,8 +189,9 @@ impl Blobs {
         }
         match fs::rename(&tmp, &path) {
             Ok(()) => {}
-            // Windows will not rename onto an existing file. If another
-            // writer stored the same bytes first, theirs is as good as ours.
+            // On Windows, renaming onto a file another writer has open
+            // fails. If they stored the same bytes first, theirs is as good
+            // as ours.
             Err(_) if path.exists() => {
                 fs::remove_file(&tmp)?;
                 return Ok(());

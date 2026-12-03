@@ -91,7 +91,10 @@ impl Store {
     /// readable throughout, and a run stopped part way is finished by the
     /// next.
     pub fn split_raw_messages(&self) -> StoreResult<SplitReport> {
-        Ok(self.blobs.split_whole_messages()?)
+        // As a message being stored does, so that a collection either ends
+        // before a message is split or sees all it stores.
+        let hold = || self.referring.read().unwrap_or_else(|e| e.into_inner());
+        Ok(self.blobs.split_whole_messages(hold)?)
     }
 }
 
