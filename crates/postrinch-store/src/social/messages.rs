@@ -97,7 +97,11 @@ impl Store {
         search_text: &str,
     ) -> StoreResult<bool> {
         let key = message_key(&message.account, &message.place, &message.id);
-        let kept = self.social_message_at(&key)?;
+        let row = self.find(MESSAGE, KEY, &key)?;
+        let kept = match &row {
+            Some(scalars) => self.decode_social_message(scalars)?,
+            None => None,
+        };
         let account = social_account_key(&message.account);
         // As it reads back: by its account's key, read as it is here. What
         // the person wrote is never unread to them.
@@ -132,6 +136,9 @@ impl Store {
         let place = scoped(&message.account, &message.place);
         let unread = |m: &SocialMessage| m.unread.then_some(m.mentions_me);
         match &kept {
+            // Its fields were written by a put interrupted before its
+            // content, maybe as they are no more.
+            None if row.is_some() => self.timelines.forget(&place),
             Some(k) if k.created != message.created || k.parent != message.parent => {
                 self.timelines.forget(&place);
             }

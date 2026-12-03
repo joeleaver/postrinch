@@ -159,3 +159,25 @@ fn unread_counts_follow_markers_and_new_messages() {
     let (_, afresh) = afresh(&dir, store);
     assert_eq!(afresh, now);
 }
+
+#[test]
+fn a_put_interrupted_then_repeated_otherwise_is_where_the_repeat_says() {
+    let (_dir, store) = ada_with_general();
+    put(&store, "a", 1);
+    let mut b = put(&store, "b", 2);
+    // As if b's put had stopped between the message and its content.
+    let key = format!("{ADA}\u{1f}{GENERAL}\u{1f}b");
+    let content = store
+        .find(crate::social::messages::CONTENT, KEY, &key)
+        .unwrap()
+        .unwrap();
+    store
+        .db_delete(crate::social::messages::CONTENT, content.id())
+        .unwrap();
+    assert_eq!(newest(&store, None), ["a"]);
+    // Repeated as a reply: it leaves the order.
+    b.parent = Some("a".into());
+    store.put_social_message(&b, "b").unwrap();
+    assert_eq!(newest(&store, None), ["a"]);
+    assert_eq!(store.social_replies(ADA, GENERAL, "a").unwrap().len(), 1);
+}
