@@ -1,0 +1,133 @@
+name: Shadow (self-hosted)
+
+# A trial, in shadow only: ci.yml's per-PR and per-landing Linux jobs run
+# again, with the same conditions, on a self-hosted runner on Joe's desktop, whose build caches stay
+# warm, to measure whether it gives the same answers much sooner
+# (docs/ci-selfhosted-trial.md). Nothing waits on this workflow: it is not a
+# required check, and tools/batch.sh and promotion read ci.yml's runs only.
+# The runner, its guard against forks and its rollback are in
+# tools/ci-selfhosted.
+#
+# Differences from ci.yml, all on purpose:
+# - The runner's own Rust toolchain and system libraries are used (no rustup
+#   action, no apt-get: the runner has no sudo, and the warm toolchain is the
+#   point). Each job prints their versions, to explain any disagreement.
+# - No rust-cache: the runner's build dirs stay on the machine between runs.
+# - The video library and clips are restored from the cache ci.yml saves,
+#   never saved from here, so this trial can't change what ci.yml uses.
+on:
+  pull_request:
+  # Per landing. Pushes to `main` are the release tier, which stays on
+  # GitHub's runners as a clean second opinion.
+  push:
+    branches: [develop]
+
+# One run per pull request or branch: a newer push cancels the older run.
+concurrency:
+  group: shadow-selfhosted-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: test (self-hosted)
+    # Skips fork PRs here so they don't queue. The real guard is the
+    # runner's local job-started hook (tools/ci-selfhosted), which a pull
+    # request can't edit: a fork's PR runs the fork's copy of this file.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, x64, warm]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      # Fails the job unless cargo builds through kache and mold into the
+      # shared build dir: the runner is worth having only with them.
+      - name: Check the warm setup
+        run: tools/ci-selfhosted/assert-warm-setup.sh
+      - name: Toolchain and system libraries
+        run: |
+          rustc --version; cargo --version; cargo clippy --version; cargo fmt --version
+          pkg-config --modversion gtk+-3.0 glib-2.0 atk cairo pango gdk-pixbuf-2.0
+          test -f /usr/include/xdo.h
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace --no-fail-fast
+
+  greenmail:
+    name: greenmail smoke test (self-hosted)
+    # Per landing only, as in ci.yml: not on a pull request into `develop`.
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      && !(github.event_name == 'pull_request' && github.base_ref != 'main')
+    runs-on: [self-hosted, linux, x64, warm]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      # Fails the job unless cargo builds through kache and mold into the
+      # shared build dir: the runner is worth having only with them.
+      - name: Check the warm setup
+        run: tools/ci-selfhosted/assert-warm-setup.sh
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: rustc --version; java -version
+      # The jar stays in the runner's own cache folder between runs; the
+      # script checks it against tools/greenmail.pin every time.
+      - run: tools/greenmail-smoke.sh
+
+  video:
+    name: video (self-hosted)
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      && !(github.event_name == 'pull_request' && github.base_ref != 'main')
+    runs-on: [self-hosted, linux, x64, warm]
+    timeout-minutes: 90
+    env:
+      LIBMPV_BUNDLE_REQUIRED: 1
+      POSTRINCH_REQUIRE_VIDEO: 1
+    steps:
+      - uses: actions/checkout@v4
+      # Fails the job unless cargo builds through kache and mold into the
+      # shared build dir: the runner is worth having only with them.
+      - name: Check the warm setup
+        run: tools/ci-selfhosted/assert-warm-setup.sh
+      - run: rustc --version
+      # What libmpv-build.yml's Linux job makes, from the same cache keys.
+      - id: lib
+        uses: actions/cache/restore@v4
+        with:
+          path: target/libmpv/out
+          key: libmpv-${{ hashFiles('tools/libmpv/**') }}
+      - name: Build the library (cache miss)
+        if: steps.lib.outputs.cache-hit != 'true'
+        run: tools/libmpv/build.sh
+      - name: Check the library
+        run: tools/libmpv/check-linux.sh target/libmpv/out/libmpv.so.2
+      - id: clips
+        uses: actions/cache/restore@v4
+        with:
+          path: target/libmpv/clips
+          key: libmpv-clips-${{ hashFiles('tools/libmpv/test/clips.sh') }}
+      - name: Make the test's clips (cache miss)
+        if: steps.clips.outputs.cache-hit != 'true'
+        run: tools/libmpv/test/clips.sh target/libmpv/clips
+      # The same layout as the artifacts ci.yml's video job downloads, kept
+      # outside target/ as there.
+      - name: Lay out the library and clips
+        run: |
+          rm -rf "$RUNNER_TEMP/libmpv-bundle" "$RUNNER_TEMP/libmpv-clips"
+          mkdir -p "$RUNNER_TEMP/libmpv-bundle"
+          cp -a target/libmpv/out/libmpv.so.2 target/libmpv/out/licenses target/libmpv/out/harness "$RUNNER_TEMP/libmpv-bundle/"
+          cp -a target/libmpv/clips "$RUNNER_TEMP/libmpv-clips"
+      - run: cargo test --locked -p libmpv-bundle
+        env:
+          LIBMPV_BUNDLE_DIR: ${{ runner.temp }}/libmpv-bundle
+      - run: cargo test --locked -p postrinch video_player -- --nocapture
+        env:
+          LIBMPV_BUNDLE_DIR: ${{ runner.temp }}/libmpv-bundle
+          POSTRINCH_TEST_CLIP: ${{ runner.temp }}/libmpv-clips/h264-aac.mp4
