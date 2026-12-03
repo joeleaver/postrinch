@@ -21,6 +21,8 @@ fn carrying(place: &str, author: &str, files: Vec<serde_json::Value>) -> SocialI
         posted: true,
         replies: 0,
         pending: None,
+        apart: false,
+        newest_unread_reply: None,
     }
 }
 

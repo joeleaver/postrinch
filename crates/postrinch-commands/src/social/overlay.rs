@@ -51,10 +51,27 @@ pub struct SocialItem {
     /// Whether its provider has it. A post still being sent has its client
     /// id for its id, and can't be edited, answered or reacted to yet.
     pub posted: bool,
-    /// How many messages answer it, those being sent among them.
+    /// How many messages are under it in its thread, those being sent
+    /// among them: its replies, and theirs.
     pub replies: usize,
     /// The last of its changes still on its way, if any.
     pub pending: Option<SocialPending>,
+    /// Whether it is a reply listed by itself: what it answers is older
+    /// than what its place keeps, or was when a list first showed it. Its
+    /// thread begins further back.
+    #[serde(default)]
+    pub apart: bool,
+    /// The newest unread message under it in its thread: a list that
+    /// shows it, with how many are under it, marks that one read.
+    #[serde(default)]
+    pub newest_unread_reply: Option<SocialReplyAt>,
+}
+
+/// A reply, by its id and when it was made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SocialReplyAt {
+    pub id: String,
+    pub created: i64,
 }
 
 /// The changes to one place still on their way, in the order made.
@@ -114,6 +131,8 @@ impl PlaceOutbox {
             posted: true,
             replies: 0,
             pending,
+            apart: false,
+            newest_unread_reply: None,
         }
     }
 
@@ -254,6 +273,8 @@ fn queued_item(
         posted: false,
         replies: 0,
         pending: Some(SocialPending::of(entry, Some(post.content.clone()))),
+        apart: false,
+        newest_unread_reply: None,
     }
 }
 

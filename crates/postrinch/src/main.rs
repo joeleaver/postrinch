@@ -102,6 +102,7 @@ mod social_stream_reach;
 mod social_stream_shown;
 #[cfg(test)]
 mod social_test_world;
+mod social_thread_start;
 mod social_ui;
 mod social_upload_heard;
 mod social_video;

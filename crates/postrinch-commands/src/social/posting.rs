@@ -241,7 +241,7 @@ impl Commands {
                     })?
             }
         };
-        self.count_replies(&outbox, std::slice::from_mut(&mut item))?;
+        self.fill_thread(&outbox, &mut item)?;
         Ok(item)
     }
 
