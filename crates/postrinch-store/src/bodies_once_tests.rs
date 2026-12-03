@@ -309,20 +309,27 @@ fn a_body_is_not_kept_once_while_a_content_is_written() {
 }
 
 #[test]
-fn a_run_stopped_after_the_last_still_compacts() {
+fn a_run_stopped_after_its_first_still_has_the_store_compacted() {
     let dir = tempfile::tempdir().unwrap();
     let store = store(dir.path());
-    let m = message("m1", Some("Lunch"), "At the café?");
-    store.put_message(&m, None).unwrap();
-    as_format_5(&store, &m);
-    // Kept once, then stopped before the run was recorded done.
+    for m in messages() {
+        store.put_message(&m, None).unwrap();
+        as_format_5(&store, &m);
+    }
     store.compact_once().unwrap();
-    assert!(store.keep_body_once(content_id(&store, "m1")).unwrap());
-    store.compact_once().unwrap();
-    // As keep_bodies_once leaves it after its first content.
-    store.compact_again().unwrap();
-    assert!(store.needs_compaction().unwrap());
-    assert_eq!(store.keep_bodies_once().unwrap(), 0);
+    assert!(!store.needs_compaction().unwrap());
+
+    // As many writes as there are contents, then every write fails: the
+    // run stops with one content left.
+    store.fail_writes_after(Some(messages().len()));
+    assert!(store.keep_bodies_once().is_err());
+    store.fail_writes_after(None);
+    assert!(
+        store.needs_compaction().unwrap(),
+        "what was kept once has its old copies compacted away"
+    );
+
+    assert_eq!(store.keep_bodies_once().unwrap(), 1);
     assert!(store.needs_compaction().unwrap());
 }
 
