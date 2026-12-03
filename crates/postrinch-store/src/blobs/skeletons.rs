@@ -158,7 +158,9 @@ pub(super) fn parts_of(path: &Path) -> io::Result<Option<Vec<String>>> {
     };
     let mut decoder = zstd::Decoder::new(file)?;
     let cuts = split::read_cuts(&mut decoder).map_err(|e| {
-        // Cut short, not zstd, or not a skeleton: damaged.
+        // Cut short, not zstd (the zstd crate reports that as `Other`), or
+        // not a skeleton: damaged. Errors from the system have kinds of
+        // their own.
         let kind = match e.kind() {
             io::ErrorKind::UnexpectedEof | io::ErrorKind::Other => io::ErrorKind::InvalidData,
             kind => kind,

@@ -20,7 +20,7 @@ mod mime;
 mod skeletons;
 mod split;
 #[cfg(test)]
-mod test_mail;
+pub(crate) mod test_mail;
 
 use std::collections::HashSet;
 use std::fs;

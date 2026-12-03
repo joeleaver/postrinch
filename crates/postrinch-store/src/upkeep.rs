@@ -111,4 +111,26 @@ mod tests {
         assert!(!store.needs_compaction().unwrap());
         assert!(!store.compact_once().unwrap());
     }
+
+    #[test]
+    fn messages_are_split_only_where_no_collection_can_begin() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let picture = crate::blobs::test_mail::picture(100_000, 1);
+        let raw = crate::blobs::test_mail::mail_with(&picture, "the picture");
+        store.blobs.put(&raw).unwrap();
+        let (done, finished) = std::sync::mpsc::channel();
+        // As a collection beginning does.
+        let beginning = store.referring.write().unwrap();
+        let splitting = store.clone();
+        let split = std::thread::spawn(move || {
+            let report = splitting.split_raw_messages().unwrap();
+            done.send(()).unwrap();
+            report
+        });
+        let wait = std::time::Duration::from_millis(300);
+        assert!(finished.recv_timeout(wait).is_err(), "split while held");
+        drop(beginning);
+        assert_eq!(split.join().unwrap().split, 1);
+    }
 }

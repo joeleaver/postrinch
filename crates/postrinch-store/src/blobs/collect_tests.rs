@@ -154,6 +154,7 @@ fn a_damaged_skeleton_does_not_stop_a_collection() {
     fs::write(blobs.file(&kept, crate::blobs::SKELETON), b"not zstd").unwrap();
     let dropped = blobs.put(b"dropped").unwrap();
     let keep = |h: &str| h == kept;
-    assert!(blobs.collecting().retain(keep, Duration::ZERO).unwrap() >= 1);
+    // The dropped blob, and the picture only the damaged skeleton named.
+    assert_eq!(blobs.collecting().retain(keep, Duration::ZERO).unwrap(), 2);
     assert!(!blobs.contains(&dropped));
 }
