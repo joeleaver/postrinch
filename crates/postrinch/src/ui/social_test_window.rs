@@ -1,5 +1,5 @@
-//! The stream in a window of its own, off screen, for the tests of what is
-//! in it.
+//! The stream in a window of its own, off screen, with the window's keys,
+//! for the tests of what is in it.
 
 use postrinch_commands::SocialItem;
 use rinch::prelude::*;
@@ -67,12 +67,14 @@ impl Window {
         state.social.open.set("v".into());
         let app = TestApp::builder(move |__scope| {
             let composer = state.social.stream.composer;
-            rsx! {
+            let root = rsx! {
                 div { style: "display: flex; flex-direction: column; height: 400px;",
                     style { {social_stream::CSS} {social_message::CSS} {crate::ui::social_media::CSS} {crate::ui::social_video::CSS} }
                     {social_stream::social_stream(__scope, state, composer)}
                 }
-            }
+            };
+            crate::ui::keys::listen(root.clone(), state);
+            root
         })
         .size(600, 400)
         .mount();

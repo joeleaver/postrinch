@@ -15,6 +15,10 @@ pub enum Thing {
     SocialAccount(String),
     /// A channel or conversation of a social account.
     Place(String),
+    /// A message in a channel or conversation, by its id there, while it
+    /// shows: sent under its provider's id, deleted, or left for another
+    /// stream, it is gone.
+    SocialMessage(String),
     /// A group a social account is in.
     Group(String),
     /// A group a social account knows, and is not in and has not asked to
@@ -55,6 +59,11 @@ impl Thing {
 
     pub fn group(actor: &str, uri: &str) -> Self {
         Self::Group(of_account(actor, uri))
+    }
+
+    pub fn social_message(message: &SocialMessage) -> Self {
+        let place = of_account(&message.account, &message.place);
+        Self::SocialMessage(format!("{place} {}", message.id))
     }
 
     pub fn unjoined(actor: &str, uri: &str) -> Self {
@@ -124,11 +133,12 @@ impl Object {
         Self::new(of_account(actor, uri)).of(Thing::social_account(actor))
     }
 
-    /// A message in a channel or conversation.
+    /// A message in a channel or conversation: what fails on it is told
+    /// while it shows (notice_gone.rs).
     pub fn social_message(message: &SocialMessage) -> Self {
         let mut object = Self::place(&message.account, &message.place);
         object.name = format!("{} {}", object.name, message.id);
-        object
+        object.of(Thing::social_message(message))
     }
 
     /// One part of the object, by its name there: a reaction of a message.

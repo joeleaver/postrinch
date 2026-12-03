@@ -1,6 +1,7 @@
 //! The tray above a composer's text, after the authoring mockup: a tile
 //! for each picture (drawn), video or file waiting to go, its name and
-//! size along its foot and ✕ in its corner.
+//! size along its foot and ✕ in its corner. ✕ gives the text its focus
+//! back, so that Ctrl+V pastes the next file at once.
 
 use rinch::prelude::*;
 
@@ -9,19 +10,19 @@ use crate::social_said::sentence;
 use crate::social_upload_heard::TileUpload;
 
 #[component]
-pub fn social_tray(composer: Composer) -> NodeHandle {
+pub fn social_tray(composer: Composer, text: NodeHandle) -> NodeHandle {
     rsx! {
         div { class: "stray",
             style: {move || if composer.tray.with(Vec::is_empty) { "display: none" } else { "" }},
             for item in composer.tray.get() {
-                div { key: item.n.to_string(), {tile(__scope, composer, item.clone())} }
+                div { key: item.n.to_string(), {tile(__scope, composer, item.clone(), text.clone())} }
             }
         }
     }
 }
 
 #[component]
-fn tile(composer: Composer, item: TrayItem) -> NodeHandle {
+fn tile(composer: Composer, item: TrayItem, text: NodeHandle) -> NodeHandle {
     let class = match item.kind {
         TrayKind::Picture => "satt pic",
         TrayKind::Video => "satt vid",
@@ -51,7 +52,13 @@ fn tile(composer: Composer, item: TrayItem) -> NodeHandle {
                 None => title.clone(),
             }},
             {picture}
-            button { class: "satt-rm", title: "Take it out", onclick: move || composer.remove(n), "\u{2715}" }
+            button { class: "satt-rm", title: "Take it out", onclick: move || {
+                composer.remove(n);
+                // The button pressed goes with its tile, and the focus with it.
+                if let Some(area) = text.query_selector("textarea") {
+                    area.focus();
+                }
+            }, "\u{2715}" }
             span { class: "satt-lbl",
                 {move || if failed().is_some() { format!("Not uploaded \u{b7} {label}") } else { label.clone() }}
             }
@@ -62,6 +69,10 @@ fn tile(composer: Composer, item: TrayItem) -> NodeHandle {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "social_tray_tests.rs"]
+mod tests;
 
 pub const CSS: &str = r#"
 .stray { display: flex; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line-soft); margin-bottom: 6px; flex-wrap: wrap; }

@@ -97,6 +97,7 @@ pub fn social_composer(
         }
     });
     let text_box = field.clone();
+    let tray_text = field.clone();
     let mark = std::rc::Rc::new(move |mark: Mark| {
         let Some(area) = text_box.query_selector("textarea") else {
             return;
@@ -129,7 +130,7 @@ pub fn social_composer(
                 }
             }
             div { class: "scomp-box",
-                {social_tray(__scope, composer)}
+                {social_tray(__scope, composer, tray_text.clone())}
                 {field}
                 div { class: "scomp-marks",
                     button { class: "scomp-mark", title: "Attach (or drop, or paste)", onclick: move || composer.pick(), "\u{ff0b}" }
