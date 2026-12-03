@@ -13,7 +13,7 @@ use postrinch_model::{
 use serde::{Deserialize, Serialize};
 
 use crate::system_labels::system_label_in;
-use crate::{CommandError, CommandResult, Commands, app_of};
+use crate::{CommandError, CommandResult, Commands, Made, app_of};
 
 /// Something to do to threads.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -52,10 +52,23 @@ pub struct LabelChoice {
 }
 
 impl Commands {
-    /// Do `action` to each thread. Threads the store does not have are
-    /// passed over. Only messages the action would change are changed, so
-    /// marking a read thread read sends nothing.
-    pub fn act(&self, threads: &[ThreadRef], action: &ThreadAction) -> CommandResult<()> {
+    /// Do `action` to each thread, and say what it changed. Threads the
+    /// store does not have are passed over. Only messages the action would
+    /// change are changed, so marking a read thread read sends nothing.
+    pub fn act(&self, threads: &[ThreadRef], action: &ThreadAction) -> CommandResult<Made> {
+        let mut made = Made::default();
+        self.act_into(threads, action, &mut made)?;
+        Ok(made)
+    }
+
+    /// [`act`](Self::act), keeping what was changed in `made` as it goes,
+    /// so a failure part way still leaves what it did there, to undo.
+    pub fn act_into(
+        &self,
+        threads: &[ThreadRef],
+        action: &ThreadAction,
+        made: &mut Made,
+    ) -> CommandResult<()> {
         for (account, _) in threads {
             self.check(account)?;
         }
@@ -63,6 +76,7 @@ impl Commands {
             let messages = self.store.thread_messages(account, thread)?;
             for (ids, change) in self.changes(account, &messages, action)? {
                 self.store.change_messages(account, &ids, &change)?;
+                made.push(account.clone(), ids, change);
             }
         }
         Ok(())
@@ -117,14 +131,23 @@ impl Commands {
                 .map(|m| m.id.clone())
                 .collect()
         };
-        let latest: Vec<ProviderMessageId> =
-            messages.last().map(|m| m.id.clone()).into_iter().collect();
+        // The latest message, where the action would change it: so what
+        // is changed is only ever what it really changed, and its inverse
+        // takes it back (made.rs).
+        let latest = |keep: &dyn Fn(&Message) -> bool| -> Vec<ProviderMessageId> {
+            messages
+                .last()
+                .filter(|m| keep(m))
+                .map(|m| m.id.clone())
+                .into_iter()
+                .collect()
+        };
         let has = |label: String| move |m: &Message| m.labels.contains(&label);
         let lacks = |label: String| move |m: &Message| !m.labels.contains(&label);
         let (ids, change) = match action {
             ThreadAction::MarkRead => (ids(&|m| m.flags.unread), MessageChange::read()),
-            ThreadAction::MarkUnread => (latest, MessageChange::unread()),
-            ThreadAction::Star => (latest, MessageChange::starred(true)),
+            ThreadAction::MarkUnread => (latest(&|m| !m.flags.unread), MessageChange::unread()),
+            ThreadAction::Star => (latest(&|m| !m.flags.starred), MessageChange::starred(true)),
             ThreadAction::Unstar => (ids(&|m| m.flags.starred), MessageChange::starred(false)),
             ThreadAction::Archive => {
                 let inbox = self.system_label(account, SystemLabel::Inbox)?;

@@ -1,7 +1,7 @@
 //! Changing mail from the window: archive, trash, read, star, label.
 //!
 //! An action is shown at once and made on a thread of its own, in the order
-//! the person acted: [`State::act`] records it as pending, which the lists
+//! the person acted: [`State::change`] records it as pending, which the lists
 //! and the reader apply over what they loaded, then hands it to the changes
 //! thread, which makes it in the store (and so the outbox) and asks for the
 //! changes to be sent. A pending action is dropped once a list load that
@@ -10,12 +10,13 @@
 //! bring an archived thread back meanwhile.
 
 use std::cell::OnceCell;
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SendError, Sender};
 use std::thread;
 
-use postrinch_commands::{Commands, MessageRef, ThreadAction, ThreadRef, ThreadRow};
+use postrinch_commands::{Commands, Made, MessageRef, ThreadAction, ThreadRef, ThreadRow};
 use postrinch_model::{SystemLabel, ThreadSummary};
 use tokio::sync::Notify;
 
@@ -54,8 +55,24 @@ impl Change {
     }
 }
 
-/// A change, and its attempt to be made.
-type Asked = (Change, Attempt);
+/// What the changes thread is asked: to make a change, or to take back
+/// changes it made.
+enum Asked {
+    Make(Change, Attempt),
+    /// Take back the changes numbered `of`; `shown` is the number of the
+    /// last change showing the undo in the lists (undo.rs), made once it
+    /// is done.
+    Undo {
+        of: Vec<u64>,
+        shown: u64,
+        attempt: Attempt,
+    },
+}
+
+/// How many changes' records the changes thread keeps for undo: only the
+/// newest action is undone, but it may be several changes, and changes
+/// arrive between its asking and its undo.
+const KEPT: usize = 64;
 
 /// The newest action made in the store; a load that begins after reading
 /// this shows every action up to it.
@@ -83,29 +100,38 @@ pub fn start(commands: Commands, state: State, send: Option<Arc<Notify>>) {
 }
 
 fn serve(commands: &Commands, state: State, send: Option<&Notify>, rx: &Receiver<Asked>) {
+    // What each change made, newest last, for undo.
+    let mut kept: VecDeque<(u64, Made)> = VecDeque::new();
     while let Ok(first) = rx.recv() {
         let mut batch = vec![first];
         batch.extend(rx.try_iter());
-        for (change, attempt) in batch {
-            let threads: Vec<ThreadRef> = change
-                .rows
-                .iter()
-                .filter(|(_, _, m)| m.is_none())
-                .map(|(a, t, _)| (a.clone(), t.clone()))
-                .collect();
-            let messages: Vec<MessageRef> = change
-                .rows
-                .iter()
-                .filter_map(|(a, _, m)| Some((a.clone(), m.clone()?)))
-                .collect();
-            let made = commands
-                .act(&threads, &change.action)
-                .and_then(|()| commands.act_messages(&messages, &change.action));
-            if let Err(e) = &made {
-                tracing::error!("{:?} failed: {e}", change.action);
+        for asked in batch {
+            match asked {
+                Asked::Make(change, attempt) => {
+                    let made = make(commands, &change, attempt);
+                    kept.push_back((change.number, made));
+                    while kept.len() > KEPT {
+                        kept.pop_front();
+                    }
+                    MADE.store(change.number, Ordering::Release);
+                }
+                Asked::Undo { of, shown, attempt } => {
+                    let mut made = Made::default();
+                    for number in &of {
+                        if let Some((_, one)) = kept.iter().find(|(n, _)| n == number) {
+                            made.extend(one.clone());
+                        }
+                    }
+                    kept.retain(|(n, _)| !of.contains(n));
+                    let undone = commands.undo(&made);
+                    if let Err(e) = &undone {
+                        tracing::error!("undoing {of:?} failed: {e}");
+                    }
+                    attempt.ended(undone.map_err(|e| format!("That was not undone: {e}")));
+                    // Nothing shown, nothing to make known: `shown` is 0.
+                    MADE.fetch_max(shown, Ordering::AcqRel);
+                }
             }
-            attempt.ended(made.map_err(|e| format!("That change was not made: {e}")));
-            MADE.store(change.number, Ordering::Release);
         }
         if let Some(send) = send {
             send.notify_one();
@@ -114,20 +140,41 @@ fn serve(commands: &Commands, state: State, send: Option<&Notify>, rx: &Receiver
     }
 }
 
+/// Make `change` in the store, and say what it made: all of it, or what it
+/// got through before failing.
+fn make(commands: &Commands, change: &Change, attempt: Attempt) -> Made {
+    let threads: Vec<ThreadRef> = change
+        .rows
+        .iter()
+        .filter(|(_, _, m)| m.is_none())
+        .map(|(a, t, _)| (a.clone(), t.clone()))
+        .collect();
+    let messages: Vec<MessageRef> = change
+        .rows
+        .iter()
+        .filter_map(|(a, _, m)| Some((a.clone(), m.clone()?)))
+        .collect();
+    let mut made = Made::default();
+    let done = commands
+        .act_into(&threads, &change.action, &mut made)
+        .and_then(|()| commands.act_messages_into(&messages, &change.action, &mut made));
+    if let Err(e) = &done {
+        tracing::error!("{:?} failed: {e}", change.action);
+    }
+    attempt.ended(done.map_err(|e| format!("That change was not made: {e}")));
+    made
+}
+
 impl State {
     /// Do `action` to `rows` (conversations, or single messages): shown at
     /// once, made in the background. When it takes the open row out of the
-    /// list, what opens next follows the person's setting.
-    pub fn act(self, rows: Vec<RowId>, action: ThreadAction) {
-        self.error.drop_said();
-        self.change(rows, action);
-    }
-
-    /// [`act`](Self::act), when it is Postrinch's own doing: marking read
-    /// what has been open a while.
-    pub fn change(self, rows: Vec<RowId>, action: ThreadAction) {
+    /// list, what opens next follows the person's setting. The person's
+    /// actions come through `State::act_planned` (undo.rs), which keeps
+    /// them to undo; Postrinch's own (marking read what has been open a
+    /// while) come here directly. The change's number, if one was made.
+    pub fn change(self, rows: Vec<RowId>, action: ThreadAction) -> Option<u64> {
         if rows.is_empty() {
-            return;
+            return None;
         }
         let sender = CHANGES.with(|c| c.get().cloned());
         let attempt = self.error.start_each_unasked(
@@ -136,10 +183,11 @@ impl State {
                 .map(|row| Object::new(format!("{action:?} {row:?}")).of(Thing::account(&row.0))),
         );
         let Some(sender) = sender else {
-            return attempt.failed(OFF);
+            attempt.failed(OFF);
+            return None;
         };
         let leaving = removes(&action, &self.listing());
-        let number = self.pending.with(|p| p.last().map_or(made(), |c| c.number)) + 1;
+        let number = self.next_number();
         let change = Change {
             number,
             rows,
@@ -156,15 +204,49 @@ impl State {
         if let Some(next) = next {
             self.select(next);
         }
-        if let Err(SendError((_, attempt))) = sender.send((change, attempt)) {
-            attempt.failed(OFF);
+        match sender.send(Asked::Make(change, attempt)) {
+            Ok(()) => Some(number),
+            Err(SendError(asked)) => {
+                if let Asked::Make(_, attempt) = asked {
+                    attempt.failed(OFF);
+                }
+                None
+            }
         }
     }
 
-    /// Do `action` to the open thread, if one is open.
-    pub fn act_on_open(self, action: ThreadAction) {
-        if let Some(open) = self.selected.get() {
-            self.act(vec![open], action);
+    /// The number the next change takes.
+    fn next_number(self) -> u64 {
+        self.pending.with(|p| p.last().map_or(made(), |c| c.number)) + 1
+    }
+
+    /// Show `action` on `rows` until the lists have it, without making it:
+    /// how an undo shows (undo.rs). Its number.
+    pub(crate) fn show_only(self, rows: Vec<RowId>, action: ThreadAction) -> u64 {
+        let number = self.next_number();
+        self.pending.update(|p| {
+            p.push(Change {
+                number,
+                rows,
+                action,
+            });
+        });
+        number
+    }
+
+    /// Take back the changes numbered `of`, shown until the lists have it
+    /// by the changes up to `shown` ([`show_only`](Self::show_only)).
+    pub(crate) fn take_back(self, of: Vec<u64>, shown: u64) {
+        self.error.drop_said();
+        let attempt = self.error.start_unasked("undo", "");
+        match CHANGES.with(|c| c.get().cloned()) {
+            Some(sender) => {
+                let asked = Asked::Undo { of, shown, attempt };
+                if let Err(SendError(Asked::Undo { attempt, .. })) = sender.send(asked) {
+                    attempt.failed(OFF);
+                }
+            }
+            None => attempt.failed(OFF),
         }
     }
 
@@ -185,7 +267,7 @@ impl State {
     }
 
     /// What the list shows now, as far as filing goes.
-    fn listing(self) -> Listing {
+    pub(crate) fn listing(self) -> Listing {
         Listing {
             searching: self.search.get().is_some(),
             inbox: self.shows_label(SystemLabel::Inbox),
@@ -224,7 +306,7 @@ pub fn patch(summary: &mut ThreadSummary, action: &ThreadAction) {
 }
 
 /// What the list shows, as far as filing goes.
-struct Listing {
+pub(crate) struct Listing {
     searching: bool,
     /// The view shows the inbox, or the trash.
     inbox: bool,
@@ -234,7 +316,7 @@ struct Listing {
 }
 
 /// Whether `action` takes a thread out of the listing.
-fn removes(action: &ThreadAction, listing: &Listing) -> bool {
+pub(crate) fn removes(action: &ThreadAction, listing: &Listing) -> bool {
     let filed = !listing.searching;
     match action {
         ThreadAction::Trash => !filed || !listing.trash,

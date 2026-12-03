@@ -1,14 +1,17 @@
-//! The open conversation's actions, after the Main mockup's reader header:
-//! archive (or back to the inbox), trash (or restore), mark unread, then
-//! the label menu (the LabelMenu mockup) and the star.
+//! The toolbar over the list, after the Main mockup's reader header and
+//! design/mockups/multi-select.html: archive (or back to the inbox), trash
+//! (or restore), mark read or unread, then the label menu (label_menu.rs),
+//! Move to (move_menu.rs) and the star. They act on the selection, or the
+//! open conversation when nothing is selected (`State::targets`).
 
-use postrinch_commands::{Folder, LabelChoice, ThreadAction};
+use postrinch_commands::{Folder, ThreadAction};
 use postrinch_model::{EmailAddress, SystemLabel, ThreadSummary};
 use rinch::prelude::*;
 
 use crate::changes::patch;
 use crate::state::State;
 use crate::ui::icons::{Icon, icon};
+use crate::ui::list::RowId;
 
 /// The open row's summary (its conversation, or the one message open), with
 /// the pending actions that reach it applied.
@@ -42,10 +45,9 @@ fn inbox_of(state: State, account: &EmailAddress) -> Option<String> {
     })
 }
 
-/// Whether the open conversation is in its account's inbox.
-pub fn in_inbox(state: State) -> bool {
-    open_summary(state)
-        .is_some_and(|s| inbox_of(state, &s.account).is_some_and(|inbox| s.labels.contains(&inbox)))
+/// Whether a conversation is in its account's inbox.
+fn in_inbox(state: State, summary: &ThreadSummary) -> bool {
+    inbox_of(state, &summary.account).is_some_and(|inbox| summary.labels.contains(&inbox))
 }
 
 /// Whether the person is looking at the trash.
@@ -53,10 +55,10 @@ fn in_trash(state: State) -> bool {
     state.shows_label(SystemLabel::Trash)
 }
 
-/// Archive, or back to the inbox for a conversation out of it: what `e`
-/// and the first button do.
-pub fn archive_or_restore(state: State) -> ThreadAction {
-    if in_inbox(state) {
+/// Archive while any of `rows` is in the inbox, else back to the inbox:
+/// what `e` and the first button do.
+pub fn archive_or_restore(state: State, rows: &[RowId]) -> ThreadAction {
+    if state.summaries(rows).iter().any(|s| in_inbox(state, s)) {
         ThreadAction::Archive
     } else {
         ThreadAction::MoveToInbox
@@ -73,19 +75,21 @@ pub fn trash_or_restore(state: State) -> ThreadAction {
     }
 }
 
-/// Mark read while the conversation has unread mail, else mark unread:
-/// what the envelope button does, as in Gmail.
-pub fn read_or_unread(state: State) -> ThreadAction {
-    if open_summary(state).is_some_and(|s| s.unread_count > 0) {
+/// Mark read while any of `rows` has unread mail, else mark unread: what
+/// the envelope button does, as in Gmail.
+pub fn read_or_unread(state: State, rows: &[RowId]) -> ThreadAction {
+    if state.summaries(rows).iter().any(|s| s.unread_count > 0) {
         ThreadAction::MarkRead
     } else {
         ThreadAction::MarkUnread
     }
 }
 
-/// Star, or unstar a starred conversation: what `s` and the star do.
-pub fn star_or_unstar(state: State) -> ThreadAction {
-    if open_summary(state).is_some_and(|s| s.starred) {
+/// Unstar when all of `rows` are starred, else star: what `s` and the
+/// star do.
+pub fn star_or_unstar(state: State, rows: &[RowId]) -> ThreadAction {
+    let summaries = state.summaries(rows);
+    if !summaries.is_empty() && summaries.iter().all(|s| s.starred) {
         ThreadAction::Unstar
     } else {
         ThreadAction::Star
@@ -100,9 +104,14 @@ pub fn toolbar(state: State) -> NodeHandle {
             {action_button(__scope, state, Kind::Trash)}
             {action_button(__scope, state, Kind::Unread)}
             span { class: "thread-actions-gap" }
-            {label_menu(__scope, state)}
+            {crate::ui::label_menu::label_menu(__scope, state)}
+            {crate::ui::move_menu::move_menu(__scope, state)}
             {action_button(__scope, state, Kind::Star)}
-            {crate::ui::rule_from_message::rule_menu(__scope, state)}
+            // A rule is made from one message: not for a batch.
+            if state.picked().is_empty() {
+                {crate::ui::rule_from_message::rule_menu(__scope, state)}
+            }
+            {picked_count(__scope, state)}
         }
     }
 }
@@ -118,11 +127,12 @@ enum Kind {
 
 impl Kind {
     fn action(self, state: State) -> ThreadAction {
+        let rows = state.targets();
         match self {
-            Kind::Archive => archive_or_restore(state),
+            Kind::Archive => archive_or_restore(state, &rows),
             Kind::Trash => trash_or_restore(state),
-            Kind::Unread => read_or_unread(state),
-            Kind::Star => star_or_unstar(state),
+            Kind::Unread => read_or_unread(state, &rows),
+            Kind::Star => star_or_unstar(state, &rows),
         }
     }
 
@@ -166,7 +176,7 @@ fn action_button(state: State, kind: Kind) -> NodeHandle {
             }},
             title: {move || Kind::title(&action.get())},
             aria-label: {move || Kind::title(&action.get())},
-            onclick: move || state.act_on_open(action.get()),
+            onclick: move || state.act_on(state.targets(), action.get()),
             // Keyed on the icon, so it is drawn again only when it changes.
             for which in [Kind::icon(&action.get())] {
                 span { key: format!("{which:?}"), class: "icon-slot", {icon(__scope, which)} }
@@ -175,118 +185,28 @@ fn action_button(state: State, kind: Kind) -> NodeHandle {
     }
 }
 
-/// The label button and its menu: every label of the conversation's
-/// account, ticked where the conversation has it, with a filter.
+/// "3 selected ×" at the toolbar's right while there is a batch; the ×
+/// lets go of it.
 #[component]
-fn label_menu(state: State) -> NodeHandle {
-    let filter = Signal::new(String::new());
+fn picked_count(state: State) -> NodeHandle {
+    let n = move || state.picked().len();
     rsx! {
-        Popover {
-            opened_fn: move || state.labelling.get(),
-            onclose: move || {
-                state.labelling.set(false);
-                filter.set(String::new());
-            },
-            // The button is at the list's left: the menu opens rightward.
-            position: "bottom-start",
-            width: "280px",
-            PopoverTarget {
-                button {
-                    class: {move || if state.labelling.get() { "icon-button open" } else { "icon-button" }},
-                    title: "Label (L)",
-                    aria-label: "Label",
-                    aria-haspopup: "menu",
-                    onclick: move || state.labelling.update(|open| *open = !*open),
-                    {icon(__scope, Icon::Label)}
-                }
-            }
-            PopoverDropdown {
-                div { class: "label-menu",
-                    input {
-                        spellcheck: "false",
-                        class: "label-filter",
-                        placeholder: "Find a label",
-                        aria-label: "Find a label",
-                        value: {move || filter.get()},
-                        oninput: move |value: String| filter.set(value),
-                    }
-                    div { class: "label-choices",
-                        for choice in matching(state, &filter.get()) {
-                            div { key: format!("{choice:?}"),
-                                {label_choice(__scope, state, choice.clone())}
-                            }
-                        }
-                        if matching(state, &filter.get()).is_empty() {
-                            div { class: "label-none", "No label matches." }
-                        }
-                    }
-                    div { class: "label-menu-foot", "Applies to the whole conversation." }
-                }
+        span {
+            class: "picked-count",
+            style: {move || if n() >= 2 { "" } else { "display: none" }},
+            span { {move || format!("{} selected", n())} }
+            button {
+                class: "picked-clear",
+                title: "Clear the selection (Esc)",
+                aria-label: "Clear the selection",
+                onclick: move || { state.let_go(); },
+                "×"
             }
         }
     }
 }
 
-/// The account's labels whose names contain `filter`, ignoring case.
-fn matching(state: State, filter: &str) -> Vec<LabelChoice> {
-    let filter = filter.trim().to_lowercase();
-    state.label_choices.with(|choices| {
-        choices
-            .iter()
-            .filter(|c| c.name.to_lowercase().contains(&filter))
-            .cloned()
-            .collect()
-    })
-}
-
-#[component]
-fn label_choice(state: State, choice: LabelChoice) -> NodeHandle {
-    let label = choice.label.clone();
-    let has = Memo::new(move || open_summary(state).is_some_and(|s| s.labels.contains(&label)));
-    let toggle = {
-        let label = choice.label.clone();
-        move || {
-            let action = if has.get() {
-                ThreadAction::RemoveLabel(label.clone())
-            } else {
-                ThreadAction::AddLabel(label.clone())
-            };
-            state.act_on_open(action);
-        }
-    };
-    let dot = choice
-        .color
-        .clone()
-        .map(|c| format!("background: {c}"))
-        .unwrap_or_else(|| "background: var(--muted)".into());
-    rsx! {
-        button {
-            class: "label-choice",
-            role: "menuitemcheckbox",
-            aria-checked: {move || if has.get() { "true" } else { "false" }},
-            onclick: toggle,
-            span { class: {move || if has.get() { "label-box ticked" } else { "label-box" }},
-                svg {
-                    xmlns: "http://www.w3.org/2000/svg",
-                    viewBox: "0 0 24 24",
-                    width: "12",
-                    height: "12",
-                    fill: "none",
-                    stroke: "currentColor",
-                    stroke-width: "3",
-                    stroke-linecap: "round",
-                    stroke-linejoin: "round",
-                    aria-hidden: "true",
-                    path { d: "M5 12l5 5 9-10" }
-                }
-            }
-            span { class: "dot", style: {dot.clone()} }
-            span { class: "label-choice-name", {choice.name.clone()} }
-        }
-    }
-}
-
-/// The toolbar's and the label menu's styles.
+/// The toolbar's styles.
 pub const CSS: &str = r#"
 .thread-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .thread-actions-gap { width: 1px; height: 22px; margin: 0 4px; background: var(--line); }
@@ -308,44 +228,22 @@ pub const CSS: &str = r#"
 .icon-button.open { border-color: var(--accent); background: var(--accent-tint); color: var(--accent); }
 .icon-button.starred { color: #d99a06; }
 .icon-slot { display: flex; }
-.label-menu { display: flex; flex-direction: column; }
-.label-filter {
-    margin: 10px;
-    height: 32px;
-    padding: 0 10px;
-    border: 1px solid var(--field);
-    border-radius: 6px;
-    background: var(--surface);
-    color: var(--ink);
-    font: inherit;
+.picked-count {
+    margin-left: auto;
+    display: flex; align-items: center; gap: 4px;
+    height: 26px; padding: 0 4px 0 10px;
+    border-radius: 13px;
+    background: var(--accent-tint);
+    color: var(--accent);
+    font-size: 12.5px; font-weight: 600;
 }
-.label-filter:focus { border-color: var(--accent); outline: none; }
-.label-choices {
-    display: flex; flex-direction: column;
-    padding: 0 6px 6px;
-    max-height: 250px;
-    overflow-y: auto;
-}
-.label-choice {
-    display: flex; align-items: center; gap: 10px;
-    height: 34px; padding: 0 8px;
-    border: 0; border-radius: 6px;
+.picked-clear {
+    width: 20px; height: 20px;
+    border: 0; border-radius: 10px;
     background: transparent;
-    color: var(--ink);
-    font: inherit;
-    text-align: left;
+    color: inherit;
+    font: inherit; font-size: 14px;
     cursor: pointer;
 }
-.label-choice:hover { background: var(--row-hover); }
-.label-box {
-    width: 16px; height: 16px; flex-shrink: 0;
-    display: flex; align-items: center; justify-content: center;
-    border: 1px solid var(--field);
-    border-radius: 4px;
-    color: transparent;
-}
-.label-box.ticked { background: var(--accent); border-color: var(--accent); color: #ffffff; }
-.label-choice-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.label-none { padding: 8px; color: var(--muted); }
-.label-menu-foot { padding: 8px 12px; border-top: 1px solid var(--line-soft); font-size: 12px; color: var(--muted); }
+.picked-clear:hover { background: var(--hover); }
 "#;

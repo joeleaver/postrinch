@@ -31,6 +31,7 @@ mod imap_account;
 mod invitation_card;
 mod keys;
 mod label_edit;
+mod label_menu;
 mod label_new;
 mod label_picker;
 mod labels;
@@ -39,7 +40,9 @@ pub(crate) mod list;
 mod list_bar;
 mod list_head;
 mod list_order;
+mod list_row;
 mod logo;
+mod move_menu;
 mod notices_settings;
 mod outgoing;
 mod palette;
@@ -48,7 +51,9 @@ mod people_picker;
 mod quit_dialog;
 mod rail;
 mod reader;
+mod reader_batch;
 mod reading_settings;
+mod row_menu;
 mod rule_editor;
 mod rule_editor_asks;
 mod rule_editor_notes;
@@ -99,6 +104,7 @@ mod splitter;
 mod status_line;
 mod style;
 pub(crate) mod thread_actions;
+mod trash_ask;
 
 mod view_panel;
 pub(crate) mod view_panel_mail;
@@ -215,7 +221,7 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
                 style { {search::CSS} }
                 style { {outgoing::CSS} }
                 style { {about::CSS} {add_account::CSS} {add_account_import::CSS} {add_account_servers::CSS} {imap_account::CSS} }
-                style { {thread_actions::CSS} }
+                style { {thread_actions::CSS} {label_menu::CSS} {row_menu::CSS} {reader_batch::CSS} }
                 style { {rules_page::CSS} {rule_editor::CSS} {rule_from_message::CSS} {rule_run_dialog::CSS} }
                 style { {list_head::CSS} {attachment_cards::CSS} {invitation_card::CSS} {share_card::CSS} {compose_files::CSS} {label_new::CSS} }
                 style { {rail::CSS} {status_line::CSS} }
@@ -228,6 +234,7 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
                 style { {calendar_side::CSS} {calendar_view::CSS} {calendar_month::CSS} {event_pane::CSS} {event_notes::CSS} {calendar_pane::CSS} {event_editor::CSS} {notices_settings::CSS} {general_settings::CSS} }
                 {label_edit::label_dialog(__scope, state)}
                 {label_new::new_label_dialog(__scope, state)}
+                {trash_ask::trash_ask(__scope, state)}
                 {add_account::add_account_dialog(__scope, state)}
                 {sign_in_again::sign_in_again_dialog(__scope, state)}
                 {social_add::social_add_dialog(__scope, state)}
