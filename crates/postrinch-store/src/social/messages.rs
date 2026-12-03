@@ -306,27 +306,6 @@ impl Store {
         self.decode_social_messages(found.into_iter().map(|(_, s)| s), limit)
     }
 
-    /// The best `limit` full-text matches for `text` among every account's
-    /// messages, best first. `text` is in rhypedb's `.matches` language.
-    pub fn search_social_messages(
-        &self,
-        text: &str,
-        limit: usize,
-    ) -> StoreResult<Vec<SocialMessage>> {
-        let result = self
-            .db
-            .fulltext_search(CONTENT, "search_text", text, limit, None, None)?;
-        let mut found = Vec::with_capacity(result.hits.len());
-        for hit in &result.hits {
-            if let Some(id) = self.link(CONTENT, hit.object_id, "message")?
-                && let Some(message) = self.decode_social_message(&self.get(MESSAGE, id)?)?
-            {
-                found.push(message);
-            }
-        }
-        Ok(found)
-    }
-
     /// Forget a message for good (its content goes with it). A message its
     /// provider deleted is kept, marked [`SocialMessage::deleted`]. A place
     /// left with none forgets how far back its history was read: it is

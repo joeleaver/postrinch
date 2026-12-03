@@ -10,8 +10,10 @@ pub(super) const PLACE: &str = "SocialPlace";
 
 /// A place whose record does not read is left as it is, with its messages:
 /// it is not listed, not found, and not written over (that is
-/// [`StoreError::Corrupt`]). Only removing it, or its account, takes it.
-fn readable<T>(read: StoreResult<T>) -> StoreResult<Option<T>> {
+/// [`StoreError::Corrupt`]). It is removed by its id as one that reads
+/// would be, and repaired only by [`Store::keep_or_repair_social_place`]
+/// (see [`super::unreadable`]).
+pub(super) fn readable<T>(read: StoreResult<T>) -> StoreResult<Option<T>> {
     match read {
         Ok(read) => Ok(Some(read)),
         Err(error @ StoreError::Corrupt { .. }) => {
@@ -35,7 +37,8 @@ impl Store {
     /// any, with no other change to a social object in between: a read
     /// marker moved or a conversation muted while sync fetched `fresh`
     /// is not written over. `keep` must not call the store: the social
-    /// lock is held while it runs.
+    /// lock is held while it runs. A place here whose record does not
+    /// read is [`StoreError::Corrupt`], and left as it is.
     pub fn keep_social_place(
         &self,
         fresh: SocialPlace,
@@ -172,22 +175,6 @@ impl Store {
             self.write_social_place(&place)?;
         }
         Ok(())
-    }
-
-    /// The ids of all the places of `account`, with those that do not read.
-    pub(super) fn all_social_place_ids(&self, account: &str) -> StoreResult<Vec<String>> {
-        let account = social_account_key(account);
-        let prefix = scoped(&account, "");
-        let kept = self.social_where(PLACE, "account", &account)?;
-        kept.iter()
-            .map(|kept| {
-                let key = kept.str(KEY)?;
-                let id = key
-                    .strip_prefix(&prefix)
-                    .ok_or_else(|| StoreError::corrupt(PLACE, kept.id(), format!("key {key:?}")))?;
-                Ok(id.to_owned())
-            })
-            .collect()
     }
 }
 

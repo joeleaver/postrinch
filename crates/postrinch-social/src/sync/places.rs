@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use postrinch_ofscp::http::{Client, PageRequest};
 use postrinch_ofscp::ofscp_core::wire::{Channel, DmConversation, Group, GroupPointer};
 use postrinch_ofscp::ofscp_core::{Authority, DmId, LocalId};
-use postrinch_store::{GroupFound, PlaceKind, SocialGroup, SocialPlace, StoreError};
+use postrinch_store::{GroupFound, PlaceKind, PlaceWas, SocialGroup, SocialPlace, StoreError};
 use serde_json::Value;
 
 use super::{Reach, Run};
@@ -35,6 +35,17 @@ pub(crate) enum Source {
     /// person's when it is another, as each holds what was sent to it
     /// (§7.4, docs/ofscp.md "Private messages").
     Conversation { dm: DmId, other: Option<Client> },
+}
+
+/// What keeping a place does where its record here does not read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IfUnreadable {
+    /// Leave it as it is, with its messages: a sync passes it over.
+    Leave,
+    /// Write the provider's record in its place
+    /// ([`postrinch_store::Store::keep_or_repair_social_place`]): the
+    /// person started the conversation again, or something new came to it.
+    Repair,
 }
 
 /// What says which of a place's messages are read.
@@ -104,8 +115,8 @@ impl Run<'_> {
                     let group = group_uri(&at.authority, &at.group);
                     self.followed_group(&client, &at.group, &mut followed_groups)
                         .await?;
-                    let kept = self.channel(client, &group, &channel, true).await;
-                    targets.extend(self.readable(kept)?);
+                    let kept = self.channel(client, &group, &channel, true).await?;
+                    targets.extend(kept);
                 }
                 Reach::Refused => {
                     // Kept as it is, and so is the group it is kept under.
@@ -125,8 +136,8 @@ impl Run<'_> {
             )
             .await?;
         for conversation in &conversations.items {
-            let kept = self.conversation(conversation).await;
-            targets.extend(self.readable(kept)?);
+            let kept = self.conversation(conversation, IfUnreadable::Leave).await?;
+            targets.extend(kept);
         }
         Ok(targets)
     }
@@ -181,8 +192,8 @@ impl Run<'_> {
             let is_followed = followed.contains(&place);
             let kept = self
                 .channel(client.clone(), &uri, channel, is_followed)
-                .await;
-            targets.extend(self.readable(kept)?);
+                .await?;
+            targets.extend(kept);
         }
         Ok(Some(uri))
     }
@@ -221,27 +232,15 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// What was `kept` to fetch, unless what is here of the place does not
-    /// read: that is left as it is, and the sync goes on without it.
-    fn readable(&mut self, kept: SocialResult<Target>) -> SocialResult<Option<Target>> {
-        match kept {
-            Err(SocialError::Store(error @ StoreError::Corrupt { .. })) => {
-                tracing::warn!(%error, "a place that does not read is left out of the sync");
-                self.synced.skipped += 1;
-                Ok(None)
-            }
-            kept => kept.map(Some),
-        }
-    }
-
-    /// Keep a channel as a place, and give it to fetch.
+    /// Keep a channel as a place, and give it to fetch; `None` when what is
+    /// here of it does not read.
     async fn channel(
         &mut self,
         client: Client,
         group: &str,
         channel: &Channel,
         followed: bool,
-    ) -> SocialResult<Target> {
+    ) -> SocialResult<Option<Target>> {
         let host = client.provider().endpoint().authority().clone();
         let place = channel_uri(&host, &channel.group_id, &channel.id);
         let at_home = host == *self.identity.actor().domain();
@@ -258,13 +257,15 @@ impl Run<'_> {
             notices: None,
             muted: false,
         };
-        let new = self.keep_place(fresh).await?;
+        let Some(new) = self.keep_place(fresh, IfUnreadable::Leave).await? else {
+            return Ok(None);
+        };
         let marker = match (at_home, new) {
             (true, _) => self.marker(channel.id.as_str(), new),
             (false, true) => Marker::FirstSight,
             (false, false) => Marker::Own,
         };
-        Ok(Target {
+        Ok(Some(Target {
             place,
             host,
             source: Source::Channel {
@@ -273,14 +274,16 @@ impl Run<'_> {
                 channel: channel.id.clone(),
             },
             marker,
-        })
+        }))
     }
 
-    /// Keep a private conversation as a place, and give it to fetch.
+    /// Keep a private conversation as a place, and give it to fetch;
+    /// `None` when what is here of it does not read and is left.
     pub(crate) async fn conversation(
         &mut self,
         conversation: &DmConversation,
-    ) -> SocialResult<Target> {
+        unreadable: IfUnreadable,
+    ) -> SocialResult<Option<Target>> {
         let place = conversation.id.to_string();
         let fresh = SocialPlace {
             account: self.actor(),
@@ -295,7 +298,9 @@ impl Run<'_> {
             notices: None,
             muted: false,
         };
-        let new = self.keep_place(fresh).await?;
+        let Some(new) = self.keep_place(fresh, unreadable).await? else {
+            return Ok(None);
+        };
         let home = self.identity.actor().domain().clone();
         let other = conversation
             .participants
@@ -304,7 +309,7 @@ impl Run<'_> {
             .find(|domain| **domain != home)
             .cloned()
             .map(|domain| self.client_for(&domain));
-        Ok(Target {
+        Ok(Some(Target {
             marker: self.marker(&place, new),
             place,
             host: home,
@@ -312,7 +317,7 @@ impl Run<'_> {
                 dm: conversation.id.clone(),
                 other,
             },
-        })
+        }))
     }
 
     /// The marker for a scope of the home provider's, of a place `new`
@@ -330,28 +335,60 @@ impl Run<'_> {
     /// Keep `fresh`, keeping what a place already here holds of its own:
     /// its cursors, read marker, notices, muting and latest activity. The
     /// store merges under its lock, so a change the window makes meanwhile
-    /// is kept. Whether the place is new here.
-    async fn keep_place(&mut self, fresh: SocialPlace) -> SocialResult<bool> {
-        let new = self
+    /// is kept. Whether the place is new here (one repaired is not: it
+    /// reads by what its messages say), or `None` when it was left: one
+    /// here whose record does not read is left as it is, with its
+    /// messages, unless `unreadable` says to repair it, and the sync goes
+    /// on without it and does not take it for gone. A repair that fails
+    /// is an error.
+    async fn keep_place(
+        &mut self,
+        fresh: SocialPlace,
+        unreadable: IfUnreadable,
+    ) -> SocialResult<Option<bool>> {
+        let id = fresh.id.clone();
+        let kept = self
             .social
             .blocking(move |store| {
-                let mut new = true;
-                store.keep_social_place(fresh, |kept, fresh| {
-                    new = false;
-                    SocialPlace {
-                        last_activity: kept.last_activity.max(fresh.last_activity),
-                        cursors: kept.cursors,
-                        read_marker: kept.read_marker,
-                        notices: kept.notices,
-                        muted: kept.muted,
-                        ..fresh
+                let keep = |kept: SocialPlace, fresh: SocialPlace| SocialPlace {
+                    last_activity: kept.last_activity.max(fresh.last_activity),
+                    cursors: kept.cursors,
+                    read_marker: kept.read_marker,
+                    notices: kept.notices,
+                    muted: kept.muted,
+                    ..fresh
+                };
+                match unreadable {
+                    IfUnreadable::Leave => {
+                        let mut new = true;
+                        store.keep_social_place(fresh, |kept, fresh| {
+                            new = false;
+                            keep(kept, fresh)
+                        })?;
+                        Ok(new)
                     }
-                })?;
-                Ok(new)
+                    IfUnreadable::Repair => {
+                        let (_, was) = store.keep_or_repair_social_place(fresh, keep)?;
+                        Ok(was == PlaceWas::NotHere)
+                    }
+                }
             })
-            .await?;
-        self.synced.places += 1;
-        Ok(new)
+            .await;
+        match kept {
+            Ok(new) => {
+                self.synced.places += 1;
+                Ok(Some(new))
+            }
+            Err(SocialError::Store(error @ StoreError::Corrupt { .. }))
+                if unreadable == IfUnreadable::Leave =>
+            {
+                tracing::warn!(%error, place = %id, "a place that does not read is left out of the sync");
+                self.unreadable.insert(id);
+                self.synced.skipped += 1;
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
     }
 }
 
