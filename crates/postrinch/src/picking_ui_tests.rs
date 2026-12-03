@@ -4,16 +4,16 @@ use postrinch_model::{EmailAddress, ProviderThreadId, ThreadSummary, Timestamp};
 use super::*;
 use crate::appearance::Settings;
 
-fn me() -> EmailAddress {
+pub(crate) fn me() -> EmailAddress {
     EmailAddress::parse("me@example.org").unwrap()
 }
 
-fn row(id: &str) -> RowId {
+pub(crate) fn row(id: &str) -> RowId {
     (me(), ProviderThreadId(id.into()), None)
 }
 
 /// A state listing a to f, unread and unstarred.
-fn listing() -> State {
+pub(crate) fn listing() -> State {
     let state = State::with(Settings::default());
     let threads = ["a", "b", "c", "d", "e", "f"]
         .iter()
@@ -47,7 +47,7 @@ fn listing() -> State {
 }
 
 /// Select b to d.
-fn pick(state: State) {
+pub(crate) fn pick(state: State) {
     let list = row_ids(state);
     state
         .picking

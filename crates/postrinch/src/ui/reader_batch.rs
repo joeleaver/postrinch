@@ -31,17 +31,22 @@ pub(crate) fn more(n: usize) -> Option<String> {
 #[component]
 pub fn batch_pane(state: State) -> NodeHandle {
     let rows = move || state.picked();
+    // Each listed row with its summary: the row keys it, as a thread's
+    // messages listed one at a time share the thread's summary id.
     let listed = move || {
         let mut shown = rows();
         shown.truncate(LISTED);
-        state.summaries(&shown)
+        shown
+            .into_iter()
+            .filter_map(|row| state.summary_of(&row).map(|summary| (row, summary)))
+            .collect::<Vec<_>>()
     };
     rsx! {
         div { class: "batch",
             h2 { {move || heading(&rows())} }
             div { class: "batch-stack",
-                for summary in listed() {
-                    div { key: format!("{}|{}", summary.account.key(), summary.id.0), class: "batch-row",
+                for (row, summary) in listed() {
+                    div { key: format!("{}|{}|{:?}", row.0.key(), row.1.0, row.2), class: "batch-row",
                         span { class: "batch-who", {people(&summary)} }
                         span { class: "batch-subject", {or_none(&summary.subject, "(no subject)")} }
                     }

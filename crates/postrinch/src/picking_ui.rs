@@ -270,4 +270,4 @@ impl State {
 
 #[cfg(test)]
 #[path = "picking_ui_tests.rs"]
-mod tests;
+pub(crate) mod tests;

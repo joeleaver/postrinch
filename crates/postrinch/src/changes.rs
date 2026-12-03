@@ -113,7 +113,9 @@ fn serve(commands: &Commands, state: State, send: Option<&Notify>, rx: &Receiver
                     while kept.len() > KEPT {
                         kept.pop_front();
                     }
-                    MADE.store(change.number, Ordering::Release);
+                    // Numbers rise in the order changes are sent, but an
+                    // undo's `shown` may already be past this one.
+                    MADE.fetch_max(change.number, Ordering::AcqRel);
                 }
                 Asked::Undo { of, shown, attempt } => {
                     let mut made = Made::default();

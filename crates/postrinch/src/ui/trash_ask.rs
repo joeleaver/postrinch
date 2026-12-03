@@ -51,11 +51,48 @@ pub fn trash_ask(state: State) -> NodeHandle {
 
 #[cfg(test)]
 mod tests {
-    use super::title;
+    use rinch::testing::TestApp;
+
+    use super::*;
+    use crate::picking_ui::tests::{listing, pick};
 
     #[test]
     fn the_question_counts_what_goes() {
         assert_eq!(title(12, false), "Move 12 conversations to the trash?");
         assert_eq!(title(3, true), "Move 3 messages to the trash?");
+    }
+    /// The question about trashing has the window: a shortcut pressed under it
+    /// does not act on the batch behind it, and Escape answers the question
+    /// alone, keeping the batch.
+    #[test]
+    fn the_trash_question_holds_the_keys() {
+        let state = listing();
+        let mut app = TestApp::builder(move |__scope| {
+            let root = rsx! {
+                div {
+                    style { {crate::ui::style::CSS} }
+                    {trash_ask(__scope, state)}
+                }
+            };
+            crate::ui::keys::listen(root.clone(), state);
+            root
+        })
+        .theme(rinch::ThemeProviderProps::default())
+        .size(1000, 700)
+        .mount();
+        pick(state);
+        state.picking.trashing.set(Some(state.picked()));
+        app.settle();
+        for key in ["e", "s", "j", "v"] {
+            app.press_key(key);
+            app.settle();
+        }
+        assert_eq!(state.picked().len(), 3, "nothing acted behind the question");
+        assert!(state.selected.get().is_none(), "nothing was opened");
+        assert!(!state.picking.moving.get(), "no menu opened behind it");
+        app.press_key("Escape");
+        app.settle();
+        assert!(state.picking.trashing.with(Option::is_none));
+        assert_eq!(state.picked().len(), 3, "the batch is kept");
     }
 }

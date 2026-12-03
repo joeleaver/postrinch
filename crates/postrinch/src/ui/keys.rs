@@ -14,9 +14,10 @@ use postrinch_commands::{Start, ThreadAction};
 /// the open thread or the ones selected (see [`act`]).
 pub fn listen(root: NodeHandle, state: State) {
     on_app_key(move |key: &KeyEventData| {
-        // The question about quitting has the window: nothing under it
-        // steps back or acts on a thread, and Escape answers it.
-        if state.closing.asking.get().is_some() {
+        // The question about quitting, or about trashing several, has the
+        // window: nothing under it steps back or acts on a thread, and
+        // Escape answers it.
+        if state.closing.asking.get().is_some() || state.picking.trashing.with(Option::is_some) {
             return false;
         }
         let in_field = root
