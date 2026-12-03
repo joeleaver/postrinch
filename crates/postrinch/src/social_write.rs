@@ -69,6 +69,20 @@ impl State {
         }
     }
 
+    /// "Look further back" at the top of a filtered view: one page more
+    /// from the place that goes back the least far.
+    pub fn look_further_social(self) {
+        let stream = self.social.stream;
+        let place = stream.loaded.with(|l| {
+            l.as_ref()
+                .filter(|l| self.is_open_social(l))
+                .and_then(|l| stream.older.with(|o| o.further(l)))
+        });
+        if let Some(place) = place {
+            self.ask_older_social(place);
+        }
+    }
+
     /// Ask `place`'s provider for the page older than what is kept.
     fn ask_older_social(self, place: PlaceRef) {
         let mut asked = None;

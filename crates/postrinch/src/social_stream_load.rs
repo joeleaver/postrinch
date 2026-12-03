@@ -49,17 +49,15 @@ fn load(
         ),
     };
     // How far back the places go is read before their messages: a page
-    // kept in between is shown from the floor it had, not with a gap.
-    // Only a view showing its places whole goes on at their providers: a
-    // filtered one would have to walk all of them for a few matches.
-    let reaches = if whole {
+    // kept in between is shown from the floor it had, not with a gap. A
+    // filtered view goes on at their providers too, a page each time the
+    // person asks (social_stream_older.rs, `Older::further`).
+    let reaches = {
         let shown: Vec<&SocialPlaceInfo> = places
             .iter()
             .filter(|p| ask.tab.as_ref().is_none_or(|tab| is_place(p, tab)))
             .collect();
         reaches(&shown)
-    } else {
-        Vec::new()
     };
     let floor = floor(&reaches).filter(|_| ask.tab.is_none() && places.len() > 1);
     let page = read(commands, ask, floor)?;

@@ -171,6 +171,7 @@ fn row_node(
         Row::Message { shown, cont } => {
             let context = Context {
                 may_react: untracked(|| may_react(&places.get(), &shown)),
+                may_moderate: untracked(|| may_moderate(&places.get(), &shown)),
                 private: untracked(|| is_private(&places.get(), &shown)),
                 in_thread: false,
             };
@@ -192,11 +193,13 @@ fn row_node(
 /// moving anything.
 #[component]
 fn older_line(state: State, loaded: Memo<Option<Loaded>>) -> NodeHandle {
-    let whole = Memo::new(move || loaded.get().is_some_and(|l| l.whole));
     let may_ask = Memo::new(move || loaded.get().is_some_and(|l| l.ask.is_some() && !l.older));
-    let line = Memo::new(move || {
-        let line = state.social.stream.older.with(|o| o.line());
-        line.filter(|_| whole.get())
+    let line = Memo::new(move || state.social.stream.older.with(|o| o.line()));
+    // A filtered view goes further back only when asked to.
+    let further = Memo::new(move || {
+        loaded
+            .get()
+            .is_some_and(|l| state.social.stream.older.with(|o| o.further(&l)).is_some())
     });
     rsx! {
         div { class: "sstream-older",
@@ -204,6 +207,9 @@ fn older_line(state: State, loaded: Memo<Option<Loaded>>) -> NodeHandle {
             span { {move || line.get().map(Line::text).unwrap_or_default()} }
             if line.get() == Some(Line::Failed { retry: true }) {
                 button { class: "social-btn", onclick: move || state.retry_older_social(), "Try again" }
+            }
+            if further.get() {
+                button { class: "social-btn", onclick: move || state.look_further_social(), "Look further back" }
             }
         }
     }
@@ -301,7 +307,12 @@ fn drop_line(composer: Composer, target: Memo<Option<Target>>) -> String {
 fn row_key(row: &Row, places: &[SocialPlaceInfo]) -> String {
     match row {
         Row::Day(_) => row.key(),
-        Row::Message { shown, .. } => format!("{}|{}", row.key(), may_react(places, shown)),
+        Row::Message { shown, .. } => format!(
+            "{}|{}|{}",
+            row.key(),
+            may_react(places, shown),
+            may_moderate(places, shown)
+        ),
     }
 }
 
@@ -316,6 +327,11 @@ fn written_for(l: &Loaded) -> String {
 /// Whether `shown`'s place takes reactions.
 pub fn may_react(places: &[SocialPlaceInfo], shown: &Shown) -> bool {
     place_of(places, shown).is_some_and(|p| p.may_react)
+}
+
+/// Whether the person may delete others' messages in `shown`'s place.
+fn may_moderate(places: &[SocialPlaceInfo], shown: &Shown) -> bool {
+    place_of(places, shown).is_some_and(|p| p.may_moderate)
 }
 
 /// Whether `shown` is in a private conversation.

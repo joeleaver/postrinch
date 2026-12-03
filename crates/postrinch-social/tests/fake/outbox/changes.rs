@@ -174,3 +174,35 @@ async fn following_and_unfollowing_are_sent_and_kept() {
     assert!(h.phone.follows().await.unwrap().follows.is_empty());
     assert!(!followed(&h));
 }
+
+#[tokio::test]
+async fn a_moderator_deletes_what_others_wrote_and_a_member_may_not() {
+    let h = home().await;
+    let (bob, group, channel) = h.bob_with_group();
+    let place = channel_uri(&h.provider, &group, &channel);
+    let first = h.provider.post_as(&bob, &group, &channel, "first");
+    let second = h.provider.post_as(&bob, &group, &channel, "second");
+    h.add().await;
+    let delete = |message: &str| SocialChange::Delete {
+        message: message.into(),
+    };
+
+    // A member deletes only their own (§7.1): the provider refuses it.
+    queue(&h, "d1", &place, &delete(first.id.as_str()));
+    let sent = send(&h).await;
+    assert_eq!((sent.sent, sent.refused), (0, 1));
+    let at_provider = h.provider.messages(&group, &channel);
+    assert!(at_provider.iter().all(|m| m.deleted_at.is_none()));
+
+    // An admin holds `moderate` by default (§5.2).
+    h.provider.add_member(&group, &h.ada, "admin");
+    queue(&h, "d2", &place, &delete(second.id.as_str()));
+    let sent = send(&h).await;
+    assert_eq!((sent.sent, sent.refused), (1, 0));
+    let at_provider = h.provider.messages(&group, &channel);
+    let gone = at_provider.iter().find(|m| m.id == second.id).unwrap();
+    assert!(gone.deleted_at.is_some());
+    let kept = h.messages(&place);
+    let kept = kept.iter().find(|m| m.id == second.id.as_str()).unwrap();
+    assert!(kept.deleted, "its tombstone is kept");
+}

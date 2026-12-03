@@ -266,10 +266,18 @@ pub fn refused_change(item: &SocialItem) -> Option<&str> {
 }
 
 /// Whether Delete… is offered: the person's own message, unless it is gone
-/// or a post its provider refused, which is given up instead.
-pub fn may_delete(item: &SocialItem) -> bool {
+/// or a post its provider refused, which is given up instead; and, where
+/// they `moderate` (§5.2), anyone else's that is not gone.
+pub fn may_delete(item: &SocialItem, moderate: bool) -> bool {
     let m = &item.message;
-    is_mine(m) && !m.deleted && (item.posted || refused_change(item).is_none())
+    if m.deleted {
+        return false;
+    }
+    if is_mine(m) {
+        item.posted || refused_change(item).is_none()
+    } else {
+        moderate && item.posted
+    }
 }
 
 /// A message by what stays the same from its sending on: the person's own

@@ -199,15 +199,19 @@ provider**, not by provider or group.
 - **Streams** (chat), loosely after Slack and Discord without copying them:
   - messages grouped by author, with avatars;
   - a toolbar on hover: react, reply in a thread, edit (your own, until `editUntil`: ✎ goes
-    when that time passes, `social_edit_window.rs`), and more;
+    when that time passes, `social_edit_window.rs`), and more: Delete… on your own, and on
+    anyone's where the group lets you `moderate` (§5.2; never in a private conversation),
+    after asking;
   - "N replies" opens the thread beside the stream;
   - your own message shows faded until the provider confirms it.
   - scrolled near its top, a stream shows more of what the store holds. Once that runs out
     it asks the provider for the next older page (*Scrolling back*, below). So does one too
     short to scroll. A page of replies alone is followed by the next.
-    - **Only a view that shows its places whole asks** (a tab, or "All" of a view without
-      filters). Mentions, and a view with "Only" filters or kinds, show what is held: to find
-      their rare matches, the whole history of every place would have to be fetched.
+    - **A view that shows its places whole asks by itself** (a tab, or "All" of a view
+      without filters). Mentions, and a view with "Only" filters or kinds, ask a page at a
+      time when the person presses "Look further back" at the top, once what is held has
+      been shown: to find their rare matches by themselves, they would fetch the whole
+      history of every place. The floor below applies to them as to "All".
     - **"All" shows no gaps.** The place that goes back the least far is asked first, and
       nothing older than where it goes back to shows until it has answered, or a busy
       channel's missing days would look like silence. A place nothing is kept of is asked

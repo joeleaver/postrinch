@@ -233,3 +233,53 @@ fn places_are_told_by_account_whatever_its_case() {
     assert!(holds(&[place("a")], &other));
     assert!(!holds(&[place("b")], &other));
 }
+
+#[test]
+fn a_filtered_view_asks_only_when_the_person_says_to() {
+    let mut older = Older::default();
+    let mut l = loaded(&older, Some("a"));
+    l.whole = false;
+    // Scrolled to the top, or a page that showed nothing: no ask by itself.
+    assert_eq!(older.step(&l, PAGE, true), Step::Nothing);
+    assert_eq!(older.further(&l), Some(place("a")));
+    // What the store holds shows first, as anywhere.
+    l.older = true;
+    assert_eq!(older.step(&l, PAGE, true), Step::ShowMore(2 * PAGE));
+    assert_eq!(older.further(&l), None);
+    l.older = false;
+
+    let asked = older.ask(place("a")).unwrap();
+    assert_eq!(older.further(&l), None, "one at a time");
+    assert!(older.answered(&asked, PAGE_OF_REPLIES));
+    assert_eq!(older.further(&l), None, "loaded before the answer");
+    let after = loaded(&older, Some("a"));
+    let after = Loaded {
+        whole: false,
+        ..after
+    };
+    assert_eq!(older.step(&after, PAGE, true), Step::Nothing);
+    assert_eq!(older.further(&after), Some(place("a")));
+
+    // Nothing more anywhere, or a failure to try again first.
+    assert_eq!(
+        older.further(&Loaded {
+            ask: None,
+            ..after.clone()
+        }),
+        None
+    );
+    let asked = older.ask(place("a")).unwrap();
+    assert!(older.answered(&asked, Answer::Failed { retry: true }));
+    let failed = Loaded {
+        whole: false,
+        ..loaded(&older, Some("a"))
+    };
+    assert_eq!(older.further(&failed), None);
+    assert_eq!(older.retry(), Some(place("a")));
+}
+
+#[test]
+fn a_view_shown_whole_is_never_offered_to_look_further() {
+    let older = Older::default();
+    assert_eq!(older.further(&loaded(&older, Some("a"))), None);
+}

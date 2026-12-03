@@ -31,6 +31,7 @@ fn channel(group: &str, name: &str) -> SocialPlaceInfo {
         may_reply: Vec::new(),
         may_reply_to: None,
         may_react: true,
+        may_moderate: false,
         pending: None,
     }
 }

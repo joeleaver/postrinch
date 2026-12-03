@@ -35,6 +35,7 @@ fn channel(group: &str, group_name: &str, name: &str, object: Value) -> SocialPl
         may_reply: Vec::new(),
         may_reply_to: None,
         may_react: true,
+        may_moderate: false,
         pending: None,
     }
 }

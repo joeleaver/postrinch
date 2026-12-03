@@ -387,7 +387,24 @@ fn deleting_a_kept_message_is_the_authors_or_a_moderators() {
         refused(world.commands.delete_social_message(ADA, GENERAL, "bobs"))
             .contains("only what you wrote")
     );
+    assert!(
+        !world
+            .commands
+            .social_place(ADA, GENERAL)
+            .unwrap()
+            .may_moderate
+    );
     world.group_permissions(GROUP, Some("member"), json!({ "moderate": ["member"] }));
+    // The place says so, for the window to offer Delete… on others'.
+    assert!(
+        world
+            .commands
+            .social_place(ADA, GENERAL)
+            .unwrap()
+            .may_moderate
+    );
+    // Nobody moderates a private conversation (§7.4).
+    assert!(!world.commands.social_place(ADA, DM).unwrap().may_moderate);
     assert!(
         world
             .commands
