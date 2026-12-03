@@ -131,25 +131,27 @@ impl Store {
     }
 
     /// From format 5, whose messages had no `seq`: each takes its place
-    /// among its place's messages of its instant in the order they were
-    /// kept in, the only order known of them. Safe to run again: it gives
-    /// each the same `seq` again.
+    /// among its place's messages of its instant in the order format 5
+    /// showed them, by key as text, so that nothing the person saw moves.
+    /// Not the order they were kept in: format 5 kept an older page newest
+    /// first, so that order is the page's backwards. The next page its
+    /// provider gives puts them right ([`Store::order_ties`]). Safe to run
+    /// again: it gives each the same `seq` again.
     pub(crate) fn order_kept_ties(&self) -> StoreResult<()> {
-        let mut instants: HashMap<(String, i64), Vec<u64>> = HashMap::new();
+        let mut instants: HashMap<(String, i64), Vec<(String, u64)>> = HashMap::new();
         for object in self
             .db
-            .scan_type_projected(MESSAGE, &["place", "created"])?
+            .scan_type_projected(MESSAGE, &[KEY, "place", "created"])?
         {
             let scalars = Fields::new(MESSAGE, object);
             instants
                 .entry((scalars.str("place")?, scalars.datetime("created")?))
                 .or_default()
-                .push(scalars.id());
+                .push((scalars.str(KEY)?, scalars.id()));
         }
         for mut objects in instants.into_values() {
-            // Object ids are handed out in the order objects are made.
             objects.sort_unstable();
-            for (seq, object) in (0..).zip(objects) {
+            for (seq, (_, object)) in (0..).zip(objects) {
                 let fields = FieldsBuilder::new().i64("seq", seq).build();
                 self.db_update(MESSAGE, object, fields)?;
             }

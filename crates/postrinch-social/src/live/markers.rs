@@ -29,11 +29,11 @@ pub(crate) fn move_to(store: &Store, account: &str, place: &str, id: &str) -> St
     if kept.read_marker.as_deref() == Some(id) {
         return Ok(false);
     }
-    let read = store.social_message(account, place, id)?.map(|m| m.created);
+    // Where each comes in the place: of one instant, by `seq`.
+    let at = |m: postrinch_store::SocialMessage| (m.created, m.seq);
+    let read = store.social_message(account, place, id)?.map(at);
     let current = match &kept.read_marker {
-        Some(current) => store
-            .social_message(account, place, current)?
-            .map(|m| m.created),
+        Some(current) => store.social_message(account, place, current)?.map(at),
         None => None,
     };
     let forward = match (read, current) {

@@ -319,7 +319,9 @@ pub fn to_mark<'a>(
             .find(|(a, p, _)| *a == account && *p == m.place)
         {
             Some((_, _, kept)) => {
-                if (m.created, &m.id) > (kept.created, &kept.id) {
+                // Of one instant, the later in its place (`seq`), not
+                // the greater id: "9" is greater than "10" as text.
+                if (m.created, m.seq) > (kept.created, kept.seq) {
                     *kept = m;
                 }
             }

@@ -39,10 +39,12 @@ impl Commands {
                 None => return Ok(0),
             },
         };
-        let marked = self
-            .store
-            .set_social_messages_read(&account, &place.id, newest.created)?;
-        let marker = self.move_marker(&place, &newest.id, newest.created)?;
+        let marked = self.store.set_social_messages_read(
+            &account,
+            &place.id,
+            (newest.created, newest.seq),
+        )?;
+        let marker = self.move_marker(&place, &newest)?;
         if marker != Marker::Behind
             && let Some(message) = self.provider_marker(&place, &newest)?
         {
@@ -72,18 +74,19 @@ impl Commands {
         Ok(())
     }
 
-    /// Move the place's read marker to `id`, made at `created`, if that is
-    /// further on than where it is.
-    fn move_marker(&self, place: &SocialPlace, id: &str, created: i64) -> CommandResult<Marker> {
+    /// Move the place's read marker to `read`, if that is further on than
+    /// where it is: later, or of the same instant and after it (`seq`).
+    fn move_marker(&self, place: &SocialPlace, read: &SocialMessage) -> CommandResult<Marker> {
+        let (id, read_at) = (read.id.as_str(), (read.created, read.seq));
         let account = social_account_key(&place.account);
         loop {
             let Some(now) = self.store.social_place(&account, &place.id)? else {
                 return Ok(Marker::Behind);
             };
             let marker = now.read_marker.clone();
-            if let Some(at) = &marker {
-                match self.store.social_message(&account, &place.id, at)? {
-                    Some(m) if (m.created, m.id.as_str()) >= (created, id) => {
+            if let Some(current) = &marker {
+                match self.store.social_message(&account, &place.id, current)? {
+                    Some(m) if (m.created, m.seq) >= read_at => {
                         return Ok(Marker::Behind);
                     }
                     Some(_) => {}

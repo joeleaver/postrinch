@@ -109,10 +109,13 @@ impl Store {
         // As it reads back: by its account's key, read as it is here. What
         // the person wrote is never unread to them.
         let own = social_account_key(&message.author) == account;
-        // Its row's, even one a put interrupted before its content wrote.
+        // Its row's, even one a put interrupted before its content wrote,
+        // unless it was made at another instant (an edit can say so).
         let seq = match &row {
-            Some(scalars) => scalars.i64("seq")?,
-            None => self.seq_of_new(
+            Some(scalars) if scalars.datetime("created")? == message.created => {
+                scalars.i64("seq")?
+            }
+            _ => self.seq_of_new(
                 &scoped(&message.account, &message.place),
                 message.created,
                 arrival,
@@ -215,13 +218,13 @@ impl Store {
         &self,
         account: &str,
         place: &str,
-        up_to: i64,
+        up_to: (i64, i64),
     ) -> StoreResult<usize> {
         let _held = self.social_lock.lock().unwrap_or_else(|e| e.into_inner());
         let mut marked = 0;
         let place = scoped(account, place);
         for scalars in self.social_where(MESSAGE, "place", &place)? {
-            if scalars.bool("unread")? && scalars.datetime("created")? <= up_to {
+            if scalars.bool("unread")? && order_of(&scalars)? <= up_to {
                 let read = FieldsBuilder::new().bool("unread", false).build();
                 self.db_update(MESSAGE, scalars.id(), read)?;
                 self.timelines.unread(&place, &scalars.str(KEY)?, None);

@@ -121,7 +121,9 @@ fn unread_counts_follow_markers_and_new_messages() {
     };
     assert_eq!(unread(&store), both);
 
-    store.set_social_messages_read(ADA, GENERAL, 1).unwrap();
+    store
+        .set_social_messages_read(ADA, GENERAL, (1, 0))
+        .unwrap();
     assert_eq!(
         unread(&store),
         SocialUnread {

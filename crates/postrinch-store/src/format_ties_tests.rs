@@ -1,5 +1,6 @@
 //! Upgrading a store whose social messages had no `seq`: those of a place
-//! made in one instant come in the order they were kept in.
+//! made in one instant come in the order format 5 showed them: by id, as
+//! text.
 
 use super::*;
 
@@ -19,7 +20,7 @@ fn put_at(db: &Database, place: &str, id: &str, created: i64) {
 }
 
 #[test]
-fn messages_of_one_instant_come_in_the_order_they_were_kept() {
+fn messages_of_one_instant_come_in_the_order_they_were_shown() {
     const GENERAL: &str = "https://groups.example/api/groups/g1/channels/general";
     const HELP: &str = "https://groups.example/api/groups/g1/channels/help";
     let dir = tempfile::tempdir().unwrap();
@@ -29,7 +30,8 @@ fn messages_of_one_instant_come_in_the_order_they_were_kept() {
         let schema = released.1.replace("\r\n", "\n");
         let schema = rhypedb_schema::parser::parse_schema(&schema).unwrap();
         let db = Database::open(schema, dir.path().join("db")).unwrap();
-        // Kept "9" then "10": as text, "10" would sort first.
+        // Kept "9" then "10", but shown, as text, "10" first: what the
+        // person saw does not move.
         put_at(&db, GENERAL, "9", 5_000);
         put_at(&db, HELP, "1", 5_000);
         put_at(&db, GENERAL, "10", 5_000);
@@ -43,6 +45,7 @@ fn messages_of_one_instant_come_in_the_order_they_were_kept() {
         let found = store.social_place_message_ids(ADA, place).unwrap();
         found.into_iter().map(|(_, id)| id).collect()
     };
-    assert_eq!(ids(GENERAL), ["11", "10", "9", "2"]);
+    // Newest first: "9" is the greatest of its instant as text.
+    assert_eq!(ids(GENERAL), ["9", "11", "10", "2"]);
     assert_eq!(ids(HELP), ["1"]);
 }

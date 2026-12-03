@@ -99,3 +99,32 @@ fn a_page_of_messages_not_here_or_of_one_instant_each_changes_nothing() {
         .unwrap();
     assert_eq!(newest(&store), ["10", "9"]);
 }
+
+#[test]
+fn reading_up_to_one_of_an_instant_reads_those_before_it_alone() {
+    let (_dir, store) = ada_with_general();
+    put(&store, "9");
+    put(&store, "10");
+    let nine = store.social_message(ADA, GENERAL, "9").unwrap().unwrap();
+    let up_to = (nine.created, nine.seq);
+    assert_eq!(
+        store.set_social_messages_read(ADA, GENERAL, up_to).unwrap(),
+        1
+    );
+    let unread = store.social_unread_messages(ADA, GENERAL).unwrap();
+    let unread: Vec<_> = unread.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(unread, ["10"]);
+}
+
+#[test]
+fn one_kept_again_as_made_at_another_instant_comes_last_of_that_one() {
+    let (_dir, store) = ada_with_general();
+    put(&store, "9");
+    let mut early = message(ADA, GENERAL, "1", AT - 1);
+    store.put_social_message(&early, "1").unwrap();
+    put(&store, "10");
+    // Its provider now says "1" was made with the others: it came last.
+    early.created = AT;
+    store.put_social_message(&early, "1").unwrap();
+    assert_eq!(newest(&store), ["1", "10", "9"]);
+}

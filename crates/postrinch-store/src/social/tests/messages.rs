@@ -118,8 +118,18 @@ fn messages_are_read_up_to_a_time_or_one_at_a_time() {
             .unwrap();
     }
     assert_eq!(store.social_unread_count(ADA, GENERAL).unwrap(), 3);
-    assert_eq!(store.set_social_messages_read(ADA, GENERAL, 2).unwrap(), 2);
-    assert_eq!(store.set_social_messages_read(ADA, GENERAL, 2).unwrap(), 0);
+    assert_eq!(
+        store
+            .set_social_messages_read(ADA, GENERAL, (2, 0))
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        store
+            .set_social_messages_read(ADA, GENERAL, (2, 0))
+            .unwrap(),
+        0
+    );
     assert_eq!(store.social_unread_count(ADA, GENERAL).unwrap(), 1);
     assert!(
         store
@@ -246,7 +256,9 @@ fn an_edit_arriving_never_makes_a_read_message_unread() {
     let (_dir, store) = ada_with_general();
     let mut kept = message(ADA, GENERAL, "m1", 1);
     store.put_social_message(&kept, "m1").unwrap();
-    store.set_social_messages_read(ADA, GENERAL, 1).unwrap();
+    store
+        .set_social_messages_read(ADA, GENERAL, (1, 0))
+        .unwrap();
     // Sync writes an edit, with the message as the provider has it.
     kept.reactions = vec![ReactionSum {
         key: "🎉".into(),
