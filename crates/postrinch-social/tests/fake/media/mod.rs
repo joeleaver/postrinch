@@ -4,6 +4,7 @@
 
 mod avatar;
 mod cache;
+mod inline;
 mod tray;
 mod tray_changes;
 mod uploads;

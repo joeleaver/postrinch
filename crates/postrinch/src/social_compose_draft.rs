@@ -42,23 +42,7 @@ impl Composer {
         if self.draft.with(Option::is_none) || self.editing.with(Option::is_some) {
             return;
         }
-        let n = self.keys.get() + 1;
-        self.keys.set(n);
-        let timer = thread::Builder::new()
-            .name("social-draft-save".into())
-            .spawn(move || {
-                thread::sleep(SAVE_AFTER);
-                let save = self.when_here(move |()| {
-                    if self.keys.get() == n {
-                        self.keep_draft(message);
-                    }
-                });
-                rinch::run_on_main_thread(move || save(()));
-            });
-        if let Err(e) = timer {
-            // Saved when the place is left or the tray changes instead.
-            tracing::warn!("cannot time saving a draft: {e}");
-        }
+        save_soon(self.keys, move || self.keep_draft(message));
     }
 
     /// Save the message numbered `message` as its draft, if it is one;
@@ -199,12 +183,34 @@ impl Composer {
     }
 }
 
+/// Save soon: `save` runs on the window's thread once [`SAVE_AFTER`] has
+/// passed with no later change counted in `keys`, which counts this one,
+/// while what owns `keys` is still there.
+pub(crate) fn save_soon(keys: Signal<u64>, save: impl FnOnce() + Send + 'static) {
+    let n = keys.get() + 1;
+    keys.set(n);
+    let timer = thread::Builder::new()
+        .name("social-draft-save".into())
+        .spawn(move || {
+            thread::sleep(SAVE_AFTER);
+            rinch::run_on_main_thread(move || {
+                if keys.is_alive() && keys.get() == n {
+                    save();
+                }
+            });
+        });
+    if let Err(e) = timer {
+        // Saved when what is written is left or its files change instead.
+        tracing::warn!("cannot time saving a draft: {e}");
+    }
+}
+
 /// A file's size, and how a picture is drawn.
 pub(crate) type Seen = (Option<u64>, Option<Arc<str>>);
 
 /// What there is to see of a draft's file. One gone since says so when it
 /// is uploaded.
-fn seen(commands: &Commands, media: &DraftMedia) -> Seen {
+pub(crate) fn seen(commands: &Commands, media: &DraftMedia) -> Seen {
     match media {
         DraftMedia::File { path, .. } => look(path, &media.mime()),
         DraftMedia::Kept { .. } => match commands.social_kept_bytes(media) {
@@ -228,7 +234,7 @@ fn goes_to(draft: &SocialDraft, to: &WriteTo) -> bool {
 }
 
 /// A draft's file as the tray shows it, before it is looked at.
-fn item_of(media: DraftMedia) -> TrayItem {
+pub(crate) fn item_of(media: DraftMedia) -> TrayItem {
     if let DraftMedia::Uploaded { attachment } = media {
         return uploaded_item(attachment);
     }

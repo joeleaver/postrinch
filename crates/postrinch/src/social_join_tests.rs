@@ -119,6 +119,7 @@ fn a_groups_error_goes_however_it_was_joined() {
         let ask = crate::social_load::Ask {
             open: ALL_CHANNELS.into(),
             panel: false,
+            writer: false,
         };
         crate::social_load::answer(&w.commands, state, ask);
         at(&group.uri)

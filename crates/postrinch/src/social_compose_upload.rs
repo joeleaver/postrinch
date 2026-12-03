@@ -3,14 +3,15 @@
 //! up at once, so Send waits only for those still going. Taking a file out
 //! stops its upload.
 
-use postrinch_social::{DraftFileUpload, DraftUploadState};
-use postrinch_store::{DraftMedia, PlaceRef, social_account_key};
+use postrinch_social::DraftFileUpload;
+use postrinch_store::{DraftMedia, PlaceRef};
 
-use crate::social_accounts::on_engine;
 use crate::social_compose::{Composer, WriteTo};
+use crate::social_draft_uploads::{
+    cancel_draft_file, discard_draft, forget, stop_draft_uploads, upload_draft_file,
+};
 use crate::social_edit::same_place;
-use crate::social_said::{said, said_command};
-use crate::social_upload_heard::{TileUpload, hear, tile_upload, uploading};
+use crate::social_upload_heard::{TileUpload, tile_upload, uploading};
 
 impl Composer {
     /// Which of the tray's files is going up, of how many.
@@ -55,48 +56,8 @@ impl Composer {
         let Some(held) = self.held_of(message) else {
             return;
         };
-        let (Some(draft), Some(to)) = (held.draft, held.to) else {
-            return;
-        };
-        if matches!(media, DraftMedia::Uploaded { .. }) {
-            return;
-        }
-        let account = social_account_key(&to.place.account);
-        let known = DraftFileUpload {
-            account: account.clone(),
-            draft: draft.clone(),
-            media: media.clone(),
-            state: DraftUploadState::Uploading { sent: 0, total: 0 },
-        };
-        let (uploads, mut failed) = (self.uploads, known.clone());
-        let (id, file) = (draft, media.clone());
-        let started = on_engine(
-            move |social| async move {
-                social
-                    .upload_draft_media(&account, &id, &file)
-                    .await
-                    .map_err(|e| said(&e))?;
-                // One up already tells nothing.
-                social.draft_uploads(&account, &id).map_err(|e| said(&e))
-            },
-            move |answer: Result<Result<Vec<DraftFileUpload>, String>, String>| match answer
-                .and_then(|a| a)
-            {
-                Ok(told) => uploads.update(|heard| told.into_iter().for_each(|t| hear(heard, t))),
-                Err(error) => {
-                    failed.state = DraftUploadState::Failed {
-                        error,
-                        refused: false,
-                    };
-                    uploads.update(|heard| hear(heard, failed));
-                }
-            },
-        );
-        if started {
-            self.uploads.update(|heard| {
-                heard.retain(|u| !(u.draft == known.draft && u.media == known.media));
-                heard.push(known);
-            });
+        if let (Some(draft), Some(to)) = (held.draft, held.to) {
+            upload_draft_file(self.uploads, &to.place.account, &draft, media);
         }
     }
 
@@ -114,63 +75,29 @@ impl Composer {
         }
         // With nothing left in it the draft goes, and its uploads too.
         self.keep_draft(message);
-        self.forget(|u| u.draft == draft && u.media == *media);
         if held.is_empty() {
+            self.forget(|u| u.draft == draft && u.media == *media);
             return;
         }
         let file = media.clone();
-        let (account, media) = (to.place.account, media.clone());
-        on_engine(
-            move |social| async move {
-                social
-                    .cancel_draft_upload(&account, &draft, &media)
-                    .await
-                    .map_err(|e| e.to_string())
-            },
-            move |answer: Result<Result<bool, String>, String>| {
-                if let Err(error) = answer.and_then(|a| a) {
-                    tracing::warn!(error, "an upload could not be stopped");
-                }
-                // Added again meanwhile: that upload may have been stopped.
-                if self.held_of(message).is_some_and(|h| h.has(&file)) {
-                    self.upload(message, &file);
-                }
-            },
-        );
+        cancel_draft_file(self.uploads, &to.place.account, &draft, media, move || {
+            // Added again meanwhile: that upload may have been stopped.
+            if self.held_of(message).is_some_and(|h| h.has(&file)) {
+                self.upload(message, &file);
+            }
+        });
     }
 
     /// Remove the draft `id` of `account`, stopping its uploads.
     pub(crate) fn discard(self, id: &str, account: &str) {
-        self.forget(|u| u.draft == id);
-        if let Some(commands) = crate::actions::commands()
-            && let Err(e) = commands.remove_social_draft(id)
-        {
-            self.error.set(Some(said_command(&e)));
+        if let Err(error) = discard_draft(self.uploads, id, account) {
+            self.error.set(Some(error));
         }
-        self.stop_uploads(id, account);
-    }
-
-    /// Stop every upload of the draft `id` of `account`.
-    fn stop_uploads(self, id: &str, account: &str) {
-        let (account, id) = (account.to_owned(), id.to_owned());
-        on_engine(
-            move |social| async move {
-                social
-                    .cancel_draft_uploads(&account, &id)
-                    .await
-                    .map_err(|e| e.to_string())
-            },
-            |answer: Result<Result<(), String>, String>| {
-                if let Err(error) = answer.and_then(|a| a) {
-                    tracing::warn!(error, "a draft's uploads could not be stopped");
-                }
-            },
-        );
     }
 
     /// What the uploads `which` names came to is no longer shown.
     pub fn forget(self, which: impl Fn(&DraftFileUpload) -> bool) {
-        self.uploads.update(|heard| heard.retain(|u| !which(u)));
+        forget(self.uploads, which);
     }
 
     /// "Posting to ▾" chose another place: what is being written goes
@@ -187,7 +114,7 @@ impl Composer {
         if let Some(draft) = &draft
             && !to.place.account.eq_ignore_ascii_case(&place.account)
         {
-            self.stop_uploads(draft, &to.place.account);
+            stop_draft_uploads(&to.place.account, draft);
         }
         self.change(message, |h| {
             h.to = Some(WriteTo {

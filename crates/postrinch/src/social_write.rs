@@ -261,7 +261,7 @@ impl State {
 
     /// A change of `actor`'s was queued: the engine sends it now, and the
     /// window shows it.
-    fn queued_social(self, actor: &str) {
+    pub(crate) fn queued_social(self, actor: &str) {
         social_engine::nudge_outbox(actor);
         self.bump_social_stream();
     }

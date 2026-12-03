@@ -1,7 +1,8 @@
 //! The tray above a composer's text, after the authoring mockup: a tile
 //! for each picture (drawn), video or file waiting to go, its name and
 //! size along its foot and ✕ in its corner. ✕ gives the text its focus
-//! back, so that Ctrl+V pastes the next file at once.
+//! back, so that Ctrl+V pastes the next file at once. The article and
+//! memo editor shows its files in the same tiles.
 
 use rinch::prelude::*;
 
@@ -21,8 +22,33 @@ pub fn social_tray(composer: Composer, text: NodeHandle) -> NodeHandle {
     }
 }
 
-#[component]
-fn tile(composer: Composer, item: TrayItem, text: NodeHandle) -> NodeHandle {
+/// A composer's tile: ✕ takes the file out and gives the text its focus.
+fn tile(
+    __scope: &mut RenderScope,
+    composer: Composer,
+    item: TrayItem,
+    text: NodeHandle,
+) -> NodeHandle {
+    let media = item.media.clone();
+    let upload = Memo::new(move || composer.tile_upload(&media));
+    let n = item.n;
+    tray_tile(__scope, item, upload, move || {
+        composer.remove(n);
+        // The button pressed goes with its tile, and the focus with it.
+        if let Some(area) = text.query_selector("textarea") {
+            area.focus();
+        }
+    })
+}
+
+/// A tile for `item`, its upload as `upload` says, ✕ doing `remove`: a
+/// composer's, and the article and memo editor's.
+pub fn tray_tile(
+    __scope: &mut RenderScope,
+    item: TrayItem,
+    upload: Memo<TileUpload>,
+    remove: impl Fn() + 'static,
+) -> NodeHandle {
     let class = match item.kind {
         TrayKind::Picture => "satt pic",
         TrayKind::Video => "satt vid",
@@ -32,10 +58,7 @@ fn tile(composer: Composer, item: TrayItem, text: NodeHandle) -> NodeHandle {
         .thumb
         .clone()
         .map(|src| rsx! { img { class: "satt-img", src: src.to_string(), alt: "" } });
-    let n = item.n;
     let label = item.label();
-    let media = item.media.clone();
-    let upload = Memo::new(move || composer.tile_upload(&media));
     let title = label.clone();
     let failed = move || match upload.get() {
         TileUpload::Failed(error) => Some(error),
@@ -52,13 +75,7 @@ fn tile(composer: Composer, item: TrayItem, text: NodeHandle) -> NodeHandle {
                 None => title.clone(),
             }},
             {picture}
-            button { class: "satt-rm", title: "Take it out", onclick: move || {
-                composer.remove(n);
-                // The button pressed goes with its tile, and the focus with it.
-                if let Some(area) = text.query_selector("textarea") {
-                    area.focus();
-                }
-            }, "\u{2715}" }
+            button { class: "satt-rm", title: "Take it out", onclick: remove, "\u{2715}" }
             span { class: "satt-lbl",
                 {move || if failed().is_some() { format!("Not uploaded \u{b7} {label}") } else { label.clone() }}
             }

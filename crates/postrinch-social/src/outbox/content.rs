@@ -12,6 +12,7 @@ use postrinch_ofscp::ofscp_core::wire::{
     MessageUpdate, Patch,
 };
 use postrinch_ofscp::ofscp_core::{Actor, LocalId};
+use postrinch_render::social::{RefChange, change_attachment_refs, draft_index};
 use postrinch_store::{ContentKind, DraftMedia, SocialContent, SocialPost};
 
 /// The media type of every body this engine writes: Markdown.
@@ -76,12 +77,26 @@ fn attachment(media: &DraftMedia) -> Result<Attachment, NotReady> {
     }
 }
 
-/// The body as the wire carries it.
-fn body(content: &SocialContent) -> Content {
-    Content {
-        text: content.body.clone(),
+/// The body as the wire carries it: a draft's references to its files
+/// (`attachment:draft.<n>`, postrinch-render's `draft_ref`) name them by
+/// the ids their uploads gave them (§5.3 *Inline attachments*). One naming
+/// no file it carries is left as it is, and readers show its caption.
+fn body(content: &SocialContent) -> Result<Content, NotReady> {
+    let ids = content
+        .attachments
+        .iter()
+        .map(|media| attachment(media).map(|a| a.id))
+        .collect::<Result<Vec<LocalId>, NotReady>>()?;
+    let text = change_attachment_refs(&content.body, |r| {
+        match draft_index(r.id).and_then(|n| ids.get(n)) {
+            Some(id) => RefChange::Name(id.as_str().to_owned()),
+            None => RefChange::Keep,
+        }
+    });
+    Ok(Content {
+        text,
         mime: MARKDOWN.to_owned(),
-    }
+    })
 }
 
 /// The wire's name for a kind.
@@ -110,7 +125,7 @@ pub(crate) fn channel_post(
     Ok(MessageCreate {
         client_message_id: Some(client_id.to_owned()),
         kind: Some(message_type(post.kind)),
-        content: body(&post.content),
+        content: body(&post.content)?,
         attachments: some_if_any(media.attachments),
         reference: parent,
         tags: some_if_any(post.content.tags.clone()),
@@ -134,7 +149,7 @@ pub(crate) fn dm_post(
     Ok(DmMessageCreate {
         client_message_id: client_id.to_owned(),
         to: Some(to.clone()),
-        content: body(&post.content),
+        content: body(&post.content)?,
         attachments: some_if_any(media.attachments),
         mentions: None,
         reference: parent,
@@ -151,7 +166,7 @@ pub(crate) fn edit(
 ) -> Result<MessageUpdate, NotReady> {
     let media = media(content, article)?;
     let mut update = MessageUpdate {
-        content: Some(body(content)),
+        content: Some(body(content)?),
         attachments: Some(media.attachments),
         tags: in_channel.then(|| content.tags.clone()),
         ..MessageUpdate::default()
@@ -208,6 +223,21 @@ mod tests {
         assert_eq!(create.title.as_deref(), Some("Hello"));
         assert_eq!(create.client_message_id.as_deref(), Some("c1"));
         assert_eq!(create.content.mime, "text/markdown");
+    }
+
+    #[test]
+    fn a_drafts_references_name_its_files_by_their_ids() {
+        let mut post = article();
+        post.content.body =
+            "![Rig](attachment:draft.1)\n\n[file](attachment:draft.0) ![gone](attachment:draft.9) `attachment:draft.0`".into();
+        let create = channel_post("c1", &post, None).unwrap();
+        // By their place in the draft's attachments, the cover apart.
+        assert_eq!(
+            create.content.text,
+            "![Rig](attachment:a1)\n\n[file](attachment:a2) ![gone](attachment:draft.9) `attachment:draft.0`"
+        );
+        let update = edit(&post.content, true, true).unwrap();
+        assert_eq!(update.content.unwrap().text, create.content.text);
     }
 
     #[test]

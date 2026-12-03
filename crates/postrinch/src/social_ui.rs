@@ -81,6 +81,8 @@ pub struct SocialUi {
     pub video: crate::social_video::VideoUi,
     /// When the edit windows of the messages shown close, so ✎ goes.
     pub edit_windows: crate::social_edit_window::EditWindows,
+    /// The article and memo editor (social_writer.rs).
+    pub writer: crate::social_writer::Writer,
 }
 
 /// What the panel offers to put in a view.
@@ -92,6 +94,8 @@ pub struct Choices {
 
 impl SocialUi {
     pub fn new() -> Self {
+        // The editor hears of its uploads with the composers.
+        let stream = crate::social_stream::StreamUi::new();
         Self {
             views: Signal::new(Vec::new()),
             tallies: Signal::new(HashMap::new()),
@@ -110,7 +114,7 @@ impl SocialUi {
             groups_here: Signal::new(HashSet::new()),
             changed: Signal::new(0),
             noticed: Signal::new(0),
-            stream: crate::social_stream::StreamUi::new(),
+            stream,
             accounts: crate::social_accounts::SocialAccountsUi::new(),
             join: crate::social_join::JoinUi::new(),
             pictures: crate::social_pictures::PicturesUi::new(),
@@ -119,6 +123,7 @@ impl SocialUi {
             full: Signal::new(None),
             video: crate::social_video::VideoUi::new(),
             edit_windows: crate::social_edit_window::EditWindows::new(),
+            writer: crate::social_writer::Writer::new(stream.uploads),
         }
     }
 
@@ -179,10 +184,11 @@ pub fn place_ref(info: &SocialPlaceInfo) -> PlaceRef {
 impl State {
     /// Keep Social loaded while it is shown: again whenever sync changes
     /// the store, a change is made here, another view is opened, or the
-    /// panel opens (for what it offers).
+    /// panel or the editor opens (for what they offer).
     pub fn load_social(self, ask: impl Fn(Request) + 'static) {
         let shown = Memo::new(move || self.view.get() == View::Social);
         let panel = Memo::new(move || self.social.edit.with(Option::is_some));
+        let writer = Memo::new(move || self.social.writer.open.get());
         Effect::new(move || {
             self.revision.get();
             self.social.changed.get();
@@ -191,8 +197,16 @@ impl State {
             }
             let open = self.social.open.get();
             let panel = panel.get();
-            untracked(|| ask(Request::Social(Ask { open, panel })));
+            let writer = writer.get();
+            untracked(|| {
+                ask(Request::Social(Ask {
+                    open,
+                    panel,
+                    writer,
+                }))
+            });
         });
+        self.follow_writer();
     }
 }
 

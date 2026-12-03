@@ -114,6 +114,7 @@ fn all_channels_streams_only_the_channel_opened_from_it() {
     let ask = crate::social_load::Ask {
         open: postrinch_commands::ALL_CHANNELS.into(),
         panel: false,
+        writer: false,
     };
     crate::social_load::answer(&w.commands, state, ask);
     state.open_social_view(postrinch_commands::ALL_CHANNELS);

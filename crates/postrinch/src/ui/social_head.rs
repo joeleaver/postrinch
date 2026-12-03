@@ -10,6 +10,7 @@ use rinch::prelude::*;
 use crate::social_directory::opened_head;
 use crate::social_shown::{place_glyph, shows_tabs, sub_line, tabs_say_where};
 use crate::social_ui::{is_place, place_ref};
+use crate::social_writer_places::writes_posts;
 use crate::state::State;
 
 #[component]
@@ -51,6 +52,8 @@ pub fn social_head(state: State) -> NodeHandle {
             .filter(|_| !browsing.get())
             .filter(|p| p.place.kind == postrinch_store::PlaceKind::Channel)
     });
+    // ✎ New post, where the view's places take articles or memos.
+    let posts = Memo::new(move || !browsing.get() && writes_posts(&places.get()));
     rsx! {
         div {
             class: {move || if tabbed.get() { "social-head tabbed" } else { "social-head" }},
@@ -66,6 +69,12 @@ pub fn social_head(state: State) -> NodeHandle {
                     // Keyed on whether it is followed, which the button says.
                     div { key: format!("{}|{}|{}", place.place.account, place.place.id, place.place.followed),
                         {follow_button(__scope, state, place.clone())}
+                    }
+                }
+                if posts.get() {
+                    button { class: "social-ghost", title: "Write an article or a memo",
+                        onclick: move || state.new_post(),
+                        "\u{270e} New post"
                     }
                 }
             }
