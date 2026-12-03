@@ -21,9 +21,6 @@ env:
   # gets a PDB of its own) and the cache bigger. Release builds (`--release`,
   # release.yml) don't read this.
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
-  # The LLVM linker that ships with the toolchain links the test binaries
-  # much faster than MSVC's link.exe. Releases still link with link.exe.
-  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
 
 jobs:
   test:
