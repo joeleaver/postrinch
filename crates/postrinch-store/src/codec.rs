@@ -80,6 +80,13 @@ impl Fields {
         }
     }
 
+    pub(crate) fn i64(&self, name: &str) -> StoreResult<i64> {
+        match self.value(name) {
+            Value::I64(n) => Ok(*n),
+            _ => Err(self.wrong(name, "i64")),
+        }
+    }
+
     pub(crate) fn datetime(&self, name: &str) -> StoreResult<i64> {
         self.opt_datetime(name)?
             .ok_or_else(|| self.wrong(name, "DateTime"))
@@ -144,6 +151,11 @@ impl FieldsBuilder {
 
     pub(crate) fn u64(mut self, name: &str, value: u64) -> Self {
         self.0.insert(name.into(), Value::U64(value));
+        self
+    }
+
+    pub(crate) fn i64(mut self, name: &str, value: i64) -> Self {
+        self.0.insert(name.into(), Value::I64(value));
         self
     }
 

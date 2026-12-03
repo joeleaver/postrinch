@@ -205,6 +205,7 @@ fn message(
         author: author.into(),
         kind: "message".into(),
         created,
+        seq: 0,
         parent: None,
         deleted: false,
         mentions_me: false,

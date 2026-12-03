@@ -1,9 +1,11 @@
 //! A place's history as scrolling back fetches it (docs/ofscp.md,
 //! "Storage"): what of it is here, and pages older than that kept.
 
+use std::cmp::Reverse;
 use std::collections::HashSet;
 
-use super::messages::MESSAGE;
+use super::messages::{MESSAGE, order_of};
+use super::ties::Arrival;
 use super::{KEY, MessagePut, SocialMessage, SocialPlace, scoped};
 use crate::keys::SEP;
 use crate::{Store, StoreError, StoreResult};
@@ -37,7 +39,8 @@ pub struct OlderPut {
 
 impl Store {
     /// When each message of a place was made, and its id, replies among
-    /// them: newest first.
+    /// them: newest first, those of one instant as [`SocialMessage::seq`]
+    /// orders them.
     pub fn social_place_message_ids(
         &self,
         account: &str,
@@ -51,10 +54,13 @@ impl Store {
             let id = key.strip_prefix(&prefix).ok_or_else(|| {
                 StoreError::corrupt(MESSAGE, scalars.id(), format!("key {key:?}"))
             })?;
-            found.push((scalars.datetime("created")?, id.to_owned()));
+            found.push((order_of(&scalars)?, id.to_owned()));
         }
-        found.sort_by(|a, b| b.cmp(a));
-        Ok(found)
+        found.sort_by_key(|f| Reverse(f.0));
+        Ok(found
+            .into_iter()
+            .map(|((created, _), id)| (created, id))
+            .collect())
     }
 
     /// [`Store::change_social_place`], `change` being given the ids of the
@@ -85,7 +91,9 @@ impl Store {
     /// place is no longer as the page was fetched for.
     ///
     /// `merge` says what to keep of a message already here, given as kept
-    /// and as the page has it; `None` leaves it as it is. A queued post
+    /// and as the page has it; `None` leaves it as it is. `page` is newest
+    /// first, in its provider's order: those of it made in one instant are
+    /// kept in that order, below any of that instant kept before. A queued post
     /// the page has the copy of is settled, as
     /// [`Store::put_social_message`] does. Interrupted part-way, the place
     /// still says where the page starts: it is fetched again, and keeping
@@ -107,6 +115,11 @@ impl Store {
                 return Ok(None);
             }
             let mut put = Vec::with_capacity(page.len());
+            let order: Vec<(i64, String)> = page
+                .iter()
+                .rev()
+                .map(|o| (o.message.created, o.message.id.clone()))
+                .collect();
             for older in page {
                 let here = self.social_message(account, place, &older.message.id)?;
                 let new = here.is_none();
@@ -115,7 +128,9 @@ impl Store {
                     None => Some(older),
                 };
                 let changed = match &older {
-                    Some(o) => self.write_social_message(&o.message, &o.search_text)?,
+                    Some(o) => {
+                        self.write_social_message(&o.message, &o.search_text, Arrival::Oldest)?
+                    }
                     None => false,
                 };
                 let Some(message) = older.map(|o| o.message).or(here) else {
@@ -129,6 +144,12 @@ impl Store {
                     new,
                     put: MessagePut { changed, settled },
                 });
+            }
+            let moved = self.order_ties(account, place, &order)?;
+            for older in &mut put {
+                if let Some(seq) = moved.get(&older.message.id) {
+                    older.message.seq = *seq;
+                }
             }
             self.write_social_place(&kept)?;
             Ok(Some(OlderKept { place: kept, put }))

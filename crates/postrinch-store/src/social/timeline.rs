@@ -20,7 +20,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use super::messages::{MESSAGE, message_key};
+use super::messages::MESSAGE;
 use super::{KEY, SocialMessage, scoped};
 use crate::codec::Fields;
 use crate::{Store, StoreResult};
@@ -32,6 +32,8 @@ const HELD: usize = 64;
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct At {
     pub(super) created: i64,
+    /// Its place among those made in the same instant (social/ties.rs).
+    pub(super) seq: i64,
     /// Its key (`message_key`).
     pub(super) key: String,
 }
@@ -206,21 +208,18 @@ impl Iterator for NewestMessages<'_> {
 
 impl Store {
     /// A place's messages that answer none, newest first, from just before
-    /// `before` (the `created` and id of the oldest one shown) or from the
-    /// newest. What each says is read only as the walk reaches it.
+    /// `before` (the `created` and `seq` of the oldest one shown) or from
+    /// the newest. What each says is read only as the walk reaches it.
     pub fn newest_social_messages(
         &self,
         account: &str,
         place: &str,
-        before: Option<(i64, &str)>,
+        before: Option<(i64, i64)>,
     ) -> StoreResult<NewestMessages<'_>> {
         let timeline = self.timeline(&scoped(account, place))?;
         let order = &timeline.order;
         let next = match before {
-            Some((created, id)) => {
-                let key = message_key(account, place, id);
-                order.partition_point(|at| (at.created, at.key.as_str()) < (created, key.as_str()))
-            }
+            Some(before) => order.partition_point(|at| (at.created, at.seq) < before),
             None => order.len(),
         };
         Ok(NewestMessages {
@@ -264,6 +263,7 @@ impl Store {
 pub(super) fn at_of(scalars: &Fields) -> StoreResult<At> {
     Ok(At {
         created: scalars.datetime("created")?,
+        seq: scalars.i64("seq")?,
         key: scalars.str(KEY)?,
     })
 }

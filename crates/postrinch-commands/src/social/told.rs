@@ -7,6 +7,7 @@ use postrinch_store::{PlaceKind, PlaceRef, SocialMessage, social_account_key};
 use serde::{Deserialize, Serialize};
 
 use super::notices::{Heard, Hearer, Hearing, Notice};
+use super::pages::order;
 use super::places::place_name;
 use super::str_at;
 use super::views_built_in::{ALL_CHANNELS, HOME, MENTIONS, MESSAGES};
@@ -87,7 +88,7 @@ impl Commands {
                 }
             }
         }
-        found.sort_by(|a, b| (b.1.created, &b.1.id).cmp(&(a.1.created, &a.1.id)));
+        found.sort_by(|a, b| order(&b.1).cmp(&order(&a.1)));
         found.truncate(limit);
         let views = if found.is_empty() {
             Vec::new()

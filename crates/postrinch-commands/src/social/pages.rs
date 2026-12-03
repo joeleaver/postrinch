@@ -30,6 +30,9 @@ pub struct SocialCursor {
     /// Its account, by key.
     pub account: String,
     pub place: String,
+    /// Its place among the place's messages made in the same instant
+    /// ([`SocialMessage::seq`]).
+    pub seq: i64,
     pub id: String,
 }
 
@@ -45,6 +48,7 @@ impl SocialCursor {
             created: created.saturating_add(1),
             account: String::new(),
             place: String::new(),
+            seq: i64::MIN,
             id: String::new(),
         }
     }
@@ -54,6 +58,7 @@ impl SocialCursor {
             created: message.created,
             account: social_account_key(&message.account),
             place: message.place.clone(),
+            seq: message.seq,
             id: message.id.clone(),
         }
     }
@@ -137,7 +142,7 @@ impl Commands {
         let outbox = self.place_outbox(&account, id)?;
         // From the cursor's time on, those made at that very time sorted
         // out below by the whole order.
-        let from = before.map(|c| (c.created.saturating_add(1), ""));
+        let from = before.map(|c| (c.created.saturating_add(1), i64::MIN));
         let mut items = Vec::new();
         let mut kept = HashSet::new();
         for message in self.store.newest_social_messages(&account, id, from)? {
@@ -256,13 +261,22 @@ fn newest_first(items: &mut [SocialItem]) {
 }
 
 /// Where a message comes in the order pages go by, oldest least.
-fn order(m: &SocialMessage) -> (i64, String, &str, &str) {
-    (m.created, social_account_key(&m.account), &m.place, &m.id)
+/// The whole order pages, threads and lists of messages go by, oldest
+/// least: when each was made, then, of one instant, its place and where it
+/// comes among the place's ([`SocialMessage::seq`]).
+pub(crate) fn order(m: &SocialMessage) -> (i64, String, &str, i64, &str) {
+    (
+        m.created,
+        social_account_key(&m.account),
+        &m.place,
+        m.seq,
+        &m.id,
+    )
 }
 
 /// Whether `message` comes before the cursor's, in that order.
 fn older(message: &SocialMessage, c: &SocialCursor) -> bool {
-    order(message) < (c.created, c.account.clone(), &c.place, &c.id)
+    order(message) < (c.created, c.account.clone(), &c.place, c.seq, &c.id)
 }
 
 /// An error for a page of no messages.

@@ -244,6 +244,8 @@ fn queued_item(
             author: account.to_owned(),
             kind: type_name(post.kind).to_owned(),
             created: entry.created,
+            // After those kept of its instant: it was sent after them.
+            seq: i64::MAX,
             parent: post.reply_to.clone(),
             deleted: false,
             mentions_me: false,

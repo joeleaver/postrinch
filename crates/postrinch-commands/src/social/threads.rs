@@ -5,6 +5,7 @@ use postrinch_store::{SocialPlace, social_account_key};
 use serde::{Deserialize, Serialize};
 
 use super::overlay::{PlaceOutbox, SocialItem, client_ids};
+use super::pages::order;
 use super::places::SocialPlaceInfo;
 use crate::{CommandResult, Commands};
 
@@ -41,9 +42,7 @@ impl Commands {
             replies.extend(kept.into_iter().map(|m| outbox.lay_over(m)));
             replies.extend(outbox.queued(&account, &place.id, Some(&root.message.id), &sent));
         }
-        replies.sort_by(|a, b| {
-            (a.message.created, &a.message.id).cmp(&(b.message.created, &b.message.id))
-        });
+        replies.sort_by(|a, b| order(&a.message).cmp(&order(&b.message)));
         let mut root = root;
         root.replies = replies.len();
         Ok(Some(SocialThread {

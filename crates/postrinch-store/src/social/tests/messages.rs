@@ -80,12 +80,12 @@ fn a_place_pages_back_through_its_messages_newest_first() {
     assert_eq!(ids(&first), ["m4", "m3"]);
     let last = &first[1];
     let next = store
-        .social_messages(ADA, GENERAL, Some((last.created, &last.id)), 2)
+        .social_messages(ADA, GENERAL, Some((last.created, last.seq)), 2)
         .unwrap();
     assert_eq!(ids(&next), ["m2", "m1"], "a tie in time is not skipped");
     let last = &next[1];
     let end = store
-        .social_messages(ADA, GENERAL, Some((last.created, &last.id)), 2)
+        .social_messages(ADA, GENERAL, Some((last.created, last.seq)), 2)
         .unwrap();
     assert!(end.is_empty());
 }

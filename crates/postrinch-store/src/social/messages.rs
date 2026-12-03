@@ -3,10 +3,10 @@
 //! it says (the protocol message, its reactions, its search text) is its
 //! `SocialMessageContent` (see `schema.rhype`).
 
-use rhypedb_engine::CompareOp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::ties::Arrival;
 use super::timeline::At;
 use super::{KEY, RECORD, ReactionSum, SocialMessage, scoped, social_account_key};
 use crate::codec::{Fields, FieldsBuilder};
@@ -65,7 +65,7 @@ impl Store {
             // between one sees the post both queued and kept rather than
             // neither. Interrupted there, the post is sent again, and the
             // provider answers with this copy (§7.1, `clientMessageId`).
-            let changed = self.write_social_message(message, search_text)?;
+            let changed = self.write_social_message(message, search_text, Arrival::Newest)?;
             let settled = self.settle_own_post(message)?;
             Ok(MessagePut { changed, settled })
         })
@@ -91,10 +91,13 @@ impl Store {
         Ok(settled.then(|| client_id.to_owned()))
     }
 
+    /// Keep `message`; one not here yet comes, among its place's messages
+    /// made in the same instant, where `arrival` says (social/ties.rs).
     pub(super) fn write_social_message(
         &self,
         message: &SocialMessage,
         search_text: &str,
+        arrival: Arrival,
     ) -> StoreResult<bool> {
         let key = message_key(&message.account, &message.place, &message.id);
         let row = self.find(MESSAGE, KEY, &key)?;
@@ -106,11 +109,21 @@ impl Store {
         // As it reads back: by its account's key, read as it is here. What
         // the person wrote is never unread to them.
         let own = social_account_key(&message.author) == account;
+        // Its row's, even one a put interrupted before its content wrote.
+        let seq = match &row {
+            Some(scalars) => scalars.i64("seq")?,
+            None => self.seq_of_new(
+                &scoped(&message.account, &message.place),
+                message.created,
+                arrival,
+            )?,
+        };
         let message = &SocialMessage {
             unread: kept
                 .as_ref()
                 .map_or(message.unread && !own, |kept| kept.unread),
             account,
+            seq,
             ..message.clone()
         };
         if kept.as_ref() == Some(message)
@@ -127,6 +140,7 @@ impl Store {
             .str("author", message.author.clone())
             .str("kind", message.kind.clone())
             .datetime("created", message.created)
+            .i64("seq", message.seq)
             .opt_str("parent", parent)
             .bool("deleted", message.deleted)
             .bool("mentions_me", message.mentions_me)
@@ -146,6 +160,7 @@ impl Store {
                 if kept.is_none() && message.parent.is_none() {
                     let at = At {
                         created: message.created,
+                        seq: message.seq,
                         key: key.clone(),
                     };
                     self.timelines.added(&place, at);
@@ -194,129 +209,6 @@ impl Store {
         }
     }
 
-    /// Up to `limit` of a place's messages that answer none, newest first,
-    /// from just before `before` (the `created` and id of the oldest one
-    /// shown) or from the newest.
-    pub fn social_messages(
-        &self,
-        account: &str,
-        place: &str,
-        before: Option<(i64, &str)>,
-        limit: usize,
-    ) -> StoreResult<Vec<SocialMessage>> {
-        self.newest_social_messages(account, place, before)?
-            .take(limit)
-            .collect()
-    }
-
-    /// The messages that answer `parent` in a place, oldest first.
-    pub fn social_replies(
-        &self,
-        account: &str,
-        place: &str,
-        parent: &str,
-    ) -> StoreResult<Vec<SocialMessage>> {
-        let mut found = self.social_replies_scalars(account, place, parent)?;
-        found.sort_by(|a, b| a.0.cmp(&b.0));
-        self.decode_social_messages(found.into_iter().map(|(_, s)| s), usize::MAX)
-    }
-
-    /// How many messages answer `parent` in a place.
-    pub fn social_reply_count(
-        &self,
-        account: &str,
-        place: &str,
-        parent: &str,
-    ) -> StoreResult<usize> {
-        Ok(self.social_replies_scalars(account, place, parent)?.len())
-    }
-
-    fn social_replies_scalars(
-        &self,
-        account: &str,
-        place: &str,
-        parent: &str,
-    ) -> StoreResult<Vec<((i64, String), Fields)>> {
-        let parent = message_key(account, place, parent);
-        self.social_where(MESSAGE, "parent", &parent)?
-            .into_iter()
-            .map(|s| Ok(((s.datetime("created")?, s.str(KEY)?), s)))
-            .collect()
-    }
-
-    /// A place's newest message, replies among them.
-    pub fn social_last_message(
-        &self,
-        account: &str,
-        place: &str,
-    ) -> StoreResult<Option<SocialMessage>> {
-        let mut last = None;
-        for scalars in self.social_where(MESSAGE, "place", &scoped(account, place))? {
-            let at = (scalars.datetime("created")?, scalars.str(KEY)?);
-            if last.as_ref().is_none_or(|(newest, _)| *newest < at) {
-                last = Some((at, scalars));
-            }
-        }
-        let found = self.decode_social_messages(last.into_iter().map(|(_, s)| s), 1)?;
-        Ok(found.into_iter().next())
-    }
-
-    /// How many of a place's messages are unread.
-    pub fn social_unread_count(&self, account: &str, place: &str) -> StoreResult<usize> {
-        Ok(self.social_unread(account, place)?.unread)
-    }
-
-    /// A place's unread messages, replies among them, newest first.
-    pub fn social_unread_messages(
-        &self,
-        account: &str,
-        place: &str,
-    ) -> StoreResult<Vec<SocialMessage>> {
-        self.social_place_messages_where(account, place, true)
-    }
-
-    /// Every message of a place, replies among them, newest first.
-    pub fn social_place_messages(
-        &self,
-        account: &str,
-        place: &str,
-    ) -> StoreResult<Vec<SocialMessage>> {
-        self.social_place_messages_where(account, place, false)
-    }
-
-    fn social_place_messages_where(
-        &self,
-        account: &str,
-        place: &str,
-        unread_only: bool,
-    ) -> StoreResult<Vec<SocialMessage>> {
-        let mut found = Vec::new();
-        for scalars in self.social_where(MESSAGE, "place", &scoped(account, place))? {
-            if !unread_only || scalars.bool("unread")? {
-                found.push(((scalars.datetime("created")?, scalars.str(KEY)?), scalars));
-            }
-        }
-        found.sort_by(|a, b| b.0.cmp(&a.0));
-        self.decode_social_messages(found.into_iter().map(|(_, s)| s), usize::MAX)
-    }
-
-    /// Up to `limit` messages of every account that mention the person,
-    /// newest first.
-    pub fn social_mentions(&self, limit: usize) -> StoreResult<Vec<SocialMessage>> {
-        let found = self
-            .db
-            .filter_scan_bool(MESSAGE, "mentions_me", CompareOp::Eq, true, None)?;
-        let mut found = found
-            .into_iter()
-            .map(|o| {
-                let s = Fields::new(MESSAGE, o);
-                Ok(((s.datetime("created")?, s.str(KEY)?), s))
-            })
-            .collect::<StoreResult<Vec<_>>>()?;
-        found.sort_by(|a, b| b.0.cmp(&a.0));
-        self.decode_social_messages(found.into_iter().map(|(_, s)| s), limit)
-    }
-
     /// Mark read every message of a place made at or before `up_to`, as a
     /// read marker moving there does. Returns how many were unread.
     pub fn set_social_messages_read(
@@ -359,27 +251,6 @@ impl Store {
             }
             None => Ok(false),
         }
-    }
-
-    /// The best `limit` full-text matches for `text` among every account's
-    /// messages, best first. `text` is in rhypedb's `.matches` language.
-    pub fn search_social_messages(
-        &self,
-        text: &str,
-        limit: usize,
-    ) -> StoreResult<Vec<SocialMessage>> {
-        let result = self
-            .db
-            .fulltext_search(CONTENT, "search_text", text, limit, None, None)?;
-        let mut found = Vec::with_capacity(result.hits.len());
-        for hit in &result.hits {
-            if let Some(id) = self.link(CONTENT, hit.object_id, "message")?
-                && let Some(message) = self.decode_social_message(&self.get(MESSAGE, id)?)?
-            {
-                found.push(message);
-            }
-        }
-        Ok(found)
     }
 
     /// Forget a message for good (its content goes with it). A message its
@@ -435,7 +306,7 @@ impl Store {
     }
 
     /// The first `limit` of `scalars` that have their content, decoded.
-    fn decode_social_messages(
+    pub(super) fn decode_social_messages(
         &self,
         scalars: impl Iterator<Item = Fields>,
         limit: usize,
@@ -486,6 +357,7 @@ impl Store {
             author: scalars.str("author")?,
             kind: scalars.str("kind")?,
             created: scalars.datetime("created")?,
+            seq: scalars.i64("seq")?,
             parent,
             deleted: scalars.bool("deleted")?,
             mentions_me: scalars.bool("mentions_me")?,
@@ -494,4 +366,10 @@ impl Store {
             reactions: body.reactions,
         }))
     }
+}
+
+/// Where a message comes among its place's, oldest least: when it was
+/// made, then its place among those made in the same instant.
+pub(super) fn order_of(scalars: &Fields) -> StoreResult<(i64, i64)> {
+    Ok((scalars.datetime("created")?, scalars.i64("seq")?))
 }

@@ -27,7 +27,7 @@ use super::subscribe::Scope;
 use super::{LiveEvent, MessageChange};
 use crate::paging::Walked;
 use crate::refused;
-use crate::sync::message::{Held, Kept, Reader, held_by, keep};
+use crate::sync::message::{Held, Kept, Reader, held_by, keep, page_order};
 use crate::sync::pages::newest_page;
 use crate::uris::parse_dm_message_url;
 use crate::{SocialError, SocialResult};
@@ -331,6 +331,7 @@ async fn keep_page(cx: &Context, had: &HashSet<String>, page: Vec<Kept>) -> Soci
                 newest = newest.max(Some(k.message.created));
             }
             if let Some(place) = place {
+                store.order_social_ties(&account, &place, &page_order(&page))?;
                 store.change_social_place(&account, &place, |p| {
                     p.last_activity = p.last_activity.max(newest);
                 })?;

@@ -51,6 +51,7 @@ fn put(store: &Store, at: &[i64]) -> NewestPage {
             author: "bob@a.example".into(),
             kind: "message".into(),
             created: *at,
+            seq: 0,
             unread: false,
             mentions_me: false,
             deleted: false,

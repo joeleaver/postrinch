@@ -10,7 +10,7 @@ fn put(store: &Store, id: &str, created: i64) -> SocialMessage {
     message
 }
 
-fn newest(store: &Store, before: Option<(i64, &str)>) -> Vec<String> {
+fn newest(store: &Store, before: Option<(i64, i64)>) -> Vec<String> {
     store
         .newest_social_messages(ADA, GENERAL, before)
         .unwrap()
@@ -36,8 +36,8 @@ fn newest_first_from_a_cursor() {
         put(&store, id, at);
     }
     assert_eq!(newest(&store, None), ["d", "c", "b", "a"]);
-    assert_eq!(newest(&store, Some((3, "c"))), ["b", "a"]);
-    assert_eq!(newest(&store, Some((3, "d"))), ["c", "b", "a"]);
+    assert_eq!(newest(&store, Some((3, 0))), ["b", "a"]);
+    assert_eq!(newest(&store, Some((3, 1))), ["c", "b", "a"]);
 }
 
 #[test]
