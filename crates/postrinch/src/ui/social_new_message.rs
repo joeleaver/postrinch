@@ -67,15 +67,17 @@ pub fn social_new_message(state: State) -> NodeHandle {
             }
         }
     };
-    // Escape cancels wherever the focus is in the picker, Start's button
+    // Escape cancels while the focus is in the picker, on Start's button
     // too, once it was clicked. It is a dismiss entry on the picker, so an
-    // open From list, whose entry lies inside it, closes first.
+    // open From list, whose entry lies inside it, closes first. With the
+    // focus elsewhere (a panel opened beside it), the key is the window's.
+    let root = picker.clone();
     let escape = push_dismiss_handler_within(&picker, move || {
-        let picking = ui.picking.get();
-        if picking {
+        let ours = ui.picking.get() && root.is_rendered() && holds_focus(&root);
+        if ours {
             state.cancel_message();
         }
-        picking
+        ours
     });
     __scope.on_cleanup(move || drop(escape));
     picker
@@ -92,6 +94,13 @@ fn keys(state: State, k: &KeyEventData) -> bool {
         _ => return false,
     }
     true
+}
+
+/// Whether the focus is on `root` or inside it.
+fn holds_focus(root: &NodeHandle) -> bool {
+    let target = root.node_id();
+    std::iter::successors(root.active_element(), NodeHandle::parent_node)
+        .any(|node| node.node_id() == target)
 }
 
 /// Which account it is from.
@@ -231,5 +240,29 @@ mod tests {
         app.press_key("Escape");
         app.settle();
         assert!(!ui.picking.get(), "the second Escape cancelled it");
+    }
+
+    /// With the focus outside the picker (a panel's ✎ beside it), Escape
+    /// is the window's: the picker stays.
+    #[test]
+    fn escape_elsewhere_leaves_it() {
+        let state = messages();
+        let ui = state.social.messages;
+        ui.accounts.set(vec![account(ADA, Active)]);
+        state.start_message();
+        let mut app = TestApp::builder(move |__scope| {
+            rsx! { div {
+                button { class: "outside", "✎" }
+                {social_new_message(__scope, state)}
+            } }
+        })
+        .size(800, 500)
+        .mount();
+        app.settle();
+        app.click_on(".outside");
+        app.settle();
+        app.press_key("Escape");
+        app.settle();
+        assert!(ui.picking.get(), "still picking");
     }
 }
