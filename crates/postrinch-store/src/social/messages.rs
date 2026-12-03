@@ -191,6 +191,34 @@ impl Store {
         self.social_message_at(&message_key(account, place, id))
     }
 
+    /// When the account last posted in a place, replies included: when
+    /// the newest message it wrote there was made. `None` if it wrote
+    /// none that is kept. Read through the author index, so it costs what
+    /// the account has written, not what the place holds.
+    pub fn social_last_posted(&self, account: &str, place: &str) -> StoreResult<Option<i64>> {
+        let key = social_account_key(account);
+        let in_place = scoped(account, place);
+        // The author is kept as the provider spelled it, which is how the
+        // account was signed in as (its record's actor), the spelling asked
+        // with, or its key.
+        let mut spellings = vec![account.to_owned(), key];
+        if let Some(kept) = self.social_account(account)? {
+            spellings.push(kept.actor);
+        }
+        spellings.sort();
+        spellings.dedup();
+        let mut last = None;
+        for author in &spellings {
+            for scalars in self.social_where(MESSAGE, "author", author)? {
+                if scalars.str("place")? == in_place {
+                    let created = scalars.datetime("created")?;
+                    last = last.max(Some(created));
+                }
+            }
+        }
+        Ok(last)
+    }
+
     fn social_message_at(&self, key: &str) -> StoreResult<Option<SocialMessage>> {
         match self.find(MESSAGE, KEY, key)? {
             Some(scalars) => self.decode_social_message(&scalars),

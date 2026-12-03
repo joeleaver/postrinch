@@ -149,6 +149,7 @@ fn a_release_is_upgraded_and_keeps_its_mail(released: (u32, &str)) {
         profile: None,
         settings: None,
         key_id: Some("dk_1".into()),
+        added: None,
         read_guessed: Default::default(),
     };
     store.put_social_account(&account).unwrap();

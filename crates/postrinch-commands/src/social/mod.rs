@@ -32,6 +32,7 @@ mod render;
 mod search;
 mod threads;
 mod told;
+mod twins;
 mod views;
 mod views_built_in;
 

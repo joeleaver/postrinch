@@ -219,8 +219,9 @@ pub fn shows_tabs(entry: &SocialViewEntry, places: &[SocialPlaceInfo]) -> bool {
 }
 
 /// The tab chosen, while it still is one: the view shows tabs and the
-/// place is still among its places. Else "All". All channels and Messages
-/// have no tabs, but their tab is the channel opened, or the conversation.
+/// place, or the copy of its channel shown, is still among its places.
+/// Else "All". All channels and Messages have no tabs, but their tab is
+/// the channel opened, or the conversation.
 pub fn chosen_tab(
     entry: &SocialViewEntry,
     places: &[SocialPlaceInfo],
@@ -232,7 +233,18 @@ pub fn chosen_tab(
             entry.built_in,
             Some(BuiltInView::AllChannels | BuiltInView::Messages)
         );
-    (may_choose && places.iter().any(|p| crate::social_ui::is_place(p, tab))).then(|| tab.clone())
+    if !may_choose {
+        return None;
+    }
+    // A channel shows once, under one of the accounts it is in
+    // (`Commands::one_per_channel`): a tab naming another copy of it, as a
+    // notice may, is the one shown.
+    let twin = |p: &&SocialPlaceInfo| p.place.kind == PlaceKind::Channel && p.place.id == tab.id;
+    places
+        .iter()
+        .find(|p| crate::social_ui::is_place(p, tab))
+        .or_else(|| places.iter().find(twin))
+        .map(crate::social_ui::place_ref)
 }
 
 /// Whether a view's tabs say which group each place is in: when its

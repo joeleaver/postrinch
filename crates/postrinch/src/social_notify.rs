@@ -15,19 +15,25 @@ use crate::notices::{NoticePrefs, Shows};
 use crate::notify::{show, told};
 use crate::state::{State, View};
 
-/// Those of `found` not told yet, each told once.
+/// Those of `found` not told yet, each told once: a channel's message
+/// once whichever of the person's accounts it came through, as two that
+/// are in the channel may each fetch it, at different times.
 pub fn fresh(found: Vec<SocialArrived>) -> Vec<SocialArrived> {
-    found
-        .into_iter()
-        .filter(|a| {
-            !told(format!(
-                "s|{}|{}|{}",
-                a.place.account.to_lowercase(),
-                a.place.id,
-                a.message
-            ))
-        })
-        .collect()
+    found.into_iter().filter(|a| !told(told_key(a))).collect()
+}
+
+/// What a message told of is remembered by.
+fn told_key(a: &SocialArrived) -> String {
+    if a.conversation {
+        format!(
+            "s|{}|{}|{}",
+            a.place.account.to_lowercase(),
+            a.place.id,
+            a.message
+        )
+    } else {
+        format!("s|#|{}|{}", a.place.id, a.message)
+    }
 }
 
 /// Where a message is, as a notice says it: a channel with its group, or

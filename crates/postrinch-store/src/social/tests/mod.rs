@@ -36,6 +36,7 @@ fn account(actor: &str) -> SocialAccount {
         profile: Some(json!({ "handle": "ada", "displayName": "Ada" })),
         settings: None,
         key_id: Some("dk_1".into()),
+        added: None,
         read_guessed: Default::default(),
     }
 }

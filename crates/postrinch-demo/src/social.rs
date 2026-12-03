@@ -251,6 +251,7 @@ pub fn put(store: &Store, commands: &Commands, now: &Zoned) -> DemoResult<usize>
         profile: Some(json!({ "handle": "sam", "displayName": "Sam Calloway" })),
         settings: None,
         key_id: Some("dk_demo".into()),
+        added: None,
         read_guessed: Default::default(),
     })?;
     for (uri, name, notices) in [

@@ -3,6 +3,8 @@
 //! through their places' notices ([`super::notices`]), each with what a
 //! notice says and where a click on it opens.
 
+use std::collections::HashSet;
+
 use postrinch_store::{PlaceKind, PlaceRef, SocialMessage, social_account_key};
 use serde::{Deserialize, Serialize};
 
@@ -63,6 +65,9 @@ impl Commands {
         let mut noticed = 0;
         let mut found: Vec<(Hearing, SocialMessage, Notice)> = Vec::new();
         let mut hearer = Hearer::new(self);
+        // A channel's message heard through several accounts is told of
+        // once (`super::twins`).
+        let mut told = HashSet::new();
         for account in self.store.social_accounts()? {
             if !self.sees_social(&account.actor) {
                 continue;
@@ -78,6 +83,11 @@ impl Commands {
                 for message in unread {
                     let notice = self.notice_of(&hearing, &message)?;
                     if !notice.told() {
+                        continue;
+                    }
+                    if hearing.place.kind == PlaceKind::Channel
+                        && !told.insert((hearing.place.id.clone(), message.id.clone()))
+                    {
                         continue;
                     }
                     noticed += 1;
@@ -162,8 +172,10 @@ impl Commands {
             if entry.built_in.is_some() {
                 continue;
             }
+            // Every copy of a channel: a notice of any of them opens the
+            // view, which shows one.
             let places = self
-                .view_places(&entry)?
+                .view_places_selected(&entry)?
                 .into_iter()
                 .map(|p| PlaceRef {
                     account: social_account_key(&p.account),
