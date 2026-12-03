@@ -158,6 +158,7 @@ fn group(account: &str, uri: &str, name: &str) -> SocialGroup {
         found: GroupFound::Member,
         notices: None,
         asked_page: None,
+        unconfirmed: false,
     }
 }
 

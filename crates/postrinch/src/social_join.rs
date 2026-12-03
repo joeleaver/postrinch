@@ -2,7 +2,7 @@
 //! docs/ofscp.md "Joining"): All channels' groups and filter, joining one
 //! or asking to, "Join with a link…", and the banner once in. The engine
 //! does the joining; the group panel (invites, requests) is in
-//! `social_invites`.
+//! `social_invites`, and its way out in `social_leave`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -19,6 +19,7 @@ use crate::social_ask::AskNote;
 use crate::social_directory::{GroupAt, Landed, may_answer};
 use crate::social_edit::SocialEdit;
 use crate::social_invites::InvitesUi;
+use crate::social_leave::LeaveUi;
 use crate::state::{State, View};
 
 /// Said when the engine is not running.
@@ -52,6 +53,7 @@ pub struct JoinUi {
     pub adding: Signal<bool>,
     pub link: LinkUi,
     pub invites: InvitesUi,
+    pub leave: LeaveUi,
 }
 
 /// "Join with a link…".
@@ -89,6 +91,7 @@ impl JoinUi {
                 turn: Signal::new(0),
             },
             invites: InvitesUi::new(),
+            leave: LeaveUi::new(),
         }
     }
 
@@ -274,6 +277,7 @@ impl State {
                 channel: joined.channel,
             }));
             self.social.join.adding.set(false);
+            self.social.join.leave.farewell.set(None);
             self.bump_social();
         });
     }
@@ -285,6 +289,7 @@ impl State {
         ui.invites.close();
         ui.adding.set(false);
         ui.landed.set(None);
+        ui.leave.farewell.set(None);
     }
 
     /// Open a channel from All channels.

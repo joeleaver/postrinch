@@ -146,6 +146,16 @@ fn every_error_reads_as_sentences() {
         SocialError::InviteUsedUp,
         SocialError::Task("boom".into()),
         SocialError::NotAGroup("x".into()),
+        SocialError::OwnerCannotLeave {
+            group: "g".into(),
+            provider: "groups.example".into(),
+            detail: None,
+        },
+        SocialError::LeftButListed {
+            group: "g".into(),
+            home: "home.example".into(),
+            source: Box::new(answer(503, None, None)),
+        },
     ];
     for error in errors {
         let text = said(&error);
@@ -190,4 +200,35 @@ fn a_dropped_connection_asks_the_person_to_try_again_only_when_it_is_theirs_to()
         said_retried(&dropped),
         "The connection to the provider dropped before it answered."
     );
+}
+
+#[test]
+fn an_owner_refused_leaving_is_told_so_and_not_that_something_changed() {
+    let refused = SocialError::OwnerCannotLeave {
+        group: "https://forumall.example/api/groups/g".into(),
+        provider: "forumall.example".into(),
+        detail: Some("the owner must transfer ownership before leaving".into()),
+    };
+    assert_eq!(
+        said(&refused),
+        "You own this group, so forumall.example won\u{2019}t let you leave yet: \
+         \u{201c}the owner must transfer ownership before leaving\u{201d}."
+    );
+    assert_eq!(
+        owner_cannot_leave("Rust Audio", "forumall.example", None),
+        "You own Rust Audio, so forumall.example won\u{2019}t let you leave yet."
+    );
+}
+
+#[test]
+fn a_leave_home_still_lists_says_to_leave_again() {
+    let listed = SocialError::LeftButListed {
+        group: "g".into(),
+        home: "home.example".into(),
+        source: Box::new(answer(503, Some("service_unavailable"), None)),
+    };
+    let text = said(&listed);
+    assert!(text.starts_with("You have left this group, but home.example still lists it among yours. groups.example is busy just now."), "{text}");
+    assert!(text.ends_with("Leave it again to finish."), "{text}");
+    assert!(listed.worth_retrying());
 }

@@ -130,6 +130,13 @@ pub struct SocialGroup {
     /// its member list, looking for the person; `None` for the start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asked_page: Option<String>,
+    /// For a group kept as the person's (`Member`), that the last sync kept
+    /// it without reading whether they are still in it: its provider
+    /// refused to say, or the pointer home keeps is all there is
+    /// (docs/ofscp.md, "When a group is the person's no longer"). A sync
+    /// that reads the group clears it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unconfirmed: bool,
 }
 
 /// What a place is.

@@ -131,7 +131,7 @@ impl Run<'_> {
 /// are kept apart from it, as a channel followed without joining is. A
 /// channel whose record here does not read goes, or is kept apart, as one
 /// that reads would.
-pub(super) fn forget_group(
+pub(crate) fn forget_group(
     store: &Store,
     account: &str,
     uri: &str,

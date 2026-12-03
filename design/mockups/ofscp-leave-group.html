@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leaving Groups</title>
+<!--
+  Mockup: leaving a group, or removing one from the list, in Social's All
+  channels (docs/ofscp.md "When a group is the person's no longer"; OFSCP
+  §5.7 leave). Built on ofscp-joining.html: its CSS, tokens and screen.
+  - ✎ (on hover) on every group the person is in, or is kept as in, opens
+    the group's one panel, where the view panel opens. Managers' panels
+    still hold requests and invites; every panel now has a foot.
+  - The foot holds the way out, left and red, as Delete view does: Leave
+    group for a member group, Remove from list for one whose membership a
+    sync can't confirm. Done stays rightmost.
+  - Leave asks first, at the foot, saying that it is sent as the person and
+    that the members will see it. Cancel, then Leave rightmost. While it is
+    sent, Leave shows it is working and Cancel becomes Close.
+  - A refusal shows above the foot in trouble's colours, and in the title
+    bar if the panel was closed meanwhile (DESIGN.md, "What the window says
+    of an action").
+  - Remove asks first too, and says that no one is told.
+-->
+<style>
+:root {
+  --surface:#fff; --panel:#f4f5f7; --rail:#e9ebef; --ink:#16181d; --ink-2:#3a3f4a; --muted:#5b6170; --faint:#8a909c;
+  --line:#dfe2e7; --line-soft:#eceef1; --field:#d4d8de; --hover:#eaecef; --row-hover:#f8f9fa;
+  --accent:#2456b8; --accent-tint:#e6eefb; --accent-ink:#173d84; --mark:#fbe7b0; --scrim:rgba(10,12,16,.82);
+  --warn-bg:#fdf4e3; --warn-line:#f0cf96; --trouble:#7a3f06;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --surface:#16181d; --panel:#1d2026; --rail:#121418; --ink:#e7e9ee; --ink-2:#c4c8d0; --muted:#949aa6; --faint:#6b717d;
+  --line:#2d3139; --line-soft:#262a31; --field:#3a3f49; --hover:#2a2e36; --row-hover:#1f2329;
+  --accent:#6f9cf0; --accent-tint:#1f2d48; --accent-ink:#b6cdf7; --mark:#5c4a12;
+  --warn-bg:#3a2c12; --warn-line:#6b5220; --trouble:#f0b46a;
+}}
+:root[data-theme="dark"] {
+  --surface:#16181d; --panel:#1d2026; --rail:#121418; --ink:#e7e9ee; --ink-2:#c4c8d0; --muted:#949aa6; --faint:#6b717d;
+  --line:#2d3139; --line-soft:#262a31; --field:#3a3f49; --hover:#2a2e36; --row-hover:#1f2329;
+  --accent:#6f9cf0; --accent-tint:#1f2d48; --accent-ink:#b6cdf7; --mark:#5c4a12;
+  --warn-bg:#3a2c12; --warn-line:#6b5220; --trouble:#f0b46a;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--panel); color: var(--ink); font: 14px/1.45 "IBM Plex Sans", "Inter", system-ui, sans-serif; }
+.states { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.states button { font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 12px; border: 1px solid var(--field); background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.states button.on { background: var(--accent-tint); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.note { max-width: 1240px; margin: 12px auto 0; padding: 0 16px; color: var(--muted); font-size: 12.5px; }
+.window { max-width: 1240px; margin: 10px auto 40px; display: grid; grid-template-columns: 68px 230px 1fr; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 10px; overflow: hidden; height: 680px; position: relative; }
+.main { display: grid; grid-template-columns: 1fr; min-width: 0; overflow: hidden; }
+.main.split { grid-template-columns: 320px 1fr; }
+.main.thread { grid-template-columns: 1fr 340px; }
+@media (max-width: 760px) { .window { grid-template-columns: 56px 1fr; height: auto; } .sidebar { display: none; } .main, .main.split, .main.thread { grid-template-columns: 1fr; } }
+/* Modes rail */
+.rail { background: var(--rail); border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; padding: 10px 0; gap: 4px; }
+.mode { width: 56px; padding: 6px 0 5px; border-radius: 8px; display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--ink-2); font-size: 11px; cursor: pointer; position: relative; }
+.mode svg { width: 22px; height: 22px; }
+.mode:hover { background: var(--hover); }
+.mode.on { background: var(--surface); color: var(--accent-ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.mode .badge { position: absolute; top: 2px; right: 6px; }
+.rail .gap { flex: 1; }
+/* Sidebar */
+.sidebar { background: var(--panel); border-right: 1px solid var(--line); padding: 10px 8px; display: flex; flex-direction: column; gap: 1px; overflow-y: auto; }
+.side-head { display: flex; align-items: center; padding: 2px 6px 8px 10px; font-weight: 700; font-size: 15px; }
+.side-head span { flex: 1; }
+.folder { min-height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 10px; border-radius: 6px; cursor: pointer; }
+.folder:hover { background: var(--hover); }
+.folder.chosen { background: var(--accent-tint); color: var(--accent-ink); font-weight: 600; }
+.folder.unread .name { font-weight: 600; }
+.folder .edit { display: none; color: var(--muted); font-size: 13px; padding: 0 4px; }
+.folder:hover .edit { display: inline; } .folder:hover .count, .folder:hover .badge { display: none; }
+.name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.count { color: var(--muted); font-weight: 500; font-size: 12.5px; }
+.badge { background: var(--accent); color: #fff; border-radius: 9px; font-size: 11px; font-weight: 600; padding: 0 6px; line-height: 17px; }
+.glyph { width: 18px; color: var(--muted); text-align: center; flex-shrink: 0; font-size: 13px; }
+.stack { display: inline-flex; flex-shrink: 0; } .stack .av { width: 16px; height: 16px; font-size: 8px; border: 1.5px solid var(--panel); margin-left: -5px; } .stack .av:first-child { margin-left: 0; }
+.section { font-size: 11.5px; font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: .05em; padding: 12px 10px 4px; }
+.line { height: 1px; background: var(--line); margin: 8px 4px; }
+/* Avatars: pictures where people set one, initials otherwise */
+.av { width: 34px; height: 34px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; background-size: cover; }
+.av.sq { border-radius: 7px; }
+.p1 { background: radial-gradient(circle at 50% 38%, #f3d2b3 0 26%, transparent 27%), radial-gradient(circle at 50% 100%, #c2621a 0 45%, transparent 46%), linear-gradient(#ffe3c2, #f7b37a); }
+.p2 { background: radial-gradient(circle at 50% 38%, #d9b08c 0 26%, transparent 27%), radial-gradient(circle at 50% 100%, #3a3f4a 0 45%, transparent 46%), linear-gradient(#cfe0f5, #8fb3e3); }
+.p3 { background: radial-gradient(circle at 50% 38%, #f0c9a5 0 26%, transparent 27%), radial-gradient(circle at 50% 100%, #2f8a55 0 45%, transparent 46%), linear-gradient(#e3f3d6, #a7d88c); }
+.p4 { background: radial-gradient(circle at 50% 38%, #e8bf98 0 26%, transparent 27%), radial-gradient(circle at 50% 100%, #2456b8 0 45%, transparent 46%), linear-gradient(#e6e0f7, #b5a6e8); }
+/* Header with the view's places as tabs */
+.head { border-bottom: 1px solid var(--line-soft); padding: 10px 16px 0; }
+.head-row { display: flex; align-items: center; gap: 10px; }
+.head h2 { font-size: 16px; margin: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.head .sub { color: var(--muted); font-size: 12.5px; font-weight: 400; margin-left: 8px; }
+.tabs { display: flex; gap: 2px; margin-top: 8px; overflow-x: auto; }
+.tabs span { padding: 6px 10px; font-size: 13px; color: var(--ink-2); border-bottom: 2px solid transparent; white-space: nowrap; cursor: pointer; }
+.tabs span.on { border-color: var(--accent); color: var(--ink); font-weight: 600; }
+.tabs span b { font-size: 11px; color: var(--accent); margin-left: 3px; }
+.tabs .where { color: var(--faint); font-size: 11.5px; }
+.ghost { height: 30px; border: 1px solid var(--field); border-radius: 6px; background: var(--surface); color: var(--ink-2); font: inherit; font-size: 12.5px; padding: 0 10px; }
+.filter { width: 170px; height: 30px; border: 1px solid var(--field); border-radius: 6px; padding: 0 10px; font: inherit; font-size: 13px; background: var(--surface); color: var(--ink); }
+.write { width: 30px; height: 30px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center; }
+.pane { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.pane + .pane { border-left: 1px solid var(--line); }
+.scroll { overflow-y: auto; flex: 1; padding: 10px 14px; }
+/* Messages */
+.msg { display: grid; grid-template-columns: 40px 1fr; gap: 8px; padding: 5px 8px; border-radius: 6px; position: relative; }
+.msg:hover { background: var(--row-hover); } .msg:hover .tools { display: flex; }
+.msg.cont { padding-top: 0; } .msg.cont > .av { visibility: hidden; height: 0; }
+.who { font-size: 13px; } .who b { font-weight: 600; } .who .h { color: var(--faint); margin-left: 4px; } .who time { color: var(--faint); margin-left: 8px; font-size: 12px; }
+.place { display: inline-block; font-size: 11.5px; color: var(--ink-2); background: var(--hover); border-radius: 9px; padding: 0 7px; margin-left: 6px; }
+.body .mention { background: var(--mark); border-radius: 3px; padding: 0 2px; }
+.body code { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12.5px; background: var(--hover); padding: 1px 4px; border-radius: 4px; }
+.edited { color: var(--faint); font-size: 12px; }
+.reacts { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
+.reacts span { border: 1px solid var(--line); border-radius: 10px; padding: 0 7px; font-size: 12px; background: var(--surface); }
+.reacts span.mine { border-color: var(--accent); background: var(--accent-tint); color: var(--accent-ink); }
+.replies { margin-top: 4px; font-size: 12.5px; color: var(--accent); font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px; }
+.tools { position: absolute; right: 8px; top: -10px; display: none; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 2px; box-shadow: 0 2px 6px rgba(0,0,0,.08); }
+.tools span { width: 26px; height: 24px; display: flex; align-items: center; justify-content: center; border-radius: 4px; font-size: 13px; color: var(--ink-2); }
+.day { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--faint); margin: 10px 0 6px; } .day::before, .day::after { content: ""; flex: 1; height: 1px; background: var(--line-soft); }
+/* Media */
+.media { display: grid; gap: 4px; margin-top: 6px; max-width: 460px; }
+.media.two { grid-template-columns: 1fr 1fr; }
+.pic { border-radius: 8px; height: 220px; cursor: zoom-in; position: relative; overflow: hidden; }
+.media.two .pic { height: 160px; }
+.pic.a { background: linear-gradient(160deg, #3b5b8c, #7fa3cf 45%, #e7c58f 46%, #b07c45); }
+.pic.b { background: linear-gradient(200deg, #2f3a2a, #5c7a4a 50%, #a8b98a); }
+.pic.c { background: linear-gradient(120deg, #6b4b7a, #c08aa8 60%, #f0d5c0); }
+.video { border-radius: 8px; height: 230px; max-width: 420px; margin-top: 6px; background: linear-gradient(135deg, #1b1f2a, #34405a); position: relative; display: flex; align-items: center; justify-content: center; color: #fff; }
+.video .play { width: 54px; height: 54px; border-radius: 50%; background: rgba(255,255,255,.18); display: flex; align-items: center; justify-content: center; font-size: 22px; }
+.video .bar { position: absolute; left: 10px; right: 10px; bottom: 8px; display: flex; gap: 8px; align-items: center; font-size: 11.5px; }
+.video .bar i { flex: 1; height: 3px; background: rgba(255,255,255,.3); border-radius: 2px; }
+.file { margin-top: 6px; display: inline-flex; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 13px; }
+.file i { width: 28px; height: 28px; background: var(--hover); border-radius: 5px; display: inline-block; }
+/* Composer (detail in ofscp-authoring.html) */
+.composer { border-top: 1px solid var(--line); padding: 10px 14px 12px; }
+.box { border: 1px solid var(--field); border-radius: 8px; padding: 8px 10px; min-height: 42px; color: var(--faint); display: flex; align-items: center; gap: 8px; }
+.box span { flex: 1; } .box .t { color: var(--muted); font-size: 15px; }
+.send { height: 28px; padding: 0 12px; border-radius: 6px; border: 0; background: var(--accent); color: #fff; font: inherit; font-size: 13px; font-weight: 600; }
+.to { font-size: 12px; color: var(--muted); margin-bottom: 5px; } .to b { color: var(--ink-2); }
+/* Lists and readers */
+.row { padding: 10px 14px; border-bottom: 1px solid var(--line-soft); cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 0 10px; }
+.row:hover { background: var(--row-hover); } .row.chosen { background: var(--accent-tint); }
+.row .top { font-size: 12.5px; color: var(--muted); grid-column: 1 / -1; display: flex; gap: 6px; align-items: center; } .row .top b { color: var(--ink); } .row .top time { margin-left: auto; }
+.row .title { font-weight: 600; margin: 2px 0; }
+.row .snip { color: var(--muted); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.row .thumb { width: 64px; height: 48px; border-radius: 6px; grid-row: 2 / span 2; grid-column: 2; }
+.row.unread .title::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-right: 6px; vertical-align: 2px; }
+.kind { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--faint); }
+.article { max-width: 680px; }
+.article .cover { height: 200px; border-radius: 10px; margin-bottom: 14px; }
+.article h1 { font-size: 24px; margin: 4px 0 6px; }
+.byline { color: var(--muted); font-size: 13px; margin-bottom: 14px; display: flex; gap: 8px; align-items: center; }
+.article p { margin: 0 0 12px; }
+.tag { display: inline-block; font-size: 11.5px; padding: 0 7px; border-radius: 9px; background: var(--hover); color: var(--ink-2); }
+.banner { margin: 10px 14px 0; padding: 8px 12px; border-radius: 8px; font-size: 12.5px; background: var(--accent-tint); color: var(--accent-ink); }
+.presence { width: 9px; height: 9px; border-radius: 50%; background: #2f8a55; display: inline-block; border: 2px solid var(--surface); }
+.presence.away { background: #c2621a; }
+/* Lightbox and view panel */
+.overlay { position: absolute; inset: 0; background: var(--scrim); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #fff; z-index: 3; }
+.overlay .big { width: min(760px, 86%); height: 470px; border-radius: 6px; }
+.overlay .cap { font-size: 13px; opacity: .85; display: flex; gap: 14px; }
+.overlay .x { position: absolute; top: 14px; right: 18px; font-size: 22px; opacity: .8; }
+/* The panel: Mail's, as in ofscp-social.html. */
+.main.edit { grid-template-columns: var(--list, 420px) minmax(0, 1fr); }
+.vp { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); border-left: 1px solid var(--line); }
+.vp-head { padding: 12px 24px 14px; border-bottom: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 6px; }
+.vp-kind { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .06em; color: var(--muted); }
+.vp-head input { height: 38px; font-size: 17px; font-weight: 600; } .vp-head b { font-size: 17px; font-weight: 600; }
+.vp-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 24px 16px; display: flex; flex-direction: column; gap: 8px; }
+.vp-group { margin: 12px 0 2px; padding-top: 12px; border-top: 1px solid var(--line-soft); font-size: 11px; font-weight: 600; letter-spacing: .06em; color: var(--muted); }
+.vp-group:first-child { border-top: 0; padding-top: 0; }
+.vp-field { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: start; gap: 12px; } .vp-field > span { font-size: 13px; color: var(--ink-2); line-height: 32px; }
+.vp-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-top: 2px; }
+.vp-chips { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
+.vp-trouble { margin: 0; padding: 8px 24px; background: var(--warn-bg); color: var(--trouble); font-size: 13px; border-top: 1px solid var(--warn-line); }
+.vp-foot { display: flex; align-items: center; gap: 8px; padding: 12px 24px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-2); min-height: 56px; }
+.vp-foot .gap { flex: 1; } .vp-foot .del { color: #a3271d; padding: 0 4px; } .vp-foot .undo { padding: 0 6px; } .vp-foot .say { color: var(--muted); }
+.btn.danger { background: #a3271d; border-color: #a3271d; color: #fff; }
+.main.edit .head h2 .sub { display: none; } .main.edit .head h2 { flex: none; } .main.edit .head .filter { flex: 1; min-width: 0; }
+.vp .inv .sure { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; margin-top: 6px; } .vp .inv .sure span { flex: 1; }
+.vp .req { grid-template-columns: 34px minmax(0, 1fr) auto; }
+.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.field label { font-size: 12px; color: var(--muted); font-weight: 600; }
+.field input, .field select { font: inherit; padding: 6px 9px; border: 1px solid var(--field); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; border: 1px solid var(--field); border-radius: 6px; padding: 6px; }
+.chip { font-size: 12.5px; background: var(--hover); border-radius: 12px; padding: 2px 8px; display: inline-flex; gap: 5px; align-items: center; }
+.chip small { color: var(--faint); } .chip.add { background: none; color: var(--accent); }
+.seg { display: flex; border: 1px solid var(--field); border-radius: 6px; overflow: hidden; } .seg span { flex: 1; text-align: center; padding: 5px 0; font-size: 13px; } .seg span.on { background: var(--accent-tint); color: var(--accent-ink); font-weight: 600; }
+.checks { display: flex; gap: 12px; flex-wrap: wrap; font-size: 13px; }
+.actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
+.btn { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--field); background: var(--surface); color: var(--ink); }
+.btn.filled { background: var(--accent); border-color: var(--accent); color: #fff; } .btn.red { color: #a3271d; border-color: #a3271d; margin-right: auto; }
+.hint { color: var(--muted); font-size: 12.5px; margin: 4px 0 0; }
+svg { width: 16px; height: 16px; }
+/* Joining */
+.grp { display: flex; align-items: center; gap: 10px; padding: 10px 14px 6px; position: relative; }
+.grp .gname { font-weight: 600; } .grp .gsub { color: var(--muted); font-size: 12.5px; }
+.grp .gedit { display: none; color: var(--muted); font-size: 13px; padding: 0 6px; cursor: pointer; }
+.grp:hover .gedit { display: inline; }
+.grp .stand { margin-left: auto; display: flex; gap: 8px; align-items: center; font-size: 12.5px; color: var(--muted); }
+.chan { display: flex; align-items: center; gap: 8px; padding: 4px 14px 4px 58px; font-size: 13.5px; border-radius: 6px; cursor: pointer; }
+.chan:hover { background: var(--row-hover); } .chan .cname { flex: 1; }
+.chan .follow { font-size: 12px; color: var(--accent); } .chan .follow.on { color: var(--muted); }
+.gsep { height: 1px; background: var(--line-soft); margin: 6px 14px; }
+.pill { font-size: 11.5px; border-radius: 9px; padding: 0 8px; background: var(--hover); color: var(--ink-2); }
+.dialog { position: absolute; left: 50%; top: 90px; transform: translateX(-50%); width: 440px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 36px rgba(0,0,0,.18); padding: 18px; z-index: 3; }
+.dialog h3 { margin: 0 0 12px; font-size: 16px; }
+.found { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex; gap: 10px; align-items: center; margin-bottom: 4px; }
+.trouble { background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--trouble); border-radius: 8px; padding: 8px 12px; font-size: 12.5px; margin-bottom: 4px; }
+.sect { font-size: 12px; color: var(--muted); font-weight: 600; margin: 18px 0 8px; display: flex; align-items: center; }
+.sect span { flex: 1; }
+.inv { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
+.inv small { color: var(--muted); font-size: 12px; }
+.inv .btn { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
+.linkbox { display: flex; gap: 6px; align-items: center; border: 1px solid var(--accent); background: var(--accent-tint); border-radius: 8px; padding: 6px 6px 6px 10px; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12px; color: var(--accent-ink); }
+.linkbox span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.req { display: grid; grid-template-columns: 34px 1fr auto; gap: 2px 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
+.req .said { color: var(--ink-2); font-size: 12.5px; grid-column: 2; }
+.req .acts { grid-row: 1 / span 2; grid-column: 3; display: flex; gap: 6px; }
+.ask { margin: 2px 14px 8px 58px; max-width: 520px; scroll-margin-bottom: 14px; }
+.ask textarea { display: block; width: 100%; height: 62px; resize: none; font: inherit; font-size: 13px; padding: 7px 10px; border: 1px solid var(--field); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.ask textarea::placeholder { color: var(--faint); opacity: 1; }
+.ask textarea.at { border-color: var(--accent); }
+.ask textarea:disabled { color: var(--muted); background: var(--panel); }
+.ask .hint { margin: 4px 0 0; }
+.ask .trouble { margin: 8px 0 0; }
+.ask .actions { margin-top: 8px; }
+.btn:disabled { opacity: .6; }
+.busy::before { content: ""; display: inline-block; width: 11px; height: 11px; margin-right: 6px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -1px; animation: turn .8s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .busy::before { animation: none; } }
+.form2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+/* Leaving: the title bar, as the window has it (ui/mod.rs title_status) */
+.window { grid-template-rows: 34px minmax(0, 1fr); height: 714px; }
+.tbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 0 12px; background: var(--rail); border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
+.tbar .gap { flex: 1; }
+.tbar .header-error { color: #a3271d; font-size: 13px; }
+:root[data-theme="dark"] .tbar .header-error { color: #f0897c; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tbar .header-error { color: #f0897c; } }
+.tbar .wm { letter-spacing: .3em; color: var(--faint); }
+.grp.hov .gedit, .grp .gedit.shown { display: inline; }
+.grp.chosen { background: var(--accent-tint); border-radius: 6px; margin: 0 6px; padding-left: 8px; padding-right: 8px; }
+.grp .pill { white-space: nowrap; }
+.pill.unsure { background: var(--warn-bg); color: var(--trouble); border: 1px solid var(--warn-line); }
+.vp-foot.asking { flex-wrap: wrap; align-items: flex-start; }
+.vp-foot.asking .say-it { flex: 1 1 100%; color: var(--ink-2); line-height: 1.5; margin: 0 0 4px; }
+.vp-foot.asking .say-it b { color: var(--ink); }
+.vp-foot .del { cursor: pointer; }
+.vp-about { font-size: 13px; color: var(--ink-2); margin: 0; line-height: 1.5; }
+.vp-field > b, .vp-field > .val { font-size: 13px; line-height: 32px; font-weight: 400; color: var(--ink); }
+.joe { max-width: 1240px; margin: 0 auto 40px; padding: 14px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; font-size: 13px; color: var(--ink-2); }
+.joe h3 { margin: 0 0 8px; font-size: 14px; color: var(--ink); }
+.joe ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.joe b { color: var(--ink); }
+</style>
+</head>
+<body>
+<div class="states" id="states"></div>
+<p class="note" id="note"></p>
+<div class="window" id="window"></div>
+<section class="joe">
+  <h3>Notes for Joe</h3>
+  <ol>
+    <li><b>One affordance:</b> ✎ now shows (on hover) on every group you are in, or that is kept as yours, not only on groups you manage. It opens the group's one panel, and the way out sits at that panel's foot, left and red, as Delete view does. No ⋯ menu, no context menu, nothing in All channels' header or a channel's.</li>
+    <li><b>No Remove beside Leave on a group you are confirmed in.</b> The next sync would find you still a member and write home's pointer back, so the group would return. If you want to stay in but hear less, unfollowing its channels already does that.</li>
+    <li><b>An unconfirmed group gets Remove only.</b> Its provider isn't answering for it, so a leave would almost surely fail. If it did reach the provider, a 404 would mean you had already left. This needs a new standing (say, <code>Unconfirmed</code>) that a sync sets when it keeps a group without reading it (today such a row still reads Member), and a line in group_sub: "can't confirm you're still in it".</li>
+    <li><b>The owner's refusal gets its own sentence.</b> said.rs reads every 409 as "This changed at … meanwhile, so it was not done", which is wrong here. Leave says "You own Rust Audio, so forumall.app won't let you leave yet", with the provider's words after it. Postrinch doesn't warn before sending even when the role it keeps is owner, because roles are the provider's to name and its answer is what counts. Postrinch also can't hand ownership on yet, so the sentence doesn't send you anywhere.</li>
+    <li><b>Buttons:</b> Cancel before sending, then Close while sending, as in the join note. Leave and Remove are in the danger colour, rightmost. The foot's own link reads Leave group or Remove from list, so it says what it does before it asks.</li>
+    <li><b>What goes:</b> leaving or removing forgets the group, its channels and their messages here, and drops home's pointer. A channel of it that was in one of your views goes from that view too. A view left empty stays, and you can delete it.</li>
+    <li><b>Afterwards</b> a banner says it once, as Joined does. The row simply goes, and there is no undo: to come back, you join again.</li>
+    <li><b>Not covered here:</b> withdrawing a request to join (Asked), and a group kept only for a followed channel. Both already have their own way out (unfollowing), or need an endpoint of their own.</li>
+  </ol>
+</section>
+<script>
+const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const I = {
+  mail: svg('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>'),
+  cal: svg('<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M16 3v4M8 3v4M4 11h16"/>'),
+  social: svg('<path d="M21 14l-3-3h-7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v10"/><path d="M14 15v2a1 1 0 0 1-1 1H6l-3 3V11a1 1 0 0 1 1-1h2"/>'),
+  gear: svg('<circle cx="12" cy="12" r="3"/>'),
+};
+const av = (p, l = '', cls = '') => `<span class="av ${p} ${cls}">${l}</span>`;
+const sq = (l, c) => `<span class="av sq" style="background:${c}">${l}</span>`;
+const tbar = (error) => `<div class="tbar"><span class="wm">postrinch</span><span class="gap"></span>${error ? `<div class="header-error">${error}</div>` : ''}<span>–&nbsp; □&nbsp; ×</span></div>`;
+const rail = () => `<nav class="rail">
+  <div class="mode">${I.mail}<span>Mail</span></div><div class="mode">${I.cal}<span>Calendar</span></div>
+  <div class="mode on">${I.social}<span>Social</span></div><div class="gap"></div><div class="mode">${I.gear}<span>Settings</span></div></nav>`;
+const g = (c) => `<span class="glyph">${c}</span>`;
+const row = (glyph, name, tail = '', cls = '') => `<div class="folder ${cls}">${glyph}<span class="name">${name}</span>${tail}</div>`;
+const sidebar = () => `<nav class="sidebar"><div class="side-head"><span>Social</span></div>
+  ${row(g('⌂'), 'Home')}${row(g('@'), 'Mentions')}${row(g('✉'), 'Messages')}${row(g('✎'), 'Drafts')}
+  <div class="section">Your views</div>${row(g('▤'), 'Rust Audio')}${row(g('▤'), 'Spec work')}
+  <div class="line"></div>${row(g('#'), 'All channels', '', 'chosen')}
+  <div class="folder" style="color:var(--muted)">${g('+')}<span class="name">New view…</span></div></nav>`;
+
+const chan = (name, followed) => `<div class="chan">${g('#')}<span class="cname">${name}</span><span class="follow ${followed ? 'on' : ''}">${followed ? 'Following ✓' : 'Follow'}</span></div>`;
+// ✎ on every group the person is in, or is kept as in: its one panel.
+const grp = (o) => `<div class="grp ${o.cls || ''}">${sq(o.l, o.c)}<div><div class="gname">${o.name}${o.edit ? `<span class="gedit" data-go="${o.edit}" title="This group">✎</span>` : ''}</div><div class="gsub">${o.sub}</div></div>
+  <div class="stand">${o.stand}</div></div>${(o.chans || []).join('')}<div class="gsep"></div>`;
+
+// `o.hov`: the group shown hovered; `o.open`: the group whose panel is open;
+// `o.gone`: groups no longer listed.
+const groups = (o) => {
+  const is = (k) => o.hov === k ? 'hov' : o.open === k ? 'chosen' : '';
+  const gone = o.gone || [];
+  return [
+    grp({ l: 'R', c: '#7a4fc2', name: 'Rust Audio', sub: 'forumall.app · you are the owner · 2 asking to join', edit: 'ownerPanel', cls: is('rust'), stand: '<span class="pill">Owner</span>', chans: [chan('general', true), chan('announcements', true), chan('standup', false)] }),
+    gone.includes('spec') ? '' : grp({ l: 'O', c: '#2f8a55', name: 'OFSCP spec', sub: 'ofscp.org · member', edit: 'memberPanel', cls: is('spec'), stand: '<span class="pill">Member</span>', chans: [chan('drafts', false), chan('interop', true)] }),
+    gone.includes('synth') ? '' : grp({ l: 'S', c: '#c2621a', name: 'Synth Makers', sub: 'sonic.example · can’t confirm you’re still in it', edit: 'unsurePanel', cls: is('synth'), stand: '<span class="pill unsure">Not confirmed</span>', chans: [chan('blog', true), chan('gear', false)] }),
+    grp({ l: 'M', c: '#2456b8', name: 'Modular meetup', sub: 'sonic.example · takes requests', stand: '<span>Asked · waiting for its managers</span>' }),
+    grp({ l: 'D', c: '#5b6170', name: 'DSP reading group', sub: 'forumall.app · takes requests', stand: '<button class="btn">Ask to join</button>', chans: [chan('papers', true)] }),
+    grp({ l: 'P', c: '#a3271d', name: 'Pedal builders', sub: 'ofscp.org · invite only', stand: '<span>Invite only</span>', chans: [chan('schematics', true)] }),
+  ].join('');
+};
+const all = (o = {}) => `${tbar(o.error)}${rail()}${sidebar()}<div class="main ${o.panel ? 'edit' : ''}"><div class="pane">
+  <div class="head" style="padding-bottom:10px"><div class="head-row"><h2>All channels<span class="sub">every group your accounts know</span></h2>
+  <input class="filter" placeholder="Filter groups and channels"><button class="ghost">Join with a link…</button></div></div>
+  ${o.banner || ''}<div class="scroll" style="padding:4px 0">${groups(o)}</div></div>${o.panel || ''}</div>`;
+
+// The group's one panel, where the view panel opens.
+const vp = (head, body, foot, trouble, asking) => `<section class="vp"><div class="vp-head"><p class="vp-kind">GROUP</p><div>${head}</div></div>
+  <div class="vp-body">${body}</div>${trouble ? `<p class="vp-trouble">${trouble}</p>` : ''}<div class="vp-foot ${asking ? 'asking' : ''}">${foot}</div></section>`;
+const gHead = (name, at) => `<b>${name}</b><span class="sub" style="color:var(--muted);font-size:12.5px;margin-left:8px">${at}</span>`;
+const done = '<button class="btn filled" data-go="all">Done</button>';
+const field = (k, v) => `<div class="vp-field"><span>${k}</span><span class="val">${v}</span></div>`;
+
+// Leave asks at the foot: what is sent, who sees it, what goes.
+const leaveAsk = (step) => `<p class="say-it"><b>Leave OFSCP spec?</b> This is sent to ofscp.org as you, and the group’s members will see that you left. Its 2 channels go from your list, here and on your other devices. To come back, you join again.</p>
+  <span class="gap"></span><button class="btn" data-go="${step === 'sending' ? 'all' : 'memberPanel'}">${step === 'sending' ? 'Close' : 'Cancel'}</button><button class="btn danger ${step === 'sending' ? 'busy' : ''}" ${step === 'sending' ? 'disabled' : 'data-go="leaving"'}>Leave</button>`;
+const memberBody = `<p class="vp-group">YOU</p>${field('Standing', 'Member')}${field('Account', 'joe@ofscp.org')}${field('Channels here', '# drafts, # interop')}`;
+const memberPanel = (step) => vp(gHead('OFSCP spec', 'ofscp.org'), memberBody,
+  step ? leaveAsk(step) : `<span class="del" data-go="leaveAsk">Leave group</span><span class="gap"></span>${done}`, '', !!step);
+
+// The owner's panel: requests and invites as before, and the same foot.
+const ownerBody = `<p class="vp-group">REQUESTS TO JOIN</p>
+  <div class="req">${av('p2')}<div><b>Tomás</b> <span style="color:var(--faint)">@tomas@sonic.example · 2 h ago</span></div><div class="said">"I build the cpal backends, would love to follow along."</div><div class="acts"><button class="btn">Refuse</button><button class="btn filled">Approve</button></div></div>
+  <div class="req">${av('p3')}<div><b>Ada</b> <span style="color:var(--faint)">@ada@ofscp.org · yesterday</span></div><div class="acts"><button class="btn">Refuse</button><button class="btn filled">Approve</button></div></div>
+  <p class="vp-group">INVITES</p>
+  <div class="inv"><span>member</span><small>14 used · never expires · by mira@forumall.app, 3 Nov</small><button class="btn">Revoke</button></div>
+  <div class="actions" style="margin-top:4px"><button class="btn filled">Make an invite…</button></div>`;
+const ownerSaid = 'You own Rust Audio, so forumall.app won’t let you leave yet: “the owner must transfer ownership before leaving”.';
+const ownerPanel = (refused) => vp(gHead('Rust Audio', 'forumall.app'), ownerBody,
+  `<span class="del" data-go="ownerRefused">Leave group</span><span class="gap"></span>${done}`, refused ? ownerSaid : '');
+
+// A group a sync keeps but can't read: Remove only, which tells no one.
+const unsureBody = `<p class="vp-group">WHERE YOU STAND</p>
+  <p class="vp-about">sonic.example won’t let Postrinch read this group, so it can’t tell whether you’re still in it. You may have left on another device or been removed, or the group may be closed to outsiders now.</p>
+  <p class="vp-about">Its 2 channels and their messages stay here until you remove it.</p>
+  ${field('Account', 'joe@forumall.app')}${field('Channels here', '# blog, # gear')}`;
+const removeAsk = `<p class="say-it"><b>Remove Synth Makers from your list?</b> No one is told, and if you are still in it, you stay in. It goes from this computer, with its channels and their messages, and from your list on forumall.app, so your other devices stop listing it too. To see it again, you join again.</p>
+  <span class="gap"></span><button class="btn" data-go="unsurePanel">Cancel</button><button class="btn danger" data-go="after">Remove</button>`;
+const unsurePanel = (asking) => vp(gHead('Synth Makers', 'sonic.example'), unsureBody,
+  asking ? removeAsk : `<span class="del" data-go="removeAsk">Remove from list</span><span class="gap"></span>${done}`, '', asking);
+
+const banner = (t) => `<div class="banner">${t}</div>`;
+
+const states = {
+  all: { label: '(a) ✎ on a member group', html: () => all({ hov: 'spec' }), note: 'Hovering a group you are in shows ✎, now on every group of yours, not only those you manage. It opens the group’s one panel, where the way out lives. Rows keep their role pill; nothing new stands on them.' },
+  memberPanel: { label: 'Group panel', html: () => all({ open: 'spec', panel: memberPanel() }), note: 'A member’s panel says where you stand, as which account, and what is kept here. Leave group sits at the foot, left and red, as Delete view does. Done is rightmost.' },
+  leaveAsk: { label: '(b) Leave asks', html: () => all({ open: 'spec', panel: memberPanel('ask') }), note: 'Leave asks first, at the foot. It says plainly that leaving is sent as you and that the members see it, what goes from your list and from your other devices, and how you would come back. Cancel, then Leave rightmost.' },
+  leaving: { label: '(c) Leaving', html: () => all({ open: 'spec', panel: memberPanel('sending') }), note: 'While ofscp.org answers, Leave shows it is working and Cancel becomes Close: it has been sent and can’t be taken back. Closing the panel leaves it going. How it ended then shows in the title bar if it failed, or as the row going if it worked.' },
+  ownerRefused: { label: '(d) Owner refused', html: () => all({ open: 'rust', panel: ownerPanel(true) }), note: 'The provider answers 409: the owner can’t leave until ownership is handed on. The panel says so above its foot in trouble’s colours, in our words with the provider’s after them, and the group stays as it was. A manager’s panel keeps requests and invites, with the same foot.' },
+  ownerTitle: { label: '(d) …after Close', html: () => all({ error: 'Couldn’t leave Rust Audio: forumall.app won’t let its owner leave, “the owner must transfer ownership before leaving”.' }), note: 'If the panel was closed while it was sent, the refusal shows in the title bar, where the window says what went wrong. It stays until a leave of that group works or the group goes.' },
+  unsure: { label: '(e) Can’t confirm', html: () => all({ open: 'synth', panel: unsurePanel(false) }), note: 'A group a sync keeps but can’t read (a 403 with nothing to say that you are out) says so under its name, with a Not confirmed pill. Its panel says why and offers Remove from list in Leave’s place: its provider isn’t answering for it, so a leave would fail too.' },
+  removeAsk: { label: '(f) Remove asks', html: () => all({ open: 'synth', panel: unsurePanel(true) }), note: 'Remove asks first. It says that no one is told and that you stay in the group if you are still in it. Then what goes: the group here, its channels and messages, and the pointer at home, so your other devices stop listing it. Cancel, then Remove rightmost.' },
+  after: { label: '(g) Afterwards', html: () => all({ gone: ['spec', 'synth'], banner: banner('Synth Makers is gone from your list. No one was told.') }), note: 'OFSCP spec (left) and Synth Makers (removed) are gone, with their channels, here and from home’s list. A banner says what happened, once, as Joined does. It goes at your next action.' },
+};
+const strip = document.getElementById('states');
+function show(name) {
+  const st = states[name], w = document.getElementById('window');
+  w.innerHTML = st.html(); document.getElementById('note').textContent = st.note;
+  strip.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.name === name));
+  w.querySelectorAll('[data-go]').forEach(e => e.onclick = () => show(e.dataset.go));
+  history.replaceState(null, '', '#' + name);
+}
+Object.keys(states).forEach(name => { const b = document.createElement('button'); b.textContent = states[name].label; b.dataset.name = name; b.onclick = () => show(name); strip.appendChild(b); });
+show(states[location.hash.slice(1)] ? location.hash.slice(1) : 'all');
+</script>
+</body>
+</html>

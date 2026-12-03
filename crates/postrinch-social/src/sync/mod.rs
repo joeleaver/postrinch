@@ -26,9 +26,11 @@ mod gone;
 mod outside;
 pub(crate) mod pages;
 mod places;
+mod unconfirmed;
 
 pub(crate) mod message;
 
+pub(crate) use gone::forget_group;
 pub(crate) use places::IfUnreadable;
 
 use std::collections::{BTreeSet, HashMap, HashSet};

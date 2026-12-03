@@ -68,6 +68,7 @@ fn group(object: Value) -> SocialDirectoryGroup {
                 found: GroupFound::Member,
                 notices: None,
                 asked_page: None,
+                unconfirmed: false,
             },
             name: "Rust Audio".into(),
             pending: None,

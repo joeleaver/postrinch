@@ -43,6 +43,31 @@ impl Store {
         self.social_locked(|| self.social_remove(VIEW, KEY, id))
     }
 
+    /// Take `account`'s group `uri`, and its places `places` (by id), out
+    /// of every view: the person left the group, or removed it from their
+    /// list. Views left empty stay: the person made them.
+    pub fn forget_social_group_in_views(
+        &self,
+        account: &str,
+        uri: &str,
+        places: &[String],
+    ) -> StoreResult<()> {
+        let account = social_account_key(account);
+        let ours = |of: &str| social_account_key(of) == account;
+        self.social_locked(|| {
+            for mut view in self.social_views()? {
+                let (before, groups) = (view.places.len(), view.groups.len());
+                view.places
+                    .retain(|p| !(ours(&p.account) && places.contains(&p.id)));
+                view.groups.retain(|g| !(ours(&g.account) && g.uri == uri));
+                if (before, groups) != (view.places.len(), view.groups.len()) {
+                    self.write_social_view(&view)?;
+                }
+            }
+            Ok(())
+        })
+    }
+
     /// Take an account's places and groups out of every view (the account
     /// is being removed). Views left empty stay: the person made them.
     pub(super) fn forget_social_account_in_views(&self, account: &str) -> StoreResult<()> {

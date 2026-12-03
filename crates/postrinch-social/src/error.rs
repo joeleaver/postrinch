@@ -101,6 +101,25 @@ pub enum SocialError {
         /// The provider's own words, if it gave any.
         detail: Option<String>,
     },
+    /// The person owns the group, and its provider will not let its owner
+    /// leave until ownership is handed on (§5.7 `409`). Nothing changed.
+    #[error("{group}: its owner may not leave{}", detail.as_ref().map(|d| format!(": {d}")).unwrap_or_default())]
+    OwnerCannotLeave {
+        group: String,
+        /// The provider holding the group, as a domain.
+        provider: String,
+        /// The provider's own words, if it gave any.
+        detail: Option<String>,
+    },
+    /// The person left the group, but home would not stop listing it, so
+    /// it is kept here: leaving again finishes it.
+    #[error("left {group}, but {home} still lists it: {source}")]
+    LeftButListed {
+        group: String,
+        /// The person's home provider, as a domain.
+        home: String,
+        source: Box<SocialError>,
+    },
     /// Not the URI of a group (§2.2 `https://{provider}/api/groups/{id}`).
     #[error("{0:?} is not a group")]
     NotAGroup(String),
@@ -137,6 +156,7 @@ impl SocialError {
     pub fn worth_retrying(&self) -> bool {
         match self {
             Self::Transport(error) => !crate::outbox::outcome::is_refusal(error),
+            Self::LeftButListed { source, .. } => source.worth_retrying(),
             Self::Socket(_) | Self::Store(_) | Self::Keychain(_) | Self::Task(_) => true,
             _ => false,
         }

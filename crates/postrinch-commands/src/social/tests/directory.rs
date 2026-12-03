@@ -119,3 +119,28 @@ fn all_channels_lists_every_group_and_where_the_account_stands() {
         .collect();
     assert_eq!(own, [FAR.to_owned(), GROUP.to_owned()]);
 }
+
+#[test]
+fn a_group_a_sync_could_not_confirm_stands_apart_among_the_accounts_own() {
+    let world = world();
+    let unsure = SocialGroup {
+        unconfirmed: true,
+        role: Some("admin".into()),
+        ..group(ADA, ASKED, "Asks first")
+    };
+    world.store.put_social_group(&unsure).unwrap();
+    let groups = adas(&world);
+    let names: Vec<&str> = groups.iter().map(|g| g.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["Asks first", "Far group", "Home group"],
+        "among the account's own"
+    );
+    // Not one it may manage while its provider will not answer.
+    assert_eq!(
+        groups[0].standing,
+        SocialGroupStanding::Unconfirmed {
+            role: "admin".into()
+        }
+    );
+}
