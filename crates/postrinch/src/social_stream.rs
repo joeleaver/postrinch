@@ -295,6 +295,11 @@ impl State {
     /// The messages the stream and its thread show, as notices know them:
     /// what fails on one is told while it shows. A tombstone its provider
     /// has shows nothing to act on; `None` before anything is loaded.
+    ///
+    /// A post sent shows under its provider's id, so what failed on it
+    /// while unsent goes then, on purpose: that id can't be acted on again.
+    /// Anywhere else that shows messages with ☺ or ⋯ must add them here,
+    /// or their errors stay.
     pub fn shown_messages(self) -> Option<HashSet<Thing>> {
         self.social.stream.loaded.with(|loaded| {
             let loaded = loaded.as_ref()?;
