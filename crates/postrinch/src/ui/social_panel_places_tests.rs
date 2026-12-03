@@ -26,6 +26,7 @@ fn group() -> SocialGroupInfo {
             found: GroupFound::Member,
             notices: Some(Notices::MentionsAndReplies),
             asked_page: None,
+            unconfirmed: false,
         },
         name: "Rust Audio".into(),
         pending: None,

@@ -57,6 +57,7 @@ fn group(uri: &str, name: &str, standing: SocialGroupStanding) -> SocialDirector
                 found: GroupFound::Member,
                 notices: None,
                 asked_page: None,
+                unconfirmed: false,
             },
             name: name.into(),
             pending: None,
@@ -216,4 +217,34 @@ fn an_open_channels_header_says_where_it_is() {
     let mut unnamed = channel(RUST, "general");
     unnamed.group_name = None;
     assert_eq!(opened_head(&unnamed).1, "forumall.example");
+}
+
+fn unconfirmed() -> SocialGroupStanding {
+    SocialGroupStanding::Unconfirmed {
+        role: "admin".into(),
+    }
+}
+
+#[test]
+fn a_group_a_sync_could_not_confirm_says_so_and_offers_nothing_to_manage() {
+    let unsure = group(SYNTH, "Synth Makers", unconfirmed());
+    assert_eq!(stand(&unsure), Stand::Unconfirmed);
+    assert_eq!(
+        group_sub(&unsure, 0, false),
+        "sonic.example \u{b7} can\u{2019}t confirm you\u{2019}re still in it"
+    );
+    assert!(!may_answer(&unsure) && !may_manage(&unsure));
+}
+
+#[test]
+fn a_member_may_leave_an_unconfirmed_group_only_be_removed() {
+    let way = |s| way_out(&group(RUST, "Rust Audio", s));
+    for role in ["owner", "admin", "moderator", "member"] {
+        assert_eq!(way(member(role)), Some(WayOut::Leave), "{role}");
+    }
+    assert_eq!(way(unconfirmed()), Some(WayOut::Remove));
+    // Withdrawing a request, or leaving what one is not in, is not here.
+    assert_eq!(way(SocialGroupStanding::Asked), None);
+    assert_eq!(way(outside(Some("open"))), None);
+    assert_eq!(way(outside(None)), None);
 }

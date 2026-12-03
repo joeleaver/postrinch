@@ -80,6 +80,7 @@ mod social_invites;
 mod social_invites_shown;
 mod social_join;
 mod social_keep;
+mod social_leave;
 mod social_lightbox;
 mod social_load;
 mod social_marks;

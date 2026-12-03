@@ -24,6 +24,10 @@ pub enum SocialGroupStanding {
         manage: bool,
         moderate: bool,
     },
+    /// Kept as in it, as `role`, but the last sync could not confirm that
+    /// it still is: its provider would not say. It may be removed from the
+    /// list, but not left, nor managed, while its provider does not answer.
+    Unconfirmed { role: String },
     /// It asked to join; the request waits for the group's managers.
     Asked,
     /// Not in it. `policy` is how the group takes members (§5.7: `open`,
@@ -99,7 +103,10 @@ impl Commands {
             }
             let mut groups: Vec<SocialDirectoryGroup> = groups.into_values().collect();
             groups.sort_by_cached_key(|g| {
-                let theirs = matches!(g.standing, SocialGroupStanding::Member { .. });
+                let theirs = matches!(
+                    g.standing,
+                    SocialGroupStanding::Member { .. } | SocialGroupStanding::Unconfirmed { .. }
+                );
                 (!theirs, g.name.to_lowercase())
             });
             out.extend(groups);
@@ -111,6 +118,9 @@ impl Commands {
 /// Where a group's account stands in it.
 fn standing(group: &SocialGroup) -> SocialGroupStanding {
     match group.found {
+        GroupFound::Member if group.unconfirmed => SocialGroupStanding::Unconfirmed {
+            role: group.role.clone().unwrap_or_default(),
+        },
         GroupFound::Member => {
             let standing = Standing::in_group(group);
             SocialGroupStanding::Member {

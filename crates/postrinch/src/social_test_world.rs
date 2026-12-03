@@ -53,6 +53,7 @@ pub fn world() -> World {
             found: GroupFound::Member,
             notices: None,
             asked_page: None,
+            unconfirmed: false,
         })
         .unwrap();
     for (id, name) in [(GENERAL, "general"), (HELP, "help")] {

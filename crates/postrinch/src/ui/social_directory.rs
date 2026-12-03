@@ -1,14 +1,16 @@
 //! All channels, after the Joining mockup: the banner for a group just
 //! joined, then every group the accounts know with where the person stands
 //! (Join, Ask to join, or what there is to say), ✎ on hover for those the
-//! person manages, and the channels of each to open and follow.
+//! person is in, or is kept as in, which opens the group's panel, and the
+//! channels of each to open and follow. A group left or removed goes, and
+//! a banner says so once.
 
 use postrinch_commands::{SocialDirectoryGroup, SocialPlaceInfo};
 use postrinch_model::name_for_window;
 use rinch::prelude::*;
 
 use crate::social_directory::{
-    GroupAt, Stand, banner, filtered, group_mark, group_name, group_sub, may_answer, stand,
+    GroupAt, Stand, banner, filtered, group_mark, group_name, group_sub, stand, way_out,
 };
 use crate::social_shown::place_glyph;
 use crate::social_ui::place_ref;
@@ -39,6 +41,7 @@ pub fn social_directory(state: State) -> NodeHandle {
     rsx! {
         div { class: "social-view sdir",
             {joined_banner(__scope, state)}
+            {farewell_banner(__scope, state)}
             div { class: "sdir-scroll",
                 p {
                     class: "sdir-empty",
@@ -125,14 +128,14 @@ fn group_row(state: State, group: SocialDirectoryGroup, several: Memo<bool>) -> 
         group_sub(&described, asking, several.get())
     });
     let name = group_name(&group);
-    let edit = may_answer(&group).then(|| {
+    let edit = way_out(&group).is_some().then(|| {
         let (pressed_of, toggles) = (at.clone(), at.clone());
         let pressed = Memo::new(move || ui.invites.is_of(&pressed_of));
-        let label = format!("Invites and requests of {name}");
+        let label = format!("{name}: this group");
         rsx! {
             button {
                 class: {move || if pressed.get() { "sdir-edit pressed" } else { "sdir-edit" }},
-                title: "Invites and requests",
+                title: "This group",
                 aria-label: label,
                 aria-pressed: {move || if pressed.get() { "true" } else { "false" }},
                 onclick: move || state.toggle_group_panel(&toggles),
@@ -158,6 +161,7 @@ fn group_row(state: State, group: SocialDirectoryGroup, several: Memo<bool>) -> 
 fn standing(__scope: &mut RenderScope, state: State, at: &GroupAt, stand: Stand) -> NodeHandle {
     match stand {
         Stand::Role(role) => rsx! { span { class: "sdir-pill", {role} } },
+        Stand::Unconfirmed => rsx! { span { class: "sdir-pill unsure", "Not confirmed" } },
         Stand::Said(said) => rsx! { span { {said} } },
         Stand::Join => join_button(__scope, state, at),
         Stand::Ask => ask_button(__scope, state, at),
@@ -235,6 +239,20 @@ fn joined_banner(__scope: &mut RenderScope, state: State) -> NodeHandle {
                     }
                     {add_menu(__scope, state)}
                     {open_button(__scope, state, banner.open.clone())}
+                }
+            }
+        }
+    }
+}
+
+/// What became of the group left or removed last, once.
+fn farewell_banner(__scope: &mut RenderScope, state: State) -> NodeHandle {
+    let farewell = state.social.join.leave.farewell;
+    rsx! {
+        div {
+            for said in farewell.get() {
+                div { key: said.clone(), class: "sdir-banner", role: "status",
+                    span { class: "sdir-said", {said.clone()} }
                 }
             }
         }
@@ -330,7 +348,8 @@ pub const CSS: &str = r#"
 .sdir-group:hover .sdir-edit, .sdir-edit.pressed, .sdir-edit:focus { visibility: visible; }
 .sdir-edit:hover { background: var(--hover); color: var(--ink); }
 .sdir-stand { flex-shrink: 0; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; }
-.sdir-pill { padding: 0 8px; border-radius: 9px; background: var(--hover); color: var(--ink-2); font-size: 11.5px; }
+.sdir-pill { padding: 0 8px; border-radius: 9px; background: var(--hover); color: var(--ink-2); font-size: 11.5px; white-space: nowrap; }
+.sdir-pill.unsure { border: 1px solid var(--warn-line); background: var(--warn-bg); color: var(--trouble); }
 .social-btn:disabled { opacity: 0.5; cursor: default; }
 .sdir-channel { display: flex; align-items: center; padding: 0 14px 0 58px; border-radius: 6px; font-size: 13.5px; }
 .sdir-channel:hover { background: var(--row-hover); }

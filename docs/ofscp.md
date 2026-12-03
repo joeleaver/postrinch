@@ -639,6 +639,23 @@ when an account is deleted.
   (`Problem::is`). So a channel list that can't be read leaves the channels kept, a followed
   channel goes only on its own 404 `not_found`, and neither that nor `access_revoked` touches
   the group. A 404 `not_found` to our own `leave` means the person has left.
+- **A group that can't be confirmed.** A group kept as joined that a sync had to keep without
+  reading it (a refusal other than those above, to the group or its member list, for a group
+  home doesn't list by membership) is marked `unconfirmed` in the store. All channels shows it
+  as Not confirmed, and its panel offers Remove from list alone, never Leave: the provider
+  can't be asked. The next sync that reads it clears the mark. A group home lists is never
+  marked, as home's list is the answer.
+- **Leaving and removing (§5.7, `joining/leave.rs`).** `Social::leave_group` sends
+  `POST /api/groups/{id}/leave` directly, as a join is sent, not through the outbox: a
+  refusal is always the person's to read. A 409 is the owner's (`OwnerCannotLeave`), said in a
+  sentence of its own with the provider's words. Once left, home's pointer is dropped (for a
+  group elsewhere), then the group and its channels are forgotten here as a sync forgets them
+  (`forget_group`); followed channels stay, apart from it. Each view drops the group and the
+  forgotten channels, and stays, even empty. If home won't drop the pointer, the group is kept
+  and the person is told to leave again (`LeftButListed`): a second leave is answered 404
+  `not_found`, which counts as left, and finishes it. `Social::remove_group` tells no one: it
+  drops home's pointer and forgets the group the same way. If home refuses, nothing is
+  forgotten.
 - **Joining (PR 24):** an invite link is `https://{provider}/invite/{token}` (§5.6), so it
   names the provider holding the group and redeeming needs nothing else; the window shows that
   provider before anything is sent. A group joined, by link or by asking an open group, is
@@ -683,8 +700,12 @@ when an account is deleted.
   Close: it cannot be taken back, and a refusal after that shows in the title bar until it is
   settled (DESIGN.md, "What the window says of an action"); a link's is kept by its account
   alone, and never with the link. ✎ on a
-  group the person manages or moderates opens its panel, in the right pane where the view panel opens: requests
-  to join for both, invites for managers alone, and Revoke asks first. The panel asks the provider each time it
+  group the person is in, or is kept as in, opens its panel, in the right pane where the view panel opens: requests
+  to join for those who manage or moderate it, invites for managers alone, and Revoke asks first; for anyone
+  else, where they stand. At its foot, in red, Leave group, or Remove from list for a group not
+  confirmed (design/mockups/ofscp-leave-group.html). Either asks first, at the foot, with Cancel and the
+  confirming button rightmost; while a leave is sent Cancel is Close, and a refusal after that shows in the
+  title bar. Once done the panel closes and a banner says so once. The panel asks the provider each time it
   opens, and so is the count of people asking, when All channels opens; nothing of either is
   kept, and an invite's link is shown once. The roles an invite may give are member, admin and
   the group's own `roles`: a provider refuses any other (§5.6).
