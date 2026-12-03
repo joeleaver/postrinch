@@ -372,7 +372,7 @@ fn date_of(ms: i64, tz: &TimeZone) -> Option<jiff::civil::Date> {
     zoned(ms, tz).map(|z| z.date())
 }
 
-fn hash(s: &str) -> u64 {
+pub(crate) fn hash(s: &str) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     s.hash(&mut h);

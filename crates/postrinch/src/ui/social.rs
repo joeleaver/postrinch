@@ -1,11 +1,11 @@
 //! Social mode, after the Social mockup (design/mockups/ofscp-social.html):
 //! the sidebar of views beside the open view, its header and tabs at the
-//! top, the stream below them with its composer, and the thread open beside
-//! it (docs/ofscp.md, "Reading"). While the view panel or the group panel
-//! is open it has the right pane, as Mail's does: what is open takes the
-//! list's width beside it, and the thread or the profile waits behind. A
-//! view read as a list or the reader shows its places' lists below the
-//! header instead. All channels lists every group there
+//! top, the stream below them with its composer, and the thread or the post
+//! open beside it (docs/ofscp.md, "Reading"; social_reader.rs). While the
+//! view panel or the group panel is open it has the right pane, as Mail's
+//! does: what is open takes the list's width beside it, and the thread or
+//! the profile waits behind. A view read as a list or the reader shows its
+//! places' lists below the header instead. All channels lists every group there
 //! (design/mockups/ofscp-joining.html), until one of its channels is opened.
 //! With no social account, each view says how to add one; a view with no
 //! places says so.
@@ -17,8 +17,8 @@ use rinch::{Effect, untracked};
 use crate::state::State;
 use crate::ui::{
     social_delete, social_directory, social_head, social_invites, social_messages,
-    social_new_message, social_panel, social_person, social_sidebar, social_stream, social_thread,
-    social_writer, splitter,
+    social_new_message, social_panel, social_person, social_reader, social_sidebar, social_stream,
+    social_thread, social_writer, splitter,
 };
 
 /// The width below which there is no room for two panes: Messages' list
@@ -34,7 +34,9 @@ pub fn social(state: State) -> NodeHandle {
     let making =
         Memo::new(move || state.making_social_view() && !state.social.messages.narrow.get());
     let shown_thread = social_thread::shown_thread(state);
-    let threads = Memo::new(move || !panelled.get() && shown_thread.get().is_some());
+    let reading = Memo::new(move || !panelled.get() && state.social.reader.open.get().is_some());
+    let threads =
+        Memo::new(move || !panelled.get() && !reading.get() && shown_thread.get().is_some());
     let thread_composer = state.social.stream.thread_composer;
     let messages = state.social.messages;
     // A panel has a narrow window to itself.
@@ -92,6 +94,9 @@ pub fn social(state: State) -> NodeHandle {
                     }
                     if threads.get() {
                         {social_thread::social_thread(__scope, state, thread_composer)}
+                    }
+                    if reading.get() {
+                        {social_reader::social_post_pane(__scope, state)}
                     }
                 }
                 div {

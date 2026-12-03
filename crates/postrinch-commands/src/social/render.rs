@@ -2,7 +2,7 @@
 //! `social`), its pictures from the blob store once fetched.
 
 use base64::Engine as _;
-use postrinch_render::social::{Attachment, Body, Options, Rendered};
+use postrinch_render::social::{Attachment, Body, Options, Post, Rendered, render_post};
 use postrinch_store::{PlaceKind, SocialMessage, social_account_key};
 use serde_json::Value;
 
@@ -30,12 +30,44 @@ impl Commands {
         self.render_social_with(message, false, |_, _, _| Ok(None))
     }
 
+    /// An article's or memo's body (a message's, or a draft's shown as
+    /// one) ready for its reader: cut where it shows its attachments, which
+    /// the window shows in boxes of their own (`render_post`). An article
+    /// with no `title` takes its leading level-1 heading as one (§5.3
+    /// *Article fields*).
+    pub fn render_social_post(&self, message: &SocialMessage) -> CommandResult<Post> {
+        let object = &message.message;
+        let titled = object
+            .get("title")
+            .and_then(Value::as_str)
+            .is_some_and(|t| !t.trim().is_empty());
+        let title_from_body = message.kind == "article" && !titled;
+        self.with_body(
+            message,
+            |_, _, _| Ok(None),
+            |body| render_post(body, options(message, false), title_from_body),
+        )
+    }
+
     fn render_social_with(
         &self,
         message: &SocialMessage,
         pictures: bool,
         picture_of: impl Fn(&str, &Value, &str) -> CommandResult<Option<String>>,
     ) -> CommandResult<Rendered> {
+        self.with_body(message, picture_of, |body| {
+            postrinch_render::social::render(body, options(message, pictures))
+        })
+    }
+
+    /// `message`'s body as `render` takes it, its attachments' pictures
+    /// from `picture_of`.
+    fn with_body<T>(
+        &self,
+        message: &SocialMessage,
+        picture_of: impl Fn(&str, &Value, &str) -> CommandResult<Option<String>>,
+        render: impl FnOnce(&Body) -> T,
+    ) -> CommandResult<T> {
         let account = self.check_social(&message.account)?;
         let Some(place) = self.store.social_place(&account.actor, &message.place)? else {
             return Err(CommandError::Invalid(format!(
@@ -87,13 +119,7 @@ impl Commands {
             mentions: mentions.as_deref(),
             domain: &domain,
         };
-        Ok(postrinch_render::social::render(
-            &body,
-            Options {
-                pictures,
-                line_breaks: message.kind == "message",
-            },
-        ))
+        Ok(render(&body))
     }
 
     /// Where an attachment's picture can be loaded from: a `data:` URL of
@@ -126,5 +152,13 @@ impl Commands {
             return Ok(Some(format!("data:{mime};base64,{data}")));
         }
         Ok(Some(url.to_owned()))
+    }
+}
+
+/// How `message`'s body is shown: its line breaks kept in chat.
+fn options(message: &SocialMessage, pictures: bool) -> Options {
+    Options {
+        pictures,
+        line_breaks: message.kind == "message",
     }
 }

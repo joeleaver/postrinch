@@ -242,6 +242,17 @@ provider**, not by provider or group.
     - An account that isn't signed in, and the demo, have nobody to ask.
 - **Lists and a reader** (posts) read like mail. An article has its cover, its title,
   pictures and videos inline, and its replies below.
+  - The reader (`social_reader*.rs`, `ui/social_reader*.rs`) shows one article or memo whole
+    in the right pane, where a thread opens: its kind and place, title, byline with "N min
+    read", tags, cover, body, the files the body doesn't place, its reactions and replies.
+    Whatever lists posts opens one with `State::open_social_post`; in a stream an article is
+    a card with its title and line, and a memo has an "Open" line.
+  - The body places its attachments as §5.3 says: a picture inline, a video as a player,
+    anything else as a file card. One inside a list, quote, table or link stays a link there;
+    an id the message hasn't is its caption only, and nothing is fetched. An article without
+    a `title` takes its leading level-1 heading.
+  - Preview in the editor is the same reader, fed the draft made the message the outbox will
+    send; files not yet uploaded show from their bytes here.
 - **Media:**
   - Pictures show large, and open full size over the window.
     - Every box has its size before its picture is here, so nothing moves: one alone is 220 px

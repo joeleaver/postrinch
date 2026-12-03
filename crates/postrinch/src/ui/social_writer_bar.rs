@@ -1,8 +1,8 @@
 //! The editor's bar, after the authoring mockup: Article | Memo, "To
-//! <place> ▾ as @account", when the draft was last saved, and Discard and
-//! Publish, Publish rightmost. ▾ lists only the places where their
-//! account may post what is being written. Discard asks first, in the bar
-//! as Mail's panels do; what went wrong is said there too.
+//! <place> ▾ as @account", when the draft was last saved, and Discard,
+//! Preview and Publish, Publish rightmost. ▾ lists only the places where
+//! their account may post what is being written. Discard asks first, in
+//! the bar as Mail's panels do; what went wrong is said there too.
 
 use postrinch_commands::SocialPlaceInfo;
 use postrinch_store::ContentKind;
@@ -54,6 +54,7 @@ pub fn writer_bar(state: State) -> NodeHandle {
             div { style: {move || if asking.get() { "display: none" } else { "display: contents" }},
                 span { class: "swr-saved", {move || saved.get()} }
                 button { class: "social-btn", onclick: move || w.discarding.set(true), "Discard" }
+                button { class: "social-btn", onclick: move || state.preview_post(), "Preview" }
                 button { class: "social-btn filled", onclick: move || state.publish_post(), "Publish" }
             }
         }
@@ -82,14 +83,8 @@ fn kind_button(
 #[component]
 fn to_line(state: State) -> NodeHandle {
     let w = state.social.writer;
-    let known = Memo::new(move || {
-        let mut all = w.places.get();
-        if all.is_empty() {
-            // Until every place is loaded, the view's own say where it goes.
-            all = state.social.open_places();
-        }
-        all
-    });
+    // Until every place is loaded, the view's own say where it goes.
+    let known = Memo::new(move || w.known_places(state));
     let offered = Memo::new(move || places_for(&known.get(), w.kind.get()));
     let place = Memo::new(move || {
         let to = w.to.get()?;

@@ -83,6 +83,8 @@ pub struct SocialUi {
     pub edit_windows: crate::social_edit_window::EditWindows,
     /// The article and memo editor (social_writer.rs).
     pub writer: crate::social_writer::Writer,
+    /// The post open in the reader (social_reader.rs).
+    pub reader: crate::social_reader::ReaderUi,
 }
 
 /// What the panel offers to put in a view.
@@ -124,6 +126,7 @@ impl SocialUi {
             video: crate::social_video::VideoUi::new(),
             edit_windows: crate::social_edit_window::EditWindows::new(),
             writer: crate::social_writer::Writer::new(stream.uploads),
+            reader: crate::social_reader::ReaderUi::new(),
         }
     }
 

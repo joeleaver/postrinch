@@ -174,6 +174,7 @@ fn row_node(
                 may_moderate: untracked(|| may_moderate(&places.get(), &shown)),
                 private: untracked(|| is_private(&places.get(), &shown)),
                 in_thread: false,
+                may_edit: true,
             };
             social_message(
                 __scope,

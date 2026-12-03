@@ -24,6 +24,7 @@ mod finish;
 mod html;
 mod markdown;
 mod mentions;
+mod post;
 mod refs;
 mod text;
 mod title;
@@ -33,6 +34,7 @@ use std::collections::{HashMap, HashSet};
 use finish::finish;
 use text::Marker;
 
+pub use post::{Post, minutes_to_read, render_post};
 pub use refs::{ATTACHMENT, Ref, RefChange, change_attachment_refs, draft_index, draft_ref};
 pub use title::article_title;
 
@@ -139,13 +141,18 @@ struct Finishing<'a> {
     /// The message's attachments by id; the first of any that share one.
     attachments: HashMap<&'a str, Attachment<'a>>,
     options: Options,
+    /// Cut the attachments the body shows in running text out of it, as
+    /// pieces of their own ([`render_post`]).
+    split: bool,
     placed: Vec<String>,
     placed_ids: HashSet<String>,
     held: HashSet<String>,
+    /// How many words of text it has.
+    words: usize,
 }
 
 impl<'a> Finishing<'a> {
-    fn new(body: &Body<'a>, options: Options) -> Self {
+    fn new(body: &Body<'a>, options: Options, split: bool) -> Self {
         let mut attachments = HashMap::new();
         for attachment in body.attachments {
             attachments.entry(attachment.id).or_insert(*attachment);
@@ -154,9 +161,11 @@ impl<'a> Finishing<'a> {
             marker: Marker::new(body.mentions, body.domain),
             attachments,
             options,
+            split,
             placed: Vec::new(),
             placed_ids: HashSet::new(),
             held: HashSet::new(),
+            words: 0,
         }
     }
 
@@ -190,11 +199,48 @@ impl<'a> Finishing<'a> {
     }
 }
 
+/// A piece of a body as rendered for a post's reader ([`render_post`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Piece {
+    /// HTML, safe to hand to rinch, as [`Rendered::html`] is.
+    Html(String),
+    /// One of the message's attachments, shown here in a box of its own,
+    /// by its `id`, with the caption the body gave it.
+    Attachment { id: String, caption: String },
+}
+
 /// Render a message's body.
 pub fn render(body: &Body, options: Options) -> Rendered {
-    let mut finishing = Finishing::new(body, options);
-    let html = match Format::of(body.mime) {
-        Format::Plain => plain(body.text, &mut finishing),
+    let (pieces, finishing) = pieces(body, options, false);
+    // Not split, so all of it is one piece.
+    let html = pieces
+        .into_iter()
+        .map(|piece| match piece {
+            Piece::Html(html) => html,
+            Piece::Attachment { .. } => String::new(),
+        })
+        .collect();
+    Rendered {
+        html,
+        mentions: finishing.marker.marked,
+        placed: finishing.placed,
+        pictures_held: finishing.held.len(),
+    }
+}
+
+/// `body` rendered as pieces, cut where it shows its attachments when
+/// `split`, and what the finishing pass found on the way.
+fn pieces<'a>(body: &Body<'a>, options: Options, split: bool) -> (Vec<Piece>, Finishing<'a>) {
+    let mut finishing = Finishing::new(body, options, split);
+    let pieces = match Format::of(body.mime) {
+        Format::Plain => {
+            let html = plain(body.text, &mut finishing);
+            if shows_nothing(&html) {
+                Vec::new()
+            } else {
+                vec![Piece::Html(html)]
+            }
+        }
         Format::Markdown => html::render(
             &markdown::to_html(body.text, options.line_breaks),
             html::Source::Markdown,
@@ -202,17 +248,7 @@ pub fn render(body: &Body, options: Options) -> Rendered {
         ),
         Format::Html => html::render(body.text, html::Source::Html, &mut finishing),
     };
-    let html = if shows_nothing(&html) {
-        String::new()
-    } else {
-        html
-    };
-    Rendered {
-        html,
-        mentions: finishing.marker.marked,
-        placed: finishing.placed,
-        pictures_held: finishing.held.len(),
-    }
+    (pieces, finishing)
 }
 
 /// Whether nothing of `html`, as rendered here, is to be seen: no text, and
@@ -232,6 +268,14 @@ fn shows_nothing(html: &str) -> bool {
     text.replace("&nbsp;", "").trim().is_empty()
 }
 
+/// How many words `text` has: runs between spaces with a letter or digit
+/// in them.
+fn count_words(text: &str) -> usize {
+    text.split_whitespace()
+        .filter(|w| w.chars().any(char::is_alphanumeric))
+        .count()
+}
+
 /// A `text/plain` body: as it is (its line breaks and runs of spaces kept,
 /// as rinch shows text mail), linked and marked. It places no attachments
 /// (§5.3: plain text has no inline references).
@@ -239,6 +283,7 @@ fn plain(text: &str, finishing: &mut Finishing) -> String {
     let text = text.replace("\r\n", "\n");
     let mut out = String::with_capacity(text.len() + 80);
     out.push_str("<div style=\"white-space: pre-wrap; overflow-wrap: anywhere\">");
+    finishing.words += count_words(&text);
     finishing.marker.write(&mut out, &text, true);
     out.push_str("</div>");
     out

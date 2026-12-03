@@ -86,13 +86,15 @@ pub enum Request {
     Social(crate::social_load::Ask),
     /// The open view's stream, and the thread open beside it.
     SocialStream(Box<crate::social_stream::StreamAsk>, Attempt),
+    /// The post open in the reader, with its replies.
+    SocialPost(crate::social_stream::MessageAt, Attempt),
 }
 
 /// Loading the views: what its notices are about, at launch too.
 pub const LOAD_VIEWS: &str = "load the views";
 
 /// How many kinds of request there are: [`Request::kind`] counts them.
-const KINDS: usize = 10;
+const KINDS: usize = 11;
 
 impl Request {
     /// Requests of the same kind replace each other; each is below
@@ -109,6 +111,7 @@ impl Request {
             Request::Notices { .. } => 7,
             Request::Social(_) => 8,
             Request::SocialStream(..) => 9,
+            Request::SocialPost(..) => 10,
         }
     }
 }
@@ -129,7 +132,8 @@ impl Loader {
             Request::Thread { .. }
             | Request::Labels(..)
             | Request::People(_)
-            | Request::SocialStream(..) => self.quick.send(request),
+            | Request::SocialStream(..)
+            | Request::SocialPost(..) => self.quick.send(request),
             _ => self.slow.send(request),
         };
         sent.map_err(|_| "the loader has stopped")
@@ -376,6 +380,9 @@ fn answer(commands: &Commands, state: State, request: Request) {
         Request::Social(ask) => crate::social_load::answer(commands, state, ask),
         Request::SocialStream(ask, loading) => {
             crate::social_stream_load::answer(commands, state, *ask, loading);
+        }
+        Request::SocialPost(at, loading) => {
+            crate::social_reader_load::answer(commands, state, at, loading);
         }
         Request::Labels(account, loading) => {
             let choices = commands.label_choices(&account);

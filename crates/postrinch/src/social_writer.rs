@@ -3,8 +3,8 @@
 //! open: what is written, where it goes and from which account, and the
 //! draft it is kept as. Its files are social_writer_files.rs's, the
 //! pictures the body shows social_writer_pictures.rs's, saving, Discard
-//! and Publish social_writer_draft.rs's, and the body's form in a draft
-//! social_writer_body.rs's.
+//! and Publish social_writer_draft.rs's, Preview social_writer_preview.rs's,
+//! and the body's form in a draft social_writer_body.rs's.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -63,6 +63,9 @@ pub struct Writer {
     pub publish: Signal<bool>,
     /// Discard is asking first.
     pub discarding: Signal<bool>,
+    /// Preview: the draft as readers will see it, shown in place of the
+    /// editor while it is `Some` (social_writer_preview.rs).
+    pub preview: Signal<Option<crate::social_post::ShownPost>>,
     /// "To ▾" is open.
     pub picking: Signal<bool>,
     /// Every place of every account, for "To ▾"; loaded while it is open.
@@ -116,6 +119,7 @@ impl Writer {
             joining: Signal::new(0),
             publish: Signal::new(false),
             discarding: Signal::new(false),
+            preview: Signal::new(None),
             picking: Signal::new(false),
             places: Signal::new(Vec::new()),
             from_view: Signal::new(String::new()),
@@ -172,6 +176,7 @@ impl Writer {
             self.joining.set(0);
             self.publish.set(false);
             self.discarding.set(false);
+            self.preview.set(None);
             self.dirty.set(false);
             self.kept.set(Vec::new());
             self.from_view.set(from.to_owned());
@@ -215,6 +220,7 @@ impl Writer {
             self.joining.set(0);
             self.publish.set(false);
             self.discarding.set(false);
+            self.preview.set(None);
             self.picking.set(false);
             self.dirty.set(false);
             self.error.set(None);

@@ -6,7 +6,8 @@ use rinch::testing::TestApp;
 use super::*;
 use crate::social_test_world::{World, world};
 use crate::ui::{
-    social, social_head, social_writer_article, social_writer_bar, social_writer_memo,
+    social, social_head, social_reader_post, social_writer_article, social_writer_bar,
+    social_writer_memo, social_writer_preview,
 };
 
 /// A window showing the view of both channels, its places loaded.
@@ -28,6 +29,7 @@ fn window() -> (World, State, TestApp) {
             div { style: "display: flex; height: 700px;",
                 style { {crate::ui::panel::CSS} {social::CSS} {social_head::CSS} }
                 style { {CSS} {social_writer_bar::CSS} {social_writer_article::CSS} {social_writer_memo::CSS} }
+                style { {social_writer_preview::CSS} {social_reader_post::CSS} }
                 style { ".panes { flex: 1; display: flex; min-width: 0; } .sidebar { width: 200px; flex: none; }" }
                 {social::social(__scope, state)}
             }
@@ -109,4 +111,40 @@ fn a_reopened_drafts_file_shows_its_size_once_it_is_looked_at() {
         "{}",
         app.text(".swr-memo .satt-lbl")
     );
+}
+
+#[test]
+fn preview_shows_the_post_as_readers_will_and_back_to_editing_returns() {
+    let (_w, state, mut app) = window();
+    state.new_post();
+    let writer = state.social.writer;
+    writer.typed_title("Ladder filters".into());
+    writer.typed_body("The ladder is **four** poles.".into());
+    app.settle();
+    // Preview sits between Discard and Publish.
+    let bar = app.text(".swr-bar");
+    let (discard, preview, publish) = (
+        bar.find("Discard").unwrap(),
+        bar.find("Preview").unwrap(),
+        bar.find("Publish").unwrap(),
+    );
+    assert!(discard < preview && preview < publish, "{bar}");
+    state.preview_post();
+    app.settle();
+    assert!(shown(&app, ".swr-preview") && !shown(&app, ".swr-article"));
+    let bar = app.text(".swr-preview .swr-bar");
+    assert!(bar.contains("as readers will see it in"), "{bar}");
+    assert!(bar.contains("general"), "{bar}");
+    let post = app.text(".swr-preview .spost-scroll");
+    assert!(
+        post.contains("Ladder filters") && post.contains("four poles"),
+        "{post}"
+    );
+    let back = app.bounds(".swr-preview .swr-bar .social-btn");
+    let publish = app.bounds(".swr-preview .swr-bar .social-btn.filled");
+    assert!(publish.x > back.x, "Publish is rightmost");
+    app.click_on(".swr-preview .swr-bar .social-btn");
+    app.settle();
+    assert!(!shown(&app, ".swr-preview") && shown(&app, ".swr-article"));
+    assert_eq!(writer.title.get(), "Ladder filters");
 }
