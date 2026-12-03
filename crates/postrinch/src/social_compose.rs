@@ -82,6 +82,10 @@ pub struct WriteTo {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Editing {
     pub at: MessageAt,
+    /// Its text as sent, to tell whether the edit changed it.
+    pub(crate) sent_text: String,
+    /// Its files as sent, in order.
+    pub(crate) sent_media: Vec<DraftMedia>,
 }
 
 /// A composer's signals. `Copy`, like the window's state; each composer
@@ -100,6 +104,9 @@ pub struct Composer {
     /// failure queues it once. None again after each send.
     pub draft: Signal<Option<String>>,
     pub editing: Signal<Option<Editing>>,
+    /// Cancel was pressed on an edit that changed the message: the
+    /// composer asks whether to drop the change (ui/social_stop_edit.rs).
+    pub stopping: Signal<bool>,
     pub joining: Signal<usize>,
     pub(crate) send: Signal<bool>,
     /// How many pastes the clipboard hasn't answered yet.
@@ -137,6 +144,7 @@ impl Composer {
             place: Signal::new(None),
             draft: Signal::new(None),
             editing: Signal::new(None),
+            stopping: Signal::new(false),
             joining: Signal::new(0),
             send: Signal::new(false),
             pasting: Signal::new(0),
@@ -155,7 +163,41 @@ impl Composer {
 
     /// Cancel, editing: what was being written before comes back.
     pub fn clear(self) {
+        self.stopping.set(false);
         self.done(self.message.get());
+    }
+
+    /// Cancel (or Escape) on an edit: stop at once when nothing was
+    /// changed, else ask first.
+    pub fn cancel_edit(self) {
+        if self.editing.with(Option::is_none) {
+            return;
+        }
+        if self.edit_changed() {
+            self.stopping.set(true);
+        } else {
+            self.clear();
+        }
+    }
+
+    /// Keep editing, the question answered.
+    pub fn keep_editing(self) {
+        self.stopping.set(false);
+    }
+
+    /// Whether the message being edited differs from it as sent: its
+    /// text (as sending trims it), its files, or files still joining.
+    pub fn edit_changed(self) -> bool {
+        self.editing.with(|editing| {
+            let Some(e) = editing else {
+                return false;
+            };
+            let text = self.text.with(|t| t.trim() != e.sent_text.trim());
+            let files = self
+                .tray
+                .with(|tray| !tray.iter().map(|i| &i.media).eq(e.sent_media.iter()));
+            text || files || self.joining.get() > 0
+        })
     }
 
     /// Write `item` again: its text, and its files in the tray.
@@ -183,10 +225,16 @@ impl Composer {
             Some(before) if self.editing.get().is_some() => before,
             _ => Box::new(self.held()),
         };
+        let editing = Editing {
+            at,
+            sent_text: text.clone(),
+            sent_media: tray.iter().map(|i| i.media.clone()).collect(),
+        };
+        self.stopping.set(false);
         self.put(Held {
             text,
             tray,
-            editing: Some(Editing { at }),
+            editing: Some(editing),
             before: Some(before),
             ..self.fresh()
         });

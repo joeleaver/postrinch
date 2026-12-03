@@ -111,9 +111,13 @@ impl State {
         self.select(Some(row));
     }
 
-    /// Open a row, or none; a message opens on its own again.
+    /// Open a row, or none; a message opens on its own again. Any
+    /// selection of several is let go of, and the reading pane no longer
+    /// speaks of the last batch.
     pub fn select(self, row: Option<RowId>) {
         batch(|| {
+            self.picking.rows.update(crate::picking::Selection::clear);
+            self.picking.told.set(None);
             self.whole_conversation.set(false);
             self.selected.set(row);
         });

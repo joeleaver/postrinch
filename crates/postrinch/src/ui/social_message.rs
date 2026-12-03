@@ -59,12 +59,16 @@ pub fn social_message(
     let m = item.message.clone();
     // Its menus are its own in each pane it shows in.
     let key = format!("{}|{}|{}|{}", m.account, m.place, m.id, context.in_thread);
-    // Offered until the provider stops taking edits, and gone then.
+    // Offered until the provider stops taking edits, and gone then; not
+    // while its account is signed out, as its composer is not there.
     let editable = {
         let windows = state.social.edit_windows;
         let ever = may_ever_edit(&item);
         let until = edit_until(&m);
-        Memo::new(move || context.may_edit && ever && windows.open(until))
+        let account = m.account.clone();
+        Memo::new(move || {
+            context.may_edit && ever && windows.open(until) && state.message_off(&account).is_none()
+        })
     };
     let (handle, address) = author_names(&m.author);
     let (handle, address) = (name_for_window(&handle), name_for_window(&address));

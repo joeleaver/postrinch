@@ -17,6 +17,7 @@ use crate::social_ui::place_ref;
 use crate::state::State;
 use crate::ui::social_composer::{Target, Targets, social_composer};
 use crate::ui::social_message::{Context, social_message};
+use crate::ui::social_messages::composer_off;
 use crate::ui::social_scroll::{Moved, Scrolled, Seen, moved};
 use crate::ui::social_stream::shown_stream;
 
@@ -39,12 +40,15 @@ pub fn social_thread(state: State, composer: Composer) -> NodeHandle {
     // named as the thread is.
     let targets = Targets::new(composer, default, |to| named(to.clone(), String::new()));
     let target = targets.target;
+    // While its account is signed out, the stream's notice stands in for
+    // the composer, as in the stream.
     let off = Memo::new(move || {
-        thread
-            .get()
-            .is_some_and(|t| state.message_off(&t.place.place.account).is_some())
+        let t = thread.get()?;
+        state
+            .message_off(&t.place.place.account)
+            .map(|_| place_ref(&t.place))
     });
-    let mounted = Memo::new(move || targets.mounted.get() && !off.get());
+    let mounted = Memo::new(move || targets.mounted.get() && off.get().is_none());
     // A thread's composer posts to the thread's place only.
     let choices = Memo::new(Vec::new);
     let key = Memo::new(move || thread.get().map(|t| written_for(&t)));
@@ -117,6 +121,9 @@ pub fn social_thread(state: State, composer: Composer) -> NodeHandle {
             }
             if mounted.get() {
                 {social_composer(__scope, state, composer, target, choices)}
+            }
+            for to in off.get() {
+                div { key: to.id.clone(), {composer_off(__scope, state, to.clone())} }
             }
         }
     }

@@ -204,7 +204,9 @@ provider**, not by provider or group.
 - **Streams** (chat), loosely after Slack and Discord without copying them:
   - messages grouped by author, with avatars;
   - a toolbar on hover: react, reply in a thread, edit (your own, until `editUntil`: ✎ goes
-    when that time passes, `social_edit_window.rs`), and more: Delete… on your own, and on
+    when that time passes, `social_edit_window.rs`, and while the account is signed out in
+    Messages, where the thread says "Sign in to write" as the stream does; Cancel or Escape on
+    an edit that changed the text or files asks first, as the calendar does), and more: Delete… on your own, and on
     anyone's where the group lets you `moderate` (§5.2; never in a private conversation),
     after asking;
   - "N replies" opens the thread beside the stream. It counts every message under its

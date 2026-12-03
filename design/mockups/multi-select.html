@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multi-select in the mail list</title>
+<!--
+  Mockup: selecting several conversations in the mail list and acting on
+  them all (Overboard card "Mail list: Ctrl/Shift-click to select several
+  conversations"). It works: click, Ctrl-click (Cmd on macOS), Shift-click,
+  Shift+arrows, Escape, right-click, the toolbar and Ctrl+Z all do what the
+  window will. The buttons above the window jump to each state.
+  Colours and row styles are the window's own (crates/postrinch/src/ui/
+  palette.rs and style.rs).
+-->
+<style>
+:root {
+  --surface:#fff; --panel:#f4f5f7; --ink:#16181d; --ink-2:#3a3f4a; --muted:#5b6170; --faint:#8a909c;
+  --line:#dfe2e7; --line-soft:#eceef1; --field:#d4d8de; --hover:#eaecef; --row-hover:#f8f9fa;
+  --accent:#2456b8; --accent-tint:#e6eefb; --accent-ink:#173d84; --danger:#a3271d;
+  --scrim:rgba(10,12,16,.45);
+}
+:root[data-theme="dark"] {
+  --surface:#16181d; --panel:#1d2026; --ink:#e7e9ee; --ink-2:#c4c8d0; --muted:#949aa6; --faint:#6b717d;
+  --line:#2d3139; --line-soft:#262a31; --field:#3a3f49; --hover:#2a2e36; --row-hover:#1f2329;
+  --accent:#6f9cf0; --accent-tint:#1f2d48; --accent-ink:#b6cdf7; --danger:#f0897c;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--panel); color: var(--ink); font: 14px/1.45 "Inter", system-ui, sans-serif; }
+.top { max-width: 1180px; margin: 14px auto 0; padding: 0 16px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.top .label { color: var(--muted); font-size: 12.5px; margin-right: 4px; }
+.top button { height: 28px; padding: 0 10px; border: 1px solid var(--field); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; font-size: 12.5px; cursor: pointer; }
+.top button:hover { background: var(--hover); }
+.top .spacer { flex: 1; }
+
+.window { max-width: 1180px; height: 600px; margin: 10px auto 18px; display: grid; grid-template-columns: 190px 420px 1fr;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; position: relative; user-select: none; }
+.sidebar { background: var(--panel); border-right: 1px solid var(--line); padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; }
+.folder { height: 32px; display: flex; align-items: center; padding: 0 10px 0 16px; border-radius: 6px; }
+.folder.chosen { background: var(--accent-tint); color: var(--accent-ink); font-weight: 600; }
+.folder .n { margin-left: auto; color: var(--muted); font-weight: 500; }
+.folder.chosen .n { color: var(--accent-ink); }
+
+.list { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
+.bar { display: flex; align-items: center; gap: 8px; padding: 12px 14px 0; }
+.write { width: 30px; height: 30px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center; }
+.filter { flex: 1; height: 30px; border: 1px solid var(--field); border-radius: 6px; padding: 0 10px; font: inherit; font-size: 13px; background: var(--surface); color: var(--muted); display: flex; align-items: center; }
+.list-actions { display: flex; align-items: center; gap: 4px; padding: 8px 14px; min-height: 46px; }
+.list-actions.idle .ib { opacity: .4; pointer-events: none; }
+.ib { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--field); border-radius: 6px; background: var(--surface); color: var(--ink); cursor: pointer; position: relative; }
+.ib:hover { background: var(--hover); }
+.ib.open { border-color: var(--accent); background: var(--accent-tint); color: var(--accent); }
+.ib.starred { color: #d99a06; }
+.ib svg { width: 16px; height: 16px; }
+.gap { width: 1px; height: 22px; margin: 0 4px; background: var(--line); }
+/* The count: what the buttons act on, and the one way to let go of it with the pointer. */
+.count { margin-left: auto; display: none; align-items: center; gap: 2px; height: 26px; padding: 0 4px 0 10px; border-radius: 13px;
+  background: var(--accent); color: #fff; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.count.shown { display: flex; }
+.count button { width: 20px; height: 20px; border: 0; border-radius: 10px; background: transparent; color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1; }
+.count button:hover { background: rgba(255,255,255,.22); }
+
+.rows { flex: 1; overflow-y: auto; border-top: 1px solid var(--line-soft); }
+.row { display: flex; flex-direction: column; gap: 3px; padding: 12px 20px; border-bottom: 1px solid var(--line-soft); cursor: pointer; position: relative; }
+.row:hover { background: var(--row-hover); }
+.row.chosen { background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--accent); }
+/* Selected (several): the same tint and bar as the open row, so it reads as "these are chosen". */
+.row.picked { background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--accent); }
+/* Where Shift+arrows move from: a thin ring inside the row. */
+.row.cursor { outline: 2px solid var(--accent); outline-offset: -2px; }
+.row.menu-on { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.row.gone { display: none; }
+.row.arrived { animation: arrive 1.2s ease-out; }
+@keyframes arrive { from { background: #fbe7b0; } }
+.row-top { display: flex; align-items: center; gap: 8px; }
+.who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.unread .who, .row.unread .subject { font-weight: 600; }
+.when { font-size: 12px; color: var(--muted); }
+.star { color: #d99a06; font-size: 12px; display: none; }
+.row.starred .star { display: inline; }
+.subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-bottom { display: flex; gap: 6px; min-width: 0; }
+.chip { padding: 0 6px; border: 1px solid var(--field); border-radius: 4px; font-size: 11px; line-height: 16px; color: var(--ink-2); flex-shrink: 0; }
+.snippet { flex: 1; min-width: 0; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
+
+.reader { background: var(--panel); display: flex; flex-direction: column; min-width: 0; }
+.reader-empty { padding: 40px; color: var(--muted); }
+.reading { padding: 22px 28px; }
+.reading h2 { margin: 0 0 6px; font-size: 18px; }
+.reading .from { color: var(--muted); font-size: 13px; margin-bottom: 18px; }
+.reading .body { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 18px; color: var(--ink-2); }
+/* Several selected: what they are; the actions stay in the toolbar above the list. */
+.batch { padding: 40px 36px; display: flex; flex-direction: column; gap: 14px; max-width: 520px; }
+.batch h2 { margin: 0; font-size: 20px; font-weight: 600; }
+.stack { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); overflow: hidden; }
+.stack div { display: flex; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
+.stack div:last-child { border-bottom: 0; }
+.stack .w { width: 130px; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.stack .s { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stack .more { color: var(--muted); }
+.keys { color: var(--muted); font-size: 12.5px; line-height: 1.8; }
+kbd { font: 11.5px ui-monospace, monospace; padding: 1px 5px; border: 1px solid var(--field); border-bottom-width: 2px; border-radius: 4px; background: var(--surface); color: var(--ink-2); }
+/* After an action: what was done, and Undo. */
+.done { padding: 40px 36px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.done p { margin: 0; font-size: 15px; }
+.done .sub { color: var(--muted); font-size: 12.5px; }
+.btn { height: 32px; padding: 0 14px; border: 1px solid var(--field); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; cursor: pointer; }
+.btn:hover { background: var(--hover); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+
+/* Menus: the right-click menu and the toolbar's label / move menus. */
+.menu { position: absolute; z-index: 10; min-width: 210px; padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.16); display: none; }
+.menu.shown { display: block; }
+.menu .head { padding: 4px 10px 6px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line-soft); margin-bottom: 4px; }
+.mi { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 6px; cursor: pointer; position: relative; }
+.mi:hover { background: var(--hover); }
+.mi .k { margin-left: auto; color: var(--faint); font-size: 12px; }
+.mi .arrow { margin-left: auto; color: var(--muted); }
+.sep { height: 1px; background: var(--line-soft); margin: 4px 2px; }
+.flyout { position: absolute; left: calc(100% - 3px); top: -6px; display: none; }
+.mi:hover > .flyout { display: block; }
+.box { width: 16px; height: 16px; border: 1px solid var(--field); border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 11px; color: transparent; flex-shrink: 0; }
+.box.all { background: var(--accent); border-color: var(--accent); color: #fff; }
+.box.some { background: var(--accent); border-color: var(--accent); color: #fff; }
+.acct { padding: 6px 10px 2px; font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.foot { padding: 8px 10px 2px; border-top: 1px solid var(--line-soft); margin-top: 4px; font-size: 12px; color: var(--muted); }
+
+.modal-back { position: absolute; inset: 0; background: var(--scrim); display: none; align-items: center; justify-content: center; z-index: 20; }
+.modal-back.shown { display: flex; }
+.modal { width: 400px; background: var(--surface); border-radius: 10px; padding: 20px; box-shadow: 0 16px 40px rgba(0,0,0,.25); }
+.modal h3 { margin: 0 0 8px; font-size: 16px; }
+.modal p { margin: 0 0 18px; color: var(--ink-2); }
+.modal .btns { display: flex; justify-content: flex-end; gap: 8px; }
+
+.notes { max-width: 1180px; margin: 0 auto 40px; padding: 0 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px 32px; color: var(--ink-2); font-size: 13.5px; }
+.notes h3 { margin: 0 0 4px; font-size: 14px; color: var(--ink); }
+.notes p, .notes ul { margin: 0 0 6px; }
+.notes ul { padding-left: 18px; }
+.notes .ask { grid-column: 1 / -1; border: 1px solid var(--accent); background: var(--accent-tint); border-radius: 8px; padding: 12px 16px; color: var(--ink); }
+@media (max-width: 900px) { .notes { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <span class="label">Jump to:</span>
+  <button data-go="one">One open (today)</button>
+  <button data-go="three">3 selected</button>
+  <button data-go="menu">Right-click menu</button>
+  <button data-go="labels">Label menu, mixed</button>
+  <button data-go="confirm">Trash 12: asks first</button>
+  <button data-go="after">After: Undo</button>
+  <button data-go="arrive">New mail arrives</button>
+  <button data-go="leave">Sync removes one</button>
+  <span class="spacer"></span>
+  <button id="theme">Dark</button>
+</div>
+
+<div class="window" id="win">
+  <nav class="sidebar">
+    <div class="folder chosen">Inbox <span class="n" id="inbox-n">9</span></div>
+    <div class="folder">Starred</div>
+    <div class="folder">Sent</div>
+    <div class="folder">Drafts</div>
+    <div class="folder">Receipts</div>
+    <div class="folder">Travel</div>
+  </nav>
+
+  <section class="list">
+    <div class="bar">
+      <button class="write" title="Write (C)">✎</button>
+      <div class="filter">Filter this list</div>
+    </div>
+    <div class="list-actions" id="tools">
+      <button class="ib" id="b-archive" title="Archive (E)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/></svg></button>
+      <button class="ib" id="b-trash" title="Move to trash (#)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
+      <button class="ib" id="b-read" title="Mark read (Shift+I)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg></button>
+      <span class="gap"></span>
+      <button class="ib" id="b-label" title="Label (L)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/></svg></button>
+      <button class="ib" id="b-move" title="Move to (V)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h6l2 2h10v11H3z"/><path d="M11 13h6M14 10l3 3-3 3"/></svg></button>
+      <button class="ib" id="b-star" title="Star (S)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2.8 5.8 6.2.9-4.5 4.4 1 6.3L12 17.5 6.5 20.4l1-6.3L3 9.7l6.2-.9z"/></svg></button>
+      <span class="count" id="count"><span id="count-n">3 selected</span><button id="clear" title="Clear the selection (Esc)" aria-label="Clear the selection">×</button></span>
+    </div>
+    <div class="rows" id="rows"></div>
+  </section>
+
+  <section class="reader" id="reader"></section>
+
+  <div class="menu" id="ctx"></div>
+  <div class="menu" id="pop"></div>
+
+  <div class="modal-back" id="confirm">
+    <div class="modal" role="dialog" aria-modal="true">
+      <h3 id="confirm-title">Move 12 conversations to the trash?</h3>
+      <p>Undo takes them back, and the trash keeps them for 30 days.</p>
+      <div class="btns">
+        <button class="btn" id="confirm-no">Cancel</button>
+        <button class="btn danger" id="confirm-yes">Move to trash</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="notes">
+  <div>
+    <h3>Selecting</h3>
+    <ul>
+      <li><b>Click</b> opens one conversation, as today, and lets go of any selection.</li>
+      <li><b>Ctrl-click</b> (Cmd on macOS) adds or takes out one. With a conversation open, the first Ctrl-click selects both it and the one clicked.</li>
+      <li><b>Shift-click</b> selects the range from the last one clicked (the ringed row), in the list's current order. Ctrl+Shift-click adds the range to what is selected.</li>
+      <li><b>Shift+↑/↓</b> (and Shift+J/K) grow or shrink the range from that row. Plain ↑/↓ still open the next one and let go of the selection.</li>
+      <li><b>Escape</b> lets go of the selection first, before it closes a search or the open conversation.</li>
+      <li>Selected rows take the open row's tint and bar. The row Shift extends from has a thin ring.</li>
+      <li>Taking the selection down to one opens that one; down to none, nothing is open.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Acting on them</h3>
+    <ul>
+      <li>The <b>toolbar over the list</b> is where the actions are, as now. With several selected its buttons act on all of them, and a count at its right says how many ("3 selected ×"). The × lets go.</li>
+      <li>The <b>reading pane</b> says "3 conversations selected" and lists them (the first six, then "and 9 more"), with the keys. No second set of buttons there: the actions have one place.</li>
+      <li><b>Shortcuts</b> are the same: <kbd>E</kbd> archive, <kbd>#</kbd> trash, <kbd>Shift+I</kbd>/<kbd>Shift+U</kbd> read/unread, <kbd>S</kbd> star, <kbd>L</kbd> labels, <kbd>V</kbd> move to.</li>
+      <li><b>Right-click</b> a selected row: the menu acts on the whole selection and says so ("3 conversations"). Right-click a row outside it: the menu acts on that row alone, and the selection stays.</li>
+      <li>A button that toggles follows Gmail: <i>Mark read</i> while any is unread, else <i>Mark unread</i>; <i>Star</i> while any is unstarred, else <i>Unstar</i>; <i>Archive</i> while any is in the inbox, else <i>Move to inbox</i>.</li>
+      <li><b>Labels:</b> a tick where all have it, a dash where some do. Clicking a dash or an empty box gives it to all; a tick takes it off all. When the selection is in several accounts, each account's labels are listed under its name and apply to its own conversations.</li>
+      <li><b>Move to</b> (new, also for one conversation): gives the label and takes it out of what it is listed under (the inbox, or the label being looked at). Inbox is one of the choices.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Asking first, and Undo</h3>
+    <ul>
+      <li>Trashing <b>two or more</b> asks first: "Move 12 conversations to the trash?", <i>Move to trash</i> rightmost. Trashing one doesn't ask, as now. Nothing else asks: all of it can be undone.</li>
+      <li>After a batch, the selection goes and the reading pane says what was done, with <b>Undo</b>. <kbd>Ctrl+Z</kbd> does the same, and also undoes a single action.</li>
+      <li>Undo takes back exactly what the action changed, in one step: marking 12 read, 3 of them already read, and undoing leaves those 3 read. A move is one step too.</li>
+      <li>One level: the newest action. Opening another conversation doesn't forget it; a newer action replaces it.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>When the list changes underneath</h3>
+    <ul>
+      <li>The selection holds conversations, not positions. <b>New mail</b> that arrives keeps everything selected, even a selected conversation that jumps to the top.</li>
+      <li>A selected conversation that <b>leaves the list</b> (archived by sync, an agent or a rule) leaves the selection; the count goes down. If the ringed row went, the ring moves to the nearest selected row.</li>
+      <li>Opening <b>another view</b> or starting or closing <b>a search</b> lets go of the selection. Typing in the list's filter keeps what is still shown.</li>
+      <li>"Show more" keeps the selection. Only loaded rows can be selected.</li>
+      <li>The batch is the same command an agent's <code>change_threads</code> uses, so there is one way to change mail.</li>
+    </ul>
+  </div>
+  <div class="ask">
+    <b>For your sign-off:</b> (1) Asking before trashing two or more — or only past some number, say 10? (2) Move to: a new toolbar button, key <kbd>V</kbd> as in Gmail. (3) Undo in the reading pane and <kbd>Ctrl+Z</kbd>, one level. (4) No checkboxes on rows: selecting is by Ctrl/Shift only.
+  </div>
+</div>
+
+<script>
+const ACCTS = { w: '#2456b8', h: '#1d8a5b' };
+const rows0 = [
+  { id: 1, who: 'Priya Natarajan', sub: 'Q4 vendor review — notes from Tuesday', snip: 'Attached the summary sheet, two items need a decision', when: '10:42', unread: true, labels: ['Work'], acct: 'w' },
+  { id: 2, who: 'Harbor Air', sub: 'Your boarding pass for Thursday', snip: 'Seat 14C · Gate opens 45 minutes before departure', when: '09:58', labels: ['Travel'], acct: 'h' },
+  { id: 3, who: 'Marco, Lena', sub: 'Re: offsite lunch options', snip: 'Either works for me, the second place has a patio', when: '09:15', unread: true, acct: 'w', starred: true },
+  { id: 4, who: 'Fieldnote Books', sub: 'Your order has shipped', snip: 'Tracking number and estimated delivery inside', when: '08:30', labels: ['Receipts'], acct: 'h' },
+  { id: 5, who: 'Dana Whitfield', sub: 'Draft contract, round two', snip: 'I took your edits on clause 7 and left a question on 9', when: 'Yesterday', acct: 'w' },
+  { id: 6, who: 'Building office', sub: 'Water off Saturday 8–11am', snip: 'Maintenance on the riser in the east stairwell', when: 'Yesterday', unread: true, acct: 'h' },
+  { id: 7, who: 'CI', sub: 'Build passed on develop', snip: 'All 14 jobs succeeded in 6m 12s', when: 'Mon', acct: 'w' },
+  { id: 8, who: 'Sam Okafor', sub: 'Photos from the weekend', snip: 'Here are the ones from the hike, the lake one came out great', when: 'Mon', acct: 'h' },
+  { id: 9, who: 'Northwind Bank', sub: 'Your statement is ready', snip: 'Sign in to view your November statement', when: 'Sun', labels: ['Receipts'], acct: 'h' },
+];
+let rows = rows0.map(r => ({ ...r }));
+let open = null, sel = new Set(), cursor = null, done = null, undo = null, menuOn = null;
+const $ = id => document.getElementById(id);
+
+function visible() { return rows.filter(r => !r.gone); }
+function many() { return sel.size >= 2; }
+function targets() { return many() ? visible().filter(r => sel.has(r.id)) : (open ? visible().filter(r => r.id === open) : []); }
+
+function render() {
+  const list = $('rows'); list.innerHTML = '';
+  for (const r of visible()) {
+    const d = document.createElement('div');
+    d.className = 'row' + (r.unread ? ' unread' : '') + (r.starred ? ' starred' : '') +
+      (many() && sel.has(r.id) ? ' picked' : '') + (!many() && open === r.id ? ' chosen' : '') +
+      (many() && cursor === r.id ? ' cursor' : '') + (menuOn === r.id ? ' menu-on' : '') + (r.arrived ? ' arrived' : '');
+    d.innerHTML = `<div class="row-top"><span class="dot" style="background:${ACCTS[r.acct]}"></span><span class="who">${r.who}</span><span class="star">★</span><span class="when">${r.when}</span></div>
+      <div class="subject">${r.sub}</div>
+      <div class="row-bottom">${(r.labels||[]).map(l => `<span class="chip">${l}</span>`).join('')}<span class="snippet">${r.snip}</span></div>`;
+    d.onclick = e => click(r.id, e);
+    d.oncontextmenu = e => { e.preventDefault(); context(r.id, e); };
+    list.appendChild(d);
+    r.arrived = false;
+  }
+  const t = targets();
+  $('tools').classList.toggle('idle', t.length === 0);
+  $('count').classList.toggle('shown', many());
+  $('count-n').textContent = `${sel.size} selected`;
+  $('b-read').title = t.some(r => r.unread) ? 'Mark read (Shift+I)' : 'Mark unread (Shift+U)';
+  $('b-star').classList.toggle('starred', t.length > 0 && t.every(r => r.starred));
+  $('b-star').title = t.length && t.every(r => r.starred) ? 'Unstar (S)' : 'Star (S)';
+  $('inbox-n').textContent = visible().filter(r => r.unread).length;
+  reader();
+}
+
+function reader() {
+  const p = $('reader');
+  if (many()) {
+    const t = targets();
+    const shown = t.slice(0, 6).map(r => `<div><span class="w">${r.who}</span><span class="s">${r.sub}</span></div>`).join('');
+    const more = t.length > 6 ? `<div class="more">and ${t.length - 6} more</div>` : '';
+    p.innerHTML = `<div class="batch"><h2>${t.length} conversations selected</h2>
+      <div class="stack">${shown}${more}</div>
+      <div class="keys"><kbd>E</kbd> archive · <kbd>#</kbd> trash · <kbd>Shift+I</kbd> read · <kbd>S</kbd> star · <kbd>L</kbd> label · <kbd>V</kbd> move to<br>
+      <kbd>Ctrl</kbd>-click adds or takes out one · <kbd>Shift</kbd>-click or <kbd>Shift+↑↓</kbd> a range · <kbd>Esc</kbd> lets go</div></div>`;
+  } else if (open) {
+    const r = rows.find(x => x.id === open);
+    p.innerHTML = `<div class="reading"><h2>${r.sub}</h2><div class="from">${r.who} · ${r.when}</div><div class="body">${r.snip}…</div></div>`;
+  } else if (done) {
+    p.innerHTML = `<div class="done"><p>${done}</p><button class="btn" id="undo">Undo</button><span class="sub">or Ctrl+Z</span></div>`;
+    $('undo').onclick = doUndo;
+  } else {
+    p.innerHTML = `<div class="reader-empty">Choose a conversation to read it.</div>`;
+  }
+}
+
+function ids() { return visible().map(r => r.id); }
+function range(a, b) { const l = ids(); const i = l.indexOf(a), j = l.indexOf(b); if (i < 0 || j < 0) return [b]; return l.slice(Math.min(i, j), Math.max(i, j) + 1); }
+
+function click(id, e) {
+  closeMenus(); done = null;
+  const ctrl = e.ctrlKey || e.metaKey;
+  if (ctrl && !e.shiftKey) {
+    if (!many() && open !== null) sel = new Set([open]);
+    sel.has(id) ? sel.delete(id) : sel.add(id);
+    cursor = id; settle();
+  } else if (e.shiftKey) {
+    const from = cursor ?? open ?? id;
+    const span = range(from, id);
+    sel = ctrl ? new Set([...sel, ...span]) : new Set(span);
+    if (!ctrl && open !== null && !many()) sel.add(open);
+    cursor = from; settle(id);
+  } else {
+    sel.clear(); open = id; cursor = id;
+  }
+  render();
+}
+
+/* Down to one opens it; down to none, nothing open. */
+function settle(last) {
+  if (sel.size === 1) { open = [...sel][0]; sel.clear(); }
+  else if (sel.size === 0) { open = null; }
+  else { open = null; if (last !== undefined) lastEnd = last; }
+}
+let lastEnd = null;
+
+function extend(by) {
+  const l = ids();
+  const anchor = cursor ?? open; if (anchor === null) return;
+  if (!many()) { lastEnd = anchor; }
+  let at = l.indexOf(lastEnd ?? anchor) + by;
+  at = Math.max(0, Math.min(l.length - 1, at));
+  lastEnd = l[at];
+  sel = new Set(range(anchor, lastEnd));
+  cursor = anchor; settle(); if (open !== null) { cursor = open; }
+  done = null; render();
+}
+
+function letGo() { if (!many()) return false; sel.clear(); open = null; render(); return true; }
+
+/* Actions: one record of exactly what changed, for one Undo. */
+function act(kind, arg) {
+  const t = targets(); if (!t.length) return;
+  if (kind === 'trash' && t.length >= 2 && !arg) { askTrash(t.length); return; }
+  const changed = [];
+  const n = t.length, word = n === 1 ? 'conversation' : 'conversations';
+  let said;
+  for (const r of t) {
+    if (kind === 'archive' || kind === 'trash' || kind === 'move') { changed.push([r, 'gone', r.gone]); r.gone = true; }
+    if (kind === 'read') { const v = !t.some(x => x.unread) ; if (r.unread === v) continue; changed.push([r, 'unread', r.unread]); r.unread = v; }
+    if (kind === 'star') { const v = !t.every(x => x.starred); if (!!r.starred === v) continue; changed.push([r, 'starred', r.starred]); r.starred = v; }
+    if (kind === 'label') { const has = (r.labels||[]).includes(arg.name); if (has === arg.give) continue; changed.push([r, 'labels', (r.labels||[]).slice()]); r.labels = arg.give ? [...(r.labels||[]), arg.name] : r.labels.filter(l => l !== arg.name); }
+  }
+  said = { archive: `Archived ${n} ${word}.`, trash: `Moved ${n} ${word} to the trash.`, move: `Moved ${n} ${word} to ${arg && arg.name}.`,
+           read: `Marked ${n} ${word} ${t.some(x => x.unread) ? 'unread' : 'read'}.`, star: `${t.every(x => x.starred) ? 'Starred' : 'Unstarred'} ${n} ${word}.`,
+           label: arg && `${arg.give ? 'Labelled' : 'Took'} ${n} ${word} ${arg.give ? arg.name : 'out of ' + arg.name}.` }[kind];
+  undo = { changed, said };
+  if (['archive', 'trash', 'move'].includes(kind)) { sel.clear(); open = null; done = said; }
+  closeMenus(); render();
+}
+
+function doUndo() {
+  if (!undo) return;
+  for (const [r, k, v] of undo.changed.reverse()) r[k] = v;
+  done = null; undo = null; render();
+}
+
+function askTrash(n) {
+  $('confirm-title').textContent = `Move ${n} conversations to the trash?`;
+  $('confirm').classList.add('shown');
+  $('confirm-yes').focus();
+}
+$('confirm-no').onclick = () => $('confirm').classList.remove('shown');
+$('confirm-yes').onclick = () => { $('confirm').classList.remove('shown'); act('trash', true); };
+
+/* Menus */
+function closeMenus() { $('ctx').classList.remove('shown'); $('pop').classList.remove('shown'); menuOn = null; for (const b of ['b-label', 'b-move']) $(b).classList.remove('open'); }
+function place(menu, x, y) { const w = $('win').getBoundingClientRect(); menu.style.left = (x - w.left) + 'px'; menu.style.top = (y - w.top) + 'px'; menu.classList.add('shown'); }
+
+const LABELS = { w: ['Work', 'Clients', 'Hiring'], h: ['Receipts', 'Travel', 'Family'] };
+function labelRows(t, mode) {
+  const accts = [...new Set(t.map(r => r.acct))];
+  let html = '';
+  for (const a of accts) {
+    if (accts.length > 1) html += `<div class="acct"><span class="dot" style="background:${ACCTS[a]}"></span>${a === 'w' ? 'work@example.com' : 'home@example.com'}</div>`;
+    const mine = t.filter(r => r.acct === a);
+    if (mode === 'move') html += `<div class="mi" data-move="Inbox">Inbox</div>`;
+    for (const l of LABELS[a]) {
+      if (mode === 'move') { html += `<div class="mi" data-move="${l}">${l}</div>`; continue; }
+      const have = mine.filter(r => (r.labels||[]).includes(l)).length;
+      const cls = have === 0 ? '' : have === mine.length ? 'all' : 'some';
+      html += `<div class="mi" data-label="${l}" data-give="${cls !== 'all'}"><span class="box ${cls}">${cls === 'all' ? '✓' : cls === 'some' ? '–' : ''}</span>${l}</div>`;
+    }
+  }
+  const n = t.length;
+  if (mode !== 'move') html += `<div class="foot">Applies to ${n === 1 ? 'the whole conversation' : `all ${n} conversations`}.</div>`;
+  return html;
+}
+function wire(menu) {
+  menu.querySelectorAll('[data-label]').forEach(e => e.onclick = ev => { ev.stopPropagation(); act('label', { name: e.dataset.label, give: e.dataset.give === 'true' }); });
+  menu.querySelectorAll('[data-move]').forEach(e => e.onclick = ev => { ev.stopPropagation(); act('move', { name: e.dataset.move }); });
+  menu.querySelectorAll('[data-act]').forEach(e => e.onclick = ev => { ev.stopPropagation(); act(e.dataset.act); });
+}
+
+let ctxOnly = null;
+function context(id, e) {
+  closeMenus();
+  const inSel = many() && sel.has(id);
+  ctxOnly = inSel ? null : id;
+  if (!inSel) menuOn = id;
+  const t = inSel ? targets() : visible().filter(r => r.id === id);
+  const head = inSel ? `${t.length} conversations` : '1 conversation';
+  const m = $('ctx');
+  m.innerHTML = `<div class="head">${head}</div>
+    <div class="mi" data-act="archive">Archive<span class="k">E</span></div>
+    <div class="mi" data-act="trash">Move to trash<span class="k">#</span></div>
+    <div class="sep"></div>
+    <div class="mi" data-act="read">${t.some(r => r.unread) ? 'Mark read' : 'Mark unread'}<span class="k">${t.some(r => r.unread) ? 'Shift+I' : 'Shift+U'}</span></div>
+    <div class="mi" data-act="star">${t.every(r => r.starred) ? 'Unstar' : 'Star'}<span class="k">S</span></div>
+    <div class="sep"></div>
+    <div class="mi">Label<span class="arrow">›</span><div class="menu flyout">${labelRows(t, 'label')}</div></div>
+    <div class="mi">Move to<span class="arrow">›</span><div class="menu flyout">${labelRows(t, 'move')}</div></div>`;
+  wire(m); place(m, e.clientX, e.clientY); render();
+}
+/* While a right-click menu is on a row outside the selection, it acts on that row. */
+const plainTargets = targets;
+targets = function () { return ctxOnly !== null && $('ctx').classList.contains('shown') ? visible().filter(r => r.id === ctxOnly) : plainTargets(); };
+
+function popover(btn, mode) {
+  const was = $(btn).classList.contains('open'); closeMenus(); if (was) return;
+  const t = targets(); if (!t.length) return;
+  const m = $('pop'); m.innerHTML = labelRows(t, mode); wire(m);
+  const b = $(btn).getBoundingClientRect(); place(m, b.left, b.bottom + 6); $(btn).classList.add('open');
+}
+
+$('b-archive').onclick = () => act('archive');
+$('b-trash').onclick = () => act('trash');
+$('b-read').onclick = () => act('read');
+$('b-star').onclick = () => act('star');
+$('b-label').onclick = e => { e.stopPropagation(); popover('b-label', 'label'); };
+$('b-move').onclick = e => { e.stopPropagation(); popover('b-move', 'move'); };
+$('clear').onclick = letGo;
+document.addEventListener('click', e => { if (!e.target.closest('.menu')) closeMenus(); });
+
+document.addEventListener('keydown', e => {
+  if ($('confirm').classList.contains('shown')) { if (e.key === 'Escape') $('confirm').classList.remove('shown'); if (e.key === 'Enter') $('confirm-yes').click(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key;
+  if (k === 'Escape') { if ($('ctx').classList.contains('shown') || $('pop').classList.contains('shown')) { closeMenus(); render(); return; } if (letGo()) return; open = null; render(); return; }
+  if (e.shiftKey && (k === 'ArrowDown' || k === 'J')) { e.preventDefault(); extend(1); return; }
+  if (e.shiftKey && (k === 'ArrowUp' || k === 'K')) { e.preventDefault(); extend(-1); return; }
+  if (k === 'ArrowDown' || k === 'j' || k === 'ArrowUp' || k === 'k') {
+    e.preventDefault(); const l = ids(); const by = (k === 'ArrowDown' || k === 'j') ? 1 : -1;
+    const from = open ?? cursor; const at = from === null ? 0 : Math.max(0, Math.min(l.length - 1, l.indexOf(from) + by));
+    sel.clear(); open = l[at]; cursor = open; done = null; render(); return;
+  }
+  const map = { e: 'archive', '#': 'trash', I: 'read', U: 'read', s: 'star' };
+  if (map[k]) { act(map[k]); return; }
+  if (k === 'l') popover('b-label', 'label');
+  if (k === 'v') popover('b-move', 'move');
+});
+
+/* The states above the window. */
+function reset() { rows = rows0.map(r => ({ ...r })); open = null; sel = new Set(); cursor = null; done = null; undo = null; lastEnd = null; closeMenus(); $('confirm').classList.remove('shown'); }
+const go = {
+  one() { reset(); open = 1; cursor = 1; render(); },
+  three() { reset(); sel = new Set([1, 3, 6]); cursor = 6; render(); },
+  menu() { go.three(); const r = $('rows').children[2].getBoundingClientRect(); context(3, { clientX: r.left + 160, clientY: r.top + 30 }); },
+  labels() { reset(); sel = new Set([2, 4, 5, 9]); cursor = 2; render(); popover('b-label', 'label'); },
+  confirm() { reset(); rows.push(...[10,11,12,13,14,15].map(i => ({ id: i, who: 'Newsletter ' + (i - 9), sub: 'Weekly digest #' + (40 + i), snip: 'This week in…', when: 'Nov ' + (i + 10), acct: 'h' }))); sel = new Set(ids().slice(0, 12)); cursor = 1; render(); askTrash(12); },
+  after() { go.three(); act('archive'); },
+  arrive() { go.three(); rows.unshift({ id: 99, who: 'Alex Rivera', sub: 'Quick question about Friday', snip: 'Are we still on for 3pm?', when: '10:51', unread: true, acct: 'w', arrived: true });
+    const r3 = rows.find(r => r.id === 3); rows = rows.filter(r => r.id !== 3); r3.when = '10:52'; r3.snip = 'Lena: the patio place it is, booked for 12:30'; r3.arrived = true; rows.unshift(r3); render(); },
+  leave() { go.three(); rows.find(r => r.id === 6).gone = true; sel.delete(6); cursor = 3; render(); },
+};
+document.querySelectorAll('[data-go]').forEach(b => b.onclick = e => { e.stopPropagation(); go[b.dataset.go](); });
+$('theme').onclick = () => { const d = document.documentElement; const dark = d.dataset.theme !== 'dark'; d.dataset.theme = dark ? 'dark' : 'light'; $('theme').textContent = dark ? 'Light' : 'Dark'; };
+go.three();
+</script>
+</body>
+</html>

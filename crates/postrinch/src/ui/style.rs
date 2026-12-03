@@ -206,6 +206,9 @@ mark { background: var(--mark); color: inherit; padding: 0 1px; border-radius: 2
 }
 .row:hover { background: var(--row-hover); }
 .row.chosen { background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--accent); }
+.row.picked { background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--accent); }
+/* The row Shift extends from, while several are selected. */
+.row.cursor { outline: 2px solid var(--accent); outline-offset: -2px; }
 .row-top { display: flex; align-items: center; gap: 8px; }
 .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row.unread .who, .row.unread .subject { font-weight: 600; }

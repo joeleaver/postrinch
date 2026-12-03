@@ -25,7 +25,14 @@ pub fn reader(state: State) -> NodeHandle {
                     {open_thread(__scope, state, thread.clone(), order, only.clone())}
                 }
             }
-            if state.thread.get().is_none() {
+            // Several selected: what they are (reader_batch.rs).
+            if !state.picked().is_empty() {
+                {crate::ui::reader_batch::batch_pane(__scope, state)}
+            }
+            if state.picked().is_empty() && state.thread.get().is_none() && state.picking.told.get().is_some() {
+                {crate::ui::reader_batch::done_pane(__scope, state)}
+            }
+            if state.picked().is_empty() && state.thread.get().is_none() && state.picking.told.get().is_none() {
                 div { class: "reader-empty", "Choose a conversation to read it." }
             }
         }

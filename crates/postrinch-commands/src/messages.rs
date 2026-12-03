@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::labels::Chip;
 use crate::search::excerpt;
-use crate::{CommandResult, Commands, Folder, ListOrder, ThreadAction, ThreadPage, ThreadRow};
+use crate::{
+    CommandResult, Commands, Folder, ListOrder, Made, ThreadAction, ThreadPage, ThreadRow,
+};
 
 /// Whether mail is listed as conversations or as messages.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -110,6 +112,19 @@ impl Commands {
         &self,
         messages: &[MessageRef],
         action: &ThreadAction,
+    ) -> CommandResult<Made> {
+        let mut made = Made::default();
+        self.act_messages_into(messages, action, &mut made)?;
+        Ok(made)
+    }
+
+    /// [`act_messages`](Self::act_messages), keeping what was changed in
+    /// `made` as it goes, as [`Commands::act_into`] does.
+    pub fn act_messages_into(
+        &self,
+        messages: &[MessageRef],
+        action: &ThreadAction,
+        made: &mut Made,
     ) -> CommandResult<()> {
         for (account, _) in messages {
             self.check(account)?;
@@ -120,6 +135,7 @@ impl Commands {
             };
             for (ids, change) in self.changes(account, std::slice::from_ref(&message), action)? {
                 self.store.change_messages(account, &ids, &change)?;
+                made.push(account.clone(), ids, change);
             }
         }
         Ok(())

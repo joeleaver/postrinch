@@ -300,6 +300,11 @@ impl Composer {
     /// Write `held`.
     pub fn put(self, held: Held) {
         batch(|| {
+            // The question asked on Cancel is the edit's: another message,
+            // or none being edited, ends it.
+            if held.message != self.message.get() || held.editing.is_none() {
+                set(self.stopping, false);
+            }
             set(self.message, held.message);
             set(self.text, held.text);
             set(self.tray, held.tray);
