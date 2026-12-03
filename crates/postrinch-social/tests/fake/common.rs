@@ -15,6 +15,8 @@ use postrinch_sync_core::MemorySecrets;
 
 pub const PASSWORD: &str = "a-test-password-0123";
 
+pub const DEVICE: &str = "Postrinch under test";
+
 /// The longest a test waits for one thing: longer than a request takes
 /// before it is given up, retries and all.
 pub const LONGEST: Duration = Duration::from_secs(120);
@@ -31,7 +33,6 @@ pub fn in_time<T>(asked: impl Future<Output = T>) -> impl Future<Output = T> {
             .unwrap_or_else(|_| panic!("no end in {LONGEST:?} to the wait at {at}"))
     }
 }
-pub const DEVICE: &str = "Postrinch under test";
 
 /// A transport that trusts the fakes, with quick retries.
 pub fn transport() -> Transport {

@@ -34,7 +34,7 @@ mod watched;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use postrinch_ofscp::Identity;
-use postrinch_ofscp::ofscp_core::Actor;
+use postrinch_ofscp::ofscp_core::{Actor, Authority};
 use postrinch_store::{SocialPlace, social_account_key};
 
 use crate::live::held_at;
@@ -208,9 +208,23 @@ impl Social {
 /// What one ask found out on its way.
 #[derive(Default)]
 struct Tried {
-    /// The cursors it asked with: one given again goes round in a circle,
-    /// and the ask fails.
-    cursors: Vec<String>,
+    /// The cursors it asked with, each with the provider that gave it: one
+    /// that provider gives again goes round in a circle, and the ask fails.
+    /// Cursors are each provider's own (§7.2), so another provider's that
+    /// reads the same is a different one.
+    cursors: Vec<(Authority, String)>,
+}
+
+impl Tried {
+    /// `holder`'s `cursor` was asked with.
+    fn asked(&mut self, holder: &Authority, cursor: &str) {
+        self.cursors.push((holder.clone(), cursor.to_owned()));
+    }
+
+    /// Whether `holder` gave `cursor` to this ask already.
+    fn came_back(&self, holder: &Authority, cursor: &str) -> bool {
+        self.cursors.iter().any(|(h, c)| h == holder && c == cursor)
+    }
 }
 
 /// [`Social::older_below`] of `place` as it was read, from its cursors
@@ -220,4 +234,25 @@ struct Tried {
 pub fn older_below(place: &SocialPlace) -> Option<Option<i64>> {
     let me = parse_actor(&place.account).ok()?;
     sides::older_below(place, &me)
+}
+
+#[cfg(test)]
+mod tried_tests {
+    use super::*;
+
+    fn host(name: &str) -> Authority {
+        Authority::canonicalize(name).unwrap()
+    }
+
+    /// Two providers of a conversation may write the same cursor; only the
+    /// one that gave it giving it again goes round.
+    #[test]
+    fn a_cursor_comes_back_only_from_the_provider_that_gave_it() {
+        let (a, b) = (host("a.example"), host("b.example"));
+        let mut tried = Tried::default();
+        tried.asked(&a, "100");
+        assert!(tried.came_back(&a, "100"));
+        assert!(!tried.came_back(&b, "100"));
+        assert!(!tried.came_back(&a, "200"));
+    }
 }

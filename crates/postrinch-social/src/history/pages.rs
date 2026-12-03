@@ -59,13 +59,13 @@ impl Social {
                 }
                 page => {
                     let page = page?;
-                    tried.cursors.push(cursor.to_owned());
+                    tried.asked(&side.holder, cursor);
                     let next = page.page.next_cursor;
                     // One this ask went on from already goes round: it is
                     // no end of the place's history.
                     if next
                         .as_ref()
-                        .is_some_and(|next| tried.cursors.contains(next))
+                        .is_some_and(|next| tried.came_back(&side.holder, next))
                     {
                         let holder = side.holder.to_string();
                         return Err(endless(&holder, &at.place.id, CAME_BACK));

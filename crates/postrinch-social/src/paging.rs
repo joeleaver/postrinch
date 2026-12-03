@@ -9,6 +9,10 @@ use crate::{SocialError, SocialResult};
 
 /// The page after `page`, if `found` says there is one. A provider that
 /// gives back the cursor it was asked with has no more.
+///
+/// Walks through a place's messages take that differently: there a
+/// cursor given again fails the walk ([`Walked`]), as taking it for the end
+/// would take history short of its beginning for all of it.
 pub(crate) fn next_page<T>(found: &Paged<T>, page: &PageRequest) -> Option<PageRequest> {
     let cursor = found.page.next_cursor.as_ref()?;
     if page.cursor.as_ref() == Some(cursor) {
