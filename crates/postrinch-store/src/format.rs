@@ -31,7 +31,7 @@ use crate::{SCHEMA, Store, StoreError, StoreResult, blobs};
 /// Format 5 gained one optional field of `SocialProvider`'s record, with no
 /// step of its own, before it was released: `sends_federation_denied`,
 /// false where it is absent.
-pub(crate) const CURRENT: u32 = 5;
+pub(crate) const CURRENT: u32 = 6;
 
 /// A step from one format to the next: what changes, and the change.
 type Upgrade = (u32, &'static str, fn(&Store) -> StoreResult<()>);
@@ -50,6 +50,14 @@ const UPGRADES: &[Upgrade] = &[
         4,
         "how far each side of a social place was read, kept as one",
         Store::keep_sides_of_places,
+    ),
+    (
+        5,
+        "each message's body kept once, in its search text",
+        // Messages are stored so from now on, and those stored before are
+        // kept so in the background (bodies_once.rs). An older Postrinch
+        // could not read their bodies.
+        |_| Ok(()),
     ),
 ];
 
@@ -100,6 +108,7 @@ pub(crate) fn open(root: &Path) -> StoreResult<Store> {
         gate: Arc::default(),
         bound: None,
         referring: Arc::default(),
+        content_lock: Arc::default(),
         erase_lock: Arc::default(),
         collect_lock: Arc::default(),
         held: Default::default(),

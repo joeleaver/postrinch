@@ -12,6 +12,7 @@ mod answered;
 mod answers;
 mod backfill;
 mod blobs;
+mod bodies_once;
 mod calendars;
 mod codec;
 mod duplicates;
@@ -134,6 +135,9 @@ pub struct Store {
     /// an account by what was read before; written to wait until none is
     /// being. Taken before `gate`, after `account_lock`.
     referring: Arc<RwLock<()>>,
+    /// Read while a message's content is written; written while one
+    /// stored before format 6 has its body kept once (bodies_once.rs).
+    content_lock: Arc<RwLock<()>>,
     /// Held while a removed account's data is deleted (removal.rs).
     erase_lock: Arc<Mutex<()>>,
     /// Held while unused files are deleted (garbage.rs).
