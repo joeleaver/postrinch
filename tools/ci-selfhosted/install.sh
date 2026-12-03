@@ -15,6 +15,14 @@ RUNNER="$HOME/actions-runner/postrinch"
 TRIAL="$HOME/actions-runner/trial"
 UNITS="$HOME/.config/systemd/user"
 
+# 0. postrinch is public. The runner's job hook refuses forks' jobs, and as a
+# second line no outside contributor's run may start without approval.
+policy=$(gh api "repos/$REPO/actions/permissions/fork-pr-contributor-approval" --jq .approval_policy)
+if [ "$policy" != all_external_contributors ]; then
+    echo "install: the fork-PR approval policy is '$policy'; it must be all_external_contributors" >&2
+    exit 1
+fi
+
 # 1. The official runner, checked against the sha256 its release publishes.
 if [ ! -x "$RUNNER/run.sh" ]; then
     mkdir -p "$RUNNER"
@@ -45,6 +53,8 @@ echo "$HOME/.cargo/bin:$HOME/.local/lib/kache/shims:/usr/local/bin:/usr/bin:/bin
 cat >"$RUNNER/.env" <<ENV
 LANG=C.UTF-8
 CI_TRIAL_DIR=$TRIAL
+CI_SANDBOX_HOME=$RUNNER/home
+CI_KACHE=$HOME/.local/bin/kache
 ACTIONS_RUNNER_HOOK_JOB_STARTED=$TRIAL/bin/hook-job-started.sh
 ACTIONS_RUNNER_HOOK_JOB_COMPLETED=$TRIAL/bin/hook-job-completed.sh
 ENV

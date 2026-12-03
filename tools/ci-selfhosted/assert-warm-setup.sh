@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# The shadow workflow's first step on the self-hosted runner: fails the job
+# unless cargo really builds with the machine's warm setup, which is the
+# point of the runner. It builds a two-line crate verbosely and checks that
+#   - nothing in the environment overrides ~/.cargo/config.toml
+#     (RUSTC_WRAPPER, RUSTFLAGS, the target or build dir, incremental);
+#   - rustc ran behind the configured wrapper (rustc-threads, which runs kache)
+#     and kache recorded the compile;
+#   - the binary was linked by mold;
+#   - the build dir is the shared one on /mnt/data2.
+set -euo pipefail
+fail() { echo "warm setup check: $*" >&2; exit 1; }
+
+for v in RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER RUSTFLAGS CARGO_ENCODED_RUSTFLAGS \
+         CARGO_TARGET_DIR CARGO_BUILD_TARGET_DIR CARGO_BUILD_BUILD_DIR CARGO_INCREMENTAL \
+         CARGO_BUILD_RUSTC_WRAPPER CARGO_BUILD_RUSTFLAGS; do
+    [ -z "${!v:-}" ] || fail "$v is set ('${!v}'), overriding ~/.cargo/config.toml"
+done
+KACHE="${CI_KACHE:?set in the runner .env by install.sh}"
+[ -x "$KACHE" ] || fail "kache is not installed at $KACHE"
+command -v mold >/dev/null || fail "mold is not on PATH"
+
+dir="${RUNNER_TEMP:?}/warm-check"
+mkdir -p "$dir/src"
+printf '[package]\nname = "warm-check"\nversion = "0.0.0"\nedition = "2021"\n[workspace]\n' >"$dir/Cargo.toml"
+echo 'fn main() { println!("{}", std::env::args().count()); }' >"$dir/src/main.rs"
+start=$(date +%s)
+log=$(cd "$dir" && CARGO_TERM_COLOR=never cargo build -v 2>&1) || { echo "$log"; fail "cargo build failed"; }
+echo "$log" | grep -E 'Running `' | head -2
+
+echo "$log" | grep -qE 'Running `[^ ]*/rustc-threads ' || fail "rustc did not run behind rustc-threads (the kache wrapper)"
+echo "$log" | grep -q -- '-fuse-ld=mold' || fail "the mold link flag is missing"
+readelf -p .comment "$dir/target/debug/warm-check" | grep -q mold || fail "the binary was not linked by mold"
+build="/mnt/data2/cargo-build$dir/target"
+[ -d "$build/debug" ] || fail "the build dir is not $build"
+events=$("$KACHE" stats --json --full --since "$(( $(date +%s) - start + 30 ))s" --root "/mnt/data2/cargo-build$dir" \
+    | jq '(.report // .).summary | (.local_hits // 0) + (.misses // 0)')
+[ "${events:-0}" -gt 0 ] || fail "kache recorded no compile for the check crate"
+
+echo "warm setup: wrapper rustc-threads -> kache ($events compile(s) recorded), linker mold, build dir $build"

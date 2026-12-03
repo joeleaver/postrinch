@@ -17,9 +17,13 @@ systemctl --user disable --now postrinch-runner.service postrinch-runner-logger.
 rm -f "$UNITS/postrinch-runner.service" "$UNITS/postrinch-runner-logger.service"
 systemctl --user daemon-reload
 
+# Deregister before deleting anything: without the runner's folder there is
+# nothing left to deregister it with (it would stay listed on GitHub).
 if [ -f "$RUNNER/.runner" ]; then
-    token=$(gh api -X POST "repos/$REPO/actions/runners/remove-token" --jq .token)
-    (cd "$RUNNER" && ./config.sh remove --token "$token")
+    token=$(gh api -X POST "repos/$REPO/actions/runners/remove-token" --jq .token) \
+        || { echo "rollback: could not get a remove token; the runner folder is kept" >&2; exit 1; }
+    (cd "$RUNNER" && ./config.sh remove --token "$token") \
+        || { echo "rollback: deregistering failed (a job still running?); run this again shortly" >&2; exit 1; }
 fi
 rm -rf -- "$RUNNER" "/mnt/data2/cargo-build$RUNNER"
 

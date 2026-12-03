@@ -4,13 +4,17 @@
 build caches kept warm between runs, make postrinch's Linux checks much
 faster, without changing their results and without slowing the desktop?
 
-**Status.** Running since 2026-12-02. Shadow only: nothing waits on it. The
+**Status.** Set up on 2026-12-02; the runner is offline until Joe decides
+on the fork guard (see "Forks" below). Shadow only: nothing waits on it. The
 shadow workflow is not a required check, merges and promotion read
 `ci.yml`'s runs only, and no real check runs on the runner. Whether to move
 any check onto it is decided after the trial.
 
 **Pass bar.** Clearly faster, zero unexplained disagreements with
-GitHub-hosted CI, and no noticeable slowdown of the desktop.
+GitHub-hosted CI, and no noticeable slowdown of the desktop. And every timed
+run built through kache and mold into the shared build dir (each job asserts
+it first, see below), with a real kache hit rate on warm runs: without them
+the runner isn't worth having.
 
 ## What runs
 
@@ -25,8 +29,13 @@ conditions, on `runs-on: [self-hosted, linux, x64, warm]`:
 | `video (self-hosted)` | `libmpv / linux` + `video (ubuntu-latest)` | push to `develop`, PR into `main` |
 
 Release-tier runs (pushes to `main`, tags, nightly, Windows, macOS) stay on
-GitHub's runners. Pull requests from forks never run on this machine: every
-job checks that the head repository is this one.
+GitHub's runners.
+
+Each shadow job starts with `tools/ci-selfhosted/assert-warm-setup.sh`, which
+fails the job unless cargo really builds with the machine's setup: no
+environment variable overrides `~/.cargo/config.toml`, rustc runs behind
+`rustc-threads` → kache and kache records the compile, the binary is linked
+by mold, and the build dir is the shared one on `/mnt/data2`.
 
 Deliberate differences from `ci.yml`, each a possible cause of disagreement:
 
@@ -43,6 +52,9 @@ Deliberate differences from `ci.yml`, each a possible cause of disagreement:
   priority limits.
 - **GreenMail's jar** stays in the runner's own cache folder instead of
   `actions/cache`; the script still checks it against `tools/greenmail.pin`.
+- **One job at a time.** GitHub runs a run's jobs side by side; the one
+  runner runs them in turn, and a run waits behind earlier shadow runs. Wall
+  times include that wait, as they would if the runner did the real checks.
 
 ## The runner
 
@@ -56,15 +68,39 @@ Installed by `tools/ci-selfhosted/install.sh` (idempotent), in user space:
 - **Priority:** `Nice=10`, `CPUWeight=20` (default 100), `IOSchedulingClass=idle`,
   `CPUQuota=1200%` (12 of 24 cores), `MemoryHigh=20G`, `MemoryMax=28G`,
   `CARGO_BUILD_JOBS=12`.
-- **Isolation:** jobs get a HOME of their own (`~/actions-runner/postrinch/home`)
-  and no `DISPLAY`, Wayland or session D-Bus, so tests can't touch Joe's real
-  Postrinch data, config, keyring or screen. `CARGO_HOME` and `RUSTUP_HOME`
+- **Isolation:** jobs get a HOME of their own (`~/actions-runner/postrinch/home`),
+  emptied before every job as a hosted runner's is (keeping only the link to
+  kache's config and GreenMail's checked jar), and no `DISPLAY`, Wayland or
+  session D-Bus, so tests can't touch Joe's real Postrinch data, config,
+  keyring or screen. `CARGO_HOME` and `RUSTUP_HOME`
   are Joe's, and the sandbox's `~/.config/kache` links to Joe's, so the warm
   caches are shared. The jobs' PATH leaves out `~/.local/bin`, whose `cargo`
   is another project's wrapper.
-- This only isolates by convention: jobs run as Joe. That is acceptable for
-  same-repository PRs, which are Joe's own and Joe's agents' code, already run on
-  this machine; it is why fork PRs are refused.
+- That isolation only keeps honest tests apart; it is no security boundary.
+  Jobs run as Joe, and they share the kache store that Joe's own builds link
+  from.
+
+### Forks: the security model
+
+postrinch is public, and a pull request from a fork runs **the fork's own
+copy** of the workflows. So nothing written in a workflow file (such as the
+shadow's `head.repo` condition, which only stops fork jobs from queueing) can
+keep a fork's code off this machine. Code from a fork running here could
+read anything Joe can, or poison the shared kache. Two guards, both outside
+any pull request's reach:
+
+1. **The runner's job-started hook** (`tools/ci-selfhosted/hook-job-started.sh`,
+   installed as the runner's local config) reads the event GitHub wrote for
+   the job before any step runs, and fails the job unless it is
+   `shadow-selfhosted.yml` of `joeleaver/postrinch` on a pull request whose
+   head is in this repository, or on a push to `develop`.
+2. **Approval for every outside contributor:** the repository's fork-PR
+   approval policy must be `all_external_contributors`; `install.sh`
+   refuses to install otherwise. Whoever approves a fork's run must read its
+   workflow changes first.
+
+What is left is the risk of a compromised collaborator account, which could
+push a branch to this repository and have it run here.
 
 ## Measuring
 
@@ -77,7 +113,12 @@ Installed by `tools/ci-selfhosted/install.sh` (idempotent), in user space:
   which job is running (from the runner's job hooks); every 2 minutes it
   times a fixed `cargo check` probe at normal priority, outside the runner's
   cgroup, standing in for Joe's other sessions; every hour it logs the
-  runner's disk use. Data: `~/actions-runner/trial/data/{samples,jobs,disk}.csv`.
+  runner's disk use. The job-completed hook records kache's hits and misses
+  for the job's build tree. Data:
+  `~/actions-runner/trial/data/{samples,jobs,kache,disk}.csv`.
+- **Tables:** `tools/ci-selfhosted/summarize.py pairs.jsonl` prints the
+  tables for the results below. Timing counts only runs whose warm-setup check
+  passed and that didn't build the video library on a cache miss.
 
 ## Results
 

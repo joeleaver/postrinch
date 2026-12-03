@@ -5,7 +5,8 @@ name: Shadow (self-hosted)
 # warm, to measure whether it gives the same answers much sooner
 # (docs/ci-selfhosted-trial.md). Nothing waits on this workflow: it is not a
 # required check, and tools/batch.sh and promotion read ci.yml's runs only.
-# The runner and its rollback are in tools/ci-selfhosted.
+# The runner, its guard against forks and its rollback are in
+# tools/ci-selfhosted.
 #
 # Differences from ci.yml, all on purpose:
 # - The runner's own Rust toolchain and system libraries are used (no rustup
@@ -35,12 +36,18 @@ env:
 jobs:
   test:
     name: test (self-hosted)
-    # Never run a fork's code on this machine.
+    # Skips fork PRs here so they don't queue. The real guard is the
+    # runner's local job-started hook (tools/ci-selfhosted), which a pull
+    # request can't edit: a fork's PR runs the fork's copy of this file.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, warm]
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      # Fails the job unless cargo builds through kache and mold into the
+      # shared build dir: the runner is worth having only with them.
+      - name: Check the warm setup
+        run: tools/ci-selfhosted/assert-warm-setup.sh
       - name: Toolchain and system libraries
         run: |
           rustc --version; cargo --version; cargo clippy --version; cargo fmt --version
@@ -60,6 +67,10 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      # Fails the job unless cargo builds through kache and mold into the
+      # shared build dir: the runner is worth having only with them.
+      - name: Check the warm setup
+        run: tools/ci-selfhosted/assert-warm-setup.sh
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -81,6 +92,10 @@ jobs:
       POSTRINCH_REQUIRE_VIDEO: 1
     steps:
       - uses: actions/checkout@v4
+      # Fails the job unless cargo builds through kache and mold into the
+      # shared build dir: the runner is worth having only with them.
+      - name: Check the warm setup
+        run: tools/ci-selfhosted/assert-warm-setup.sh
       - run: rustc --version
       # What libmpv-build.yml's Linux job makes, from the same cache keys.
       - id: lib
