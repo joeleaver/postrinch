@@ -1,7 +1,8 @@
 //! The tray above a composer's text, after the authoring mockup: a tile
 //! for each picture (drawn), video or file waiting to go, its name and
 //! size along its foot and ✕ in its corner. ✕ gives the text its focus
-//! back, so that Ctrl+V pastes the next file at once.
+//! back, so that Ctrl+V pastes the next file at once. The article and
+//! memo editor shows its files in the same tiles.
 
 use rinch::prelude::*;
 
@@ -21,22 +22,53 @@ pub fn social_tray(composer: Composer, text: NodeHandle) -> NodeHandle {
     }
 }
 
-#[component]
-fn tile(composer: Composer, item: TrayItem, text: NodeHandle) -> NodeHandle {
-    let class = match item.kind {
+/// A composer's tile: ✕ takes the file out and gives the text its focus.
+fn tile(
+    __scope: &mut RenderScope,
+    composer: Composer,
+    item: TrayItem,
+    text: NodeHandle,
+) -> NodeHandle {
+    let media = item.media.clone();
+    let upload = Memo::new(move || composer.tile_upload(&media));
+    let n = item.n;
+    let item = row(composer.tray, item);
+    tray_tile(__scope, item, upload, move || {
+        composer.remove(n);
+        // The button pressed goes with its tile, and the focus with it.
+        if let Some(area) = text.query_selector("textarea") {
+            area.focus();
+        }
+    })
+}
+
+/// The tile `item` is in `items` as it is now: what is looked at after it
+/// is shown (a reopened draft's sizes and pictures) shows in the tile its
+/// key keeps.
+pub fn row(items: Signal<Vec<TrayItem>>, item: TrayItem) -> Memo<TrayItem> {
+    let n = item.n;
+    Memo::new(move || {
+        items
+            .with(|all| all.iter().find(|i| i.n == n).cloned())
+            .unwrap_or_else(|| item.clone())
+    })
+}
+
+/// A tile for `item`, its upload as `upload` says, ✕ doing `remove`: a
+/// composer's, and the article and memo editor's.
+pub fn tray_tile(
+    __scope: &mut RenderScope,
+    item: Memo<TrayItem>,
+    upload: Memo<TileUpload>,
+    remove: impl Fn() + 'static,
+) -> NodeHandle {
+    let class = match rinch::untracked(|| item.get().kind) {
         TrayKind::Picture => "satt pic",
         TrayKind::Video => "satt vid",
         TrayKind::File => "satt doc",
     };
-    let picture = item
-        .thumb
-        .clone()
-        .map(|src| rsx! { img { class: "satt-img", src: src.to_string(), alt: "" } });
-    let n = item.n;
-    let label = item.label();
-    let media = item.media.clone();
-    let upload = Memo::new(move || composer.tile_upload(&media));
-    let title = label.clone();
+    let thumb = Memo::new(move || item.get().thumb);
+    let label = Memo::new(move || item.get().label());
     let failed = move || match upload.get() {
         TileUpload::Failed(error) => Some(error),
         _ => None,
@@ -48,19 +80,15 @@ fn tile(composer: Composer, item: TrayItem, text: NodeHandle) -> NodeHandle {
     rsx! {
         div { class: {move || if failed().is_some() { format!("{class} failed") } else { class.to_owned() }},
             title: {move || match failed() {
-                Some(error) => format!("{title}\nNot uploaded. {}", sentence(&error)),
-                None => title.clone(),
+                Some(error) => format!("{}\nNot uploaded. {}", label.get(), sentence(&error)),
+                None => label.get(),
             }},
-            {picture}
-            button { class: "satt-rm", title: "Take it out", onclick: move || {
-                composer.remove(n);
-                // The button pressed goes with its tile, and the focus with it.
-                if let Some(area) = text.query_selector("textarea") {
-                    area.focus();
-                }
-            }, "\u{2715}" }
+            if let Some(src) = thumb.get() {
+                img { class: "satt-img", src: src.to_string(), alt: "" }
+            }
+            button { class: "satt-rm", title: "Take it out", onclick: remove, "\u{2715}" }
             span { class: "satt-lbl",
-                {move || if failed().is_some() { format!("Not uploaded \u{b7} {label}") } else { label.clone() }}
+                {move || if failed().is_some() { format!("Not uploaded \u{b7} {}", label.get()) } else { label.get() }}
             }
             div { class: "satt-prog",
                 style: {move || if going().is_some() { "" } else { "display: none" }},

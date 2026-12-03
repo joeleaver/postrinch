@@ -17,7 +17,7 @@ use postrinch_ofscp::ofscp_core::wire::{
     ConversationPointer, Message, MessageReference, Reaction, ReactionPut, ReferenceKind,
 };
 use postrinch_ofscp::ofscp_core::{Actor, Authority, DmId};
-use postrinch_store::{SocialContent, SocialPlace, SocialPost};
+use postrinch_store::{ContentKind, SocialContent, SocialPlace, SocialPost};
 
 use super::content::{self, NotReady};
 use super::outcome::{Outcome, is_not_found, outcome_of};
@@ -178,9 +178,9 @@ impl Sender<'_> {
         let Some(at) = going.target.message(kept, self.home()) else {
             return Ok(no_such_message(kept));
         };
-        let article = self.is_article(going.place, kept).await?;
+        let kind = self.kind_of(going.place, kept).await?;
         let in_channel = matches!(going.target, Target::Channel(_));
-        let update = match content::edit(content, article, in_channel) {
+        let update = match content::edit(content, kind, in_channel) {
             Ok(update) => update,
             Err(not_ready) => return Ok(not_ready.into()),
         };
@@ -209,12 +209,24 @@ impl Sender<'_> {
     /// Whether the kept message `kept` is an article: its title and cover
     /// are edited with it.
     pub(crate) async fn is_article(&self, place: &SocialPlace, kept: &str) -> SocialResult<bool> {
+        Ok(self.kind_of(place, kept).await? == ContentKind::Article)
+    }
+
+    /// The kind of the message kept as `kept` in `place`: a chat message
+    /// when it is not kept, or of a type this version does not know.
+    pub(crate) async fn kind_of(
+        &self,
+        place: &SocialPlace,
+        kept: &str,
+    ) -> SocialResult<ContentKind> {
         let (account, place, id) = (self.actor().to_string(), place.id.clone(), kept.to_owned());
         let message = self
             .social
             .blocking(move |store| store.social_message(&account, &place, &id))
             .await?;
-        Ok(message.is_some_and(|m| m.kind == "article"))
+        Ok(message
+            .and_then(|m| ContentKind::of_type_name(&m.kind))
+            .unwrap_or(ContentKind::Chat))
     }
 
     /// Delete a message, leaving its tombstone (§7.1 *Deleting*). One

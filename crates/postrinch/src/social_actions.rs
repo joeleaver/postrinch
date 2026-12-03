@@ -24,6 +24,8 @@ impl State {
 
     /// Have a view be the open one, on All, at its newest.
     pub(crate) fn show_social_view(self, id: &str) {
+        // What was being written is kept as its draft.
+        self.social.writer.close();
         self.social.messages.close();
         self.social.tab.set(None);
         self.social.stream.reset();

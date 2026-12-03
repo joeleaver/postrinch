@@ -1,7 +1,7 @@
 //! Loading Social mode, on the loader's thread (loader.rs): the views, each
 //! one's unread count and the groups its places are in, the open view's
 //! places, the social accounts, and, while the view panel is open, every
-//! group and place to choose from.
+//! group and place to choose from, as the editor's "To ▾" does every place.
 
 use std::collections::HashMap;
 
@@ -20,6 +20,9 @@ pub struct Ask {
     pub open: String,
     /// Whether the panel is open, and wants what it offers.
     pub panel: bool,
+    /// Whether the article and memo editor is open, and wants every
+    /// place it may post to.
+    pub writer: bool,
 }
 
 /// Load what `ask` wants into the window's signals. What loads is shown
@@ -102,6 +105,12 @@ pub fn answer(commands: &Commands, state: State, ask: Ask) {
         });
         if let Some(choices) = load("load Social's groups and places", "").ended(choices) {
             state.social.choices.send(choices);
+        }
+    }
+    if ask.writer {
+        let places = load("list where a post can go", "").ended(commands.social_places());
+        if let Some(places) = places {
+            state.social.writer.places.send(places);
         }
     }
 }

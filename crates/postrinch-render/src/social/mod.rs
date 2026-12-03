@@ -24,6 +24,7 @@ mod finish;
 mod html;
 mod markdown;
 mod mentions;
+mod refs;
 mod text;
 mod title;
 
@@ -32,6 +33,7 @@ use std::collections::{HashMap, HashSet};
 use finish::finish;
 use text::Marker;
 
+pub use refs::{ATTACHMENT, Ref, RefChange, change_attachment_refs, draft_index, draft_ref};
 pub use title::article_title;
 
 /// The class a marked mention carries: `<span class="ofscp-mention"

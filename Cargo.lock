@@ -4806,6 +4806,7 @@ dependencies = [
  "rand 0.10.3",
  "reqwest",
  "rinch",
+ "rinch-editor-core",
  "serde",
  "serde_json",
  "signal-hook",
@@ -5045,7 +5046,7 @@ dependencies = [
  "linkify",
  "mail-parser",
  "postrinch-model",
- "pulldown-cmark",
+ "pulldown-cmark 0.13.6",
  "rinch-html",
 ]
 
@@ -5334,6 +5335,17 @@ name = "psl-types"
 version = "2.0.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33cb294fe86a74cbcf50d4445b37da762029549ebeea341421c7c70370f86cac"
+
+[[package]]
+name = "pulldown-cmark"
+version = "0.12.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f86ba2052aebccc42cbbb3ed234b8b13ce76f75c3551a303cb2bcffcff12bb14"
+dependencies = [
+ "bitflags 2.13.2",
+ "memchr",
+ "unicase",
+]
 
 [[package]]
 name = "pulldown-cmark"
@@ -6069,6 +6081,7 @@ name = "rinch-editor-core"
 version = "0.1.0"
 source = "git+https://github.com/joeleaver/rinch.git#9db6af72290f0eb1263075277df0da29f3edd4ed"
 dependencies = [
+ "pulldown-cmark 0.12.2",
  "regex",
  "rinch-core",
  "rinch-words",

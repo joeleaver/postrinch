@@ -53,6 +53,17 @@ impl Commands {
         }
     }
 
+    /// Hold the kept bytes `media` names, as a draft opened again shows
+    /// them, so that they stay while it may have them back (a picture
+    /// taken out of an article, then put back by undo). `None` for media
+    /// that is not kept bytes.
+    pub fn hold_social_kept(&self, media: &DraftMedia) -> Option<KeptHold> {
+        match media {
+            DraftMedia::Kept { blob, .. } => Some(self.store.hold_social_kept(blob)),
+            _ => None,
+        }
+    }
+
     /// An error, to say as the file joins a composer, unless `actor`'s
     /// account can send `media`: it is there, and no larger than the home
     /// provider takes.

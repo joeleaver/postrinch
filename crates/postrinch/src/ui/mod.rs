@@ -90,6 +90,10 @@ mod social_test_window;
 mod social_thread;
 mod social_tray;
 mod social_video;
+mod social_writer;
+mod social_writer_article;
+mod social_writer_bar;
+mod social_writer_memo;
 mod splitter;
 mod status_line;
 mod style;
@@ -218,6 +222,7 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
                 style { {social_messages::CSS} {social_new_message::CSS} {social_person::CSS} {social_stream::CSS} {social_message::CSS} {social_media::CSS} {social_video::CSS} {social_lightbox::CSS} {social_thread::CSS} {social_composer::CSS} {social_tray::CSS} {social_delete::CSS} }
                 style { {social_directory::CSS} {social_ask::CSS} {social_join::CSS} {social_invites::CSS} {social_leave::CSS} }
                 style { {social_add::CSS} {social_account::CSS} {social_profile::CSS} }
+                style { {social_writer::CSS} {social_writer_bar::CSS} {social_writer_article::CSS} {social_writer_memo::CSS} }
                 style { {list_bar::CSS} {list_order::CSS} {panel::CSS} {chooser::CSS} {category_picker::CSS} }
                 style { {calendar_side::CSS} {calendar_view::CSS} {calendar_month::CSS} {event_pane::CSS} {event_notes::CSS} {calendar_pane::CSS} {event_editor::CSS} {notices_settings::CSS} {general_settings::CSS} }
                 {label_edit::label_dialog(__scope, state)}

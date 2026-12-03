@@ -141,17 +141,11 @@ pub fn social_composer(
                 span { {move || keys_line(composer.editing.get().is_some())} }
                 span { class: "scomp-gap" }
                 if composer.joining.get() > 0 {
-                    span { class: "scomp-up",
-                        "Attaching\u{2026} "
-                        b { "Send" }
-                        " waits for it"
-                    }
+                    span { class: "scomp-up", "Attaching\u{2026}" }
                 }
                 for (at, of) in composer.uploading() {
                     span { key: format!("{at} of {of}"), class: "scomp-up",
-                        {format!("Uploading {at} of {of}\u{2026} ")}
-                        b { "Send" }
-                        " waits for it"
+                        {format!("Uploading {at} of {of}\u{2026}")}
                     }
                 }
                 for error in composer.error.get() {

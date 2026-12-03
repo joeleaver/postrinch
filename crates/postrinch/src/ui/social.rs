@@ -18,7 +18,7 @@ use crate::state::State;
 use crate::ui::{
     social_delete, social_directory, social_head, social_invites, social_messages,
     social_new_message, social_panel, social_person, social_sidebar, social_stream, social_thread,
-    splitter,
+    social_writer, splitter,
 };
 
 /// The width below which there is no room for two panes: Messages' list
@@ -146,16 +146,19 @@ fn pane(state: State) -> NodeHandle {
         places == Some(true) && placeless_view(state)
     });
     let composer = state.social.stream.composer;
+    let writing = Memo::new(move || state.social.writer.open.get());
     rsx! {
         div { class: "social-pane",
-            if picking.get() {
+            if writing.get() {
+                {social_writer::social_writer(__scope, state)}
+            } else if picking.get() {
                 {social_new_message::social_new_message(__scope, state)}
             } else if in_messages.get() {
                 {social_messages::conversation_head(__scope, state)}
             } else {
                 {social_head::social_head(__scope, state)}
             }
-            if picking.get() {
+            if writing.get() || picking.get() {
                 ""
             } else if no_account.get() {
                 {no_account_yet(__scope, state)}

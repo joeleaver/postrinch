@@ -105,6 +105,20 @@ impl PartialEq for KeptHold {
 }
 
 impl Store {
+    /// The files held now: mail's, what is open's, and with `social`,
+    /// what social posts being written have picked.
+    fn held_now(&self, social: bool) -> HashSet<String> {
+        let holds = self.held.holds();
+        let social = social.then_some(&holds.social);
+        holds
+            .mail
+            .iter()
+            .chain(social.into_iter().flatten())
+            .chain(holds.open.keys())
+            .cloned()
+            .collect()
+    }
+
     /// Delete raw messages no stored message refers to any more (after a
     /// message is removed), attachments no queued mail refers to, pictures
     /// no social draft or queued social change refers to and nothing open
@@ -133,17 +147,9 @@ impl Store {
             let _held = self.referring.write().unwrap_or_else(|e| e.into_inner());
             (self.blobs.collecting(), self.media_cache.collecting())
         };
-        let held: HashSet<String> = {
-            let holds = self.held.holds();
-            let social = grace.is_none().then_some(&holds.social);
-            holds
-                .mail
-                .iter()
-                .chain(social.into_iter().flatten())
-                .chain(holds.open.keys())
-                .cloned()
-                .collect()
-        };
+        // Held before what refers to them is read, for a hold let go once
+        // something refers to it (a post sent from a tray)...
+        let mut held = self.held_now(grace.is_none());
         let mut referenced: HashSet<String> = self
             .db
             .scan_type_projected(messages::TYPE, &["raw_sha256"])?
@@ -157,6 +163,9 @@ impl Store {
         }
         referenced.extend(self.social_draft_blobs()?);
         referenced.extend(self.social_outbox_blobs()?);
+        // ...and after, for a hold taken while something referred to it,
+        // that has stopped since (a picture taken out of a draft opened).
+        held.extend(self.held_now(grace.is_none()));
         let kept = blobs.retain(
             |h| referenced.contains(h) || held.contains(h),
             grace.unwrap_or_default(),
@@ -281,6 +290,24 @@ mod tests {
         assert!(store.social_kept_bytes(&blob).unwrap().is_some());
 
         drop(shown_elsewhere);
+        assert_eq!(store.collect_garbage(Duration::ZERO).unwrap(), 1);
+        assert!(store.social_kept_bytes(&blob).unwrap().is_none());
+    }
+
+    #[test]
+    fn kept_bytes_held_again_stay_once_nothing_refers_to_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        // Kept for a draft that has since been opened again, and held there.
+        let blob = store
+            .put_social_kept_bytes(b"a picture in an article")
+            .unwrap();
+        let hold = store.hold_social_kept(&blob);
+        // Taken out of the article: no draft refers to it.
+        store.collect_garbage(Duration::ZERO).unwrap();
+        assert!(store.social_kept_bytes(&blob).unwrap().is_some());
+
+        drop(hold);
         assert_eq!(store.collect_garbage(Duration::ZERO).unwrap(), 1);
         assert!(store.social_kept_bytes(&blob).unwrap().is_none());
     }

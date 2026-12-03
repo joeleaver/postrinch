@@ -35,6 +35,7 @@ reqwest = { version = "0.13", features = ["blocking"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 rinch = { workspace = true, features = ["desktop", "gpu", "components", "theme", "clipboard", "html", "file-dialogs", "notifications", "system-tray", "video"] }
+rinch-editor-core = { workspace = true, features = ["markdown"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 tracing = { workspace = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

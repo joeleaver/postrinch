@@ -219,6 +219,37 @@ pub enum ContentKind {
     Article,
 }
 
+impl ContentKind {
+    /// The protocol's name for it: a message's `type` (§5.3).
+    pub fn type_name(self) -> &'static str {
+        match self {
+            Self::Chat => "message",
+            Self::Memo => "memo",
+            Self::Article => "article",
+        }
+    }
+
+    /// The kind a message's `type` names; `None` for a type this version
+    /// does not know.
+    pub fn of_type_name(type_name: &str) -> Option<Self> {
+        match type_name {
+            "message" => Some(Self::Chat),
+            "memo" => Some(Self::Memo),
+            "article" => Some(Self::Article),
+            _ => None,
+        }
+    }
+
+    /// The media type its body is written in (§5.3): a memo is plain
+    /// text; a chat message and an article are Markdown.
+    pub fn body_mime(self) -> &'static str {
+        match self {
+            Self::Memo => "text/plain",
+            Self::Chat | Self::Article => "text/markdown",
+        }
+    }
+}
+
 /// How a view shows its messages.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

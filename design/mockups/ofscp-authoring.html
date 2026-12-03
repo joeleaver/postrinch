@@ -247,7 +247,7 @@ const tray = `<div class="tray">
 const fmtbar = `<div class="fmt"><span title="Attach (or drop, or paste)">＋</span><span><b>B</b></span><span><i>I</i></span><span>⟨⟩</span><span>🔗</span><span>❝</span><span>☰</span><span style="margin-left:auto">☺</span><span>@</span></div>`;
 const bigComposer = (withTray) => `<div class="composer">
   <div class="cbox">${withTray ? tray : ''}<div class="text">Here's the rack tour, and the config Mira asked for. <span class="caret"></span></div>${fmtbar}</div>
-  <div class="foot"><span>Enter sends · Shift+Enter for a new line</span><span style="margin-left:auto">${withTray ? 'Uploading 1 of 3… <b>Send</b> waits for it' : ''}</span><button class="send">Send</button></div></div>`;
+  <div class="foot"><span>Enter sends · Shift+Enter for a new line</span><span style="margin-left:auto">${withTray ? 'Uploading 1 of 3…' : ''}</span><button class="send">Send</button></div></div>`;
 
 const stream = `<div class="head"><div class="head-row"><h2>Rust Audio<span class="sub">forumall.app</span></h2></div>
   <div class="tabs"><span>All</span><span class="on"># general</span><span>▤ announcements</span><span>◖ standup</span></div></div>
@@ -259,12 +259,22 @@ const composing = `${rail()}${sidebar('rust')}<div class="main"><div class="pane
 const dropping = `${rail()}${sidebar('rust')}<div class="main"><div class="pane" style="position:relative">${stream}${bigComposer(false)}
   <div class="drop"><div class="drop-card"><div style="font-size:30px">⇩</div><b>Drop to attach to # general</b><span>3 files: 2 pictures, 1 video</span><span class="hint" style="color:inherit;opacity:.8">Drop on a message's thread to attach to a reply instead.</span></div></div></div></div>`;
 
-const editor = (kind) => `${rail()}${sidebar('drafts')}<div class="main"><div class="pane">
-  <div class="ed-bar"><div class="seg" style="width:170px"><span class="${kind === 'article' ? 'on' : ''}">Article</span><span class="${kind === 'memo' ? 'on' : ''}">Memo</span></div>
-    <span class="to" style="margin:0 0 0 12px">To <b>Synth Makers › ▤ blog</b> ▾ <span style="color:var(--faint)">as @joe@forumall.app</span></span>
-    <span style="margin-left:auto;color:var(--faint);font-size:12px">Draft saved 10:14</span>
-    <button class="btn">Discard</button><button class="btn">Preview</button><button class="btn filled">Publish</button></div>
-  ${kind === 'article' ? `<div class="ed-tools"><span>H1</span><span>H2</span><span><b>B</b></span><span><i>I</i></span><span>⟨⟩</span><span>{ }</span><span>❝</span><span>☰</span><span>1.</span><span>🔗</span><span>🖼 Picture</span><span>🎞 Video</span><span>— Line</span></div>` : ''}
+// The editor's pane. o.edit: editing a published post (kind and place fixed).
+// o.picker: "To ▾" open.
+const editorPane = (kind, o = {}) => `<div class="pane" style="position:relative">
+  <div class="ed-bar">${o.edit
+    ? `<span class="kind" style="margin:0">Editing your ${kind}</span><span class="to" style="margin:0 0 0 10px">in <b>Synth Makers › ▤ blog</b> <span style="color:var(--faint)">as @joe@forumall.app · published Tue 10:05</span></span>`
+    : `<div class="seg" style="width:150px"><span class="${kind === 'article' ? 'on' : ''}">Article</span><span class="${kind === 'memo' ? 'on' : ''}">Memo</span></div>
+    <span class="to" style="margin:0 0 0 12px">To <b>Synth Makers › ▤ blog</b> ▾ <span style="color:var(--faint)">as @joe@forumall.app</span></span>`}
+    <span style="margin-left:auto;color:var(--faint);font-size:12px">${o.edit ? 'Changes kept 10:31' : 'Draft saved 10:14'}</span>
+    <button class="btn">${o.edit ? 'Discard changes' : 'Discard'}</button><button class="btn">Preview</button><button class="btn filled">${o.edit ? 'Save' : 'Publish'}</button></div>
+  ${o.picker ? `<div class="menu" style="position:absolute;left:180px;top:44px;z-index:5;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:6px 0;width:330px;font-size:13px">
+    <div class="hint" style="padding:2px 12px 6px;margin:0">Places where you may post articles</div>
+    <div style="padding:5px 12px;background:var(--accent-tint)"><b>Synth Makers › ▤ blog</b> <span style="color:var(--faint)">forumall.app</span></div>
+    <div style="padding:5px 12px">Rust Audio › ▤ announcements <span style="color:var(--faint)">forumall.app</span></div>
+    <div style="padding:5px 12px">OFSCP › # proposals <span style="color:var(--faint)">ofscp.org · as @joe@ofscp.org</span></div>
+    <div class="hint" style="padding:6px 12px 2px;margin:0;border-top:1px solid var(--line-soft)">Rust Audio › # general takes chat only.</div></div>` : ''}
+  ${kind === 'article' ? `<div class="ed-tools"><span>H1</span><span>H2</span><span><b>B</b></span><span><i>I</i></span><span>⟨⟩</span><span>{ }</span><span>❝</span><span>☰</span><span>1.</span><span>🔗</span><span>🖼 Picture</span><span>🎞 Video</span><span>📎 File</span><span>— Line</span></div>` : ''}
   <div class="scroll"><div class="ed">
     ${kind === 'article' ? `<div class="cover-slot pic b"><span class="btn" style="position:absolute;right:10px;bottom:10px">Change cover</span></div>
     <div class="ed-title">Building a ladder filter in Rust, part four</div>
@@ -273,19 +283,48 @@ const editor = (kind) => `${rail()}${sidebar('drafts')}<div class="main"><div cl
     <h3>Where the time goes</h3>
     <p>Four <code>tanh</code> calls per stage, two iterations, four times oversampled: 32 per sample. A rational approximation brings that to a tenth.</p>
     <figure class="pic a" style="height:220px;border-radius:8px;margin:0 0 6px"></figure><figcaption>The approximation against the real thing, ±3 V.</figcaption>
-    <div class="video" style="max-width:100%;margin:12px 0"><div class="play">▶</div><div class="bar">0:00<i></i>2:04</div></div>
-    <p>Listen for the difference at 1:20. <span class="caret"></span></p>`
-    : `<div class="ed-title" style="font-size:20px">Meetup on 4 December</div>
-    <p>Library again, 18:00. Bring a laptop with your setup; there are two spare interfaces. <span class="caret"></span></p>
-    <div class="media two" style="max-width:420px"><div class="pic b"></div><div class="pic c"></div></div>`}
+    <p>Listen for the difference at 1:20. <span class="caret"></span></p>
+    <div class="day">After the text</div>
+    <div class="tray" style="border:0"><div class="att vid"><span class="rm">✕</span><span class="lbl">sweep.mp4 · 2:04</span></div><div class="att doc"><span class="rm">✕</span><span class="lbl">ladder.rs</span></div></div>`
+    : `<p>Meetup on 4 December: library again, 18:00. Bring a laptop with your setup; there are two spare interfaces. <span class="caret"></span></p>
+    <div class="tray" style="border:0"><div class="att pic b"><span class="rm">✕</span></div><div class="att pic c"><span class="rm">✕</span><span class="lbl">Uploading…</span><div class="prog"><i style="width:40%"></i></div></div></div>`}
   </div></div>
-  <div class="ed-foot">${kind === 'article' ? 'Written as Markdown (text/markdown); pictures and videos upload as you add them. 1,240 words · 6 min read' : 'A memo is a short post: plain text with pictures. Publishing needs the spec change for posting memos (spec question 1).'}</div></div></div>`;
+  <div class="ed-foot">${kind === 'article' ? 'Written as Markdown. Pictures go where the caret is; videos and other files are shown after the text, until rinch\'s editor can place a video (rinch#3091). Everything uploads as you add it. 1,240 words · 6 min read' : 'A memo is a short post: plain text, and pictures shown under it.'}</div></div>`;
+const editor = (kind, o = {}) => `${rail()}${sidebar(o.edit ? 'reading' : 'drafts')}<div class="main">${editorPane(kind, o)}</div>`;
+
+const draftRow = (o) => `<div class="row ${o.cls || ''}"><div class="top"><b>${o.k}</b> · ${o.where}<time>${o.t}</time></div>
+  <div><div class="title">${o.title}</div><div class="snip">${o.s}</div></div>${o.th ? `<div class="thumb pic ${o.th}"></div>` : ''}</div>`;
+const drafts = `${rail()}${sidebar('drafts')}<div class="main split"><div class="pane">
+  <div class="head" style="padding-bottom:10px"><div class="head-row"><h2>Drafts<span class="sub">what you are writing</span></h2><button class="write" title="New post">${I.pen}</button></div></div>
+  <div class="scroll" style="padding:0">
+  ${draftRow({ cls: 'chosen', k: 'Article', where: 'Synth Makers › blog', t: '10:14', title: 'Building a ladder filter in Rust, part four', s: 'Part three ended with a filter that sounded right…', th: 'b' })}
+  ${draftRow({ k: 'Memo', where: 'Rust Audio › announcements', t: 'Mon', title: 'Meetup on 4 December', s: 'Library again, 18:00.' })}
+  ${draftRow({ k: 'Reply', where: 'Rust Audio › # general', t: 'Mon', title: 'to Mira', s: 'The config is in the repo now, under…' })}
+  ${draftRow({ k: 'Article', where: 'no place yet', t: '28 Nov', title: 'Untitled', s: 'Notes on the envelope generator…' })}
+  </div></div>${editorPane('article')}</div>`;
 
 const preview = `${rail()}${sidebar('drafts')}<div class="main"><div class="pane">
   <div class="ed-bar"><b>Preview</b><span style="color:var(--muted);margin-left:8px">as readers will see it in Synth Makers › ▤ blog</span><span style="margin-left:auto"></span><button class="btn">Back to editing</button><button class="btn filled">Publish</button></div>
   <div class="scroll" style="padding:20px 26px"><div class="article"><div class="kind">Article · Synth Makers › ▤ blog</div><div class="cover pic b"></div><h1>Building a ladder filter in Rust, part four</h1>
   <div class="byline">${av('p4').replace('class="av', 'style="width:24px;height:24px" class="av')}<span><b>Joe</b> @joe@forumall.app · 6 min read</span><span class="tag">dsp</span><span class="tag">rust</span></div>
-  <p>Part three ended with a filter that sounded right and cost too much…</p></div></div></div></div>`;
+  <p>Part three ended with a filter that sounded right and cost too much…</p>
+  <div class="video" style="max-width:100%"><div class="play">▶</div><div class="bar">0:00<i></i>2:04</div></div>
+  <div class="file" style="margin-top:8px"><i></i> ladder.rs</div></div></div></div></div>`;
+
+const replyTray = `<div class="tray"><div class="att pic c"><span class="rm">✕</span><span class="lbl">Pasted picture</span></div><div class="att doc"><span class="rm">✕</span><span class="lbl">sweep-8x.wav</span><div class="prog"><i style="width:55%"></i></div></div></div>`;
+const replying = `${rail()}${sidebar('reading')}<div class="main"><div class="pane">
+  <div class="scroll" style="padding:20px 26px"><div class="article">
+    <div class="kind">Article · Synth Makers › ▤ blog</div><h1>Building a ladder filter in Rust</h1>
+    <div class="byline">${av('p2').replace('class="av', 'style="width:24px;height:24px" class="av')}<span><b>Tomás</b> @tomas@sonic.example · Today 10:05 · 8 min read</span></div>
+    <div class="cover pic a" style="height:120px"></div>
+    <p>Last time the filter was linear, which is why it sounded polite…</p>
+    <div class="day">3 replies</div>
+    ${msg('mira', '10:40', 'The sweep at 2:10 is lovely. What oversampling did you use?')}
+    ${msg('joe', '10:52', 'Four times. Here is the same sweep at two, for comparison:', { x: '<div class="media"><div class="pic b" style="height:140px"></div></div><div class="file" style="margin-top:6px"><i></i> sweep-2x.flac</div>' })}
+  </div></div>
+  <div class="composer"><div class="to">Reply to <b>Tomás</b>'s article · as @joe@forumall.app</div>
+  <div class="cbox">${replyTray}<div class="text">And at eight, which is where the aliasing goes away. <span class="caret"></span></div>${fmtbar}</div>
+  <div class="foot"><span>Enter sends · Shift+Enter for a new line</span><span style="margin-left:auto">Uploading 1 of 2…</span><button class="send">Send</button></div></div></div></div>`;
 
 const profile = `${rail()}${sidebar('home')}<div class="main"><div class="pane" style="background:var(--panel)"></div></div>
   <div class="overlay" style="background:rgba(10,12,16,.45);color:var(--ink)"><div class="dialog"><h3 style="margin:0 0 4px">Your profile</h3><p class="hint" style="margin:0 0 14px">@joe@forumall.app · seen by everyone your privacy settings allow</p>
@@ -298,11 +337,15 @@ const profile = `${rail()}${sidebar('home')}<div class="main"><div class="pane" 
   <div class="actions"><button class="btn">Cancel</button><button class="btn filled">Save</button></div></div></div>`;
 
 const states = {
-  composing: { label: 'Composer: pasted, dropped, uploading', html: () => composing, note: 'Pictures pasted (Ctrl+V) and files dropped or picked with ＋ join the tray above the text, each with ✕. Uploads start at once and show their progress (which provider they go to waits on spec question 16); Send waits for them. Formatting is Markdown, with buttons for the common marks.' },
+  composing: { label: 'Composer: pasted, dropped, uploading', html: () => composing, note: 'Pictures pasted (Ctrl+V) and files dropped or picked with ＋ join the tray above the text, each with ✕. Uploads start at once and show their progress (which provider they go to waits on spec question 16). Formatting is Markdown, with buttons for the common marks.' },
   dropping: { label: 'Dragging files over', html: () => dropping, note: 'Dragging files over the window shows where they will go. Dropped, they land in the composer\'s tray (rinch\'s ondropfiles); nothing is sent until Send.' },
-  article: { label: 'Writing an article', html: () => editor('article'), note: 'New post (✎ in a view\'s header, or Write) opens the editor in the main pane: Article or Memo, where it goes (▾ lists the places you may post articles), a cover, title, tags, and the body in rinch\'s rich-text editor, saved as Markdown. Pictures and videos go in where the caret is. Drafts save as you type and are listed in Drafts. Publish is rightmost.' },
-  memo: { label: 'Writing a memo', html: () => editor('memo'), note: 'A memo is the short form: a title, plain text and pictures.' },
-  preview: { label: 'Preview', html: () => preview, note: 'Preview shows the article exactly as the reader will, in the same reader pane.' },
+  article: { label: 'Writing an article', html: () => editor('article'), note: 'New post (✎ in a view\'s header, in Drafts, or Write) opens the editor in the main pane: Article or Memo, where it goes, a cover, title, tags, and the body in rinch\'s rich-text editor, saved as Markdown. Pictures go in where the caret is. Videos and other files are listed after the text, and readers see them there (spec §5.3: attachments the body does not place come after it); once rinch\'s editor has a video node (rinch#3091), 🎞 Video places one at the caret like a picture. Drafts save as you type and are listed in Drafts. Publish is rightmost: nothing goes until it is pressed.' },
+  picker: { label: 'Where it goes', html: () => editor('article', { picker: true }), note: '▾ lists only the places where the account may post this kind (articles here), across your accounts; a place of another account says which. A place that takes chat only says so at the foot. Switching Article to Memo keeps the place if it takes memos, and otherwise asks for one again.' },
+  memo: { label: 'Writing a memo', html: () => editor('memo'), note: 'A memo is the short form: plain text, and pictures under it (pasted, dropped or picked), uploading as they are added. It has no title: the spec gives only articles one (§5.3), asked in re-ofscp#68.' },
+  drafts: { label: 'Drafts', html: () => drafts, note: 'Drafts is a list, newest first: articles, memos, and replies or messages left unsent in a composer. Choosing an article or memo opens it in the editor beside the list; choosing a reply or message opens its place with the composer holding it. A draft with no place yet says so. Discard deletes it, after asking.' },
+  preview: { label: 'Preview', html: () => preview, note: 'Preview shows the article exactly as the reader will, in the same reader pane, videos and files after the text.' },
+  editing: { label: 'Editing a published article', html: () => editor('article', { edit: true }), note: '✎ on your own article or memo opens it in the same editor. Its kind and place are fixed. Changes are kept as you type, but readers see them only when you press Save. Discard changes leaves it as published.' },
+  replying: { label: 'Replying to a post, with files', html: () => replying, note: 'A post in the reader has its replies under it and a composer at the foot that answers it. Files join that composer\'s tray as in a channel (pasted, dropped on the reader, or ＋) and upload at once. A reply sent with files shows them in the reply list like any message\'s.' },
   profile: { label: 'Profile and avatar', html: () => profile, note: 'Settings › Accounts › Profile… (or your own face anywhere): name, about, and a picture, chosen, dropped or pasted, then cropped.' },
 };
 const strip = document.getElementById('states');

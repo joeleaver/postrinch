@@ -17,10 +17,8 @@
 
 use pulldown_cmark::{CowStr, Event, LinkType, Options, Parser, Tag, TagEnd, html::push_html};
 
+use super::refs::ATTACHMENT;
 use super::text::escape_into;
-
-/// The scheme of a reference to one of the message's attachments.
-const ATTACHMENT: &str = "attachment:";
 
 /// The Markdown `text` as HTML, to be cleaned; with `line_breaks`, a line
 /// break in a paragraph kept as one.
