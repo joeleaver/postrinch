@@ -27,6 +27,12 @@ pub struct SocialAccount {
     /// The id the home provider gave this computer's device key. The key
     /// itself is in the OS keychain; `None` while signed out.
     pub key_id: Option<String>,
+    /// When the account was added on this computer, in milliseconds since
+    /// the epoch; `None` for one added before this was kept. Among accounts
+    /// in the same channel, the first added is the one it shows under
+    /// until the person posts there as another.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<i64>,
     /// The places (by id) whose read state is a guess: the first sync
     /// found no read markers at home (§7.7 leaves them out of what a
     /// provider must offer) and took what it found in them as read. Once

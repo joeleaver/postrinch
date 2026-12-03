@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use postrinch_store::{PlaceRef, SocialMessage, SocialPlace, social_account_key};
+use postrinch_store::{PlaceKind, PlaceRef, SocialMessage, SocialPlace, social_account_key};
 use serde::{Deserialize, Serialize};
 
 use super::filters::Filter;
@@ -123,8 +123,12 @@ impl Commands {
         let filter = Filter::of_view(&entry.view.filters)?;
         let mut places = self.view_places(&entry)?;
         if let Some(tab) = tab {
+            // A channel is in a view once, under one of the accounts it
+            // is in: a tab naming it under another is that copy's twin.
             places.retain(|p| {
-                social_account_key(&p.account) == social_account_key(&tab.account) && p.id == tab.id
+                p.id == tab.id
+                    && (p.kind == PlaceKind::Channel
+                        || social_account_key(&p.account) == social_account_key(&tab.account))
             });
             if places.is_empty() {
                 return Err(CommandError::Invalid(format!(

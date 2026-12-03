@@ -368,6 +368,25 @@ fn a_tab_stays_chosen_only_while_it_is_one_of_the_views_tabs() {
 }
 
 #[test]
+fn a_tab_naming_a_channels_other_copy_is_the_copy_shown() {
+    let places = [
+        channel(RUST, "Rust Audio", "general", json!({})),
+        channel(RUST, "Rust Audio", "standup", json!({})),
+    ];
+    let shown = crate::social_ui::place_ref(&places[0]);
+    let mut twin = shown.clone();
+    twin.account = "ada@groups.example".into();
+    let stream = own(ReadAs::Stream);
+    assert_eq!(chosen_tab(&stream, &places, Some(&twin)), Some(shown));
+    // A conversation is each account's own: no other copy stands for it.
+    let mira = [conversation("mira"), conversation("bob")];
+    let mut other = crate::social_ui::place_ref(&mira[0]);
+    other.account = "ada@groups.example".into();
+    let messages = built_in(BuiltInView::Messages);
+    assert_eq!(chosen_tab(&messages, &mira, Some(&other)), None);
+}
+
+#[test]
 fn a_conversation_is_named_and_offered_as_heard_or_muted() {
     assert_eq!(muted_name(false), "every message");
     assert_eq!(muted_name(true), "muted");

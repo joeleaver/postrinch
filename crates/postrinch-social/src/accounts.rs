@@ -119,6 +119,7 @@ impl Social {
             profile: None,
             settings: None,
             key_id: Some(identity.key_id().to_owned()),
+            added: Some(crate::media::now_ms()),
             read_guessed: Default::default(),
         };
         let kept = account.clone();
