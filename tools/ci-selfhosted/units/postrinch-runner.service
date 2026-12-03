@@ -1,0 +1,48 @@
+# GitHub Actions self-hosted runner for joeleaver/postrinch: the shadow-only
+# CI trial (docs/ci-selfhosted-trial.md). Installed by
+# tools/ci-selfhosted/install.sh as a systemd *user* unit; removed by
+# tools/ci-selfhosted/rollback.sh.
+#
+# One runner process runs one job at a time. It runs at low priority so
+# Joe's desktop and the agents' own builds always come first:
+#   Nice=10, CPUWeight=20 (default 100), IOSchedulingClass=idle,
+#   CPUQuota=1200% (12 of the 24 cores), MemoryHigh=20G / MemoryMax=28G.
+[Unit]
+Description=GitHub Actions runner for postrinch (self-hosted CI trial, shadow only)
+After=network-online.target
+Wants=postrinch-runner-logger.service
+
+[Service]
+WorkingDirectory=%h/actions-runner/postrinch
+ExecStart=%h/actions-runner/postrinch/run.sh
+# The runner finishes or cancels its job on SIGTERM; whatever is left after
+# the timeout (a stuck build) is killed with it.
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=2min
+Restart=always
+RestartSec=15s
+
+Nice=10
+CPUWeight=20
+IOSchedulingClass=idle
+CPUQuota=1200%
+MemoryHigh=20G
+MemoryMax=28G
+Environment=CARGO_BUILD_JOBS=12
+
+# Jobs get a HOME of their own, like a hosted runner's throwaway one, so
+# tests never read or write Joe's real Postrinch data, config or agent
+# setup. Cargo, rustup and kache still use the machine's own (warm) setup:
+# CARGO_HOME and RUSTUP_HOME point at Joe's, and install.sh links the
+# sandbox's ~/.config/kache to Joe's kache config.
+Environment=HOME=%h/actions-runner/postrinch/home
+Environment=CARGO_HOME=%h/.cargo
+Environment=RUSTUP_HOME=%h/.rustup
+Environment=XDG_RUNTIME_DIR=%h/actions-runner/postrinch/home/.run
+# No desktop session: nothing a test opens reaches Joe's screen, session
+# bus or keyring (a hosted runner has none of these either).
+UnsetEnvironment=DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME XDG_SESSION_ID XDG_SESSION_PATH XDG_SEAT XDG_SEAT_PATH
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Ends the self-hosted CI trial (docs/ci-selfhosted-trial.md) in one command:
+#
+#   tools/ci-selfhosted/rollback.sh
+#
+# 1. stops and disables the runner and logger user units and removes them;
+# 2. deregisters the runner from GitHub and deletes its folder and build dir;
+# 3. disables the shadow workflow on GitHub at once, and opens a pull request
+#    deleting it and this folder from the repository.
+# The trial's measurements in ~/actions-runner/trial/data are kept.
+set -uo pipefail
+REPO=joeleaver/postrinch
+RUNNER="$HOME/actions-runner/postrinch"
+UNITS="$HOME/.config/systemd/user"
+
+systemctl --user disable --now postrinch-runner.service postrinch-runner-logger.service
+rm -f "$UNITS/postrinch-runner.service" "$UNITS/postrinch-runner-logger.service"
+systemctl --user daemon-reload
+
+if [ -f "$RUNNER/.runner" ]; then
+    token=$(gh api -X POST "repos/$REPO/actions/runners/remove-token" --jq .token)
+    (cd "$RUNNER" && ./config.sh remove --token "$token")
+fi
+rm -rf -- "$RUNNER" "/mnt/data2/cargo-build$RUNNER"
+
+gh workflow disable shadow-selfhosted.yml --repo "$REPO" || true
+
+# The deletion PR, from a scratch worktree off the default branch.
+repo_dir="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
+base=$(gh repo view "$REPO" --json defaultBranchRef --jq .defaultBranchRef.name)
+branch="claude/end-selfhosted-trial-$(date +%Y%m%d%H%M)"
+wt=$(mktemp -d)
+git -C "$repo_dir" fetch -q origin "$base"
+git -C "$repo_dir" worktree add -q -b "$branch" "$wt" "origin/$base"
+git -C "$wt" rm -q -r .github/workflows/shadow-selfhosted.yml tools/ci-selfhosted
+git -C "$wt" commit -q -m "End the self-hosted CI trial: remove the shadow workflow and runner tools"
+git -C "$wt" push -q -u origin "$branch"
+gh pr create --repo "$REPO" --base "$base" --head "$branch" \
+    --title "End the self-hosted CI trial" \
+    --body "Removes the shadow workflow and tools/ci-selfhosted. The runner is already stopped and deregistered by tools/ci-selfhosted/rollback.sh.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+git -C "$repo_dir" worktree remove "$wt"
