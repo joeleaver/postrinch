@@ -61,6 +61,7 @@ mod tests {
         assert_eq!(title(12, false), "Move 12 conversations to the trash?");
         assert_eq!(title(3, true), "Move 3 messages to the trash?");
     }
+
     /// The question about trashing has the window: a shortcut pressed under it
     /// does not act on the batch behind it, and Escape answers the question
     /// alone, keeping the batch.
@@ -80,16 +81,52 @@ mod tests {
         .theme(rinch::ThemeProviderProps::default())
         .size(1000, 700)
         .mount();
-        pick(state);
-        state.picking.trashing.set(Some(state.picked()));
-        app.settle();
-        for key in ["e", "s", "j", "v"] {
-            app.press_key(key);
+        // Something to undo, made before the question. With no changes
+        // thread here, a change or an undo tried leaves a notice.
+        state.picking.undo.set(Some(crate::undo::Undo::waiting(1)));
+        let keys: [(&str, bool); 9] = [
+            ("e", false),
+            ("#", false),
+            ("s", false),
+            ("U", false),
+            ("j", false),
+            ("k", false),
+            ("v", false),
+            ("l", false),
+            ("z", true),
+        ];
+        for (key, ctrl) in keys {
+            pick(state);
+            state.picking.trashing.set(Some(state.picked()));
             app.settle();
+            app.set_modifiers(ModifierState {
+                ctrl,
+                ..Default::default()
+            });
+            app.press_key(key);
+            app.set_modifiers(ModifierState::default());
+            app.settle();
+            let pressed = if ctrl { "Ctrl+Z" } else { key };
+            assert_eq!(
+                state.picked().len(),
+                3,
+                "{pressed} acted behind the question"
+            );
+            assert!(
+                state.error.shown().is_none(),
+                "{pressed} tried to change mail"
+            );
+            assert!(state.picking.undo.with(Option::is_some), "{pressed} undid");
+            assert!(state.selected.get().is_none(), "{pressed} opened a row");
+            assert!(
+                !state.picking.moving.get() && !state.labelling.get(),
+                "{pressed} opened a menu"
+            );
+            assert!(
+                state.picking.trashing.with(Option::is_some),
+                "{pressed} closed the question"
+            );
         }
-        assert_eq!(state.picked().len(), 3, "nothing acted behind the question");
-        assert!(state.selected.get().is_none(), "nothing was opened");
-        assert!(!state.picking.moving.get(), "no menu opened behind it");
         app.press_key("Escape");
         app.settle();
         assert!(state.picking.trashing.with(Option::is_none));

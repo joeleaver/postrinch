@@ -28,6 +28,18 @@ pub struct Undo {
     shown: Vec<(Vec<RowId>, ThreadAction)>,
 }
 
+#[cfg(test)]
+impl Undo {
+    /// An undo of change `number`, shown as nothing, for tests that need
+    /// one waiting.
+    pub(crate) fn waiting(number: u64) -> Self {
+        Undo {
+            numbers: vec![number],
+            shown: Vec::new(),
+        }
+    }
+}
+
 impl State {
     /// Do `plan` (rows, and what to do to them, in order) as one action
     /// the person can undo. `said` is what the reading pane says of it
