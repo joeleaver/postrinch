@@ -120,6 +120,7 @@ fn fixture() -> Fixture {
         Hooks {
             on_change: Arc::new(|_: &Changed| {}),
             remote: Some(Arc::new(remote)),
+            ink: Arc::new(crate::fonts::FieldInk),
         },
     )
     .unwrap();

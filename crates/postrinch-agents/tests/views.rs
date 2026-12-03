@@ -1,6 +1,9 @@
 //! An agent's views calls, and its changes to single messages, over a real
 //! loopback connection.
 
+#[path = "support/ink.rs"]
+mod ink;
+
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
@@ -99,6 +102,7 @@ fn an_agent_sees_and_changes_views_of_its_own_accounts() {
         postrinch_agents::serve::Hooks {
             on_change: Arc::new(move |c: &Changed| seen.lock().unwrap().push(c.clone())),
             remote: None,
+            ink: ink::inked(),
         },
     )
     .unwrap();
@@ -195,6 +199,7 @@ fn an_agent_changes_one_message_of_a_conversation() {
         postrinch_agents::serve::Hooks {
             on_change: Arc::new(|_: &Changed| {}),
             remote: None,
+            ink: ink::inked(),
         },
     )
     .unwrap();

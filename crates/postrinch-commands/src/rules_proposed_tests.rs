@@ -1,11 +1,31 @@
 //! What a change to the rules leaves for sync to send, and the searches an
 //! agent may leave open.
 
+use std::ops::Range;
+
 use postrinch_model::{Account, EmailAddress, Provider};
+use postrinch_rules::visible::Ink;
 use postrinch_rules::{Action, Condition, Rule, RuleEdit, Test};
 use postrinch_store::Store;
 
 use crate::{AgentEdit, Commands};
+
+/// Faces that draw `blank`, and spaces, with no ink.
+struct Faces {
+    blank: &'static [char],
+}
+
+impl Ink for Faces {
+    fn inkless(&self, text: &str) -> Vec<Range<usize>> {
+        text.char_indices()
+            .filter(|(_, c)| *c == ' ' || self.blank.contains(c))
+            .map(|(at, c)| at..at + c.len_utf8())
+            .collect()
+    }
+}
+
+/// U+1D159 MUSICAL SYMBOL NULL NOTEHEAD, drawn blank by some faces.
+const NULL_NOTEHEAD: char = '\u{1d159}';
 
 struct Rules {
     _dir: tempfile::TempDir,
@@ -53,7 +73,13 @@ impl Rules {
     }
 
     fn agent(&self, edit: RuleEdit) -> crate::CommandResult<AgentEdit> {
-        self.commands.edit_rules_for_agent(&self.me, edit)
+        self.commands.edit_rules_for_agent(
+            &self.me,
+            edit,
+            &Faces {
+                blank: &[NULL_NOTEHEAD],
+            },
+        )
     }
 
     fn dirty(&self) -> bool {
@@ -137,6 +163,15 @@ fn an_agent_makes_no_stop_of_a_search_left_open() {
     rules.put(vec![open(false), forwards]);
     let proposed = rules.agent(save(open(true))).unwrap();
     assert!(matches!(proposed, AgentEdit::Proposable(_)));
+    // Unless the editor would show it otherwise than it is: a gap the faces
+    // draw blank may hide what follows.
+    let hiding = Rule {
+        conditions: vec![Condition::is(Test::GmailSearch(format!(
+            "pipe{NULL_NOTEHEAD}OR in:anywhere"
+        )))],
+        ..open(true)
+    };
+    assert_eq!(rules.agent(save(hiding)).unwrap(), AgentEdit::Persons);
 }
 
 #[test]

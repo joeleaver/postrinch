@@ -7,6 +7,7 @@
 
 use postrinch_commands::{AgentEdit, Commands, LabelChoice};
 use postrinch_model::{EmailAddress, Timestamp};
+use postrinch_rules::visible::Ink;
 use postrinch_rules::{Action, Rule, RuleEdit, Test, When};
 use serde_json::{Value, json};
 use std::sync::atomic::AtomicUsize;
@@ -19,7 +20,7 @@ use crate::wire::Call;
 use crate::wire::Changed;
 
 pub(crate) fn run(commands: &Commands, call: Call, asker: &Asker) -> Result<Value, String> {
-    let (agent, agents) = (asker.agent, asker.agents);
+    let agents = asker.agents;
     match call {
         Call::Rules { account } => list(commands, &account, agents),
         Call::SaveRule {
@@ -37,14 +38,14 @@ pub(crate) fn run(commands: &Commands, call: Call, asker: &Asker) -> Result<Valu
                 &rule,
                 &names,
                 apply_to_existing,
-                (agent, reason),
+                (asker, reason),
             )
         }
         Call::DeleteRule {
             account,
             rule_id: id,
         } => {
-            edit(commands, &account, RuleEdit::Delete(id))?;
+            edit(commands, &account, RuleEdit::Delete(id), asker.ink)?;
             Ok(json!({ "deleted": id }))
         }
         Call::SetRuleOn {
@@ -52,7 +53,7 @@ pub(crate) fn run(commands: &Commands, call: Call, asker: &Asker) -> Result<Valu
             rule_id: id,
             on,
         } => {
-            edit(commands, &account, RuleEdit::SetOn(id, on))?;
+            edit(commands, &account, RuleEdit::SetOn(id, on), asker.ink)?;
             Ok(json!({ "rule": id, "on": on }))
         }
         Call::MoveRule {
@@ -60,7 +61,7 @@ pub(crate) fn run(commands: &Commands, call: Call, asker: &Asker) -> Result<Valu
             rule_id: id,
             to,
         } => {
-            edit(commands, &account, RuleEdit::Move(id, to))?;
+            edit(commands, &account, RuleEdit::Move(id, to), asker.ink)?;
             list(commands, &account, agents)
         }
         Call::RunRule {
@@ -150,7 +151,7 @@ fn save(
     shape: &RuleShape,
     names: &AccountNames,
     apply_to_existing: bool,
-    (agent, reason): (&str, Option<String>),
+    (asker, reason): (&Asker, Option<String>),
 ) -> Result<Value, String> {
     if let Some(id) = id {
         known(commands, account, id)?;
@@ -184,13 +185,13 @@ fn save(
         return Err("A rule that waits is run by Postrinch, which can't run gmail_search: use the other conditions (category, label, in_inbox, from...).".into());
     }
     let done = commands
-        .edit_rules_for_agent(account, RuleEdit::Save(rule.clone()))
+        .edit_rules_for_agent(account, RuleEdit::Save(rule.clone()), asker.ink)
         .map_err(say)?;
     let id = match done {
         AgentEdit::Done(id) => id,
         AgentEdit::Proposable(rule) => {
             commands
-                .propose_rule(account, rule, agent, reason)
+                .propose_rule(account, rule, asker.agent, reason)
                 .map_err(say)?;
             return Ok(json!({
                 "proposed": true,
@@ -211,16 +212,24 @@ fn save(
 }
 
 /// Make a change that has no way to wait for the person: made, or refused.
-fn edit(commands: &Commands, account: &EmailAddress, edit: RuleEdit) -> Result<(), String> {
+fn edit(
+    commands: &Commands,
+    account: &EmailAddress,
+    edit: RuleEdit,
+    ink: &dyn Ink,
+) -> Result<(), String> {
     known(commands, account, edit.rule())?;
-    match commands.edit_rules_for_agent(account, edit).map_err(say)? {
+    match commands
+        .edit_rules_for_agent(account, edit, ink)
+        .map_err(say)?
+    {
         AgentEdit::Done(_) => Ok(()),
         AgentEdit::Proposable(_) | AgentEdit::Persons => Err(PERSONS.into()),
     }
 }
 
 /// Why a change is the person's to make, for the agent.
-const PERSONS: &str = "Nothing was changed: this account has, or would have, a rule that forwards mail, asks an agent or keeps mail from spam, or a Gmail filter that forwards or that Postrinch can't read, so only the person changes its rules, in Postrinch's Settings › Rules. Tell them what you would change and why. (A rule you save is proposed to them instead, when the rule editor can show it: each value on one line, without line breaks, invisible characters, or a space at its ends or beside another.)";
+const PERSONS: &str = "Nothing was changed: this account has, or would have, a rule that forwards mail, asks an agent or keeps mail from spam, or a Gmail filter that forwards or that Postrinch can't read, so only the person changes its rules, in Postrinch's Settings › Rules. Tell them what you would change and why. (A rule you save is proposed to them instead, when the rule editor can show it: each value on one line, without line breaks, invisible characters, characters Postrinch's fonts draw blank, or a space at its ends or beside another.)";
 
 /// The account's rule `id`.
 fn known(commands: &Commands, account: &EmailAddress, id: u32) -> Result<Rule, String> {

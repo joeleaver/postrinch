@@ -1,6 +1,6 @@
 //! What the rule editor can show of a rule.
 
-use crate::visible::on_one_line;
+use crate::visible::{Ink, on_one_line};
 use crate::{Action, Rule, Test};
 
 impl Rule {
@@ -8,10 +8,11 @@ impl Rule {
     /// person saves there is what was proposed. The editor has no words for
     /// the opposite of some tests, shows sizes to a hundredth of a MB, and
     /// shows everything typed on one line, so not what a line can't show
-    /// ([`crate::visible`]).
-    pub fn editor_shows(&self) -> bool {
+    /// ([`crate::visible`]), as `ink` says the field's fonts draw it.
+    pub fn editor_shows(&self, ink: &dyn Ink) -> bool {
+        let shows = |v: &str| on_one_line(v, ink);
         let conditions = self.conditions.iter().all(|c| match &c.test {
-            Test::FromAddress(v) | Test::SubjectWords(v) | Test::Words(v) => on_one_line(v),
+            Test::FromAddress(v) | Test::SubjectWords(v) | Test::Words(v) => shows(v),
             Test::FromDomain(v)
             | Test::FromWords(v)
             | Test::RecipientAddress(v)
@@ -21,7 +22,7 @@ impl Rule {
             | Test::Phrase(v)
             | Test::AttachmentType(v)
             | Test::AttachmentName(v)
-            | Test::GmailSearch(v) => !c.negate && on_one_line(v),
+            | Test::GmailSearch(v) => !c.negate && shows(v),
             Test::HasAttachment | Test::Unread | Test::HasLabel(_) | Test::InCategory(_) => true,
             Test::LargerThan(bytes) | Test::SmallerThan(bytes) => {
                 let mb = 1_048_576.0;
@@ -31,10 +32,10 @@ impl Rule {
             Test::Starred | Test::InInbox | Test::OlderThanDays(_) => !c.negate,
         });
         let actions = self.actions.iter().all(|a| match a {
-            Action::Forward(address) => on_one_line(address),
-            Action::AskAgent { prompt, .. } => on_one_line(prompt),
+            Action::Forward(address) => shows(address),
+            Action::AskAgent { prompt, .. } => shows(prompt),
             _ => true,
         });
-        conditions && actions && on_one_line(&self.name)
+        conditions && actions && shows(&self.name)
     }
 }

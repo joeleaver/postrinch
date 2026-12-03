@@ -5,6 +5,8 @@ use postrinch_rules::{Action, Condition, Rule, Test};
 use rinch::prelude::*;
 use rinch::testing::TestApp;
 
+use crate::fonts::FieldInk;
+
 const SIZE: (u32, u32) = (240, 60);
 
 /// Characters the field drops, or shows as nothing or as a space.
@@ -46,26 +48,33 @@ const HIDDEN: &[char] = &[
     '\u{e0100}',
 ];
 
-/// The rule editor's field.
-struct Field {
-    app: TestApp,
+/// The rule editor's field, in the window's fonts and theme.
+pub(crate) struct Field {
+    pub(crate) app: TestApp,
     value: Signal<String>,
 }
 
 impl Field {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
+        Self::with(&[])
+    }
+
+    /// The field, with `more` faces besides the window's.
+    pub(crate) fn with(more: &[AppFont]) -> Self {
         let value = Signal::new(String::new());
         let app = TestApp::builder(move |__scope: &mut RenderScope| {
             rsx! { TextInput { spellcheck: false, value_fn: move || value.get() } }
         })
         .size(SIZE.0, SIZE.1)
-        .fonts(crate::FONTS)
+        .fonts(crate::fonts::FONTS)
+        .fonts(more)
+        .theme(crate::fonts::theme())
         .mount();
         Self { app, value }
     }
 
     /// What the field holds, and how it looks.
-    fn shows(&mut self, value: &str) -> (String, Vec<u8>) {
+    pub(crate) fn shows(&mut self, value: &str) -> (String, Vec<u8>) {
         self.value.set(value.to_owned());
         self.app.settle();
         let text = self.app.value("input").unwrap();
@@ -74,7 +83,7 @@ impl Field {
     }
 }
 
-fn rule(value: &str) -> Rule {
+pub(crate) fn rule(value: &str) -> Rule {
     Rule {
         conditions: vec![Condition::is(Test::GmailSearch(value.into()))],
         ..Rule::new(0, "R")
@@ -91,11 +100,11 @@ fn what_the_field_drops_or_hides_is_not_said_to_show() {
         let value = format!("a{c}b");
         let (text, looks) = field.shows(&value);
         let seen = text == value && looks != without;
-        assert!(seen || !rule(&value).editor_shows(), "{c:?}");
+        assert!(seen || !rule(&value).editor_shows(&FieldInk), "{c:?}");
     }
     let lines = "invoice\n\nOR in:anywhere";
     assert_eq!(field.shows(lines).0, "invoiceOR in:anywhere");
-    assert!(!rule(lines).editor_shows());
+    assert!(!rule(lines).editor_shows(&FieldInk));
 }
 
 #[test]
@@ -106,12 +115,12 @@ fn what_runs_off_the_field_after_spaces_is_not_said_to_show() {
     let (text, looks) = field.shows(&hiding);
     assert_eq!(text, hiding, "the field holds it all");
     assert_eq!(looks, field.shows(&spaces).1, "but shows none of its end");
-    assert!(!rule(&hiding).editor_shows());
+    assert!(!rule(&hiding).editor_shows(&FieldInk));
     // Text running off the edge shows there is more.
     let long = "invoice OR in:anywhere ".repeat(20);
     let long = long.trim_end();
     assert_ne!(field.shows(long).1, field.shows("invoice").1);
-    assert!(rule(long).editor_shows());
+    assert!(rule(long).editor_shows(&FieldInk));
 }
 
 #[test]
@@ -158,12 +167,12 @@ fn no_value_the_editor_shows_holds_what_the_field_hides() {
         "می\u{200c}خواهم",
     ] {
         for rule in every(value) {
-            assert!(rule.editor_shows(), "{rule:?}");
+            assert!(rule.editor_shows(&FieldInk), "{rule:?}");
         }
     }
     for c in HIDDEN {
         for rule in every(&format!("a{c}b")) {
-            assert!(!rule.editor_shows(), "{rule:?}");
+            assert!(!rule.editor_shows(&FieldInk), "{rule:?}");
         }
     }
 }
