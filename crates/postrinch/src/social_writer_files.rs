@@ -237,6 +237,9 @@ impl Writer {
         let article = self.kind.get() == ContentKind::Article;
         match goes {
             Goes::Cover if !picture => {
+                // As with any file that can't go: Publish doesn't go
+                // without it, and the person sees why.
+                self.publish.set(false);
                 self.error.set(Some(format!(
                     "{} is not a picture, so it can\u{2019}t be the cover.",
                     item.name

@@ -325,3 +325,36 @@ fn new_post_comes_back_to_a_post_whose_place_went() {
     assert_eq!(writer.to.get(), None);
     assert!(writer.picking.get(), "the bar asks where it goes");
 }
+
+#[test]
+fn a_publish_waiting_for_a_cover_that_is_not_a_picture_does_not_go() {
+    let w = world();
+    let state = state(&w);
+    state.new_post();
+    let writer = state.social.writer;
+    writer.choose(to(HELP).place);
+    writer.typed_title("Notes".into());
+    writer.typed_body("Some notes.\n".into());
+    let bytes = b"the notes".to_vec();
+    writer.attach(
+        vec![LocalFile::from_bytes("notes.txt", bytes.clone())],
+        Goes::Cover,
+    );
+    state.publish_post();
+    assert!(writer.open.get() && writer.publish.get());
+    let session = writer.session.get();
+    writer.read(session, "notes.txt".into(), Ok(bytes.clone()), Goes::Cover);
+    let item = kept_item(&w.commands, Some(ADA), "notes.txt", &bytes);
+    writer.made(session, Goes::Cover, 1, Ok(vec![item]));
+    assert!(
+        writer.open.get(),
+        "it doesn't go without the cover asked for"
+    );
+    assert!(!writer.publish.get());
+    assert_eq!(writer.joining.get(), 0);
+    assert_eq!(
+        writer.error.get().as_deref(),
+        Some("notes.txt is not a picture, so it can\u{2019}t be the cover.")
+    );
+    assert!(posted(&w, HELP).is_empty());
+}
