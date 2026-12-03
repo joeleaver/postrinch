@@ -118,3 +118,7 @@ fn all_channels(commands: &Commands, state: State) -> CommandResult<Vec<SocialPl
     join.groups.send(Some(groups));
     Ok(places)
 }
+
+#[cfg(test)]
+#[path = "social_load_tests.rs"]
+mod tests;
