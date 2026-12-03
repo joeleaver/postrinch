@@ -55,6 +55,19 @@ impl MessageChange {
         }
     }
 
+    /// The change that takes this one back, on messages it changed: what
+    /// it added is removed, and a flag it set is set the other way. Exact
+    /// only on messages each of whose labels and flags it really changed,
+    /// as the commands keep it to.
+    pub fn inverse(&self) -> Self {
+        Self {
+            add_labels: self.remove_labels.clone(),
+            remove_labels: self.add_labels.clone(),
+            unread: self.unread.map(|u| !u),
+            starred: self.starred.map(|s| !s),
+        }
+    }
+
     /// Whether it changes nothing.
     pub fn is_empty(&self) -> bool {
         self.add_labels.is_empty()
@@ -109,6 +122,33 @@ mod tests {
         change.apply(&mut have, &mut flags);
         change.apply(&mut have, &mut flags);
         assert_eq!(have, labels(&["Label_1", "Label_2"]));
+    }
+
+    #[test]
+    fn the_inverse_puts_back_what_it_changed() {
+        let before = (
+            labels(&["INBOX"]),
+            Flags {
+                unread: true,
+                starred: false,
+            },
+        );
+        for change in [
+            MessageChange::read(),
+            MessageChange::starred(true),
+            MessageChange::remove_label("INBOX"),
+            MessageChange::add_label("TRASH"),
+        ] {
+            let (mut have, mut flags) = before.clone();
+            change.apply(&mut have, &mut flags);
+            assert_ne!(
+                (have.clone(), flags),
+                before,
+                "{change:?} changes something"
+            );
+            change.inverse().apply(&mut have, &mut flags);
+            assert_eq!((have, flags), before, "{change:?} taken back");
+        }
     }
 
     #[test]

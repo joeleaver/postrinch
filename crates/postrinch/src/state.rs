@@ -1,25 +1,19 @@
 //! What the window shows, as signals, and loading it through the commands.
 
-use std::collections::HashSet;
-
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use postrinch_commands::{
-    AccountInfo, Commands, LabelChoice, SearchResults, Sidebar, Thread, ThreadPage, ViewEntry,
-    ViewTally,
+    AccountInfo, LabelChoice, SearchResults, Sidebar, Thread, ThreadPage, ViewEntry, ViewTally,
 };
 use postrinch_model::EmailAddress;
+use rinch::batch;
 use rinch::prelude::*;
-use rinch::{Effect, batch};
 
 use crate::appearance::{Appearance, Settings, is_dark, system_prefers_dark};
 use crate::changes::Change;
 use crate::conversations::{OpenInFull, Opened, Order, ShowMail};
-use crate::loader::{self, Request};
 use crate::notice_board::NoticeBoard;
-use crate::notice_object::{Object, Thing};
 use crate::reading::{AfterMove, MarkRead};
-use crate::recent;
 use crate::sync::AccountSync;
 use crate::ui::LabelEdit;
 use crate::ui::list::RowId;
@@ -129,8 +123,9 @@ pub struct State {
     pub open_in_full: Signal<OpenInFull>,
     /// The open conversation's messages shown in full.
     pub opened: Signal<Opened>,
-    /// The labels the open conversation's account has, for the label menu.
-    pub label_choices: Signal<Vec<LabelChoice>>,
+    /// The labels the accounts of what is acted on have, for the label
+    /// and move menus: each account's, in the order the accounts come.
+    pub label_choices: Signal<Vec<(EmailAddress, Vec<LabelChoice>)>>,
     /// Whether the label menu is open.
     pub labelling: Signal<bool>,
     /// Whether the order menu over the list is open; the window's own keys
@@ -138,6 +133,9 @@ pub struct State {
     pub ordering: Signal<bool>,
     /// Whether the status line's detail is open.
     pub status_open: Signal<bool>,
+    /// Several conversations selected, the last action to undo, and the
+    /// menus that act on them (picking_ui.rs).
+    pub picking: crate::picking_ui::Picking,
     /// Actions shown but not yet in every list loaded (see changes.rs).
     pub pending: Signal<Vec<Change>>,
     /// Ticks when an opened conversation may be due to be marked read.
@@ -263,6 +261,7 @@ impl State {
             labelling: Signal::new(false),
             ordering: Signal::new(false),
             status_open: Signal::new(false),
+            picking: crate::picking_ui::Picking::new(),
             pending: Signal::new(Vec::new()),
             read_due: Signal::new(0),
             sidebar_width: Signal::new(settings.sidebar_width.unwrap_or(SIDEBAR_WIDTH)),
@@ -302,138 +301,6 @@ impl State {
         }
     }
 
-    /// Keep what is shown loaded, through the loader: the sidebar and the
-    /// folder's threads whenever sync changes the store or another folder
-    /// is chosen, the open thread and the search likewise, and Settings'
-    /// accounts while Settings is open.
-    pub fn load(self, commands: &Commands) {
-        let loader = match loader::start(commands.clone(), self) {
-            Ok(loader) => loader,
-            Err(e) => {
-                self.error.start_unasked("start loading", "").failed(e);
-                return;
-            }
-        };
-        let ask = move |request: Request| {
-            if let Err(e) = loader.send(request) {
-                tracing::error!("{e}");
-            }
-        };
-        self.watch_gone();
-        // The views at once, so the first list can load.
-        let loading = self.error.start_unasked(loader::LOAD_VIEWS, "");
-        if let Some(views) = loading.ended(commands.views()) {
-            self.views.set(views);
-        }
-        // Only when what it shows changes, not whenever the views reload.
-        let shown_view = Memo::new(move || self.shown_view());
-        // Likewise: the grouping reads the views, which every list's
-        // answer reloads; a list asked again for that alone would ask
-        // again for ever.
-        let grouping = Memo::new(move || self.grouping());
-        let lists = ask.clone();
-        Effect::new(move || {
-            self.revision.get();
-            let Some(view) = shown_view.get() else {
-                return;
-            };
-            let view = crate::views::filtered(view, &self.list_filter.get());
-            let grouping = grouping.get();
-            // Another list than before: show it as last loaded (or nothing,
-            // rather than the list left) until the loader answers.
-            let key = recent::ListKey {
-                view: view.clone(),
-                grouping,
-            };
-            if let Some(page) = recent::want(key) {
-                self.page.set(page);
-            }
-            let of = Object::new(view.key.clone()).of(Thing::List(view.key.clone()));
-            lists(Request::Lists {
-                loading: self.error.start_unasked("load a list", of),
-                view,
-                shown: self.shown.get(),
-                grouping,
-            });
-        });
-        self.load_calendar(ask.clone());
-        self.load_social(ask.clone());
-        self.load_social_stream(ask.clone());
-        self.keep_conversation();
-        self.watch_messages();
-        self.learn_social_people();
-        self.count_social_asking();
-        self.watch_calendar_panel();
-        self.watch_leaving();
-        self.watch_notices(ask.clone());
-        self.load_accounts(ask.clone());
-        Effect::new(move || {
-            // Again when an agent changes them.
-            self.revision.get();
-            if self.view.get() == View::Settings
-                && self.settings_section.get() == SettingsSection::Rules
-            {
-                let accounts: Vec<EmailAddress> = self
-                    .accounts
-                    .get()
-                    .into_iter()
-                    .map(|a| a.account.address)
-                    .collect();
-                self.rules.load(&accounts);
-            }
-        });
-        Effect::new(move || {
-            if self.view.get() == View::Settings
-                && self.settings_section.get() == SettingsSection::Agents
-            {
-                self.load_agents();
-            }
-        });
-        let search = ask.clone();
-        Effect::new(move || {
-            self.revision.get();
-            search(Request::Search {
-                query: self.search.get().map(|query| self.searching(query)),
-                accounts: self.search_accounts.get(),
-                grouping: grouping.get(),
-            });
-        });
-        let people = ask.clone();
-        Effect::new(move || {
-            let part = self.people_find.get();
-            if !part.trim().is_empty() {
-                people(Request::People(part));
-            }
-        });
-        let labels = ask.clone();
-        Effect::new(move || {
-            self.revision.get();
-            if self.labelling.get()
-                && let Some((account, thread, _)) = self.selected.get()
-            {
-                let of = Object::account(&account).of(Thing::thread(&account, &thread));
-                let loading = self.error.start_unasked("load the labels", of);
-                labels(Request::Labels(account, loading));
-            }
-        });
-        Effect::new(move || {
-            self.revision.get();
-            ask(Request::Thread {
-                thread: self
-                    .selected
-                    .get()
-                    .map(|(account, thread, _)| self.opening(account, thread)),
-                pictures: Box::new(crate::pictures::Pictures {
-                    messages: self.pictures_shown.get(),
-                    senders: self.pictures_from.get(),
-                }),
-            });
-        });
-        self.download_open();
-        Effect::new(move || crate::actions::finished(&self.downloaded.get()));
-        self.watch_remote();
-    }
-
     /// Show the threads that match what the search box holds.
     pub fn run_search(self) {
         let query = self.search_draft.get();
@@ -443,6 +310,8 @@ impl State {
         });
         batch(|| {
             self.selected.set(None);
+            self.picking.rows.update(crate::picking::Selection::clear);
+            self.picking.told.set(None);
             self.view.set(View::Mail);
             if refining {
                 self.change_edit(|v| v.query = query.clone());
@@ -464,6 +333,8 @@ impl State {
                 .is_some_and(|e| e.kind == crate::view_edit::Editing::Search)
         });
         batch(|| {
+            self.picking.rows.update(crate::picking::Selection::clear);
+            self.picking.told.set(None);
             self.search.set(None);
             self.search_draft.set(String::new());
             self.search_accounts.set(Vec::new());

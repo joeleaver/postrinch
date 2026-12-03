@@ -56,8 +56,9 @@ pub enum Request {
         /// Whose pictures from the web to load.
         pictures: Box<crate::pictures::Pictures>,
     },
-    /// The labels an account's mail can be given, for the label menu.
-    Labels(EmailAddress, Attempt),
+    /// The labels the accounts' mail can be given, for the label and move
+    /// menus.
+    Labels(Vec<EmailAddress>, Attempt),
     /// People whose address or name holds this, to pick as senders or
     /// recipients.
     People(String),
@@ -377,8 +378,14 @@ fn answer(commands: &Commands, state: State, request: Request) {
         Request::SocialStream(ask, loading) => {
             crate::social_stream_load::answer(commands, state, *ask, loading);
         }
-        Request::Labels(account, loading) => {
-            let choices = commands.label_choices(&account);
+        Request::Labels(accounts, loading) => {
+            let choices = accounts
+                .into_iter()
+                .map(|account| {
+                    let choices = commands.label_choices(&account)?;
+                    Ok::<_, postrinch_commands::CommandError>((account, choices))
+                })
+                .collect::<Result<Vec<_>, _>>();
             if let Some(choices) = loading.ended(choices) {
                 state.label_choices.send(choices);
             }

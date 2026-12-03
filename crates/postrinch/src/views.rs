@@ -201,6 +201,8 @@ impl State {
             self.search.set(None);
             self.shown.set(PAGE);
             self.selected.set(None);
+            self.picking.rows.update(crate::picking::Selection::clear);
+            self.picking.told.set(None);
             self.search_accounts.set(Vec::new());
             self.view_edit.set(None);
             self.list_filter.set(String::new());

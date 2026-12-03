@@ -7,14 +7,15 @@ use postrinch_model::{
 };
 use rinch::prelude::*;
 
-use crate::dates;
 use crate::state::{PAGE, State};
 use crate::sync::thousands;
-use crate::ui::account_color;
 
 #[component]
 pub fn thread_list(state: State) -> NodeHandle {
     let searching = move || state.search.get().is_some();
+    // Worked out once for every row, not by each.
+    let picked = Memo::new(move || state.picked());
+    let anchor = Memo::new(move || state.picking_anchor());
     rsx! {
         section {
             class: "list",
@@ -25,6 +26,11 @@ pub fn thread_list(state: State) -> NodeHandle {
             }
             // What the open conversation can have done to it.
             {crate::ui::list_head::list_actions(__scope, state)}
+            // One right-click menu for every row: the row pressed says
+            // which it is about (list_row.rs).
+            ContextMenu {
+                opened: state.picking.menu_open,
+                ContextMenuTarget {
             div { class: "rows",
                 // Keyed by thread and its latest activity: a row is built
                 // once and follows its thread's other changes in place, and
@@ -33,7 +39,7 @@ pub fn thread_list(state: State) -> NodeHandle {
                 // rinch puts moved rows in the wrong order (rinch#2129).
                 for (thread, latest) in row_keys(state) {
                     div { key: format!("{}|{}|{}|{}", thread.0.key(), thread.1.0, thread.2.as_ref().map_or("", |m| m.0.as_str()), latest.as_millis()),
-                        {row(__scope, state, thread.clone())}
+                        {crate::ui::list_row::row(__scope, state, thread.clone(), picked, anchor)}
                     }
                 }
                 if !searching() && state.page.get().is_some_and(|p| p.threads.is_empty()) {
@@ -49,6 +55,9 @@ pub fn thread_list(state: State) -> NodeHandle {
                         {move || more_label(state.page.get().as_ref())}
                     }
                 }
+            }
+                }
+                {crate::ui::row_menu::row_menu(__scope, state)}
             }
         }
     }
@@ -119,7 +128,7 @@ fn row_keys(state: State) -> Vec<(RowId, Timestamp)> {
 }
 
 /// The row's thread as now loaded, with pending actions on it applied.
-fn find_row(state: State, id: &RowId) -> Option<ThreadRow> {
+pub(crate) fn find_row(state: State, id: &RowId) -> Option<ThreadRow> {
     let found = with_rows(state, |rows| rows.iter().find(|r| id_of(r) == *id).cloned());
     found.map(|row| state.patched(row))
 }
@@ -134,165 +143,6 @@ fn more_label(page: Option<&ThreadPage>) -> String {
         )
     })
     .unwrap_or_default()
-}
-
-#[component]
-fn row(state: State, id: RowId) -> NodeHandle {
-    let first = find_row(state, &id);
-    let Some(first) = first else {
-        return rsx! { div {} };
-    };
-    let thread = {
-        let id = id.clone();
-        let last = std::cell::RefCell::new(first);
-        Memo::new(move || {
-            if let Some(found) = find_row(state, &id) {
-                *last.borrow_mut() = found;
-            }
-            last.borrow().clone()
-        })
-    };
-    let summary = move || thread.get().summary;
-    let chosen = id.clone();
-    let answering = id.clone();
-    let color = move || account_index(state.sidebar.get().as_ref(), &summary()).map(account_color);
-    rsx! {
-        div {
-            class: {move || {
-                let mut class = String::from("row");
-                if summary().unread_count > 0 { class.push_str(" unread"); }
-                if summary().replied_last.is_some() { class.push_str(" mine"); }
-                if state.selected.get().as_ref() == Some(&chosen) { class.push_str(" chosen"); }
-                class
-            }},
-            onclick: move || state.open_row(id.clone()),
-            div { class: "row-top",
-                span {
-                    class: "dot",
-                    style: {move || match color() {
-                        Some(c) => format!("background: {c}"),
-                        None => "display: none".to_owned(),
-                    }},
-                }
-                span { class: "who", {move || people(&summary())} }
-                span {
-                    class: "thread-count",
-                    style: {move || shown(summary().message_count > 1)},
-                    {move || summary().message_count.to_string()}
-                }
-                span {
-                    class: "attachment",
-                    title: "Has attachments",
-                    style: {move || shown(summary().has_attachments)},
-                    "📎"
-                }
-                span { class: "when", {move || dates::short(summary().latest, &dates::now())} }
-                {row_answers(__scope, state, answering.clone())}
-            }
-            div { class: "subject", {move || or_none(&summary().subject, "(no subject)")} }
-            div { class: "row-bottom",
-                for chip in thread.get().chips {
-                    span {
-                        key: format!("{chip:?}"),
-                        class: "label-chip",
-                        title: "Show only this label's mail here",
-                        onclick: {
-                            let term = chip.search.clone();
-                            move || state.edit_with(term.clone())
-                        },
-                        style: {match &chip.color {
-                            Some(c) => format!("border-color: {c}; color: {c}"),
-                            None => String::new(),
-                        }},
-                        {chip.name.clone()}
-                    }
-                }
-                span {
-                    class: "found-by",
-                    style: {move || shown(thread.get().remote)},
-                    "found on the server"
-                }
-                span { class: "snippet",
-                    {move || match thread.get().excerpt {
-                        Some(e) => e.before,
-                        None => summary().snippet,
-                    }}
-                    mark {
-                        style: {move || shown(thread.get().excerpt.is_some())},
-                        {move || thread.get().excerpt.map(|e| e.hit).unwrap_or_default()}
-                    }
-                    {move || thread.get().excerpt.map(|e| e.after).unwrap_or_default()}
-                }
-            }
-        }
-    }
-}
-
-/// Reply, Reply all and Forward for a row, shown in place of its date
-/// while the pointer is on it: they answer its latest message (its one
-/// message, listed a message at a time) without opening it.
-#[component]
-fn row_answers(state: State, id: RowId) -> NodeHandle {
-    use crate::ui::icons::{Icon, icon};
-    use postrinch_commands::Start;
-    let (reply, all, forward) = (id.clone(), id.clone(), id);
-    rsx! {
-        span { class: "answer-icons",
-            button { class: "answer-icon", title: "Reply", aria-label: "Reply",
-                onclick: move || state.answer_row(Start::Reply, &reply),
-                {icon(__scope, Icon::Reply)}
-            }
-            button { class: "answer-icon", title: "Reply all", aria-label: "Reply all",
-                onclick: move || state.answer_row(Start::ReplyAll, &all),
-                {icon(__scope, Icon::ReplyAll)}
-            }
-            button { class: "answer-icon", title: "Forward", aria-label: "Forward",
-                onclick: move || state.answer_row(Start::Forward, &forward),
-                {icon(__scope, Icon::Forward)}
-            }
-        }
-    }
-}
-
-/// A style that hides an element unless `show`.
-fn shown(show: bool) -> &'static str {
-    if show { "" } else { "display: none" }
-}
-
-/// Who a thread is between, by first name where there is one, leaving out
-/// the account's own address unless it is all there is.
-fn people(summary: &ThreadSummary) -> String {
-    if let Some(answered) = &summary.replied_last {
-        let names: Vec<String> = answered.iter().map(|m| m.display_name()).collect();
-        return format!("↩ You, to {}", listed(&names));
-    }
-    let me = summary.account.key();
-    let others: Vec<String> = summary
-        .participants
-        .iter()
-        .filter(|m| m.address.key() != me)
-        .map(|m| m.display_name())
-        .collect();
-    if others.is_empty() {
-        return "me".to_owned();
-    }
-    listed(&others)
-}
-
-/// Names joined, the first two and how many more past three.
-fn listed(names: &[String]) -> String {
-    match names.len() {
-        0..=3 => names.join(", "),
-        n => format!("{}, {} and {} more", names[0], names[1], n - 2),
-    }
-}
-
-fn or_none(text: &str, none: &str) -> String {
-    if text.trim().is_empty() {
-        none.to_owned()
-    } else {
-        text.to_owned()
-    }
 }
 
 pub(crate) fn account_index(sidebar: Option<&Sidebar>, summary: &ThreadSummary) -> Option<usize> {
