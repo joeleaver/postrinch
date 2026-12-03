@@ -37,7 +37,7 @@ impl Store {
         self.social_locked(|| self.write_social_account(account))
     }
 
-    fn write_social_account(&self, account: &SocialAccount) -> StoreResult<()> {
+    pub(super) fn write_social_account(&self, account: &SocialAccount) -> StoreResult<()> {
         let fields = FieldsBuilder::new()
             .str("state", account.state.name())
             .json(RECORD, account);

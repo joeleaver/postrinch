@@ -130,11 +130,12 @@ impl Store {
         Ok(here)
     }
 
-    /// From format 6, whose messages had no `seq`: each takes its place
-    /// among its place's messages of its instant in the order earlier
-    /// formats showed them, by key as text, so that nothing the person saw
-    /// moves. Not the order they were kept in: they kept an older page newest
-    /// first, so that order is the page's backwards. The next page its
+    /// From format 6 (a format 5 store comes through it), whose messages
+    /// had no `seq`: each takes its place among its place's messages of its
+    /// instant in the order earlier formats showed them, by key as text, so
+    /// that nothing the person saw moves. Not the order they were kept in:
+    /// they kept an older page newest first, so that order is the page's
+    /// backwards. The next page its
     /// provider gives puts them right ([`Store::order_ties`]). Safe to run
     /// again: it gives each the same `seq` again.
     pub(crate) fn order_kept_ties(&self) -> StoreResult<()> {

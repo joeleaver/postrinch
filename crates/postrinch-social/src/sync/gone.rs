@@ -128,7 +128,7 @@ impl Run<'_> {
 
 /// Forget group `uri` with its channels, all but those in `followed`: they
 /// are kept apart from it, as a channel followed without joining is.
-fn forget_group(
+pub(super) fn forget_group(
     store: &Store,
     account: &str,
     uri: &str,

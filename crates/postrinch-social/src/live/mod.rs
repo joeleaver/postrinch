@@ -73,8 +73,9 @@ pub struct LiveOptions {
     pub ws: WsOptions,
     /// The most places one `subscribe` names.
     pub subscribe_batch: usize,
-    /// The most pages a backfill walks back through before it gives up on
-    /// a place whose pages have no end.
+    /// The most pages a walk follows before it gives up on a list whose
+    /// pages have no end: a backfill's back through a place, and a sync's
+    /// through a group's member list.
     pub walk_pages: usize,
 }
 

@@ -463,7 +463,7 @@ when an account is deleted.
     older messages.
   - **No news:** messages scrolled back to are read, move no last activity, and are told only
     by `LiveEvent::Older`. Old mentions are marked but not counted. (A place nothing is kept
-    of gets its newest page, unread after its read marker if it has one.)
+    of gets its newest page, unread after its read marker, all of it where it has none.)
   - **One ask for a place at a time.** One made meanwhile gives the same answer; if the one it
     waits for fails or is given up, it goes itself. A failed page leaves the store as it was,
     and `SocialError::worth_retrying` says whether to offer it again. Going offline doesn't
@@ -576,6 +576,20 @@ when an account is deleted.
   provider. What the spec lacks (question 8) is a notification for a remote mention that
   reaches the person's other clients.
 - **Unread:** the provider's read markers at home; local markers elsewhere.
+  - A place with no marker has nothing read: what comes there, live, by a sync or by
+    scrolling to its newest page, is unread, but for the person's own messages.
+  - What a place has when first seen counts as read only for a channel elsewhere, which has no
+    read state but the one kept here (§7.7), and, when the account is added, for a place at a
+    home provider that keeps no markers.
+  - Read markers and notification settings are optional (§7.7, §10.2, §12). A home without
+    them answers `404`, and the account is added and synced all the same: places read by their
+    own markers, a marker moved here is done once kept here, and settings kept before stay.
+  - A `404` can also be a fault of the moment. So the places where adding the account took
+    what was there as read are kept as guesses (`SocialAccount::read_guessed`). Once home gives
+    markers, each guessed place reads as its marker says, whatever was read here meanwhile, and
+    one home lists no marker for reads as nothing read. This happens after the place's newest
+    page is kept, so a marker naming a message not yet here is never taken as older than all
+    of it; a place out of reach stays a guess until a sync reaches it. It errs toward unread.
   Showing a place's messages whole marks them read: a tab, or "All" of a view without
   filters. Mentions, and a view with "Only" filters or kinds, mark nothing, since a marker
   is per place and up to a time, and would take the messages they don't show with it. A
@@ -590,7 +604,9 @@ when an account is deleted.
     that it may be the provider's federation policy, which says nothing of the membership.
     That it was received is kept with the provider in the store (`sends_federation_denied`);
   - the person missing from the complete member list, read for a group home doesn't list
-    whose provider sends no `membership`;
+    whose provider sends no `membership`. A list without an end (a cursor that comes back,
+    or pages past the most a walk follows, `LiveOptions::walk_pages`) isn't complete, and
+    leaves the group as it is;
   - for a group at home that home's list leaves out: `forbidden` or `not_found` from the
     group or its member list. Home lists every member it has, and its policy isn't for its
     own users, so the answer only agrees with the list.
@@ -619,7 +635,8 @@ when an account is deleted.
   lists every group it has the person in. A join answered 403 is `InviteOnly` only when the
   group can be read and takes members by invite; otherwise it is `JoinRefused`, with the
   provider's words. A 403 on reading the group leaves it asked (a group closed to outsiders
-  keeps its pending requests, §5.7); only a 404 `not_found` drops it. A group of a channel followed without
+  keeps its pending requests, §5.7); only a 404 `not_found` drops it, keeping the channels of
+  it followed, which go only on their own 404. A group of a channel followed without
   joining is kept as `Followed`, so All channels can name it and offer Join. Neither has a
   session of its own. Making, listing and revoking invites and answering requests ask the
   group's provider and keep nothing. The invite and request lists are paged per §7.2, newest

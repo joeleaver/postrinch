@@ -25,6 +25,7 @@ mod messages;
 mod notifications;
 mod outbox;
 mod places;
+mod reading;
 mod side;
 mod ties;
 mod timeline;

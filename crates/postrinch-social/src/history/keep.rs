@@ -41,17 +41,19 @@ pub(super) fn keep(
     } = found;
     let (account, place) = (me.to_string(), at.place.id.as_str());
     let reader = at.reader(me);
-    // Messages scrolled back to are read, but for those of a place seen
-    // for the first time that are after where the person read it up to.
-    let unread = match (&first, &at.place.read_marker) {
-        (Some(_), Some(marker)) => {
+    // Messages scrolled back to are read, but for those of a place's
+    // newest page that are after where the person read it up to: all of
+    // them where it has no read marker, as nothing of it was read (as a
+    // live message there is unread).
+    let unread = match &first {
+        Some(_) => {
             let mut walk = Walk {
-                marker: Some(marker.clone()),
+                marker: at.place.read_marker.clone(),
                 passed_marker: false,
             };
             walk.unread(&held, &social_account_key(&account))
         }
-        _ => vec![false; held.len()],
+        None => vec![false; held.len()],
     };
     let newest = held.last().map(|h| h.message.created_at.as_millisecond());
     let history = ask.history();

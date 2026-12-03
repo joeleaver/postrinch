@@ -43,9 +43,18 @@ pub(crate) enum Marker {
     /// The home provider's read marker: the newest message read, `None`
     /// when nothing is (§7.7).
     Provider(Option<String>),
-    /// None from the provider (a channel elsewhere): the place keeps its
-    /// own, and what is there when it is first seen counts as read.
-    Local,
+    /// None from the provider: the place keeps its own, and where it has
+    /// none, nothing of it was read. So a place known to be empty, or kept
+    /// before its messages could be read, shows what comes as unread.
+    Own,
+    /// None from the provider, for a channel elsewhere seen for the first
+    /// time: it has no read state but what is kept here (§7.7), and its
+    /// messages there now count as read. It then keeps its own.
+    FirstSight,
+    /// As [`Self::FirstSight`], for a place of a home provider that gave
+    /// no markers in the account's first sync: a guess, which home's
+    /// markers correct once it gives them (`Run::correct`).
+    Guess,
 }
 
 impl Run<'_> {
@@ -75,7 +84,7 @@ impl Run<'_> {
             }
         }
         // Groups kept here that home leaves out: joined elsewhere, or asked.
-        let outside = self.outside(&groups).await?;
+        let outside = self.outside(&groups, &followed_uris).await?;
         groups.extend(outside.spared);
         for pointer in &outside.pointers {
             if let Some(uri) = self.group(pointer, &followed_uris, &mut targets).await? {
@@ -235,11 +244,7 @@ impl Run<'_> {
     ) -> SocialResult<Target> {
         let host = client.provider().endpoint().authority().clone();
         let place = channel_uri(&host, &channel.group_id, &channel.id);
-        let marker = if host == *self.identity.actor().domain() {
-            self.marker(channel.id.as_str())
-        } else {
-            Marker::Local
-        };
+        let at_home = host == *self.identity.actor().domain();
         let fresh = SocialPlace {
             account: self.actor(),
             id: place.clone(),
@@ -253,7 +258,12 @@ impl Run<'_> {
             notices: None,
             muted: false,
         };
-        self.keep_place(fresh).await?;
+        let new = self.keep_place(fresh).await?;
+        let marker = match (at_home, new) {
+            (true, _) => self.marker(channel.id.as_str(), new),
+            (false, true) => Marker::FirstSight,
+            (false, false) => Marker::Own,
+        };
         Ok(Target {
             place,
             host,
@@ -285,7 +295,7 @@ impl Run<'_> {
             notices: None,
             muted: false,
         };
-        self.keep_place(fresh).await?;
+        let new = self.keep_place(fresh).await?;
         let home = self.identity.actor().domain().clone();
         let other = conversation
             .participants
@@ -295,7 +305,7 @@ impl Run<'_> {
             .cloned()
             .map(|domain| self.client_for(&domain));
         Ok(Target {
-            marker: self.marker(&place),
+            marker: self.marker(&place, new),
             place,
             host: home,
             source: Source::Conversation {
@@ -305,33 +315,43 @@ impl Run<'_> {
         })
     }
 
-    /// The marker for a scope of the home provider's.
-    fn marker(&self, scope: &str) -> Marker {
+    /// The marker for a scope of the home provider's, of a place `new`
+    /// here. One home lists no marker for, it keeps no markers at all, or
+    /// the place is newer than the list: what is there is unread, unless
+    /// this is the account's first sync and home keeps none.
+    fn marker(&self, scope: &str, new: bool) -> Marker {
         match self.markers.get(scope) {
             Some(read) => Marker::Provider(read.clone()),
-            None => Marker::Local,
+            None if new && self.guess_reads => Marker::Guess,
+            None => Marker::Own,
         }
     }
 
     /// Keep `fresh`, keeping what a place already here holds of its own:
     /// its cursors, read marker, notices, muting and latest activity. The
     /// store merges under its lock, so a change the window makes meanwhile
-    /// is kept.
-    async fn keep_place(&mut self, fresh: SocialPlace) -> SocialResult<()> {
-        self.social
+    /// is kept. Whether the place is new here.
+    async fn keep_place(&mut self, fresh: SocialPlace) -> SocialResult<bool> {
+        let new = self
+            .social
             .blocking(move |store| {
-                store.keep_social_place(fresh, |kept, fresh| SocialPlace {
-                    last_activity: kept.last_activity.max(fresh.last_activity),
-                    cursors: kept.cursors,
-                    read_marker: kept.read_marker,
-                    notices: kept.notices,
-                    muted: kept.muted,
-                    ..fresh
-                })
+                let mut new = true;
+                store.keep_social_place(fresh, |kept, fresh| {
+                    new = false;
+                    SocialPlace {
+                        last_activity: kept.last_activity.max(fresh.last_activity),
+                        cursors: kept.cursors,
+                        read_marker: kept.read_marker,
+                        notices: kept.notices,
+                        muted: kept.muted,
+                        ..fresh
+                    }
+                })?;
+                Ok(new)
             })
             .await?;
         self.synced.places += 1;
-        Ok(())
+        Ok(new)
     }
 }
 

@@ -7,6 +7,7 @@ mod media;
 mod messages;
 mod outbox;
 mod places;
+mod reading;
 mod removals;
 mod ties;
 mod timeline;
@@ -35,6 +36,7 @@ fn account(actor: &str) -> SocialAccount {
         profile: Some(json!({ "handle": "ada", "displayName": "Ada" })),
         settings: None,
         key_id: Some("dk_1".into()),
+        read_guessed: Default::default(),
     }
 }
 
