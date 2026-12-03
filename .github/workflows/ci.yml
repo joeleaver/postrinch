@@ -197,3 +197,31 @@ jobs:
         env:
           LIBMPV_BUNDLE_DIR: ${{ runner.temp }}/libmpv-bundle
           POSTRINCH_TEST_CLIP: ${{ runner.temp }}/libmpv-clips/h264-aac.mp4
+
+  # The landing tier's verdict, as a commit status named `landing` on the
+  # commit it tested. `main`'s ruleset requires it, posted by GitHub Actions,
+  # so `main` only moves to a commit whose landing run passed (docs/merging.md).
+  # A check can't be required for this: on a pull request into `develop` the
+  # landing jobs are skipped, and GitHub counts a skipped check as passed.
+  # Only landing runs post it, and only `success` when every landing job
+  # succeeded; a cancelled run posts nothing.
+  landing:
+    needs: [test, greenmail, libmpv, video]
+    if: ${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/develop') || (github.event_name == 'pull_request' && github.base_ref == 'main')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - name: Post the landing status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          STATE: ${{ (needs.test.result == 'success' && needs.greenmail.result == 'success' && needs.libmpv.result == 'success' && needs.video.result == 'success') && 'success' || 'failure' }}
+          RESULTS: test=${{ needs.test.result }} greenmail=${{ needs.greenmail.result }} libmpv=${{ needs.libmpv.result }} video=${{ needs.video.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          echo "$RESULTS -> $STATE"
+          gh api -X POST "repos/${{ github.repository }}/statuses/$SHA" \
+            -f state="$STATE" -f context=landing \
+            -f description="$RESULTS" -f target_url="$RUN_URL" >/dev/null
