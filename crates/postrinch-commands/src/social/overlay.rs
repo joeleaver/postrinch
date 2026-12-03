@@ -73,7 +73,6 @@ pub struct SocialItem {
 pub struct SocialReplyAt {
     pub id: String,
     pub created: i64,
-    #[serde(default)]
     pub seq: i64,
 }
 

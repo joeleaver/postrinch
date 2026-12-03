@@ -147,6 +147,33 @@ fn a_message_says_the_newest_unread_reply_under_it() {
 }
 
 #[test]
+fn of_replies_made_at_one_time_the_newest_unread_is_the_later() {
+    let world = world();
+    world.bob(GENERAL, "root", 1, "root");
+    read(&world, "root");
+    // "10" came after "9", though it is the lesser as text.
+    reply(&world, "9", "root", 2);
+    reply(&world, "10", "root", 2);
+    let page = world
+        .commands
+        .social_place_page(ADA, GENERAL, None, 10)
+        .unwrap();
+    let newest = page.items[0].newest_unread_reply.as_ref().unwrap();
+    assert_eq!(newest.id, "10");
+    let thread = world
+        .commands
+        .social_thread(ADA, GENERAL, "root")
+        .unwrap()
+        .unwrap();
+    let ids: Vec<_> = thread
+        .replies
+        .iter()
+        .map(|r| r.message.id.as_str())
+        .collect();
+    assert_eq!(ids, ["9", "10"]);
+}
+
+#[test]
 fn replies_answering_in_a_circle_end_where_they_come_back() {
     let world = world();
     reply(&world, "x", "y", 1);
