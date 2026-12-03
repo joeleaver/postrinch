@@ -69,10 +69,12 @@ a `main` commit whose release-tier run passed (`release.yml` builds and
 publishes from the tag). If the release tier fails, `main` is not released:
 the fix lands on `develop` like any other and is promoted again.
 
-Git refuses that push unless it is a fast-forward; never add `--force`.
-GitHub can't tell one agent's push from another's here (they all push as the
-repository's owner), so "only promotion moves `main`" holds by this process:
-never push or merge anything else to it.
+`main` is protected by the repository ruleset "main: promotion only": GitHub
+refuses a push to it that is not a fast-forward, and refuses to delete it, with
+no one exempt. Never add `--force`. GitHub can't tell one agent's push from
+another's here (they all push as the repository's owner), so a fast-forward
+of anything but a green `develop` commit is still possible: "only promotion
+moves `main`" holds by this process. Never push or merge anything else to it.
 
 ## Urgent fixes
 
