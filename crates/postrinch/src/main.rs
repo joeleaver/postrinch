@@ -93,6 +93,7 @@ mod social_media_fetch;
 mod social_media_sent;
 mod social_messages;
 mod social_new_message;
+mod social_new_message_offers;
 mod social_notify;
 mod social_paste;
 mod social_people;

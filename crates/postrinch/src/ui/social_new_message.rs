@@ -32,7 +32,7 @@ pub fn social_new_message(state: State) -> NodeHandle {
     if let Some(input) = field.query_selector("input") {
         input.focus();
     }
-    rsx! {
+    let picker = rsx! {
         div { class: "snew",
             div { class: "social-head",
                 div { class: "social-head-row", h2 { class: "social-title", span { class: "social-name", "New message" } } }
@@ -66,11 +66,24 @@ pub fn social_new_message(state: State) -> NodeHandle {
                 }
             }
         }
-    }
+    };
+    // Escape cancels while the focus is in the picker, on Start's button
+    // too, once it was clicked. It is a dismiss entry on the picker, so an
+    // open From list, whose entry lies inside it, closes first. With the
+    // focus elsewhere (a panel opened beside it), the key is the window's.
+    let root = picker.clone();
+    let escape = push_dismiss_handler_within(&picker, move || {
+        let ours = ui.picking.get() && root.is_rendered() && holds_focus(&root);
+        if ours {
+            state.cancel_message();
+        }
+        ours
+    });
+    __scope.on_cleanup(move || drop(escape));
+    picker
 }
 
-/// The arrows go through those offered; Escape cancels. Enter is the
-/// input's own.
+/// To's: the arrows go through those offered. Enter is the input's own.
 fn keys(state: State, k: &KeyEventData) -> bool {
     if !k.is_down() {
         return false;
@@ -78,10 +91,16 @@ fn keys(state: State, k: &KeyEventData) -> bool {
     match k.key.as_str() {
         "ArrowDown" => state.mark_message_to(1),
         "ArrowUp" => state.mark_message_to(-1),
-        "Escape" => state.cancel_message(),
         _ => return false,
     }
     true
+}
+
+/// Whether the focus is on `root` or inside it.
+fn holds_focus(root: &NodeHandle) -> bool {
+    let target = root.node_id();
+    std::iter::successors(root.active_element(), NodeHandle::parent_node)
+        .any(|node| node.node_id() == target)
 }
 
 /// Which account it is from.
@@ -154,3 +173,96 @@ pub const CSS: &str = r#"
 .snew-hint { font-size: 12.5px; color: var(--muted); }
 .snew-foot { display: flex; justify-content: flex-end; gap: 8px; }
 "#;
+
+#[cfg(test)]
+mod tests {
+    use postrinch_store::SocialAccountState::Active;
+    use rinch::testing::TestApp;
+
+    use super::*;
+    use crate::social_messages::tests::{ADA, BOB, messages};
+    use crate::social_new_message::tests::account;
+
+    /// Escape cancels the picker with the focus on Start, once Start was
+    /// clicked and it could not start (here, with no engine).
+    #[test]
+    fn escape_cancels_after_start_was_clicked() {
+        let state = messages();
+        let ui = state.social.messages;
+        ui.accounts.set(vec![account(ADA, Active)]);
+        state.start_message();
+        let mut app = TestApp::builder(move |__scope| {
+            rsx! { div { {social_new_message(__scope, state)} } }
+        })
+        .size(800, 500)
+        .mount();
+        state.type_message_to("@mira@far.example".into());
+        app.settle();
+        app.click_on(".snew-foot .social-btn.filled");
+        app.settle();
+        assert!(ui.picking.get(), "still picking");
+        app.press_key("Escape");
+        app.settle();
+        assert!(!ui.picking.get(), "Escape cancelled it");
+    }
+
+    /// Escape with From's list open closes the list, not the picker; the
+    /// next Escape cancels it.
+    #[test]
+    fn escape_closes_from_first() {
+        let state = messages();
+        let ui = state.social.messages;
+        ui.accounts
+            .set(vec![account(ADA, Active), account(BOB, Active)]);
+        state.start_message();
+        let mut app = TestApp::builder(move |__scope| {
+            rsx! { div { {social_new_message(__scope, state)} } }
+        })
+        .size(800, 500)
+        .mount();
+        state.type_message_to("mira".into());
+        app.settle();
+        let from = ".rinch-select__input";
+        app.click_on(from);
+        app.settle();
+        assert_eq!(
+            app.attribute(from, "aria-expanded").as_deref(),
+            Some("true")
+        );
+        app.press_key("Escape");
+        app.settle();
+        assert_eq!(
+            app.attribute(from, "aria-expanded").as_deref(),
+            Some("false")
+        );
+        assert!(ui.picking.get(), "still picking");
+        assert_eq!(ui.to.get(), "mira", "To kept");
+        app.press_key("Escape");
+        app.settle();
+        assert!(!ui.picking.get(), "the second Escape cancelled it");
+    }
+
+    /// With the focus outside the picker (a panel's ✎ beside it), Escape
+    /// is the window's: the picker stays.
+    #[test]
+    fn escape_elsewhere_leaves_it() {
+        let state = messages();
+        let ui = state.social.messages;
+        ui.accounts.set(vec![account(ADA, Active)]);
+        state.start_message();
+        let mut app = TestApp::builder(move |__scope| {
+            rsx! { div {
+                button { class: "outside", "✎" }
+                {social_new_message(__scope, state)}
+            } }
+        })
+        .size(800, 500)
+        .mount();
+        app.settle();
+        app.click_on(".outside");
+        app.settle();
+        app.press_key("Escape");
+        app.settle();
+        assert!(ui.picking.get(), "still picking");
+    }
+}

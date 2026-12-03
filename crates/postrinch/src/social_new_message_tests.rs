@@ -3,6 +3,8 @@ use postrinch_store::social_account_key;
 
 use super::*;
 use crate::social_messages::tests::{ADA, BOB, messages};
+use crate::social_new_message_offers::OFFERED;
+use crate::social_people::People;
 use crate::social_ui::place_ref;
 
 const ZOE: &str = "zoe@far.example";
@@ -57,7 +59,7 @@ fn it_offers_people_talked_with_and_then_those_of_groups_shared() {
         mate("mira@groups.example", Some("Mira V"), "Rust Audio"),
         mate("mira@groups.example", None, "Synths"),
     ];
-    let all = |typed: &str| offers(typed, ADA, &list, &mates, &people);
+    let all = |typed: &str| offers(typed, ADA, &list, &mates, &people, None);
     assert_eq!(users(&all("")), [BOB, ZOE, "mira@groups.example"]);
     assert_eq!(all("")[0].group, None);
     let mira = &all("ra v")[0];
@@ -65,7 +67,7 @@ fn it_offers_people_talked_with_and_then_those_of_groups_shared() {
     assert_eq!(mira.group.as_deref(), Some("Rust Audio"));
     assert_eq!(users(&all("@BO")), [BOB]);
     // Another account has its own people.
-    let other = offers("", "ada@far.example", &list, &[], &people);
+    let other = offers("", "ada@far.example", &list, &[], &people, None);
     assert!(other.is_empty());
 }
 
@@ -74,7 +76,24 @@ fn it_offers_a_few() {
     let mates: Vec<_> = (0..20)
         .map(|n| mate(&format!("p{n}@far.example"), None, "Big"))
         .collect();
-    assert_eq!(offers("p", ADA, &[], &mates, &People::new()).len(), OFFERED);
+    let people = People::new();
+    let offered = |marked| offers("p", ADA, &[], &mates, &people, marked);
+    assert_eq!(offered(None).len(), OFFERED);
+    // The one marked stays offered, last, when more came before them.
+    let late = offered(Some("p15@far.example"));
+    assert_eq!(late.len(), OFFERED);
+    assert_eq!(late[OFFERED - 1].user, "p15@far.example");
+    assert_eq!(
+        users(&late[..OFFERED - 1]),
+        users(&offered(None)[..OFFERED - 1])
+    );
+    // One marked among the first is where they were.
+    assert_eq!(offered(Some("p3@far.example")), offered(None));
+    // One who no longer matches is not brought back, even where more
+    // match than are offered: "p1" matches p1 and p10 to p19.
+    let narrowed = offers("p1", ADA, &[], &mates, &people, Some("p5@far.example"));
+    assert_eq!(narrowed.len(), OFFERED);
+    assert!(narrowed.iter().all(|o| o.user != "p5@far.example"));
 }
 
 #[test]
