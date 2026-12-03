@@ -178,3 +178,16 @@ fn a_fragment_kept_by_an_older_version_reads_as_a_sentence() {
         "forumall.app refused: no."
     );
 }
+
+#[test]
+fn a_dropped_connection_asks_the_person_to_try_again_only_when_it_is_theirs_to() {
+    let dropped = SocialError::Socket(postrinch_ofscp::ws::RequestError::TimedOut);
+    assert_eq!(
+        said(&dropped),
+        "The connection to the provider dropped before it answered. Try again in a while."
+    );
+    assert_eq!(
+        said_retried(&dropped),
+        "The connection to the provider dropped before it answered."
+    );
+}

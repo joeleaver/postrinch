@@ -187,6 +187,22 @@ pub fn uri_provider(uri: &str) -> Option<String> {
         .map(str::to_ascii_lowercase)
 }
 
+/// Whether `accounts` name more than one account, so that a place or group
+/// needs its account said to be told from the same one of another
+/// (design/mockups/ofscp-authoring.html: "as @joe@forumall.app").
+pub fn several_accounts<'a>(accounts: impl IntoIterator<Item = &'a str>) -> bool {
+    let mut accounts = accounts.into_iter();
+    let Some(first) = accounts.next() else {
+        return false;
+    };
+    accounts.any(|a| !a.eq_ignore_ascii_case(first))
+}
+
+/// "as @account", said after a place where [`several_accounts`] are.
+pub fn as_account(actor: &str) -> String {
+    format!("as @{actor}")
+}
+
 /// The domain of an account (`handle@domain`).
 pub fn account_domain(actor: &str) -> String {
     actor

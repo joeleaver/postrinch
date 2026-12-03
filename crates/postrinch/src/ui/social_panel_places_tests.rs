@@ -155,3 +155,41 @@ fn offers_match_what_is_typed_in_name_group_or_provider() {
         "nothing is offered until something is typed"
     );
 }
+
+/// Ada's account in the same group: its channels are Sam's channels too.
+fn with_ada() -> Choices {
+    let mut choices = choices();
+    let mut general = channel("general");
+    general.place.account = "ada@groups.example".into();
+    choices.places.push(general);
+    choices
+}
+
+#[test]
+fn the_same_channel_of_two_accounts_says_whose_each_is() {
+    let choices = with_ada();
+    let offered = offers(&[], &[], &choices, "general");
+    let details: Vec<&str> = offered.iter().map(|o| o.detail.as_str()).collect();
+    assert_eq!(
+        details,
+        [
+            "forumall.example \u{b7} as @sam@forumall.example",
+            "forumall.example \u{b7} as @ada@groups.example",
+        ]
+    );
+    // Typing the account finds its places.
+    assert_eq!(offers(&[], &[], &choices, "@ada").len(), 1);
+    let ada = place_ref(&choices.places[3]);
+    let shown = chips(&[], &[ada], &choices);
+    assert_eq!(
+        shown[0].detail,
+        "forumall.example \u{b7} as @ada@groups.example"
+    );
+}
+
+#[test]
+fn one_account_s_places_say_no_account() {
+    let general = place_ref(&channel("general"));
+    let shown = chips(&[], &[general], &choices());
+    assert!(!shown[0].detail.contains('@'), "{}", shown[0].detail);
+}

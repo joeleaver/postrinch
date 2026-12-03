@@ -118,3 +118,47 @@ fn done_editing_what_was_being_written_comes_back() {
     c.clear();
     assert_eq!(c.text.get(), "");
 }
+
+#[test]
+fn a_removed_account_s_messages_go_and_the_others_stay() {
+    use crate::social_test_world::ADA;
+    use postrinch_social::{DraftFileUpload, DraftUploadState};
+
+    let c = composer();
+    // Ada's message, with Sam's sent one being edited over it.
+    c.writes("all", Some(to(HELP)));
+    c.typed("as ada".into());
+    c.begin_edit(sent(), "sam's words".into(), Vec::new());
+    let sams = c.message.get();
+    // Elsewhere, Ada's only, and one not yet going anywhere.
+    c.writes("general", Some(to(GENERAL)));
+    c.typed("ada in general".into());
+    c.writes("help", None);
+    c.typed("nowhere yet".into());
+    c.writes("help", Some(to(HELP)));
+    let upload = |account: &str, draft: &str| DraftFileUpload {
+        account: account.into(),
+        draft: draft.into(),
+        media: file("a").media,
+        state: DraftUploadState::Uploading { sent: 0, total: 0 },
+    };
+    c.uploads.set(vec![
+        upload(ADA, "d-ada"),
+        upload("sam@forumall.example", "d-sam"),
+    ]);
+
+    c.forget_account("ADA@groups.example");
+
+    assert_eq!(c.text.get(), "nowhere yet");
+    assert_eq!(c.to.get(), None, "nothing more goes as Ada");
+    let drafts: Vec<String> = c.uploads.get().into_iter().map(|u| u.draft).collect();
+    assert_eq!(drafts, ["d-sam"]);
+    c.write_for("general");
+    assert_eq!(c.text.get(), "", "Ada's message in general went");
+    c.write_for("all");
+    assert_eq!(c.message.get(), sams);
+    assert_eq!(c.text.get(), "sam's words");
+    // Done editing, Ada's message is not behind it any more.
+    c.clear();
+    assert_eq!(c.text.get(), "");
+}

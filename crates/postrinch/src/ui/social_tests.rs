@@ -1,6 +1,6 @@
 //! Social mode laid out in a window of its own, off screen.
 
-use postrinch_commands::{HOME, MESSAGES};
+use postrinch_commands::{ALL_CHANNELS, HOME, MESSAGES};
 use rinch::testing::TestApp;
 
 use super::*;
@@ -81,4 +81,32 @@ fn a_new_view_has_nothing_to_show_until_it_is_named() {
     app.settle();
     assert!(shown(&app, ".view-panel") && !shown(&app, ".social-unmade"));
     assert!(shown(&app, ".social-pane"));
+}
+
+#[test]
+fn with_no_account_each_view_says_how_to_add_one() {
+    let (_w, state, mut app) = window(1400);
+    // Not known yet: nothing is said.
+    assert!(!shown(&app, ".sdm-nobody"));
+    state.social.messages.accounts_known.set(true);
+    app.settle();
+    assert!(shown(&app, ".sdm-nobody"));
+    assert!(
+        app.text(".sdm-nobody")
+            .contains("No groups and messages account yet")
+    );
+    app.click_on(".sdm-nobody .social-btn");
+    app.settle();
+    assert!(state.social.accounts.add.step.get().is_some());
+    // All channels has nothing to browse without one.
+    state.social.open.set(ALL_CHANNELS.into());
+    app.settle();
+    assert!(shown(&app, ".sdm-nobody"));
+    // Messages says so its own way.
+    state.social.open.set(MESSAGES.into());
+    app.settle();
+    assert!(
+        !app.text(".social-main")
+            .contains("No groups and messages account yet")
+    );
 }

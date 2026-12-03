@@ -372,3 +372,12 @@ fn a_conversation_is_named_and_offered_as_heard_or_muted() {
     assert_eq!(muted_name(true), "muted");
     assert_eq!(muted_choices(), [(false, "Every message"), (true, "Muted")]);
 }
+
+#[test]
+fn an_account_is_said_only_where_there_are_several() {
+    assert!(!several_accounts([]));
+    assert!(!several_accounts([ME]));
+    assert!(!several_accounts([ME, "SAM@forumall.example", ME]));
+    assert!(several_accounts([ME, "ada@groups.example"]));
+    assert_eq!(as_account(ME), "as @sam@forumall.example");
+}

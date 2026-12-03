@@ -139,6 +139,12 @@ impl SocialAccountsUi {
                 // try again with.
                 let gone = crate::actions::sync()
                     .is_some_and(|sync| matches!(sync.store.social_account(&actor), Ok(None)));
+                if gone {
+                    // What was being written as it cannot be sent now.
+                    let stream = &state.social.stream;
+                    stream.composer.forget_account(&actor);
+                    stream.thread_composer.forget_account(&actor);
+                }
                 match removed_notice(&actor, answer, gone) {
                     Err(why) => attempt.failed(why),
                     Ok(removed) if removed.trouble => attempt.done_but(removed.text),

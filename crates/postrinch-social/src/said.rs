@@ -55,7 +55,7 @@ fn said_as(error: &SocialError, retry: Retry) -> String {
             format!("{domain} doesn't offer {what}, which Postrinch needs.")
         }
         SocialError::Transport(error) => said_transport(error, retry),
-        SocialError::Socket(error) => said_on_socket(error),
+        SocialError::Socket(error) => said_on_socket(error, retry),
         SocialError::Store(_) | SocialError::Task(_) => {
             "Postrinch could not do this on this computer. Try again; if it keeps happening, \
              the log says why."
@@ -215,11 +215,11 @@ fn try_again(after: Option<Duration>, retry: Retry) -> String {
 }
 
 /// A command on a provider's socket that failed.
-fn said_on_socket(error: &RequestError) -> String {
+fn said_on_socket(error: &RequestError, retry: Retry) -> String {
     match error {
         RequestError::Closed(_) | RequestError::TimedOut => {
-            "The connection to the provider dropped before it answered. Try again in a while."
-                .into()
+            let then = try_again(None, retry);
+            format!("The connection to the provider dropped before it answered.{then}")
         }
         RequestError::Rejected(_) => "The provider would not do this.".into(),
         RequestError::Malformed(_) | RequestError::Unexpected(_) | RequestError::Encode(_) => {

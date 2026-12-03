@@ -1,7 +1,7 @@
 //! Loading Social mode, on the loader's thread (loader.rs): the views, each
 //! one's unread count and the groups its places are in, the open view's
-//! places, and, while the view panel is open, every group and place to
-//! choose from.
+//! places, the social accounts, and, while the view panel is open, every
+//! group and place to choose from.
 
 use std::collections::HashMap;
 
@@ -60,11 +60,13 @@ pub fn answer(commands: &Commands, state: State, ask: Ask) {
             open_places = places;
         }
     }
+    // Every view says so when there are none.
+    let loading = load("list the social accounts", "");
+    if let Some(accounts) = loading.ended(commands.social_accounts()) {
+        state.social.messages.accounts.send(accounts);
+        state.social.messages.accounts_known.send(true);
+    }
     if ask.open == MESSAGES {
-        let loading = load("list the social accounts", MESSAGES);
-        if let Some(accounts) = loading.ended(commands.social_accounts()) {
-            state.social.messages.accounts.send(accounts);
-        }
         let loading = load("list the private conversations", MESSAGES);
         if let Some(list) = loading.ended(commands.social_conversations()) {
             state.social.conversations.send(Some(list));
@@ -116,3 +118,7 @@ fn all_channels(commands: &Commands, state: State) -> CommandResult<Vec<SocialPl
     join.groups.send(Some(groups));
     Ok(places)
 }
+
+#[cfg(test)]
+#[path = "social_load_tests.rs"]
+mod tests;

@@ -144,7 +144,11 @@ and it changes mail and calendar too.
 - **The profile** has a name, an about line and an avatar. The picture can be chosen,
   dropped or pasted, and is then cropped and uploaded.
 - **Sign out and remove** revokes this computer's key, then deletes the keychain entry and
-  everything stored for the account.
+  everything stored for the account. What was being written as it goes from the composers,
+  with its uploads; a view left with no places says so. Choosing another account in
+  Settings drops what was said of the removal.
+- **With no account**, every view but Messages says so, with **Add account…**; Messages
+  says it its own way.
 
 ### Organizing: views, not providers
 
@@ -287,7 +291,9 @@ provider**, not by provider or group.
     message it was meant for, or none if that is gone; Send waits for those being read too.
     Ctrl+V with text on the clipboard pastes the text, and Ctrl+Shift+V pastes text only.
   - What is being written goes to the place it was begun for, whatever is opened or sent
-    since; only "Posting to ▾" on that composer changes it.
+    since; only "Posting to ▾" on that composer changes it. Where the view's places are
+    several accounts', it says which posts (_as @account_), and so do ▾'s places and the view
+    panel's: two accounts in one group see the same channels.
   - What a provider refused can be given up from the message's ⋯: a post goes, and an edit
     or a delete leaves the message as it was.
   - Enter in the text sends; Shift+Enter starts a new line.

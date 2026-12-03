@@ -7,8 +7,11 @@ use postrinch_social::{SocialError, said};
 use crate::common::{channel_uri, home};
 use crate::outbox::{chat, outbox, queue, send};
 
-/// Whether `text` carries none of what is for the log.
-fn plain(text: &str) {
+/// Whether `text` carries none of what is for the log. The provider's
+/// authority, `at`, is said and is left out: the fake's port is random and
+/// may hold a status's digits.
+fn plain(text: &str, at: &str) {
+    let text = &text.replace(at, "");
     for raw in [
         "error sending request",
         "answered 4",
@@ -47,7 +50,7 @@ async fn an_unreachable_provider_is_said_plainly() {
         "{error:?}"
     );
     let text = said(&error);
-    plain(&text);
+    plain(&text, &at);
     assert!(
         text.starts_with(&format!("{at} could not be reached.")),
         "{text}"
@@ -61,8 +64,8 @@ async fn a_busy_provider_is_said_plainly() {
     h.provider.faults().fail_next(10, None);
     let error = h.social.sync(&h.account()).await.unwrap_err();
     let text = said(&error);
-    plain(&text);
     let at = h.provider.authority().to_string();
+    plain(&text, &at);
     assert_eq!(
         text,
         format!("{at} is busy just now. Try again in a while.")
@@ -85,8 +88,8 @@ async fn a_refused_change_keeps_a_sentence_for_the_person() {
     let kept = outbox(&h);
     assert!(kept[0].refused);
     let error = kept[0].error.clone().expect("why it was refused");
-    plain(&error);
     let at = h.provider.authority().to_string();
+    plain(&error, &at);
     // The fake's own words follow, in quotes.
     assert!(
         error.starts_with(&format!("{at} does not allow this: “")),
