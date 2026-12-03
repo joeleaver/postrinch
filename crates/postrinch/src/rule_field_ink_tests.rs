@@ -39,7 +39,7 @@ fn more_faces() -> RwLockWriteGuard<'static, ()> {
 }
 
 /// For a sweep, of the window's faces only.
-fn window_faces() -> RwLockReadGuard<'static, ()> {
+pub(crate) fn window_faces() -> RwLockReadGuard<'static, ()> {
     FACES.read().unwrap_or_else(PoisonError::into_inner)
 }
 

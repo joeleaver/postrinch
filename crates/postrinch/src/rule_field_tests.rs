@@ -127,6 +127,7 @@ fn what_runs_off_the_field_after_spaces_is_not_said_to_show() {
 fn no_value_the_editor_shows_holds_what_the_field_hides() {
     // The ink is asked of the faces of the live app, as the window's are
     // while agents propose rules: without one it would be the system's.
+    let _faces = crate::rule_field_ink_tests::window_faces();
     let _window = Field::new();
     let text: [fn(String) -> Test; 13] = [
         Test::FromAddress,

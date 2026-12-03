@@ -36,7 +36,7 @@ if (-not $Version) {
 $Version = $Version.TrimStart("v")
 
 $programs = "postrinch.exe", "postrinch-mcp.exe", "postrinch-cli.exe"
-$docs = "README.md", "LICENSE-MIT", "LICENSE-APACHE", "crates/postrinch/assets/fonts/LICENSE-IBM-Plex.txt"
+$docs = "README.md", "LICENSE-MIT", "LICENSE-APACHE", "crates/postrinch/assets/fonts/LICENSE-IBM-Plex.txt", "crates/postrinch/assets/fonts/LICENSE-Noto-Emoji.txt"
 foreach ($program in $programs) {
     if (-not (Test-Path "$BinDir/$program" -PathType Leaf)) {
         throw "package.ps1: no $BinDir/${program}: build the three programs with --release first"

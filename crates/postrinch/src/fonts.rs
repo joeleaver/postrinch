@@ -26,6 +26,9 @@ pub const FONTS: &[AppFont] = &[
 /// drawing of such a brush to the spec's, so it reports every such glyph as
 /// drawn blank, and an agent's rule with an emoji in it was refused there.
 /// A bitmap face is drawn from the same pixels by every painter.
+///
+/// An emoji newer than this face (Unicode 17) falls back to the system's,
+/// and on Windows is still refused: updating the face lets it through.
 const EMOJI: AppFont = AppFont {
     data: FontData::from_static(include_bytes!("../assets/fonts/NotoColorEmoji.ttf")),
     generics: &[GenericFamily::Emoji],
