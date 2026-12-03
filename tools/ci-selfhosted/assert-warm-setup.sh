@@ -23,6 +23,8 @@ command -v mold >/dev/null || fail "mold is not on PATH"
 dir="${RUNNER_TEMP:?}/warm-check"
 mkdir -p "$dir/src"
 printf '[package]\nname = "warm-check"\nversion = "0.0.0"\nedition = "2021"\n[workspace]\n' >"$dir/Cargo.toml"
+# Written fresh each time: the new mtime makes cargo compile it again, so
+# there is always a compile to check.
 echo 'fn main() { println!("{}", std::env::args().count()); }' >"$dir/src/main.rs"
 start=$(date +%s)
 log=$(cd "$dir" && CARGO_TERM_COLOR=never cargo build -v 2>&1) || { echo "$log"; fail "cargo build failed"; }
@@ -34,7 +36,8 @@ readelf -p .comment "$dir/target/debug/warm-check" | grep -q mold || fail "the b
 build="/mnt/data2/cargo-build$dir/target"
 [ -d "$build/debug" ] || fail "the build dir is not $build"
 events=$("$KACHE" stats --json --full --since "$(( $(date +%s) - start + 30 ))s" --root "/mnt/data2/cargo-build$dir" \
-    | jq '(.report // .).summary | (.local_hits // 0) + (.misses // 0)')
+    | jq '(.report // .).summary | (.local_hits // 0) + (.misses // 0)') \
+    || fail "could not read kache's records for the check crate"
 [ "${events:-0}" -gt 0 ] || fail "kache recorded no compile for the check crate"
 
 echo "warm setup: wrapper rustc-threads -> kache ($events compile(s) recorded), linker mold, build dir $build"

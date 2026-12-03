@@ -74,8 +74,9 @@ def jobs(run, names):
     }
     done = len(js) > 0 and all(j["status"] == "completed" for j in js)
     wall = round((max(ends) - created).total_seconds() / 60, 1) if done and ends else None
-    steps = {st["name"]: st["conclusion"] for j in js for st in j.get("steps", [])
-             if j["conclusion"] != "skipped"}
+    # Each job that ran, with its steps' conclusions by name.
+    steps = [{st["name"]: st["conclusion"] for st in j.get("steps", [])}
+             for j in js if j["conclusion"] != "skipped"]
     return wall, job_min, per_check, done, steps
 
 
@@ -89,11 +90,11 @@ def main():
     for s in sorted(runs("shadow-selfhosted.yml", a.since), key=lambda r: r["created_at"]):
         c = ci.get((s["head_sha"], s["event"]))
         sw, sj, sc, sdone, ssteps = jobs(s, SHADOW_JOBS)
-        cw, cj, cc, cdone, _ = jobs(c, CI_JOBS) if c else (None, {}, {}, False, {})
+        cw, cj, cc, cdone, _ = jobs(c, CI_JOBS) if c else (None, {}, {}, False, [])
         # Timing counts only runs that really built warm (the assertion step
-        # passed in every job) and didn't build the video library themselves.
-        warm_ok = bool(ssteps) and ssteps.get("Check the warm setup") == "success"
-        built_lib = ssteps.get("Build the library (cache miss)") == "success"
+        # passed in every job that ran) and didn't build the video library.
+        warm_ok = bool(ssteps) and all(j.get("Check the warm setup") == "success" for j in ssteps)
+        built_lib = any(j.get("Build the library (cache miss)") == "success" for j in ssteps)
         counted = sdone and cdone and s["conclusion"] != "cancelled" and c["conclusion"] != "cancelled"
         agree = all(sc.get(k) == cc.get(k) for k in CHECKS) if counted else None
         rows.append({
