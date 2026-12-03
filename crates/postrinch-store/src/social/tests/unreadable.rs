@@ -133,6 +133,23 @@ fn a_repaired_place_is_read_up_to_its_newest_message_read() {
 }
 
 #[test]
+fn a_repaired_place_is_read_up_to_the_later_of_one_second() {
+    let (_dir, store) = spoilt_general();
+    // "10" came after "9", though it is the lesser as text.
+    for id in ["9", "10"] {
+        store
+            .put_social_message(&read(ADA, GENERAL, id, 5), "read")
+            .unwrap();
+    }
+    let (repaired, _) = store
+        .keep_or_repair_social_place(channel(ADA, GENERAL, None), |_, _| {
+            unreachable!("nothing reads to merge")
+        })
+        .unwrap();
+    assert_eq!(repaired.read_marker.as_deref(), Some("10"));
+}
+
+#[test]
 fn a_repaired_place_with_nothing_read_has_no_marker() {
     let (_dir, store) = spoilt_general();
     let (repaired, _) = store
