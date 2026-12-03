@@ -69,12 +69,23 @@ a `main` commit whose release-tier run passed (`release.yml` builds and
 publishes from the tag). If the release tier fails, `main` is not released:
 the fix lands on `develop` like any other and is promoted again.
 
-`main` is protected by the repository ruleset "main: promotion only": GitHub
-refuses a push to it that is not a fast-forward, and refuses to delete it, with
-no one exempt. Never add `--force`. GitHub can't tell one agent's push from
-another's here (they all push as the repository's owner), so a fast-forward
-of anything but a green `develop` commit is still possible: "only promotion
-moves `main`" holds by this process. Never push or merge anything else to it.
+GitHub enforces this with two repository rulesets, with no one exempt (agents
+push as the repository's owner, an admin):
+
+- **"main: promotion only"**: no push to `main` that is not a fast-forward, no
+  deleting it, and the commit must carry a successful `landing` status posted
+  by GitHub Actions. The `landing` job in `ci.yml` posts that status, only on a
+  landing run (a push to `develop`, or a pull request into `main`), and only as
+  `success` when every landing job succeeded. A commit whose landing run was
+  cancelled by a newer push has none: promote the newer commit. A status posted
+  by hand, with a personal token, doesn't count. A pull request into `main`
+  (an urgent fix) must also be up to date with `main` before it merges, so
+  what lands is what its landing run tested.
+- **"develop: reviewed PRs only"**: changes reach `develop` only through a pull
+  request whose `test (ubuntu-latest)` check passed; no force-push, no deleting
+  it. The self-hosted trial job is not required.
+
+Never add `--force`, and never post a `landing` status by hand.
 
 ## Urgent fixes
 
