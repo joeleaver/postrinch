@@ -149,6 +149,7 @@ jobs:
   # checks the fonts the field takes, not the platform.
   ink-sweep:
     name: ink sweep
+    timeout-minutes: 60
     if: ${{ !(github.event_name == 'pull_request' && github.base_ref != 'main') }}
     runs-on: ubuntu-latest
     steps:
@@ -235,7 +236,7 @@ jobs:
   # posts `failure`.
   landing:
     name: post landing status
-    needs: [test, greenmail, libmpv, video]
+    needs: [test, greenmail, libmpv, video, ink-sweep]
     if: ${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/develop') || (github.event_name == 'pull_request' && github.base_ref == 'main')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -246,8 +247,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          STATE: ${{ (needs.test.result == 'success' && needs.greenmail.result == 'success' && needs.libmpv.result == 'success' && needs.video.result == 'success') && 'success' || 'failure' }}
-          RESULTS: test=${{ needs.test.result }} greenmail=${{ needs.greenmail.result }} libmpv=${{ needs.libmpv.result }} video=${{ needs.video.result }}
+          STATE: ${{ (needs.test.result == 'success' && needs.greenmail.result == 'success' && needs.libmpv.result == 'success' && needs.video.result == 'success' && needs.ink-sweep.result == 'success') && 'success' || 'failure' }}
+          RESULTS: test=${{ needs.test.result }} greenmail=${{ needs.greenmail.result }} libmpv=${{ needs.libmpv.result }} video=${{ needs.video.result }} ink-sweep=${{ needs.ink-sweep.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           echo "$RESULTS -> $STATE"
