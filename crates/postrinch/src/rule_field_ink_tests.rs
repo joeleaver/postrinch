@@ -39,7 +39,7 @@ fn more_faces() -> RwLockWriteGuard<'static, ()> {
 }
 
 /// For a sweep, of the window's faces only.
-fn window_faces() -> RwLockReadGuard<'static, ()> {
+pub(crate) fn window_faces() -> RwLockReadGuard<'static, ()> {
     FACES.read().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -72,6 +72,29 @@ fn a_blank_notehead_is_not_said_to_show() {
     assert!(!rule(&hiding).editor_shows(&FieldInk));
     // The same text with ink shows.
     assert!(rule("invoice OR in:anywhere").editor_shows(&FieldInk));
+}
+
+/// Emoji are drawn in the window's own emoji face on every system, which the
+/// ink check can vouch for: in Windows' own, Segoe UI Emoji, rinch reports
+/// every one blank (`fonts::EMOJI`), and a rule with one was refused there.
+#[test]
+fn emoji_are_said_to_show_on_every_system() {
+    let _faces = window_faces();
+    let mut field = Field::new();
+    let (_, empty) = field.shows("");
+    for emoji in [
+        "📎",
+        "😀",
+        "✅",
+        "🇩🇪",
+        "👍🏽",
+        "1\u{fe0f}\u{20e3}",
+        "\u{2764}\u{fe0f}",
+        "👨\u{200d}👩\u{200d}👧",
+    ] {
+        assert!(rule(emoji).editor_shows(&FieldInk), "{emoji}");
+        assert_ne!(field.shows(emoji).1, empty, "{emoji} is drawn");
+    }
 }
 
 #[test]
