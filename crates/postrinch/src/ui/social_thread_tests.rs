@@ -163,3 +163,62 @@ fn a_thread_that_begins_further_back_says_so_and_offers_to_look() {
     w.state.thread_page_came(from.clone(), place, page);
     assert_eq!(w.state.social.stream.seek.get(), None);
 }
+
+/// A thread in Messages whose account is signed out says so where its
+/// composer would be, as the stream does.
+#[test]
+fn a_thread_signed_out_says_sign_in_to_write() {
+    use postrinch_commands::MESSAGES;
+    use postrinch_store::SocialAccountState;
+
+    use crate::social_new_message::tests::account;
+    use crate::social_ui::place_ref;
+
+    let world = world();
+    let state = State::new();
+    // Ada's conversation with Bob, open in Messages, with a thread open.
+    state
+        .social
+        .views
+        .set(world.commands.social_views().unwrap());
+    let bob = crate::social_messages::tests::with("dm_bob", BOB).place;
+    state.social.open.set(MESSAGES.into());
+    state
+        .social
+        .places
+        .set((MESSAGES.into(), vec![bob.clone()]));
+    state.social.tab.set(Some(place_ref(&bob)));
+    let accounts = state.social.messages.accounts;
+    accounts.set(vec![account(ADA, SocialAccountState::NeedsSignIn)]);
+    let root = at(0, BOB);
+    let mut loaded = stream(state, vec![root.clone()]);
+    loaded.view = MESSAGES.into();
+    loaded.tab = Some(place_ref(&bob));
+    loaded.thread = Some(LoadedThread {
+        at: MessageAt::of(&root.item),
+        place: bob,
+        root,
+        replies: Vec::new(),
+    });
+    state.social.stream.loaded.set(Some(loaded));
+    let mut app = TestApp::builder(move |__scope| {
+        let composer = state.social.stream.thread_composer;
+        rsx! {
+            div { style: "display: flex; height: 400px;",
+                style { {CSS} {crate::ui::social_message::CSS} }
+                {social_thread(__scope, state, composer)}
+            }
+        }
+    })
+    .size(400, 400)
+    .mount();
+    app.settle();
+    assert!(app.text(".sdm-off").starts_with("Sign in to write to"));
+    assert!(
+        app.query(".scomp-text").is_none(),
+        "no composer to write in"
+    );
+    accounts.set(vec![account(ADA, SocialAccountState::Active)]);
+    app.settle();
+    assert!(app.query(".sdm-off").is_none(), "gone once signed in");
+}

@@ -179,3 +179,79 @@ fn a_reply_shown_apart_sits_in_under_a_line_that_opens_its_thread() {
     let open = w.state.social.stream.thread.get();
     assert_eq!(open.map(|t| t.id), Some("m38".to_owned()));
 }
+
+/// In Messages, an account signed out has no composer to edit in: ✎ is
+/// not offered until it signs in again.
+#[test]
+fn no_pencil_while_the_account_is_signed_out() {
+    use postrinch_commands::MESSAGES;
+    use postrinch_store::SocialAccountState;
+
+    use crate::social_new_message::tests::account;
+    use crate::social_test_world::ADA;
+    use crate::social_ui::place_ref;
+
+    let later = jiff::Timestamp::now().as_millisecond() + 3_600_000;
+    let mut w = Window::open(Vec::new());
+    let state = w.state;
+    // Ada's conversation with Bob, open in Messages.
+    let world = crate::social_test_world::world();
+    state
+        .social
+        .views
+        .set(world.commands.social_views().unwrap());
+    let bob = crate::social_messages::tests::with("dm_bob", BOB).place;
+    state.social.open.set(MESSAGES.into());
+    state
+        .social
+        .places
+        .set((MESSAGES.into(), vec![bob.clone()]));
+    state.social.tab.set(Some(place_ref(&bob)));
+    let accounts = state.social.messages.accounts;
+    accounts.set(vec![account(ADA, SocialAccountState::Active)]);
+    let mut loaded = crate::ui::social_test_window::stream(state, vec![own_until(0, later)]);
+    loaded.view = MESSAGES.into();
+    loaded.tab = Some(place_ref(&bob));
+    w.load(loaded);
+    assert!(pencil_of(&mut w, 0));
+    accounts.set(vec![account(ADA, SocialAccountState::NeedsSignIn)]);
+    assert!(!pencil_of(&mut w, 0), "nothing to edit it in");
+    accounts.set(vec![account(ADA, SocialAccountState::Active)]);
+    assert!(pencil_of(&mut w, 0), "back once signed in");
+}
+
+/// Escape on an edit: an unchanged one stops at once; a changed one asks,
+/// and Escape then is the question's, which keeps editing.
+#[test]
+fn escape_on_an_edit_asks_only_when_it_changed() {
+    let later = jiff::Timestamp::now().as_millisecond() + 3_600_000;
+    let mut w = Window::open(vec![own_until(0, later)]);
+    w.state.view.set(View::Social);
+    let composer = w.state.social.stream.composer;
+    let edit = |w: &mut Window| {
+        assert!(pencil_of(w, 0));
+        w.app
+            .click_on(format!("{} [title=Edit]", row_at(0)).as_str());
+        w.app.settle();
+        assert!(composer.editing.get().is_some());
+    };
+    edit(&mut w);
+    w.app.press_key("Escape");
+    w.app.settle();
+    assert!(
+        composer.editing.get().is_none(),
+        "unchanged: stopped at once"
+    );
+
+    edit(&mut w);
+    composer.typed("hi, and more".into());
+    w.app.settle();
+    w.app.press_key("Escape");
+    w.app.settle();
+    assert!(composer.stopping.get(), "changed: it asks");
+    w.app.press_key("Escape");
+    w.app.settle();
+    assert!(!composer.stopping.get(), "Escape answers the question");
+    assert!(composer.editing.get().is_some(), "and keeps editing");
+    assert_eq!(composer.text.get(), "hi, and more");
+}

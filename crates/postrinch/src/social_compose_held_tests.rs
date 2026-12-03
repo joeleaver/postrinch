@@ -162,3 +162,51 @@ fn a_removed_account_s_messages_go_and_the_others_stay() {
     c.clear();
     assert_eq!(c.text.get(), "");
 }
+
+#[test]
+fn cancel_asks_only_when_the_edit_changed_the_message() {
+    let c = composer();
+    let kept = crate::social_compose::uploaded_item(
+        serde_json::json!({ "id": "a1", "filename": "a.png" }),
+    );
+    c.begin_edit(sent(), "sent words".into(), vec![c.numbered(kept)]);
+    // Spaces at the ends go when it is sent: no change.
+    c.text.set("sent words  \n".into());
+    assert!(!c.edit_changed());
+    c.cancel_edit();
+    assert!(
+        c.editing.get().is_none(),
+        "nothing changed: it stops at once"
+    );
+    assert!(!c.stopping.get());
+
+    let kept = crate::social_compose::uploaded_item(
+        serde_json::json!({ "id": "a1", "filename": "a.png" }),
+    );
+    c.begin_edit(sent(), "sent words".into(), vec![c.numbered(kept)]);
+    let n = c.tray.with(|t| t[0].n);
+    c.remove(n);
+    assert!(c.edit_changed(), "a file taken off is a change");
+    c.cancel_edit();
+    assert!(
+        c.stopping.get() && c.editing.get().is_some(),
+        "it asks first"
+    );
+    c.keep_editing();
+    assert!(!c.stopping.get() && c.tray.with(Vec::is_empty));
+
+    c.cancel_edit();
+    c.clear();
+    assert!(!c.stopping.get() && c.editing.get().is_none());
+}
+
+#[test]
+fn the_question_ends_when_the_composer_writes_elsewhere() {
+    let c = composer();
+    c.begin_edit(sent(), "sent".into(), Vec::new());
+    c.text.set("changed".into());
+    c.cancel_edit();
+    assert!(c.stopping.get());
+    c.write_for("help");
+    assert!(!c.stopping.get(), "the question was the other place's edit");
+}
