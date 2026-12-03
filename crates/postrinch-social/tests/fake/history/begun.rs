@@ -122,7 +122,9 @@ async fn a_sync_made_before_events_came_begins_no_run() {
     away.add_member(&group, &h.ada, "member");
     let uri = ObjectUri::canonicalize(&group_uri(&away, &group)).unwrap();
     let pointer = GroupPointerRequest { role: None };
-    h.phone.put_group_pointer(&uri, &pointer).await.unwrap();
+    in_time(h.phone.put_group_pointer(&uri, &pointer))
+        .await
+        .unwrap();
     let post = |n: usize| {
         for i in 0..n {
             away.post_as(&dan, &group, &channel, &format!("message {i}"));
@@ -156,8 +158,9 @@ async fn a_sync_made_before_events_came_begins_no_run() {
     faults.hide_reads_ending(None);
     drop(hold);
     sync.await.unwrap().unwrap();
-    social.go_offline(&account).await.unwrap();
+    in_time(social.go_offline(&account)).await.unwrap();
     all_older(&h, &place).await;
     assert_eq!(h.messages(&place).len(), 81);
-    assert!(!h.social.has_older(&account, &place).await.unwrap());
+    let has_older = in_time(h.social.has_older(&account, &place)).await;
+    assert!(!has_older.unwrap());
 }

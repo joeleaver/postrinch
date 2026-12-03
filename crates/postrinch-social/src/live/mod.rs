@@ -73,6 +73,9 @@ pub struct LiveOptions {
     pub ws: WsOptions,
     /// The most places one `subscribe` names.
     pub subscribe_batch: usize,
+    /// The most pages a backfill walks back through before it gives up on
+    /// a place whose pages have no end.
+    pub walk_pages: usize,
 }
 
 impl Default for LiveOptions {
@@ -82,6 +85,7 @@ impl Default for LiveOptions {
             max_backoff: Duration::from_secs(30),
             ws: WsOptions::default(),
             subscribe_batch: 100,
+            walk_pages: crate::paging::MAX_WALK_PAGES,
         }
     }
 }

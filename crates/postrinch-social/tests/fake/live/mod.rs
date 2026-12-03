@@ -17,7 +17,7 @@ use postrinch_ofscp::ofscp_core::Actor;
 use postrinch_social::{LiveEvent, LiveOptions, Social};
 use tokio::sync::broadcast;
 
-use crate::common::{Home, PASSWORD};
+use crate::common::{Home, LONGEST, PASSWORD, in_time};
 
 /// Quick reconnects, for tests.
 pub fn options() -> LiveOptions {
@@ -30,8 +30,6 @@ pub fn options() -> LiveOptions {
 
 /// How long an engine may tell nothing before what is waited for is given up.
 const QUIET: Duration = Duration::from_secs(15);
-/// The longest anything is waited for.
-const LONGEST: Duration = Duration::from_secs(120);
 
 /// What a live engine told, read as it comes.
 pub struct Told {
@@ -104,7 +102,7 @@ pub async fn live(h: &Home, sessions: usize) -> (Social, Told) {
     h.add().await;
     let social = h.social.clone().with_live_options(options());
     let mut told = Told::new(&social);
-    social.go_live(&h.account()).await.expect("live");
+    in_time(social.go_live(&h.account())).await.expect("live");
     told.caught_up(sessions).await;
     (social, told)
 }

@@ -56,6 +56,8 @@ pub(crate) struct FaultState {
     /// Member lists never end: each page's cursor leads back to one of
     /// this many.
     pub(crate) endless_members: Option<usize>,
+    /// Channel message pages never end ([`Faults::endless_pages`]).
+    pub(crate) endless_pages: Option<usize>,
     /// The federation policy denies every other provider (§8).
     pub(crate) deny_federation: bool,
     /// Verified group changes still to answer `429 too_many_requests`.
@@ -241,6 +243,17 @@ impl Faults {
     /// cursor it was asked with. `None` to stop.
     pub fn endless_members(&self, cursors: Option<usize>) {
         self.inner.faults.lock().unwrap().endless_members = cursors;
+    }
+
+    /// Channel message pages never end, as with a provider whose cursors
+    /// are broken: the newest page is as it is, but its `next` leads to a
+    /// page with nothing on it, and so does each one's after it, round
+    /// `cursors` of them (`1` gives back the cursor it was asked with;
+    /// `usize::MAX` never gives one twice). A cursor given before the
+    /// fault was turned on is refused (`400`), as the provider no longer
+    /// knows it. `None` to stop.
+    pub fn endless_pages(&self, cursors: Option<usize>) {
+        self.inner.faults.lock().unwrap().endless_pages = cursors;
     }
 
     /// Deny federation with every other provider (§8 *Authorization*):

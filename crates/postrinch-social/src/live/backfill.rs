@@ -25,6 +25,7 @@ use super::apply;
 use super::session::Context;
 use super::subscribe::Scope;
 use super::{LiveEvent, MessageChange};
+use crate::paging::Walked;
 use crate::refused;
 use crate::sync::message::{Held, Kept, Reader, held_by, keep};
 use crate::sync::pages::newest_page;
@@ -93,7 +94,9 @@ pub(crate) async fn backfill(cx: &Context, scope: &Scope) -> SocialResult<Filled
     };
     let mut request = PageRequest::newest();
     let mut walked: Option<NewestPage> = None;
-    let mut asked = HashSet::new();
+    let (provider, place) = (cx.authority.to_string(), scope.place());
+    let most = cx.social.live.options.walk_pages;
+    let mut followed = Walked::new(&provider, place, most);
     let mut pages = Vec::new();
     loop {
         let fetched = fetch(cx, &client, scope, &request).await?;
@@ -128,18 +131,25 @@ pub(crate) async fn backfill(cx: &Context, scope: &Scope) -> SocialResult<Filled
             .map(|(h, unread)| keep(&reader, h, unread))
             .collect();
         pages.push(kept_page);
-        // A cursor given before goes round in a circle: that is the end.
-        let next = read.next.clone().filter(|next| asked.insert(next.clone()));
+        // Where the walk stops, a cursor given before says nothing of
+        // what is below.
+        let next = read.next.clone();
+        let below = next.clone().filter(|next| !followed.followed(next));
         if let Some(walked) = &mut walked {
             walked.marks.extend(read.marks);
-            walked.next.clone_from(&next);
+            walked.next = below;
         } else {
-            let next = next.clone();
-            walked = Some(NewestPage { next, ..read });
+            walked = Some(NewestPage {
+                next: below,
+                ..read
+            });
         }
         let Some(next) = next.filter(|_| !met) else {
             break;
         };
+        // One that goes round, or on for ever, is no end of it: the walk
+        // fails, and is tried again later.
+        followed.follow(&next)?;
         request = PageRequest::after(next, Direction::Backward);
     }
     let mut new = 0;
@@ -360,140 +370,5 @@ impl Walk {
 }
 
 #[cfg(test)]
-mod tests {
-    use postrinch_ofscp::ofscp_core::Authority;
-    use postrinch_ofscp::ofscp_core::wire::Message;
-    use postrinch_store::{Mark, PlaceCursors, PlaceKind, SocialMessage, SocialPlace};
-    use serde_json::json;
-
-    use super::*;
-
-    fn held(id: &str, author: &str) -> Held {
-        let message: Message = serde_json::from_value(json!({
-            "id": id, "type": "message", "author": author,
-            "createdAt": "2026-01-01T00:00:00Z",
-            "content": { "text": "hi", "mime": "text/plain" },
-        }))
-        .unwrap();
-        Held {
-            holder: Authority::canonicalize("a.example").unwrap(),
-            message,
-            reactions: Vec::new(),
-        }
-    }
-
-    const ADA: &str = "ada@a.example";
-    const PLACE: &str = "https://a.example/api/groups/g1/channels/c1";
-
-    fn place() -> SocialPlace {
-        SocialPlace {
-            account: ADA.into(),
-            id: PLACE.into(),
-            kind: PlaceKind::Channel,
-            group: None,
-            object: json!({}),
-            followed: true,
-            muted: false,
-            notices: None,
-            read_marker: None,
-            last_activity: None,
-            cursors: PlaceCursors::default(),
-        }
-    }
-
-    /// Keep the messages made at the times `at`, as pages are.
-    fn put(store: &Store, at: &[i64]) -> NewestPage {
-        for at in at {
-            let m = SocialMessage {
-                account: ADA.into(),
-                place: PLACE.into(),
-                id: format!("m{at}"),
-                parent: None,
-                author: "bob@a.example".into(),
-                kind: "message".into(),
-                created: *at,
-                unread: false,
-                mentions_me: false,
-                deleted: false,
-                message: json!({}),
-                reactions: Vec::new(),
-            };
-            store.put_social_message(&m, "").unwrap();
-        }
-        let mark = |at: &i64| Mark {
-            at: *at,
-            id: format!("m{at}"),
-        };
-        NewestPage {
-            marks: at.iter().map(mark).collect(),
-            resume: Some("resume".into()),
-            next: None,
-        }
-    }
-
-    #[test]
-    fn pages_gone_with_their_place_are_not_part_of_its_run() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(dir.path().join("store")).unwrap();
-        let kept = || store.social_place(ADA, PLACE).unwrap().unwrap().cursors;
-        for begun in [false, true] {
-            store.put_social_place(&place()).unwrap();
-            let had = HashSet::from(["m1".to_owned()]);
-            let side = || kept().side(false).clone();
-            let join = |before: &Side, page: NewestPage| {
-                super::join(&store, ADA, PLACE, false, before, page, &had).unwrap()
-            };
-            let begin = || {
-                let page = put(&store, &[1]);
-                assert!(matches!(join(&side(), page), Joined::Run(_)));
-            };
-            if begun {
-                begin();
-            }
-            let before = side();
-            // The walk's oldest page was kept, then the place left and
-            // joined again, with the same run, and the walk's newest kept.
-            let mut walked = put(&store, &[3, 2, 1]);
-            store.remove_social_place(ADA, PLACE).unwrap();
-            store.put_social_place(&place()).unwrap();
-            if begun {
-                begin();
-            }
-            let newest = put(&store, &[5, 4]).marks;
-            walked.marks.splice(0..0, newest);
-            let now = kept();
-            assert_eq!(join(&before, walked.clone()), Joined::No, "begun: {begun}");
-            assert_eq!(kept(), now);
-            // Kept whole, it is.
-            put(&store, &[3, 2, 1]);
-            let joined = join(&before, walked.clone());
-            assert_eq!(joined, Joined::Run(side().stamp()));
-            assert!(side().is_complete());
-            store.remove_social_place(ADA, PLACE).unwrap();
-            assert_eq!(join(&before, walked), Joined::Gone);
-        }
-    }
-
-    #[test]
-    fn what_is_after_the_marker_is_unread_across_pages() {
-        let mut walk = Walk {
-            marker: Some("m2".into()),
-            passed_marker: false,
-        };
-        let me = "ada@a.example";
-        let newest = [held("m3", "bob@a.example"), held("m4", "ada@a.example")];
-        assert_eq!(walk.unread(&newest, me), [true, false]);
-        let older = [held("m1", "bob@a.example"), held("m2", "bob@a.example")];
-        assert_eq!(walk.unread(&older, me), [false, false]);
-    }
-
-    #[test]
-    fn without_a_marker_everything_from_others_is_unread() {
-        let mut walk = Walk {
-            marker: None,
-            passed_marker: false,
-        };
-        let page = [held("m1", "bob@a.example"), held("m2", "ada@a.example")];
-        assert_eq!(walk.unread(&page, "ada@a.example"), [true, false]);
-    }
-}
+#[path = "backfill_tests.rs"]
+mod tests;

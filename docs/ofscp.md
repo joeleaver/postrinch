@@ -467,10 +467,15 @@ when an account is deleted.
     `dm.message` that is an edit or a delete of one older than the run. While a
     page is on its way they are noted, and written with it, in the same step. A page (older, newest or
     a backfill's) never undoes a newer edit, a delete or the reactions kept.
-  - **The end is remembered.** A page without a next cursor, or whose next cursor was asked
-    with already, is the last. So is a conversation's side that answers `404`, where nothing
+  - **The end is remembered.** A page without a next cursor is the last. So is a conversation's side that answers `404`, where nothing
     was sent yet, until its first message comes: below that is asked once more. A page with no
     messages but a next cursor is gone past.
+  - **Pages without end are no end.** A walk through a place's pages (an ask, a backfill, the
+    walk back to a lost cursor, a message read again) that is given a cursor it went on from
+    already goes round in a circle, and one past 2,000 pages goes on for ever: neither says
+    where the history ends, so the walk fails with `SocialError::EndlessPages` and keeps
+    nothing, rather than taking where it stopped for the beginning or walking on. A backfill
+    that fails so is tried again later, like any other.
   - **A lost cursor** (none kept, or one the provider answers `400` to) is found again by
     walking back from the newest page to the run's bottom (by `createdAt` alone, if the
     provider no longer has that message). What is in a gap on the way isn't kept.

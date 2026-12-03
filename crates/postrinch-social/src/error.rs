@@ -113,6 +113,17 @@ pub enum SocialError {
     /// A time, in milliseconds since the epoch, out of range.
     #[error("{0} is not a time")]
     NotATime(i64),
+    /// A provider's pages of a place have no end to walk to (§7.2): it
+    /// gave a cursor it had given before, so they go round in a circle, or
+    /// they went on past more pages than any history fills.
+    /// Neither says where the place's history ends, so nothing is taken
+    /// for its end.
+    #[error("{provider}'s pages of {place} have no end: {why}")]
+    EndlessPages {
+        provider: String,
+        place: String,
+        why: String,
+    },
     /// A blocking task (the keychain, the store) did not finish.
     #[error("a background task failed: {0}")]
     Task(String),

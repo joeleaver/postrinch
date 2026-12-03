@@ -3,6 +3,7 @@
 mod begun;
 mod dms;
 mod empty;
+mod endless;
 mod gaps;
 mod held;
 mod losses;
@@ -23,6 +24,7 @@ use postrinch_ofscp::ofscp_core::{Actor, LocalId};
 use postrinch_social::{OlderPage, Social, SocialError};
 use postrinch_store::{PlaceCursors, SocialPlace};
 
+pub use crate::common::in_time;
 use crate::common::{Home, PASSWORD, channel_uri, home, requests_to};
 use crate::live::{Told, options};
 
@@ -97,11 +99,9 @@ impl Scroll {
     }
 
     pub async fn has_older(&self) -> bool {
-        self.h
-            .social
-            .has_older(&self.h.account(), &self.place)
-            .await
-            .expect("the place")
+        let account = self.h.account();
+        let asked = self.h.social.has_older(&account, &self.place);
+        in_time(asked).await.expect("the place")
     }
 
     pub fn stored(&self) -> SocialPlace {
@@ -153,7 +153,9 @@ impl Scroll {
     pub async fn go_live(&self) -> (Social, Told) {
         let social = self.h.social.clone().with_live_options(options());
         let told = Told::new(&social);
-        social.go_live(&self.h.account()).await.expect("live");
+        in_time(social.go_live(&self.h.account()))
+            .await
+            .expect("live");
         (social, told)
     }
 
@@ -221,14 +223,6 @@ impl Scroll {
             unread
         );
     }
-}
-
-/// What `asked` comes to, failing where that takes for ever: longer than
-/// its requests do before they are given up.
-pub async fn in_time<T>(asked: impl Future<Output = T>) -> T {
-    tokio::time::timeout(Duration::from_secs(120), asked)
-        .await
-        .expect("it ends")
 }
 
 /// Wait until `holds`, failing after a while.

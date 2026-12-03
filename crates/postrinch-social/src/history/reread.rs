@@ -8,7 +8,7 @@
 //! messages of one place at once: asks for a place take turns, and one is
 //! served by what a walk just before it passed.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -19,6 +19,7 @@ use super::pages::Asking;
 use super::sides::{At, Side};
 use crate::live::held_at;
 use crate::locks::PassingLocks;
+use crate::paging::Walked;
 use crate::sync::message::kept_id;
 use crate::{Social, SocialResult, parse_actor};
 
@@ -119,7 +120,9 @@ impl Asking<'_> {
         let mut messages = HashMap::new();
         let (mut down_to, mut up_to) = (i64::MAX, i64::MIN);
         let mut stopped = true;
-        let mut asked = HashSet::new();
+        let holder = self.side.holder.to_string();
+        // Its own limit stops it short of the most a walk may go.
+        let mut walked = Walked::new(&holder, &self.at.place.id, MAX_WALK);
         let mut request = PageRequest::newest().limit(100);
         for _ in 0..MAX_WALK {
             let MessagesPage { items, page } = self.fetch(&request).await?;
@@ -135,9 +138,10 @@ impl Asking<'_> {
                 stopped = false;
                 break;
             }
-            // A cursor given before goes round in a circle.
-            match page.next_cursor.filter(|next| asked.insert(next.clone())) {
+            match page.next_cursor {
                 Some(next) => {
+                    // One that goes round is no beginning.
+                    walked.follow(&next)?;
                     request = PageRequest::after(next, Direction::Backward).limit(100);
                 }
                 // Its beginning: nothing older is there.

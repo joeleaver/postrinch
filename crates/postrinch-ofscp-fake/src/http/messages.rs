@@ -9,7 +9,9 @@ use axum::http::StatusCode;
 use axum::routing::{get, put};
 use axum::{Extension, Router};
 use ofscp_core::LocalId;
-use ofscp_core::wire::{MessageCreate, MessageUpdate, ReactionPut, ReferenceKind, TimelineItem};
+use ofscp_core::wire::{
+    MessageCreate, MessageUpdate, Page, Paged, ReactionPut, ReferenceKind, TimelineItem,
+};
 
 use super::RequestBody;
 use super::groups::id;
@@ -19,7 +21,7 @@ use crate::inner::Inner;
 use crate::ops::Made;
 use crate::ops::messages::{self, check_readable};
 use crate::ops::paging::{self, Key};
-use crate::problem::Problem;
+use crate::problem::{Outcome, Problem};
 use crate::state::timeline::{PageQuery, Stored};
 
 const MESSAGE: &str = "/api/groups/{group}/channels/{channel}/messages/{message}";
@@ -51,6 +53,17 @@ fn timeline_page(
     query: &PageQuery,
     keep: impl Fn(&Stored) -> bool,
 ) -> Reply {
+    ok(&timeline_items(inner, caller, group, channel, query, keep)?)
+}
+
+fn timeline_items(
+    inner: &Inner,
+    caller: &Caller,
+    group: &str,
+    channel: &str,
+    query: &PageQuery,
+    keep: impl Fn(&Stored) -> bool,
+) -> Outcome<Paged<TimelineItem>> {
     let (gid, cid) = (id(group)?, id(channel)?);
     let mut state = inner.state.lock().unwrap();
     check_readable(&mut state, &gid, &cid, caller.viewer())?;
@@ -58,7 +71,7 @@ fn timeline_page(
     let mut page = c.timeline.page(query, keep)?;
     let left_out = inner.faults.lock().unwrap().leave_out_newest;
     c.timeline.leave_out_newest(&mut page, left_out);
-    ok(&ofscp_core::wire::Paged {
+    Ok(Paged {
         items: page
             .items
             .into_iter()
@@ -74,7 +87,36 @@ async fn history(
     Path((g, c)): Path<(String, String)>,
     params: Params,
 ) -> Reply {
-    timeline_page(&inner, &caller, &g, &c, &params.page(50)?, |_| true)
+    let query = params.page(50)?;
+    let endless = inner.faults.lock().unwrap().endless_pages;
+    let Some(cursors) = endless else {
+        return timeline_page(&inner, &caller, &g, &c, &query, |_| true);
+    };
+    // Pages without end (`Faults::endless_pages`), past the newest.
+    let round = |n: usize| Some(format!("round-{}", n.checked_rem(cursors).unwrap_or(0)));
+    let Some(cursor) = &query.cursor else {
+        let mut newest = timeline_items(&inner, &caller, &g, &c, &query, |_| true)?;
+        newest.page.next_cursor = round(0);
+        return ok(&newest);
+    };
+    let at = cursor
+        .strip_prefix("round-")
+        .and_then(|n| n.parse::<usize>().ok());
+    let at = at.ok_or_else(|| Problem::bad_request("the cursor is not from this timeline"))?;
+    let (gid, cid) = (id(&g)?, id(&c)?);
+    check_readable(
+        &mut inner.state.lock().unwrap(),
+        &gid,
+        &cid,
+        caller.viewer(),
+    )?;
+    ok(&Paged::<TimelineItem> {
+        items: Vec::new(),
+        page: Page {
+            next_cursor: round(at.wrapping_add(1)),
+            prev_cursor: None,
+        },
+    })
 }
 
 /// `POST …/messages` (§7.1 *Sending messages*): `201` with a new
