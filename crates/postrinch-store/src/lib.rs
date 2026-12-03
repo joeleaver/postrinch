@@ -53,6 +53,7 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use rhypedb_engine::database::Database;
 
+pub use blobs::SplitReport;
 pub use error::{StoreError, StoreResult};
 pub use find::{Find, Found};
 pub use garbage::KeptHold;

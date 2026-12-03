@@ -70,7 +70,7 @@ impl Store {
         let from_ids = self.person_ids(&message.headers.from)?;
         let h = &message.headers;
         let recipient_ids = self.person_ids(h.to.iter().chain(&h.cc).chain(&h.bcc))?;
-        let raw_sha256 = raw.map(|bytes| self.blobs.put(bytes)).transpose()?;
+        let raw_sha256 = raw.map(|bytes| self.blobs.put_message(bytes)).transpose()?;
 
         let mut fields = FieldsBuilder::new()
             .opt_str("rfc_message_id", h.message_id.clone())

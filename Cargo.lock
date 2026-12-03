@@ -5102,6 +5102,7 @@ dependencies = [
 name = "postrinch-store"
 version = "0.1.41"
 dependencies = [
+ "base64 0.22.1",
  "dirs 7.0.0",
  "postrinch-model",
  "postrinch-rules",

@@ -7,12 +7,15 @@
 //! compaction rewrites them. The background compaction rewrites a store's
 //! biggest file only rarely, so the first open after such an upgrade
 //! compacts everything once, and says so in the store.
+//!
+//! Raw messages stored before attachments were kept apart are split once
+//! too, so an attachment many of them carry is kept once (blobs/).
 
 use rhypedb_engine::EngineError;
 use rhypedb_engine::object::Value;
 
 use crate::codec::{Fields, FieldsBuilder};
-use crate::{Store, StoreResult};
+use crate::{SplitReport, Store, StoreResult};
 
 const INFO: &str = "StoreInfo";
 const COMPACTED_KEY: &str = "compacted";
@@ -79,6 +82,16 @@ impl Store {
         )?;
         self.release_memory();
         Ok(true)
+    }
+
+    /// Keep each raw message stored whole that has big attachments as a
+    /// skeleton and its attachments instead, once: messages are stored so
+    /// from the start now. Reads every raw message, so it takes a while on
+    /// a big store: run it off the window's thread. Each message stays
+    /// readable throughout, and a run stopped part way is finished by the
+    /// next.
+    pub fn split_raw_messages(&self) -> StoreResult<SplitReport> {
+        Ok(self.blobs.split_whole_messages()?)
     }
 }
 
