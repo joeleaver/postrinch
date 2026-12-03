@@ -32,11 +32,8 @@ pub fn social_new_message(state: State) -> NodeHandle {
     if let Some(input) = field.query_selector("input") {
         input.focus();
     }
-    rsx! {
+    let picker = rsx! {
         div { class: "snew",
-            // Escape cancels wherever the focus is: on Start once it was
-            // clicked, too.
-            onkeydown: move |k: &KeyEventData| escape(state, k),
             div { class: "social-head",
                 div { class: "social-head-row", h2 { class: "social-title", span { class: "social-name", "New message" } } }
             }
@@ -69,7 +66,19 @@ pub fn social_new_message(state: State) -> NodeHandle {
                 }
             }
         }
-    }
+    };
+    // Escape cancels wherever the focus is in the picker, Start's button
+    // too, once it was clicked. It is a dismiss entry on the picker, so an
+    // open From list, whose entry lies inside it, closes first.
+    let escape = push_dismiss_handler_within(&picker, move || {
+        let picking = ui.picking.get();
+        if picking {
+            state.cancel_message();
+        }
+        picking
+    });
+    __scope.on_cleanup(move || drop(escape));
+    picker
 }
 
 /// To's: the arrows go through those offered. Enter is the input's own.
@@ -83,15 +92,6 @@ fn keys(state: State, k: &KeyEventData) -> bool {
         _ => return false,
     }
     true
-}
-
-/// The whole picker's: Escape cancels.
-fn escape(state: State, k: &KeyEventData) -> bool {
-    let cancels = k.is_down() && k.key == "Escape";
-    if cancels {
-        state.cancel_message();
-    }
-    cancels
 }
 
 /// Which account it is from.
@@ -171,7 +171,7 @@ mod tests {
     use rinch::testing::TestApp;
 
     use super::*;
-    use crate::social_messages::tests::{ADA, messages};
+    use crate::social_messages::tests::{ADA, BOB, messages};
     use crate::social_new_message::tests::account;
 
     /// Escape cancels the picker with the focus on Start, once Start was
@@ -195,5 +195,41 @@ mod tests {
         app.press_key("Escape");
         app.settle();
         assert!(!ui.picking.get(), "Escape cancelled it");
+    }
+
+    /// Escape with From's list open closes the list, not the picker; the
+    /// next Escape cancels it.
+    #[test]
+    fn escape_closes_from_first() {
+        let state = messages();
+        let ui = state.social.messages;
+        ui.accounts
+            .set(vec![account(ADA, Active), account(BOB, Active)]);
+        state.start_message();
+        let mut app = TestApp::builder(move |__scope| {
+            rsx! { div { {social_new_message(__scope, state)} } }
+        })
+        .size(800, 500)
+        .mount();
+        state.type_message_to("mira".into());
+        app.settle();
+        let from = ".rinch-select__input";
+        app.click_on(from);
+        app.settle();
+        assert_eq!(
+            app.attribute(from, "aria-expanded").as_deref(),
+            Some("true")
+        );
+        app.press_key("Escape");
+        app.settle();
+        assert_eq!(
+            app.attribute(from, "aria-expanded").as_deref(),
+            Some("false")
+        );
+        assert!(ui.picking.get(), "still picking");
+        assert_eq!(ui.to.get(), "mira", "To kept");
+        app.press_key("Escape");
+        app.settle();
+        assert!(!ui.picking.get(), "the second Escape cancelled it");
     }
 }

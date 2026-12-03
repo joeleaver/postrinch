@@ -236,7 +236,14 @@ fn a_conversation_chosen_not_listed_is_opening_or_gone_with_its_account() {
     state.choose_social_tab(Some(new.clone()));
     assert_eq!(state.awaited_conversation(), Some(Awaited::Opening));
     accounts.set(Vec::new());
+    // Accounts not (yet) loaded: none is known gone.
+    assert_eq!(state.awaited_conversation(), Some(Awaited::Opening));
+    state.social.messages.accounts_known.set(true);
     assert_eq!(state.awaited_conversation(), Some(Awaited::Gone));
+    // One shown and gone since is not waited for.
+    state.social.messages.shown.set(Some(new.clone()));
+    assert_eq!(state.awaited_conversation(), None, "shown, then gone");
+    state.social.messages.shown.set(None);
     // Elsewhere, Messages says nothing.
     state.social.open.set(postrinch_commands::HOME.into());
     assert_eq!(state.awaited_conversation(), None);

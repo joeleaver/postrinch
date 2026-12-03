@@ -177,6 +177,7 @@ fn a_conversation_waited_for_says_so() {
     let state = messages();
     let accounts = state.social.messages.accounts;
     accounts.set(vec![account(ADA, Active)]);
+    state.social.messages.accounts_known.set(true);
     state.choose_social_tab(Some(postrinch_store::PlaceRef {
         account: ADA.into(),
         id: "dm_new".into(),

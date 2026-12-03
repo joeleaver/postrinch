@@ -89,12 +89,11 @@ fn it_offers_a_few() {
     );
     // One marked among the first is where they were.
     assert_eq!(offered(Some("p3@far.example")), offered(None));
-    // One who no longer matches is not brought back.
-    assert!(
-        offers("p2", ADA, &[], &mates, &people, Some("p15@far.example"))
-            .iter()
-            .all(|o| o.user != "p15@far.example")
-    );
+    // One who no longer matches is not brought back, even where more
+    // match than are offered: "p1" matches p1 and p10 to p19.
+    let narrowed = offers("p1", ADA, &[], &mates, &people, Some("p5@far.example"));
+    assert_eq!(narrowed.len(), OFFERED);
+    assert!(narrowed.iter().all(|o| o.user != "p5@far.example"));
 }
 
 #[test]

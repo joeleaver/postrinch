@@ -108,16 +108,28 @@ impl State {
             .find(|p| crate::social_ui::is_place(p, &tab))
     }
 
-    /// What Messages says while the conversation chosen is not listed
-    /// ([`State::keep_conversation`] waits for it): `None` while it is, or
-    /// none is chosen.
+    /// What Messages says while the conversation chosen is not listed yet
+    /// ([`State::keep_conversation`] waits for it): `None` while it is, once
+    /// it was shown, or while none is chosen.
     pub fn awaited_conversation(self) -> Option<Awaited> {
         if !self.in_messages() || self.social.open_tab().is_some() {
             return None;
         }
         let tab = self.social.tab.get()?;
-        // Before the accounts are loaded, none is known gone.
-        if self.social.open_entry().is_none() {
+        // One shown already and gone since is not waited for: Messages
+        // says what it says with none listed.
+        if self
+            .social
+            .messages
+            .shown
+            .with(|shown| shown.as_ref() == Some(&tab))
+        {
+            return None;
+        }
+        // Before the accounts are loaded (or while they could not be),
+        // none is known gone.
+        let known = self.social.messages.accounts_known.get();
+        if !known || self.social.open_entry().is_none() {
             return Some(Awaited::Opening);
         }
         let kept = self.social.messages.accounts.with(|accounts| {
