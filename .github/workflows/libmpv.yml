@@ -2,12 +2,13 @@ name: libmpv
 
 # The video library for Linux and Windows (tools/libmpv/README.md): built,
 # and run in each Linux distribution and on Windows, only when something that
-# makes it changes.
+# makes it changes. It runs as part of landing (a push to `develop`) and of
+# release (a push to `main`), not on a pull request, which waits on one job
+# only (docs/merging.md); run it on a branch by hand with
+# `gh workflow run libmpv.yml --ref <branch>`.
 on:
   push:
-    branches: [main]
-    paths: ['tools/libmpv/**', '.github/workflows/libmpv.yml', '.github/workflows/libmpv-build.yml']
-  pull_request:
+    branches: [develop, main]
     paths: ['tools/libmpv/**', '.github/workflows/libmpv.yml', '.github/workflows/libmpv-build.yml']
   workflow_dispatch:
 
