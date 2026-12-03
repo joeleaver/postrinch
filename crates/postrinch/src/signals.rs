@@ -12,8 +12,10 @@
 //! is still under way, ends the process the way that signal does by default:
 //! a window stuck shutting down still goes when asked again.
 //!
-//! Windows sends neither signal to a windowed program; ending one there is
-//! a window message, which rinch handles itself.
+//! Unix only. Windows sends neither signal; a windowed program is ended
+//! there by a window message, which rinch handles itself. (Ctrl+C in a
+//! console Postrinch was started from and attached to, `main.rs`, is a
+//! console event this does not catch.)
 
 /// The signals that quit, by their number and how the log names them.
 #[cfg(unix)]
@@ -24,7 +26,7 @@ const QUIT_ON: [(i32, &str); 2] = [
 
 /// Quit when one of `QUIT_ON` arrives, from now on. Called before
 /// `App::run`: a signal that comes before the window opens ends the run
-/// before it starts (rinch #3015).
+/// before it starts (joeleaver/rinch#3015).
 #[cfg(unix)]
 pub fn quit_on_signals() {
     if let Err(e) = watch_signals(QUIT_ON.map(|(n, _)| n), rinch::exit) {
@@ -47,8 +49,8 @@ fn watch_signals(
         .name("quit-on-signal".into())
         .spawn(move || {
             on_each(caught.forever(), quit, |signal| {
-                // Only returns if the default cannot be had; nothing more
-                // can be done about that than going on waiting.
+                // For SIGTERM and SIGINT this does not return: the process
+                // ends. It fails only for a signal signal-hook cannot emulate.
                 if let Err(e) = signal_hook::low_level::emulate_default_handler(signal) {
                     tracing::warn!("cannot end at once on {}: {e}", name(signal));
                 }
