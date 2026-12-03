@@ -24,6 +24,7 @@ mod messages;
 mod notifications;
 mod outbox;
 mod places;
+mod read_state;
 mod side;
 mod timeline;
 mod types;

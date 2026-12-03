@@ -3,7 +3,8 @@
 //! reading it reads both.
 
 use postrinch_store::{
-    Notices, PlaceRef, ReadAs, SocialCount, SocialFilters, SocialMessage, SocialView,
+    Notices, PlaceRef, ReadAs, SocialAccountState, SocialCount, SocialFilters, SocialMessage,
+    SocialView,
 };
 
 use super::*;
@@ -204,4 +205,70 @@ fn a_message_seen_through_two_accounts_is_told_of_once() {
     let told = world.commands.social_notices(0, 10).unwrap();
     assert_eq!(told.noticed, 1);
     assert_eq!(told.arrived.len(), 1);
+}
+
+#[test]
+fn reading_reads_the_twins_replies_up_to_then_too() {
+    let world = twinned();
+    world.put(&memo(ADA, "m2", 20, BOB));
+    // Only Carl's copy has fetched a reply to m1, made before m2.
+    let mut reply = message(CARL, GENERAL, "r1", 15, BOB, "a reply");
+    reply.parent = Some("m1".into());
+    world.put(&reply);
+    world
+        .commands
+        .mark_social_read(ADA, GENERAL, Some("m2"))
+        .unwrap();
+    assert!(!unread(&world, CARL, "r1"));
+    assert!(!unread(&world, CARL, "m1"));
+}
+
+#[test]
+fn reading_a_message_both_hold_moves_both_markers_to_it() {
+    let world = twinned();
+    posted(&world, BOB, "m2", 20);
+    world
+        .commands
+        .mark_social_read(CARL, GENERAL, Some("m2"))
+        .unwrap();
+    for account in [ADA, CARL] {
+        let place = world.store.social_place(account, GENERAL).unwrap().unwrap();
+        assert_eq!(place.read_marker.as_deref(), Some("m2"), "{account}");
+        assert!(!unread(&world, account, "m1"));
+    }
+}
+
+#[test]
+fn the_channel_shows_under_an_account_signed_in() {
+    let world = twinned();
+    posted(&world, ADA, "a1", 30);
+    world
+        .store
+        .change_social_account(ADA, |a| a.state = SocialAccountState::NeedsSignIn)
+        .unwrap();
+    assert_eq!(general_shown_as(&world), [CARL]);
+    // With no copy signed in, one still shows.
+    world
+        .store
+        .change_social_account(CARL, |a| a.state = SocialAccountState::NeedsSignIn)
+        .unwrap();
+    assert_eq!(general_shown_as(&world), [ADA]);
+}
+
+#[test]
+fn a_tab_naming_the_copy_not_shown_opens_the_one_shown() {
+    let world = twinned();
+    posted(&world, CARL, "c1", 20);
+    assert_eq!(general_shown_as(&world), [CARL]);
+    // A notice may name Ada's copy, which Home doesn't show.
+    let adas = PlaceRef {
+        account: ADA.into(),
+        id: GENERAL.into(),
+    };
+    let page = world
+        .commands
+        .social_view_page(HOME, Some(&adas), None, 10)
+        .unwrap();
+    assert_eq!(ids(&page.items), ["c1", "m1"]);
+    assert!(page.items.iter().all(|i| i.message.account == CARL));
 }

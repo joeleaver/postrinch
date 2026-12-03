@@ -43,22 +43,7 @@ impl Commands {
         };
         let marked = self.mark_read_to(&place, &newest)?;
         for twin in self.channel_twins(&place)? {
-            let key = social_account_key(&twin.account);
-            // The same message, or where the twin has not fetched it yet,
-            // the newest it holds from up to then.
-            let same = match self.store.social_message(&key, &twin.id, &newest.id)? {
-                Some(message) => Some(message),
-                None => {
-                    let through = (newest.created.saturating_add(1), "");
-                    let held = self
-                        .store
-                        .social_messages(&key, &twin.id, Some(through), 1)?;
-                    held.into_iter().next()
-                }
-            };
-            if let Some(message) = same {
-                self.mark_read_to(&twin, &message)?;
-            }
+            self.mark_twin_read(&twin, &newest)?;
         }
         Ok(marked)
     }
@@ -70,14 +55,46 @@ impl Commands {
         let marked = self
             .store
             .set_social_messages_read(&account, &place.id, newest.created)?;
+        self.move_read_marker(place, newest)?;
+        Ok(marked)
+    }
+
+    /// Mark read in `twin` what was read up to `newest` in its channel's
+    /// other copy: every message made up to then, replies among them. Its
+    /// marker moves to the same message, or, where the twin has not
+    /// fetched that yet, to the newest it holds from up to then.
+    fn mark_twin_read(&self, twin: &SocialPlace, newest: &SocialMessage) -> CommandResult<()> {
+        let key = social_account_key(&twin.account);
+        self.store
+            .set_social_messages_read(&key, &twin.id, newest.created)?;
+        let same = match self.store.social_message(&key, &twin.id, &newest.id)? {
+            Some(message) => Some(message),
+            None => {
+                let through = (newest.created.saturating_add(1), "");
+                let held = self
+                    .store
+                    .social_messages(&key, &twin.id, Some(through), 1)?;
+                held.into_iter().next()
+            }
+        };
+        if let Some(message) = same {
+            self.move_read_marker(twin, &message)?;
+        }
+        Ok(())
+    }
+
+    /// Move a place's read marker to `newest`, at home too, if that is
+    /// further on.
+    fn move_read_marker(&self, place: &SocialPlace, newest: &SocialMessage) -> CommandResult<()> {
         let marker = self.move_marker(place, &newest.id, newest.created)?;
         if marker != Marker::Behind
             && let Some(message) = self.provider_marker(place, newest)?
         {
+            let account = social_account_key(&place.account);
             let change = SocialChange::Read { message };
             self.queue_change(&account, Some(&place.id), &change)?;
         }
-        Ok(marked)
+        Ok(())
     }
 
     /// Mark one message unread again, in the place's twins too. The read

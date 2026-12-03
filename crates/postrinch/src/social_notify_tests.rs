@@ -150,3 +150,18 @@ fn a_click_opens_its_conversation_and_no_other_on_the_way() {
     state.social.places.set((MESSAGES.into(), listed));
     assert_eq!(state.open_conversation().map(|p| p.place.id), Some(zoe.id));
 }
+
+#[test]
+fn a_channel_message_is_told_once_whichever_account_it_came_through() {
+    let first = arrived("twin-m1", false);
+    let mut twin = first.clone();
+    twin.place.account = "sam2@forumall.example".into();
+    assert_eq!(fresh(vec![first]).len(), 1);
+    assert!(fresh(vec![twin]).is_empty());
+    // A conversation is each account's own.
+    let dm = arrived("twin-d1", true);
+    let mut other = dm.clone();
+    other.place.account = "sam2@forumall.example".into();
+    assert_eq!(fresh(vec![dm]).len(), 1);
+    assert_eq!(fresh(vec![other]).len(), 1);
+}
