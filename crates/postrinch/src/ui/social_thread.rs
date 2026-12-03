@@ -21,10 +21,18 @@ use crate::ui::social_messages::composer_off;
 use crate::ui::social_scroll::{Moved, Scrolled, Seen, moved};
 use crate::ui::social_stream::shown_stream;
 
-/// The open thread, when the stream has loaded it.
+/// The open thread, when the stream of what is open now has loaded it.
+/// The stream of what was open before may show until that is loaded, but
+/// its thread was closed with it: a reload of it answering late, after
+/// another view or tab (All channels' list included) was chosen, shows none.
 pub fn shown_thread(state: State) -> Memo<Option<LoadedThread>> {
     let loaded = shown_stream(state);
-    Memo::new(move || loaded.get().and_then(|l| l.thread))
+    Memo::new(move || {
+        loaded
+            .get()
+            .filter(|l| state.is_open_social(l))
+            .and_then(|l| l.thread)
+    })
 }
 
 #[component]

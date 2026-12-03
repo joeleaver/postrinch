@@ -111,7 +111,7 @@ fn panel() -> (State, GroupAt) {
 type Act = fn(State, &GroupAt, &str) -> Attempt;
 const ACTS: [Act; 3] = [
     |s, at, id| s.answering(at, id),
-    |s, at, _| s.making_invite(at),
+    |s, at, _| s.making_invite(at, &InviteForm::default()),
     |s, at, id| s.revoking(at, id),
 ];
 
@@ -190,4 +190,52 @@ fn an_error_goes_once_its_request_or_invite_is_no_longer_listed() {
     assert!(told());
     list(&at, &["b"]);
     assert!(!told(), "it was revoked elsewhere");
+}
+
+/// Each invite made is its own attempt: another invite's answer neither
+/// settles nor hides what making this one came to; making it again does.
+#[test]
+fn making_one_invite_says_nothing_of_making_another() {
+    let (state, at) = panel();
+    let told = || state.error.shown().is_some();
+    let weekly = InviteForm {
+        days: "7".into(),
+        ..Default::default()
+    };
+    state
+        .making_invite(&at, &InviteForm::default())
+        .failed("no");
+    state.making_invite(&at, &weekly).done();
+    assert!(told(), "another invite was made");
+    state.making_invite(&at, &InviteForm::default()).done();
+    assert!(!told(), "this one was made after all");
+
+    let late = state.making_invite(&at, &InviteForm::default());
+    state.making_invite(&at, &weekly).done();
+    late.failed("late");
+    assert!(told(), "its failure is told");
+}
+
+/// An invite made before the list was read: the list is that invite
+/// alone for now, which says nothing of the others, so what failed on
+/// them is still told.
+#[test]
+fn an_invite_made_before_the_list_is_read_settles_no_others() {
+    let (state, at) = panel();
+    let ui = state.social.join.invites;
+    let told = || state.error.shown().is_some();
+    ui.invites.set(Some(vec![listed("a"), listed("b")]));
+    ui.invites_are_here(&at);
+    state.revoking(&at, "a").failed("no");
+    ui.show(Some(at.clone()));
+    assert_eq!(ui.invites.get(), None, "not read yet");
+    let made = MadeInvite {
+        invite: listed("new"),
+        link: postrinch_social::InviteLink::parse("https://forumall.example/invite/t").unwrap(),
+    };
+    ui.made(&at, made);
+    assert!(told(), "the list is not read yet");
+    ui.invites.set(Some(vec![listed("new"), listed("b")]));
+    ui.invites_are_here(&at);
+    assert!(!told(), "read, and it is gone");
 }

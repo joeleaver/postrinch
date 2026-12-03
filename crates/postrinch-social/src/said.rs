@@ -165,13 +165,8 @@ fn said_transport(error: &Error, retry: Retry) -> String {
 fn said_of_problem(problem: &Problem, retry: Retry) -> String {
     let at = &problem.authority;
     let then = try_again(problem.retry_after, retry);
-    let words = problem
-        .detail
-        .as_ref()
-        .or(problem.title.as_ref())
-        .filter(|_| problem.is_refusal())
-        .map(|w| w.trim())
-        .filter(|w| !w.is_empty());
+    let words = problem.words().filter(|_| problem.is_refusal());
+    let words = words.as_deref();
     // The provider's words keep their own full stop, if they end in one.
     let quoted = |sentence: String| match words {
         Some(words) if words.ends_with(['.', '!', '?', '…']) => format!("{sentence}: “{words}”"),

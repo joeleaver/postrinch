@@ -173,10 +173,7 @@ impl State {
             return;
         }
         let turn = link.turn.get();
-        // Named by the account alone: the link is a secret.
-        let attempt = self
-            .error
-            .start(JOIN_BY_LINK, Object::social_account(&account));
+        let attempt = self.joining_by_link(&account, &invite);
         batch(|| {
             link.trouble.set(None);
             link.busy.set(true);
@@ -191,6 +188,15 @@ impl State {
         if !started {
             link.refused(OFF.to_owned());
         }
+    }
+
+    /// An attempt at joining by `invite` as `account`. It is about that
+    /// link, so another link's answer neither settles nor hides its own;
+    /// named by the link's fingerprint, as the link is a secret.
+    fn joining_by_link(self, account: &str, invite: &InviteLink) -> Attempt {
+        let link = format!("link {}", invite.fingerprint());
+        let of = Object::social_account(account).part(&link);
+        self.error.start(JOIN_BY_LINK, of)
     }
 
     /// The invite of the dialog's `turn`th opening was redeemed, or why

@@ -164,6 +164,9 @@ async fn authenticate(
         let bearer = header_str(&parts.headers, "authorization")
             .and_then(|v| v.strip_prefix("Bearer "))
             .map(|t| t.trim().to_owned());
+        if let Some(refused) = bearer.as_ref().and_then(|_| key_fault(inner, parts)) {
+            return refused;
+        }
         return match bearer {
             Some(token) => (Authentication::Bearer, Ok(Caller::Bearer(token))),
             None => (Authentication::Unsigned, Ok(Caller::Anonymous)),
@@ -236,6 +239,24 @@ fn is_group_change(path: &str) -> bool {
             | ["api", "groups", _, "requests", _, "approve"]
             | ["api", "invites", _, "redeem"]
     )
+}
+
+/// What `refuse_key_registration` has a key's registration answered with.
+fn key_fault(
+    inner: &Inner,
+    parts: &axum::http::request::Parts,
+) -> Option<(Authentication, Result<Caller, Response>)> {
+    let registers =
+        parts.method == axum::http::Method::POST && parts.uri.path() == "/api/auth/device-keys";
+    let status = inner
+        .faults
+        .lock()
+        .unwrap()
+        .refuse_key_registration
+        .filter(|_| registers)?;
+    let http = axum::http::StatusCode::from_u16(status).expect("a status");
+    let response = (http, "fault: not the provider's own answer").into_response();
+    Some((Authentication::Faulted { status }, Err(response)))
 }
 
 /// What `answer_ending` has a signed request for `path` answered with.

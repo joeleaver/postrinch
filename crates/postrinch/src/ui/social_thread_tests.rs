@@ -222,3 +222,23 @@ fn a_thread_signed_out_says_sign_in_to_write() {
     app.settle();
     assert!(app.query(".sdm-off").is_none(), "gone once signed in");
 }
+
+/// All channels pressed while a channel opened from it showed a thread: a
+/// reload of that channel answering late is not what is open, so its
+/// thread is not shown beside the groups.
+#[test]
+fn a_late_load_after_all_channels_is_pressed_shows_no_thread() {
+    use postrinch_commands::ALL_CHANNELS;
+
+    use crate::social_test_world::{GENERAL, to};
+
+    let mut w = Window::open(replies(30, 0));
+    assert!(w.app.text(".sthread-scroll").contains("hi"));
+    let mut late = w.state.social.stream.loaded.get().expect("loaded");
+    late.view = ALL_CHANNELS.into();
+    late.tab = Some(to(GENERAL).place);
+    w.state.show_social_view(ALL_CHANNELS);
+    w.state.social.stream.loaded.set(Some(late));
+    w.app.settle();
+    assert_eq!(w.app.text(".sthread-scroll"), "", "no thread shown");
+}

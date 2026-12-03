@@ -39,13 +39,13 @@ fn a_wrong_password_goes_back_to_the_step_that_asked_for_it() {
         actor: "joe@forumall.app".into(),
     };
     assert_eq!(
-        sign_in_failed(SocialStep::Again, &wrong, false),
+        sign_in_failed(SocialStep::Again, &wrong, None),
         Failed::On {
             step: SocialStep::Again,
             error: "The handle or password is wrong.".into()
         }
     );
-    let other = sign_in_failed(SocialStep::Found, &SocialError::Task("lost".into()), false);
+    let other = sign_in_failed(SocialStep::Found, &SocialError::Task("lost".into()), None);
     assert!(
         matches!(other, Failed::On { step: SocialStep::Found, error }
             if error.starts_with("Signing in failed. ") && !error.contains("lost"))
@@ -54,11 +54,8 @@ fn a_wrong_password_goes_back_to_the_step_that_asked_for_it() {
 
 #[test]
 fn what_fails_after_the_password_was_taken_is_not_called_signing_in() {
-    let said = |error: &SocialError, signed_in| match sign_in_failed(
-        SocialStep::Found,
-        error,
-        signed_in,
-    ) {
+    let said = |error: &SocialError, passed| match sign_in_failed(SocialStep::Found, error, passed)
+    {
         Failed::On { step, error } => {
             assert_eq!(step, SocialStep::Found);
             error
@@ -70,18 +67,58 @@ fn what_fails_after_the_password_was_taken_is_not_called_signing_in() {
         what: "the list of your groups",
     };
     assert_eq!(
-        said(&missing, true),
+        said(&missing, Some(SignInStep::KeyRegistered)),
         "forumall.app signed you in, but doesn't offer the list of your groups, so Postrinch can't use it yet."
     );
     let lost = SocialError::Task("lost".into());
     assert_eq!(
-        said(&lost, true),
+        said(&lost, Some(SignInStep::KeyRegistered)),
         "Signing in worked, but adding the account failed. Postrinch could not do this on this computer. Try again; if it keeps happening, the log says why."
     );
     assert_eq!(
-        said(&lost, false),
+        said(&lost, None),
         "Signing in failed. Postrinch could not do this on this computer. Try again; if it keeps happening, the log says why."
     );
+}
+
+/// A key refused when only the password had passed is the key's failure,
+/// never "Signing in failed".
+#[test]
+fn a_key_refused_after_the_password_says_the_password_was_accepted() {
+    let refused = SocialError::Task("lost".into());
+    let Failed::On { error, .. } =
+        sign_in_failed(SocialStep::Found, &refused, Some(SignInStep::PasswordTaken))
+    else {
+        panic!("not on a step");
+    };
+    assert!(
+        error.starts_with(
+            "Your password was accepted, but registering this computer's key failed. "
+        ),
+        "{error}"
+    );
+}
+
+/// The first sync finding the new key refused says just that, not that the
+/// person must sign in again after signing in worked.
+#[test]
+fn a_key_refused_in_the_first_sync_is_told_truthfully() {
+    let refused = SocialError::Unusable {
+        actor: "joe@forumall.app".into(),
+        state: SocialAccountState::NeedsSignIn,
+    };
+    let Failed::On { error, .. } =
+        sign_in_failed(SocialStep::Found, &refused, Some(SignInStep::KeyRegistered))
+    else {
+        panic!("not on a step");
+    };
+    assert_eq!(
+        error,
+        "forumall.app signed you in, then refused the key it had just registered for this \
+         computer, so nothing was kept. Try again; if it keeps happening, forumall.app may be \
+         having trouble with new keys."
+    );
+    assert!(!error.contains("sign in again"));
 }
 
 #[test]
@@ -91,7 +128,7 @@ fn a_clock_refused_goes_to_the_clock_step() {
         state: SocialAccountState::ClockSkewed,
     };
     assert_eq!(
-        sign_in_failed(SocialStep::Found, &skewed, true),
+        sign_in_failed(SocialStep::Found, &skewed, Some(SignInStep::KeyRegistered)),
         Failed::Skew
     );
 }

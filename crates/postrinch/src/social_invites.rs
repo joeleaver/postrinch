@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
-use postrinch_social::{GroupInvite, MakeInvite, PendingRequest, Social, SocialResult};
+use postrinch_social::{GroupInvite, MadeInvite, MakeInvite, PendingRequest, Social, SocialResult};
 use rinch::batch;
 use rinch::prelude::*;
 
@@ -75,6 +75,19 @@ impl InviteForm {
             max_uses: self.uses.parse().ok(),
             expires_at: self.days.parse::<i64>().ok().map(|d| now + d * DAY_MS),
         }
+    }
+
+    /// What the invite asked for is, as a name for the attempt at making
+    /// it: making the same invite again settles what making it came to
+    /// before, and making another does not.
+    fn name(&self) -> String {
+        let Self {
+            channel,
+            role,
+            uses,
+            days,
+        } = self;
+        format!("new invite {channel} {role} {uses} {days}")
     }
 }
 
@@ -250,6 +263,26 @@ impl InvitesUi {
         });
     }
 
+    /// `made` was made for `group`, whose panel is open: its link shows
+    /// this once, and it heads the list. It is there whether or not the
+    /// rest of the list has been read; a list not read yet says nothing of
+    /// the others, so what is known of them is left as it was.
+    fn made(self, group: &GroupAt, made: MadeInvite) {
+        let here = Thing::invite(&group.account, &group.uri, &made.invite.id);
+        batch(|| {
+            self.link
+                .set(Some((made.invite.id.clone(), made.link.url())));
+            self.copied.set(false);
+            self.invites.update(|invites| {
+                let listed = invites.take().unwrap_or_default();
+                *invites = Some(with_made(vec![made.invite], listed));
+            });
+            self.invites_here.update(|lists| {
+                lists.entry(group.clone()).or_default().insert(here);
+            });
+        });
+    }
+
     /// Start something the person asked for; `None` while another runs or
     /// no panel is open.
     fn start(self) -> Option<GroupAt> {
@@ -275,9 +308,11 @@ impl State {
         self.error.start("answer a request to join", of)
     }
 
-    /// An attempt at making an invite.
-    fn making_invite(self, group: &GroupAt) -> Attempt {
-        self.error.start("make an invite", object(group))
+    /// An attempt at making the invite `form` asks for: about the group
+    /// and that invite, so another invite's answer says nothing of it.
+    fn making_invite(self, group: &GroupAt, form: &InviteForm) -> Attempt {
+        self.error
+            .start("make an invite", object(group).part(&form.name()))
     }
 
     /// An attempt at revoking an invite, by its id: the link is a secret.
@@ -362,26 +397,16 @@ impl State {
     pub fn make_group_invite(self) {
         let ui = self.social.join.invites;
         let Some(group) = ui.start() else { return };
-        let invite = ui
-            .form
-            .with(|form| form.make(crate::dates::now().timestamp().as_millisecond()));
+        let form = ui.form.get();
+        let invite = form.make(crate::dates::now().timestamp().as_millisecond());
         let at = group.clone();
         ui.act(
-            self.making_invite(&group),
+            self.making_invite(&group, &form),
             move |social| async move { social.make_invite(&group.account, &group.uri, invite).await },
             move |made, ours| {
-                if !ours {
-                    return;
+                if ours {
+                    ui.made(&at, made);
                 }
-                batch(|| {
-                    ui.link.set(Some((made.invite.id.clone(), made.link.url())));
-                    ui.copied.set(false);
-                    ui.invites.update(|invites| {
-                        let listed = invites.take().unwrap_or_default();
-                        *invites = Some(with_made(vec![made.invite], listed));
-                    });
-                    ui.invites_are_here(&at);
-                });
             },
         );
     }

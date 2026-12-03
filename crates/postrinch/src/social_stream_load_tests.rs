@@ -41,6 +41,7 @@ fn load_with(w: &World, ask: &StreamAsk, reaches: &[Reach]) -> Loaded {
             .collect()
     })
     .unwrap()
+    .expect("what it is of is known")
 }
 
 /// #general back to 1, #help back to 5.
@@ -308,6 +309,31 @@ fn a_load_says_whether_it_failed() {
     answer(&w.commands, state, ask(PAGE), attempt());
     assert!(!stream.failed.get());
     assert!(stream.loaded.get().is_some());
+}
+
+/// Removed from the group of a channel opened from All channels: its load
+/// is no failure, says nothing in the title bar, and shows nothing.
+#[test]
+fn a_channel_gone_from_all_channels_is_no_error() {
+    let w = two_places();
+    w.view();
+    let state = crate::state::State::new();
+    let stream = state.social.stream;
+    let mut gone = to(HELP).place;
+    gone.id = "https://groups.example/api/groups/g1/channels/gone".into();
+    let ask = StreamAsk {
+        view: ALL_CHANNELS.into(),
+        tab: Some(gone),
+        ..ask(PAGE)
+    };
+    stream
+        .loaded
+        .set(Some(load_with(&w, &self::ask(PAGE), &[])));
+    let loading = state.error.start_unasked("load a stream", "all channels");
+    answer(&w.commands, state, ask, loading);
+    assert_eq!(state.error.shown(), None, "nothing to tell");
+    assert!(!stream.failed.get());
+    assert_eq!(stream.loaded.get(), None);
 }
 
 /// A reply from `author` to `parent` in #general.

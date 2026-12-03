@@ -163,13 +163,20 @@ fn a_refusal_the_note_says_is_not_the_windows_too() {
     assert_eq!(told(state).as_deref(), Some("no"), "out of sight");
 }
 
+const LINK_A: &str = "https://far.example/invite/aaa";
+const LINK_B: &str = "https://far.example/invite/bbb";
+
+fn invite(text: &str) -> InviteLink {
+    InviteLink::parse(text).unwrap()
+}
+
 #[test]
-fn a_link_refused_once_its_dialog_is_closed_is_told_until_one_joins() {
+fn a_link_refused_once_its_dialog_is_closed_is_told_until_it_joins() {
     let state = state();
     let link = state.social.join.link;
     let attempt = || {
-        let of = Object::social_account(ADA);
-        (link.turn.get(), state.error.start(JOIN_BY_LINK, of))
+        let attempt = state.joining_by_link(ADA, &invite(LINK_A));
+        (link.turn.get(), attempt)
     };
     let (turn, shown) = attempt();
     state.redeemed(turn, shown, Err("used up".into()));
@@ -193,7 +200,7 @@ fn a_link_refused_once_its_dialog_is_closed_is_told_until_one_joins() {
 fn a_links_notice_does_not_keep_the_link() {
     let state = state();
     let link = InviteLink::parse("https://far.example/invite/s3cret").unwrap();
-    let attempt = state.error.start(JOIN_BY_LINK, Object::social_account(ADA));
+    let attempt = state.joining_by_link(ADA, &link);
     assert!(!format!("{attempt:?}").contains("s3cret"));
     let words = SocialError::JoinRefused {
         group: TAPE.into(),
@@ -232,4 +239,56 @@ fn a_new_view_named_after_a_group_is_named_plainly() {
     state.add_landed_to_view(None);
     let edit = state.social.edit.get().expect("the view panel opens");
     assert_eq!(edit.draft.name, "Tape\u{FFFD}Loops");
+}
+
+/// Each link's attempt is its own: with A under way and its dialog closed,
+/// B joining neither settles A's error nor hides A's later failure.
+#[test]
+fn one_links_answer_says_nothing_of_anothers() {
+    let (a, b) = (invite(LINK_A), invite(LINK_B));
+    let settled = state();
+    let failed_a = settled.joining_by_link(ADA, &a);
+    settled.redeemed(u64::MAX, failed_a, Err("used up".into()));
+    let joined_b = settled.joining_by_link(ADA, &b);
+    settled.redeemed(u64::MAX, joined_b, Ok(joined(TAPE)));
+    assert_eq!(told(settled).as_deref(), Some("used up"), "A's still");
+
+    let hidden = state();
+    let late_a = hidden.joining_by_link(ADA, &a);
+    let joined_b = hidden.joining_by_link(ADA, &b);
+    hidden.redeemed(u64::MAX, joined_b, Ok(joined(TAPE)));
+    hidden.redeemed(u64::MAX, late_a, Err("expired".into()));
+    assert_eq!(told(hidden).as_deref(), Some("expired"), "A's told");
+}
+
+/// "A new view" from the banner opens the view panel in place of the
+/// group panel, as a new view does.
+#[test]
+fn a_new_view_from_the_banner_closes_the_group_panel() {
+    let state = state();
+    state
+        .social
+        .join
+        .groups
+        .set(Some(vec![SocialDirectoryGroup {
+            account: ADA.into(),
+            uri: TAPE.into(),
+            name: "Tape Loops".into(),
+            standing: SocialGroupStanding::Member {
+                role: "owner".into(),
+                manage: true,
+                moderate: true,
+            },
+            group: None,
+            channels: Vec::new(),
+        }]));
+    state.toggle_group_panel(&at(TAPE));
+    assert!(state.group_panel_open());
+    state.social.join.landed.set(Some(Landed {
+        group: at(TAPE),
+        channel: None,
+    }));
+    state.add_landed_to_view(None);
+    assert!(state.social.edit.with(Option::is_some), "the view panel");
+    assert!(!state.group_panel_open());
 }

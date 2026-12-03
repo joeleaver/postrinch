@@ -5,6 +5,7 @@
 use std::fmt;
 
 use postrinch_ofscp::ofscp_core::Authority;
+use sha2::{Digest, Sha256};
 
 /// The path a join link's token follows.
 const PREFIX: &str = "/invite/";
@@ -59,6 +60,15 @@ impl InviteLink {
     /// its words.
     pub fn kept_out_of(&self, text: &str) -> String {
         text.replace(&self.token, "\u{2026}")
+    }
+
+    /// A name for the link that does not give it away: the start of a
+    /// SHA-256 of it. Two links have the same one only by a 1 in 2^64
+    /// chance, so what is about one link (an attempt at joining by it) can
+    /// be kept apart from what is about another without keeping the secret.
+    pub fn fingerprint(&self) -> String {
+        let digest = Sha256::digest(self.url().as_bytes());
+        digest[..8].iter().map(|b| format!("{b:02x}")).collect()
     }
 
     /// The link, to copy and share.
@@ -118,6 +128,17 @@ mod tests {
             link.kept_out_of("no invite s3cret (https://forumall.app/invite/s3cret)"),
             "no invite \u{2026} (https://forumall.app/invite/\u{2026})"
         );
+    }
+
+    #[test]
+    fn a_fingerprint_tells_links_apart_and_hides_the_token() {
+        let link = |text| InviteLink::parse(text).unwrap().fingerprint();
+        let a = link("https://forumall.app/invite/s3cret");
+        assert_eq!(a, link(" https://Forumall.app/invite/s3cret/ "));
+        assert_ne!(a, link("https://forumall.app/invite/other"));
+        assert_ne!(a, link("https://elsewhere.example/invite/s3cret"));
+        assert_eq!(a.len(), 16);
+        assert!(!a.contains("s3cret"));
     }
 
     #[test]

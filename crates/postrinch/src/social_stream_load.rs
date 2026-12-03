@@ -20,7 +20,10 @@ use crate::social_ui::is_place;
 use crate::state::State;
 
 /// Load what `ask` wants into the stream's signals, or say why it can't as
-/// what `loading` came to.
+/// what `loading` came to. A channel opened from All channels that its
+/// account no longer knows (left, or removed from its group) is no error:
+/// it shows nothing, and All channels' places, loaded again with the same
+/// change, no longer have it, so the list shows again.
 pub fn answer(commands: &Commands, state: State, ask: StreamAsk, loading: Attempt) {
     let reaches = |places: &[&SocialPlaceInfo]| {
         ask.reaches
@@ -31,20 +34,24 @@ pub fn answer(commands: &Commands, state: State, ask: StreamAsk, loading: Attemp
     match loading.ended(load(commands, &ask, reaches)) {
         Some(loaded) => {
             stream.failed.send(false);
-            stream.loaded.send(Some(loaded));
+            stream.loaded.send(loaded);
         }
         None => stream.failed.send(true),
     }
 }
 
-/// Load what `ask` wants, with `reaches` to say how far back places go.
+/// Load what `ask` wants, with `reaches` to say how far back places go;
+/// `None` when it is of a channel opened from All channels that is gone.
 fn load(
     commands: &Commands,
     ask: &StreamAsk,
     reaches: impl Fn(&[&SocialPlaceInfo]) -> Vec<Reach>,
-) -> CommandResult<Loaded> {
+) -> CommandResult<Option<Loaded>> {
     let (whole, places) = match opened(ask) {
-        Some(at) => (true, vec![commands.social_place(&at.account, &at.id)?]),
+        Some(at) => match commands.find_social_place(&at.account, &at.id)? {
+            Some(place) => (true, vec![place]),
+            None => return Ok(None),
+        },
         None => (
             commands.social_view(&ask.view)?.shows_places_whole(),
             commands.social_view_places(&ask.view)?,
@@ -86,7 +93,7 @@ fn load(
         },
         None => None,
     };
-    Ok(Loaded {
+    Ok(Some(Loaded {
         view: ask.view.clone(),
         tab: ask.tab.clone(),
         whole,
@@ -97,7 +104,7 @@ fn load(
         at: ask.older.at,
         places,
         thread,
-    })
+    }))
 }
 
 /// An open thread as shown: each reply that answers another says whose.

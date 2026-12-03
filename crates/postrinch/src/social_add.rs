@@ -5,7 +5,7 @@
 //! shown there. An add's answer is never lost: once the person has left
 //! the dialog, a notice says how it went.
 
-use postrinch_social::{Found, Social};
+use postrinch_social::{Found, SignInStep, Social};
 use rinch::prelude::*;
 
 use crate::notice_object::Object;
@@ -27,9 +27,9 @@ pub struct SocialAddUi {
     pub password: Signal<String>,
     /// What discovery found, once it answered.
     pub found: Signal<Option<Found>>,
-    /// Whether signing in and registering the key have passed, while the
-    /// first sync runs.
-    pub signed_in: Signal<bool>,
+    /// How far signing in has got: the password taken, then the key
+    /// registered while the first sync runs. `None` before either.
+    pub passed: Signal<Option<SignInStep>>,
     /// What the clock step says.
     pub skew: Signal<String>,
     /// The step the clock step goes back to: the provider found, or
@@ -54,7 +54,7 @@ impl SocialAddUi {
             handle: Signal::new(String::new()),
             password: Signal::new(String::new()),
             found: Signal::new(None),
-            signed_in: Signal::new(false),
+            passed: Signal::new(None),
             skew: Signal::new(String::new()),
             skew_back: Signal::new(SocialStep::Found),
             error: Signal::new(None),
@@ -164,7 +164,7 @@ impl SocialAddUi {
             return self.error.set(Some("Enter your password.".into()));
         }
         self.password.set(String::new());
-        self.signed_in.set(false);
+        self.passed.set(None);
         self.go(SocialStep::Signing);
         self.skew_back.set(SocialStep::Found);
         let generation = self.generation.get();
@@ -174,13 +174,7 @@ impl SocialAddUi {
             .start("add a social account", actor.to_ascii_lowercase());
         let started = on_engine(
             move |social: Social| async move {
-                let tell = move || {
-                    rinch::run_on_main_thread(move || {
-                        if self.current(generation) {
-                            self.signed_in.set(true);
-                        }
-                    })
-                };
+                let tell = move |step| self.tell_passed(generation, step);
                 let added = social.add_reporting(&found, &password, tell).await;
                 let offset = social.clock_offset_secs(&found.actor.to_string());
                 (added, offset)
@@ -199,7 +193,7 @@ impl SocialAddUi {
                         }
                     }
                     Ok((Err(e), offset)) if here => self.failed(
-                        sign_in_failed(SocialStep::Found, &e, self.signed_in.get()),
+                        sign_in_failed(SocialStep::Found, &e, self.passed.get()),
                         domain_of(&actor),
                         offset,
                     ),
@@ -241,6 +235,7 @@ impl SocialAddUi {
         self.password.set(String::new());
         self.error.set(None);
         self.busy.set(true);
+        self.passed.set(None);
         self.skew_back.set(SocialStep::Again);
         let generation = self.generation.get();
         let asked = actor.clone();
@@ -250,7 +245,10 @@ impl SocialAddUi {
         );
         let started = on_engine(
             move |social: Social| async move {
-                let done = social.sign_in_again(&asked, &password).await;
+                let tell = move |step| self.tell_passed(generation, step);
+                let done = social
+                    .sign_in_again_reporting(&asked, &password, tell)
+                    .await;
                 (done, social.clock_offset_secs(&asked))
             },
             move |answer| {
@@ -268,7 +266,7 @@ impl SocialAddUi {
                         attempt.done();
                     }
                     Ok((Err(e), offset)) => self.failed(
-                        sign_in_failed(SocialStep::Again, &e, false),
+                        sign_in_failed(SocialStep::Again, &e, self.passed.get()),
                         domain_of(&actor),
                         offset,
                     ),
@@ -283,6 +281,16 @@ impl SocialAddUi {
             self.busy.set(false);
             self.error.set(Some(engine_off()));
         }
+    }
+
+    /// A step of signing in passed, on the engine's runtime: the dialog of
+    /// `generation` shows it, if it is still the one open.
+    fn tell_passed(self, generation: u64, step: SignInStep) {
+        rinch::run_on_main_thread(move || {
+            if self.current(generation) {
+                self.passed.set(Some(step));
+            }
+        });
     }
 
     /// "Try again" on the clock step: back to the password it came from.

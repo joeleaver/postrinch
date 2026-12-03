@@ -4,7 +4,7 @@
 //! the person. The signals and the slow work are in `social_add`.
 
 use postrinch_social::said;
-use postrinch_social::{Found, SocialError};
+use postrinch_social::{Found, SignInStep, SocialError};
 use postrinch_store::SocialAccountState;
 
 /// Where the dialog is.
@@ -102,26 +102,53 @@ pub fn look_up_failed(handle: &str, error: &SocialError) -> Failed {
 
 /// Where signing in's failure leaves the person: `back` is the step that
 /// asked for the password (the provider found, or signing in again).
-/// `signed_in` is whether the provider had taken the password: what failed
-/// then is what came after it.
-pub fn sign_in_failed(back: SocialStep, error: &SocialError, signed_in: bool) -> Failed {
-    let error = match error {
-        SocialError::Unusable {
-            state: SocialAccountState::ClockSkewed,
-            ..
-        } => return Failed::Skew,
-        SocialError::WrongPassword { .. } => "The handle or password is wrong.".to_owned(),
-        SocialError::AlreadyAdded(actor) => format!("{} is already added.", shown_actor(actor)),
-        SocialError::NotOffered { domain, what } if signed_in => format!(
+/// `passed` is how far signing in had got: what failed then is what came
+/// after it, and is called so.
+pub fn sign_in_failed(back: SocialStep, error: &SocialError, passed: Option<SignInStep>) -> Failed {
+    let error = match (error, passed) {
+        (
+            SocialError::Unusable {
+                state: SocialAccountState::ClockSkewed,
+                ..
+            },
+            _,
+        ) => return Failed::Skew,
+        (SocialError::WrongPassword { .. }, _) => "The handle or password is wrong.".to_owned(),
+        (SocialError::AlreadyAdded(actor), _) => {
+            format!("{} is already added.", shown_actor(actor))
+        }
+        (other, None) => format!("Signing in failed. {}", said(other)),
+        (other, Some(SignInStep::PasswordTaken)) => format!(
+            "Your password was accepted, but registering this computer's key failed. {}",
+            said(other)
+        ),
+        (SocialError::NotOffered { domain, what }, Some(SignInStep::KeyRegistered)) => format!(
             "{domain} signed you in, but doesn't offer {what}, so Postrinch can't use it yet."
         ),
-        other if signed_in => {
+        // The provider refused the key it had just registered, while the
+        // first sync ran: not a sign-in to repeat, as nothing was kept.
+        (
+            SocialError::Unusable {
+                actor,
+                state: SocialAccountState::NeedsSignIn,
+            },
+            Some(SignInStep::KeyRegistered),
+        ) => {
+            let domain = domain_of(actor);
             format!(
-                "Signing in worked, but adding the account failed. {}",
-                said(other)
+                "{domain} signed you in, then refused the key it had just registered for this \
+                 computer, so nothing was kept. Try again; if it keeps happening, {domain} may \
+                 be having trouble with new keys."
             )
         }
-        other => format!("Signing in failed. {}", said(other)),
+        (other, Some(SignInStep::KeyRegistered)) if back == SocialStep::Again => format!(
+            "Signing in worked, but this computer's new key could not be kept. {}",
+            said(other)
+        ),
+        (other, Some(SignInStep::KeyRegistered)) => format!(
+            "Signing in worked, but adding the account failed. {}",
+            said(other)
+        ),
     };
     Failed::On { step: back, error }
 }

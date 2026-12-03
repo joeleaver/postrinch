@@ -29,6 +29,17 @@ pub struct Added {
     pub synced: Synced,
 }
 
+/// How far signing in has got: the password taken, then this computer's
+/// new key registered (§4.1.2, §4.3). The window shows each as it passes,
+/// and says of a failure which step it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SignInStep {
+    /// The provider took the password.
+    PasswordTaken,
+    /// It registered this computer's new key.
+    KeyRegistered,
+}
+
 /// What became of this computer's key when an account was removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Revocation {
@@ -69,19 +80,19 @@ impl Social {
     ///
     /// While [`Social::keep_connected`] is on, the new account goes live.
     pub async fn add(&self, found: &Found, password: &str) -> SocialResult<Added> {
-        self.add_reporting(found, password, || {}).await
+        self.add_reporting(found, password, |_| {}).await
     }
 
-    /// [`Social::add`], calling `signed_in` once the password was taken
-    /// and this computer's key registered, before the first sync: the
-    /// window shows the steps as they pass.
+    /// [`Social::add`], calling `passed` as each step of signing in
+    /// passes, before the first sync: the window shows the steps as they
+    /// pass, and says of a failure what had passed.
     pub async fn add_reporting(
         &self,
         found: &Found,
         password: &str,
-        signed_in: impl FnOnce() + Send,
+        passed: impl FnMut(SignInStep) + Send,
     ) -> SocialResult<Added> {
-        let added = self.add_held(found, password, signed_in).await?;
+        let added = self.add_held(found, password, passed).await?;
         self.live_if_kept(&added.account.actor).await;
         Ok(added)
     }
@@ -90,13 +101,12 @@ impl Social {
         &self,
         found: &Found,
         password: &str,
-        signed_in: impl FnOnce() + Send,
+        passed: impl FnMut(SignInStep) + Send,
     ) -> SocialResult<Added> {
         let actor = &found.actor;
         let _held = self.hold(actor).await;
         self.refuse_if_added(actor).await?;
-        let identity = Arc::new(self.sign_in(actor, password).await?);
-        signed_in();
+        let identity = Arc::new(self.sign_in(actor, password, passed).await?);
         match self.keep_and_sync(&identity).await {
             Ok(added) => Ok(added),
             Err(e) => {
@@ -149,6 +159,17 @@ impl Social {
     /// it. The account is active again; sync it next. While
     /// [`Social::keep_connected`] is on, it goes live again.
     pub async fn sign_in_again(&self, actor: &str, password: &str) -> SocialResult<SocialAccount> {
+        self.sign_in_again_reporting(actor, password, |_| {}).await
+    }
+
+    /// [`Social::sign_in_again`], calling `passed` as each step of signing
+    /// in passes.
+    pub async fn sign_in_again_reporting(
+        &self,
+        actor: &str,
+        password: &str,
+        passed: impl FnMut(SignInStep) + Send,
+    ) -> SocialResult<SocialAccount> {
         // A run still live signs with the key about to be replaced: stop
         // it first (before the account's lock, which its refreshes take),
         // and start it again with the new key.
@@ -156,7 +177,7 @@ impl Social {
         // the run starts again with it.
         let parsed = parse_actor(actor)?;
         let was_live = self.stop_live(&parsed).await;
-        let signed_in = self.sign_in_again_held(actor, password).await;
+        let signed_in = self.sign_in_again_held(actor, password, passed).await;
         let name = parsed.to_string();
         if was_live {
             if let Err(error) = self.go_live(&name).await {
@@ -168,11 +189,16 @@ impl Social {
         signed_in
     }
 
-    async fn sign_in_again_held(&self, actor: &str, password: &str) -> SocialResult<SocialAccount> {
+    async fn sign_in_again_held(
+        &self,
+        actor: &str,
+        password: &str,
+        passed: impl FnMut(SignInStep) + Send,
+    ) -> SocialResult<SocialAccount> {
         let actor = parse_actor(actor)?;
         let _held = self.hold(&actor).await;
         let old = self.account(&actor).await?;
-        let identity = Arc::new(self.sign_in(&actor, password).await?);
+        let identity = Arc::new(self.sign_in(&actor, password, passed).await?);
         if let Err(e) = self.keep_key(&identity).await {
             self.revoke(&identity).await;
             return Err(e);
@@ -275,23 +301,32 @@ impl Social {
         }
     }
 
-    /// Log in and register a new key (§4.1.2, §4.3). Neither is signed
-    /// (the key is registered with the token the login gave), so a refusal
-    /// is the password's, whatever the provider's clock says.
-    async fn sign_in(&self, actor: &Actor, password: &str) -> SocialResult<Identity> {
+    /// Log in, then register a new key (§4.1.2, §4.3), telling `passed`
+    /// of each. Neither is signed (the key is registered with the token
+    /// the login gave), so the login's refusal is the password's, whatever
+    /// the provider's clock says; what fails after it is not.
+    async fn sign_in(
+        &self,
+        actor: &Actor,
+        password: &str,
+        mut passed: impl FnMut(SignInStep) + Send,
+    ) -> SocialResult<Identity> {
         let provider = self.transport.provider(Endpoint::home_of(actor));
-        match provider
-            .sign_in(actor.handle(), password, &self.device_name)
-            .await
-        {
-            Ok(identity) => Ok(identity),
+        let bootstrap = match provider.login(actor.handle(), password).await {
+            Ok(bootstrap) => bootstrap,
             Err(e) if e.problem().is_some_and(|p| p.is(&ErrorCode::Unauthorized)) => {
-                Err(SocialError::WrongPassword {
+                return Err(SocialError::WrongPassword {
                     actor: actor.to_string(),
-                })
+                });
             }
-            Err(e) => Err(e.into()),
-        }
+            Err(e) => return Err(e.into()),
+        };
+        passed(SignInStep::PasswordTaken);
+        let identity = provider
+            .register_device(actor.handle(), &bootstrap, &self.device_name)
+            .await?;
+        passed(SignInStep::KeyRegistered);
+        Ok(identity)
     }
 
     /// Revoke a key just registered, as an undo; a failure is only logged,

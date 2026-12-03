@@ -254,7 +254,31 @@ impl Problem {
     pub fn is(&self, code: &ErrorCode) -> bool {
         self.effective_code().as_ref() == Some(code)
     }
+
+    /// The provider's own words, made fit to show a person: its `detail`,
+    /// or its `title` when the detail says nothing. A stranger wrote them,
+    /// so line breaks and runs of spaces become one space, other control
+    /// characters U+FFFD and bidi controls go (`plain_name`, §5.1.1), and
+    /// they are cut to [`WORDS_MAX`] characters. `None` when neither says
+    /// anything.
+    pub fn words(&self) -> Option<String> {
+        let said = |text: &Option<String>| {
+            let text = text.as_deref()?.split_whitespace().collect::<Vec<_>>();
+            let plain = postrinch_model::plain_name(&text.join(" "));
+            (!plain.is_empty()).then_some(plain)
+        };
+        let words = said(&self.detail).or_else(|| said(&self.title))?;
+        if words.chars().count() <= WORDS_MAX {
+            return Some(words);
+        }
+        let cut: String = words.chars().take(WORDS_MAX - 1).collect();
+        Some(format!("{}\u{2026}", cut.trim_end()))
+    }
 }
+
+/// The most characters of a provider's own words shown: enough for a
+/// sentence or two, not a page.
+pub const WORDS_MAX: usize = 300;
 
 /// The registry's general code for a status (§7.3).
 fn code_for_status(status: u16) -> Option<ErrorCode> {
@@ -276,8 +300,8 @@ fn code_for_status(status: u16) -> Option<ErrorCode> {
 /// gave any. What else there is (the status, the code) is for the log.
 impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let text = self.detail.as_ref().or(self.title.as_ref());
-        if let Some(text) = text.filter(|_| self.is_refusal()) {
+        let text = self.words();
+        if let Some(text) = text.as_ref().filter(|_| self.is_refusal()) {
             return write!(f, "{} refused: {text}", self.authority);
         }
         write!(f, "{} answered {}", self.authority, self.status)?;
@@ -377,6 +401,30 @@ mod tests {
                 format!("a.example answered {status} {code}: Not now")
             );
         }
+    }
+
+    #[test]
+    fn an_empty_detail_falls_back_to_the_title() {
+        let mut p = problem(403, Some("forbidden"));
+        p.title = Some("Not a member".into());
+        for empty in ["", " \n "] {
+            p.detail = Some(empty.into());
+            assert_eq!(p.to_string(), "a.example refused: Not a member");
+        }
+        p.title = Some("".into());
+        assert_eq!(p.to_string(), "a.example answered 403 forbidden");
+    }
+
+    #[test]
+    fn the_providers_words_are_made_plain_and_short() {
+        let mut p = problem(403, Some("forbidden"));
+        p.detail = Some("Not\r\n  \u{202e}allowed\u{2069}\u{7}here".into());
+        assert_eq!(p.words().as_deref(), Some("Not allowed\u{FFFD}here"));
+        p.detail = Some("word ".repeat(200));
+        let words = p.words().unwrap();
+        assert!(words.chars().count() <= WORDS_MAX);
+        assert!(words.ends_with("word\u{2026}"), "{words}");
+        assert!(p.to_string().ends_with('\u{2026}'));
     }
 
     #[test]
