@@ -17,6 +17,7 @@ const OVER_DIALOGS: i32 = 250;
 pub fn social_stop_edit(composer: Composer) -> NodeHandle {
     let stay = move || composer.keep_editing();
     let drop_it = move || composer.clear();
+    // The div only holds the `if`, which mounts the dialog while it asks.
     rsx! {
         div { class: "stop-edit-question",
         if composer.stopping.get() {

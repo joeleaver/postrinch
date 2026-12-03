@@ -219,3 +219,39 @@ fn no_pencil_while_the_account_is_signed_out() {
     accounts.set(vec![account(ADA, SocialAccountState::Active)]);
     assert!(pencil_of(&mut w, 0), "back once signed in");
 }
+
+/// Escape on an edit: an unchanged one stops at once; a changed one asks,
+/// and Escape then is the question's, which keeps editing.
+#[test]
+fn escape_on_an_edit_asks_only_when_it_changed() {
+    let later = jiff::Timestamp::now().as_millisecond() + 3_600_000;
+    let mut w = Window::open(vec![own_until(0, later)]);
+    w.state.view.set(View::Social);
+    let composer = w.state.social.stream.composer;
+    let mut edit = |w: &mut Window| {
+        assert!(pencil_of(w, 0));
+        w.app
+            .click_on(format!("{} [title=Edit]", row_at(0)).as_str());
+        w.app.settle();
+        assert!(composer.editing.get().is_some());
+    };
+    edit(&mut w);
+    w.app.press_key("Escape");
+    w.app.settle();
+    assert!(
+        composer.editing.get().is_none(),
+        "unchanged: stopped at once"
+    );
+
+    edit(&mut w);
+    composer.typed("hi, and more".into());
+    w.app.settle();
+    w.app.press_key("Escape");
+    w.app.settle();
+    assert!(composer.stopping.get(), "changed: it asks");
+    w.app.press_key("Escape");
+    w.app.settle();
+    assert!(!composer.stopping.get(), "Escape answers the question");
+    assert!(composer.editing.get().is_some(), "and keeps editing");
+    assert_eq!(composer.text.get(), "hi, and more");
+}
