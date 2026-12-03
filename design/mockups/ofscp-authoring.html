@@ -247,7 +247,7 @@ const tray = `<div class="tray">
 const fmtbar = `<div class="fmt"><span title="Attach (or drop, or paste)">＋</span><span><b>B</b></span><span><i>I</i></span><span>⟨⟩</span><span>🔗</span><span>❝</span><span>☰</span><span style="margin-left:auto">☺</span><span>@</span></div>`;
 const bigComposer = (withTray) => `<div class="composer">
   <div class="cbox">${withTray ? tray : ''}<div class="text">Here's the rack tour, and the config Mira asked for. <span class="caret"></span></div>${fmtbar}</div>
-  <div class="foot"><span>Enter sends · Shift+Enter for a new line</span><span style="margin-left:auto">${withTray ? 'Uploading 1 of 3… <b>Send</b> waits for it' : ''}</span><button class="send">Send</button></div></div>`;
+  <div class="foot"><span>Enter sends · Shift+Enter for a new line</span><span style="margin-left:auto">${withTray ? 'Uploading 1 of 3…' : ''}</span><button class="send">Send</button></div></div>`;
 
 const stream = `<div class="head"><div class="head-row"><h2>Rust Audio<span class="sub">forumall.app</span></h2></div>
   <div class="tabs"><span>All</span><span class="on"># general</span><span>▤ announcements</span><span>◖ standup</span></div></div>
@@ -324,7 +324,7 @@ const replying = `${rail()}${sidebar('reading')}<div class="main"><div class="pa
   </div></div>
   <div class="composer"><div class="to">Reply to <b>Tomás</b>'s article · as @joe@forumall.app</div>
   <div class="cbox">${replyTray}<div class="text">And at eight, which is where the aliasing goes away. <span class="caret"></span></div>${fmtbar}</div>
-  <div class="foot"><span>Enter sends · Shift+Enter for a new line</span><span style="margin-left:auto">Uploading 1 of 2… <b>Send</b> waits for it</span><button class="send">Send</button></div></div></div></div>`;
+  <div class="foot"><span>Enter sends · Shift+Enter for a new line</span><span style="margin-left:auto">Uploading 1 of 2…</span><button class="send">Send</button></div></div></div></div>`;
 
 const profile = `${rail()}${sidebar('home')}<div class="main"><div class="pane" style="background:var(--panel)"></div></div>
   <div class="overlay" style="background:rgba(10,12,16,.45);color:var(--ink)"><div class="dialog"><h3 style="margin:0 0 4px">Your profile</h3><p class="hint" style="margin:0 0 14px">@joe@forumall.app · seen by everyone your privacy settings allow</p>
@@ -337,7 +337,7 @@ const profile = `${rail()}${sidebar('home')}<div class="main"><div class="pane" 
   <div class="actions"><button class="btn">Cancel</button><button class="btn filled">Save</button></div></div></div>`;
 
 const states = {
-  composing: { label: 'Composer: pasted, dropped, uploading', html: () => composing, note: 'Pictures pasted (Ctrl+V) and files dropped or picked with ＋ join the tray above the text, each with ✕. Uploads start at once and show their progress (which provider they go to waits on spec question 16); Send waits for them. Formatting is Markdown, with buttons for the common marks.' },
+  composing: { label: 'Composer: pasted, dropped, uploading', html: () => composing, note: 'Pictures pasted (Ctrl+V) and files dropped or picked with ＋ join the tray above the text, each with ✕. Uploads start at once and show their progress (which provider they go to waits on spec question 16). Formatting is Markdown, with buttons for the common marks.' },
   dropping: { label: 'Dragging files over', html: () => dropping, note: 'Dragging files over the window shows where they will go. Dropped, they land in the composer\'s tray (rinch\'s ondropfiles); nothing is sent until Send.' },
   article: { label: 'Writing an article', html: () => editor('article'), note: 'New post (✎ in a view\'s header, in Drafts, or Write) opens the editor in the main pane: Article or Memo, where it goes, a cover, title, tags, and the body in rinch\'s rich-text editor, saved as Markdown. Pictures go in where the caret is. Videos and other files are listed after the text, and readers see them there (spec §5.3: attachments the body does not place come after it); once rinch\'s editor has a video node (rinch#3091), 🎞 Video places one at the caret like a picture. Drafts save as you type and are listed in Drafts. Publish is rightmost: nothing goes until it is pressed.' },
   picker: { label: 'Where it goes', html: () => editor('article', { picker: true }), note: '▾ lists only the places where the account may post this kind (articles here), across your accounts; a place of another account says which. A place that takes chat only says so at the foot. Switching Article to Memo keeps the place if it takes memos, and otherwise asks for one again.' },
@@ -345,7 +345,7 @@ const states = {
   drafts: { label: 'Drafts', html: () => drafts, note: 'Drafts is a list, newest first: articles, memos, and replies or messages left unsent in a composer. Choosing an article or memo opens it in the editor beside the list; choosing a reply or message opens its place with the composer holding it. A draft with no place yet says so. Discard deletes it, after asking.' },
   preview: { label: 'Preview', html: () => preview, note: 'Preview shows the article exactly as the reader will, in the same reader pane, videos and files after the text.' },
   editing: { label: 'Editing a published article', html: () => editor('article', { edit: true }), note: '✎ on your own article or memo opens it in the same editor. Its kind and place are fixed. Changes are kept as you type, but readers see them only when you press Save. Discard changes leaves it as published.' },
-  replying: { label: 'Replying to a post, with files', html: () => replying, note: 'A post in the reader has its replies under it and a composer at the foot that answers it. Files join that composer\'s tray as in a channel (pasted, dropped on the reader, or ＋), upload at once, and Send waits for them. A reply sent with files shows them in the reply list like any message\'s.' },
+  replying: { label: 'Replying to a post, with files', html: () => replying, note: 'A post in the reader has its replies under it and a composer at the foot that answers it. Files join that composer\'s tray as in a channel (pasted, dropped on the reader, or ＋) and upload at once. A reply sent with files shows them in the reply list like any message\'s.' },
   profile: { label: 'Profile and avatar', html: () => profile, note: 'Settings › Accounts › Profile… (or your own face anywhere): name, about, and a picture, chosen, dropped or pasted, then cropped.' },
 };
 const strip = document.getElementById('states');
