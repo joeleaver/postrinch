@@ -160,3 +160,27 @@ fn a_cut_attachment_keeps_its_attachment_known() {
     let out = render_post(&body, Options::default(), false);
     assert_eq!(out.pieces, [cut("only", "")]);
 }
+
+#[test]
+fn a_div_around_the_body_or_attributes_on_its_heading_change_nothing() {
+    // §5.3 has no `div`: the cleaner unwraps it, so what it held is cut
+    // out as from the body itself.
+    let wrapped = r#"<div class="x"><p>Look: <img data-attachment="pic" alt="here"></p></div>"#;
+    assert_eq!(
+        post("text/html", wrapped, false).pieces,
+        [html("<p>Look: </p>"), cut("pic", "here")]
+    );
+    let bare = r#"<div dir="rtl">Look: <img data-attachment="pic"> more</div>"#;
+    assert_eq!(
+        post("text/html", bare, false).pieces,
+        [html("Look:"), cut("pic", ""), html("more")]
+    );
+    // Nor any attribute on `h1`: the leading heading is still left out.
+    let out = post(
+        "text/html",
+        r#"<h1 id="t" class="big">Title</h1><p>Body</p>"#,
+        true,
+    );
+    assert_eq!(out.title.as_deref(), Some("Title"));
+    assert_eq!(out.pieces, [html("<p>Body</p>")]);
+}

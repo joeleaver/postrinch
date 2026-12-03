@@ -9,8 +9,8 @@ use postrinch_commands::{
     ViewTally,
 };
 use postrinch_model::EmailAddress;
+use rinch::Effect;
 use rinch::prelude::*;
-use rinch::{Effect, batch};
 
 use crate::appearance::{Appearance, Settings, is_dark, system_prefers_dark};
 use crate::changes::Change;
@@ -433,45 +433,6 @@ impl State {
         self.download_open();
         Effect::new(move || crate::actions::finished(&self.downloaded.get()));
         self.watch_remote();
-    }
-
-    /// Show the threads that match what the search box holds.
-    pub fn run_search(self) {
-        let query = self.search_draft.get();
-        let refining = self.view_edit.with(|e| {
-            e.as_ref()
-                .is_some_and(|e| e.kind == crate::view_edit::Editing::Search)
-        });
-        batch(|| {
-            self.selected.set(None);
-            self.view.set(View::Mail);
-            if refining {
-                self.change_edit(|v| v.query = query.clone());
-                return;
-            }
-            // A search from the box starts over in every account, and
-            // closes the panel on whatever was being changed (kept).
-            self.finish_edit();
-            self.list_filter.set(String::new());
-            self.search_accounts.set(Vec::new());
-            self.search.set((!query.trim().is_empty()).then_some(query));
-        });
-    }
-
-    /// Go back from search results to the folder.
-    pub fn close_search(self) {
-        let refining = self.view_edit.with(|e| {
-            e.as_ref()
-                .is_some_and(|e| e.kind == crate::view_edit::Editing::Search)
-        });
-        batch(|| {
-            self.search.set(None);
-            self.search_draft.set(String::new());
-            self.search_accounts.set(Vec::new());
-            if refining {
-                self.view_edit.set(None);
-            }
-        });
     }
 
     /// Whether the window is dark now.

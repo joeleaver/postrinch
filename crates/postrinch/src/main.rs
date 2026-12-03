@@ -58,6 +58,7 @@ mod rule_field_tests;
 mod rule_run_now;
 mod rules;
 mod rules_ui;
+mod search_box;
 mod signals;
 mod social_accounts;
 mod social_actions;

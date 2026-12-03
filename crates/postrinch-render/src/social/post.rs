@@ -63,7 +63,8 @@ pub fn minutes_to_read(words: usize) -> usize {
 
 /// Leave out the `<h1>` the body begins with. What [`finish`](super::finish)
 /// writes is its own serialization, so the heading is written `<h1>`, and
-/// cannot hold another.
+/// cannot hold another: §5.3 allows `h1` no attribute, so the cleaner has
+/// dropped any it had.
 fn drop_leading_heading(pieces: &mut Vec<Piece>) {
     let Some(Piece::Html(first)) = pieces.first_mut() else {
         return;

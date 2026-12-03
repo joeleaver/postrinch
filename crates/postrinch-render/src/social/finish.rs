@@ -27,7 +27,9 @@ use super::text::escape_into;
 use super::{ATTACHMENT_CLASS, Finishing, Piece, count_words, shows_nothing};
 
 /// The elements an attachment shown in its own box may be cut out of:
-/// a paragraph and the inline ones that only style its text.
+/// a paragraph and the inline ones that only style its text. A `div` (or
+/// any element not among §5.3's, [`TAGS`]) never gets here: the cleaner
+/// unwraps it, so what it held is cut out as from the body itself.
 const CUTTABLE: &[&str] = &[
     "p", "strong", "b", "em", "i", "u", "s", "del", "sub", "sup", "span",
 ];

@@ -17,13 +17,20 @@ use crate::state::State;
 
 /// Load the post `at` into the reader, or say why it can't as what
 /// `loading` came to. One gone meanwhile (deleted and dropped, or its
-/// place left) closes.
+/// place left) closes, if it is still the one open.
 pub fn answer(commands: &Commands, state: State, at: MessageAt, loading: Attempt) {
     let reader = state.social.reader;
     match loading.ended(load(commands, &at)) {
         Some(Some(loaded)) => reader.loaded.send(Some(loaded)),
         Some(None) => {
-            reader.loaded.send(None);
+            // What was loaded for it goes, and it closes if still open:
+            // another opened meanwhile, and what was loaded for that, stay.
+            let of_it = at.clone();
+            reader.loaded.update_send(move |loaded| {
+                if loaded.as_ref().is_some_and(|l| l.at == of_it) {
+                    *loaded = None;
+                }
+            });
             reader.open.update_send(move |open| {
                 if open.as_ref() == Some(&at) {
                     *open = None;

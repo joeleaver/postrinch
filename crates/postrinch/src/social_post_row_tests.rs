@@ -41,7 +41,7 @@ fn an_articles_row_has_its_title_its_summary_or_first_paragraph_and_its_cover() 
     .unwrap();
     assert_eq!(row.kind, PostKind::Article);
     assert_eq!(row.title, Some(name_for_window("Ladder filters")));
-    assert_eq!(row.line.as_deref(), Some("Part three."));
+    assert_eq!(row.line, Some(name_for_window("Part three.")));
     assert_eq!(row.cover.map(|c| c.name), Some("cover.jpg".into()));
 
     // Untitled, its leading heading; no summary, its first paragraph.
@@ -53,7 +53,7 @@ fn an_articles_row_has_its_title_its_summary_or_first_paragraph_and_its_cover() 
     ));
     let row = row.unwrap();
     assert_eq!(row.title, Some(name_for_window("From the body")));
-    assert_eq!(row.line.as_deref(), Some("The body."));
+    assert_eq!(row.line, Some(name_for_window("The body.")));
     assert_eq!(row.cover, None);
 }
 
@@ -66,13 +66,35 @@ fn a_memos_row_is_its_first_paragraph_and_a_message_has_none() {
     ))
     .unwrap();
     assert_eq!(
-        (row.kind, row.title, row.line.as_deref()),
-        (PostKind::Memo, None, Some("Short."))
+        (row.kind, row.title, row.line),
+        (PostKind::Memo, None, Some(name_for_window("Short.")))
     );
     assert!(PostRow::of(&shown("message", json!({}), "<p>hi</p>")).is_none());
     let mut deleted = shown("memo", json!({}), "");
     deleted.item.message.deleted = true;
     assert!(PostRow::of(&deleted).is_none());
+}
+
+#[test]
+fn the_line_is_made_safe_to_show_as_the_title_is() {
+    // A right-to-left override and a control character, in a summary and
+    // in a first paragraph, an article's and a memo's.
+    let said = "evil \u{202e}txt.exe\u{7} end";
+    let safe = Some(name_for_window(said));
+    assert!(!safe.as_ref().unwrap().contains('\u{7}'));
+    let summary = shown("article", json!({ "title": "T", "summary": said }), "");
+    assert_eq!(PostRow::of(&summary).unwrap().line, safe);
+    let html = format!("<p>{said}</p>");
+    assert_eq!(
+        PostRow::of(&shown("article", json!({}), &html))
+            .unwrap()
+            .line,
+        safe
+    );
+    assert_eq!(
+        PostRow::of(&shown("memo", json!({}), &html)).unwrap().line,
+        safe
+    );
 }
 
 #[test]

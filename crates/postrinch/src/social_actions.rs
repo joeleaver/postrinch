@@ -28,7 +28,7 @@ impl State {
         self.social.writer.close();
         self.social.messages.close();
         self.social.tab.set(None);
-        self.social.stream.reset();
+        self.start_social_stream();
         self.social.open.set(id.to_owned());
     }
 
@@ -37,9 +37,16 @@ impl State {
     pub fn choose_social_tab(self, tab: Option<PlaceRef>) {
         batch(|| {
             self.social.messages.close();
-            self.social.stream.reset();
+            self.start_social_stream();
             self.social.tab.set(tab);
         });
+    }
+
+    /// Show a stream from its newest, with nothing open beside it: no
+    /// thread, and no post, which is of the stream left.
+    fn start_social_stream(self) {
+        self.social.stream.reset();
+        self.close_social_post();
     }
 
     /// Follow a channel, or stop following it.

@@ -5,7 +5,9 @@
 //! The title is an article's own, or its body's leading heading (§5.3
 //! *Article fields*); the line is its `summary`, or else its first
 //! paragraph (§5.3: a client MAY derive one), from the body as the stream
-//! shows it.
+//! shows it. Both are the sender's text, so both are made safe to show as
+//! a name is (`name_for_window`): no control character, and isolated for
+//! bidirectional text, so neither turns the row's text around.
 
 use postrinch_model::name_for_window;
 use postrinch_render::social::article_title;
@@ -38,7 +40,7 @@ impl PostRow {
             return Some(Self {
                 kind,
                 title: None,
-                line: first_paragraph(&shown.html),
+                line: first_paragraph(&shown.html).map(|l| name_for_window(&l)),
                 cover: None,
             });
         }
@@ -61,7 +63,7 @@ impl PostRow {
         Some(Self {
             kind,
             title: title.map(|t| name_for_window(&t)),
-            line,
+            line: line.map(|l| name_for_window(&l)),
             cover,
         })
     }

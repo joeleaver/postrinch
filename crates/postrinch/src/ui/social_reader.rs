@@ -8,7 +8,9 @@ use postrinch_commands::SocialItem;
 use rinch::prelude::*;
 
 use crate::social_reader::LoadedPost;
-use crate::social_stream_shown::{QUICK_REACTIONS, hash, reaction_text, replies_line};
+use crate::social_stream_shown::{
+    QUICK_REACTIONS, hash, item_key, reaction_text, read_aside, replies_line,
+};
 use crate::state::State;
 use crate::ui::social_message::{Context, social_message};
 use crate::ui::social_reader_post::post_view;
@@ -28,7 +30,8 @@ pub fn social_post_pane(state: State) -> NodeHandle {
         (kind.unwrap_or("Post"), place.unwrap_or_default())
     });
     let post = Memo::new(move || shown.get().map(|l| post_key(&l)));
-    let root = Memo::new(move || shown.get().map(|l| (l.root, l.place.may_react)));
+    // Not whether it is read, which showing it changes.
+    let root = Memo::new(move || shown.get().map(|l| (read_aside(l.root), l.place.may_react)));
     let replies = Memo::new(move || {
         let Some(loaded) = shown.get() else {
             return Vec::new();
@@ -58,7 +61,7 @@ pub fn social_post_pane(state: State) -> NodeHandle {
                     div { key: key, {post_or_gone(__scope, state, loaded.clone())} }
                 }
                 for (item, may_react) in root.get() {
-                    div { key: hash(&format!("{item:?}|{may_react}")).to_string(),
+                    div { key: format!("{}|{may_react}", item_key(item)),
                         {reactions(__scope, state, item.clone(), may_react)}
                     }
                 }

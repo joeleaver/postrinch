@@ -319,16 +319,14 @@ impl State {
     /// or their errors stay.
     pub fn shown_messages(self) -> Option<HashSet<Thing>> {
         let live = |item: &SocialItem| !item.message.deleted || item.pending.is_some();
-        let post: Option<Vec<Thing>> = self.social.reader.loaded.with(|loaded| {
-            let loaded = loaded.as_ref()?;
+        // The post open, not one closed or of a view left.
+        let post: Option<Vec<Thing>> = self.social.reader.shown().map(|loaded| {
             let replies = loaded.replies.iter().map(|r| &r.item);
             let shown = std::iter::once(&loaded.root).chain(replies);
-            Some(
-                shown
-                    .filter(|i| live(i))
-                    .map(|i| Thing::social_message(&i.message))
-                    .collect(),
-            )
+            shown
+                .filter(|i| live(i))
+                .map(|i| Thing::social_message(&i.message))
+                .collect()
         });
         let stream: Option<HashSet<Thing>> = self.social.stream.loaded.with(|loaded| {
             let loaded = loaded.as_ref()?;

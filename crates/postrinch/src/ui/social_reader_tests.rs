@@ -148,3 +148,24 @@ fn opening_a_thread_closes_the_post() {
     assert_eq!(state.social.reader.open.get(), None);
     assert!(!shown(&app, ".spost-pane"));
 }
+
+#[test]
+fn marking_the_post_read_leaves_its_reaction_picker_open() {
+    let (w, state, mut app, at) = window();
+    state.open_social_post(at.clone());
+    let loaded = crate::social_reader_load::load(&w.commands, &at)
+        .unwrap()
+        .unwrap();
+    assert!(loaded.root.message.unread);
+    state.social.reader.loaded.set(Some(loaded.clone()));
+    app.settle();
+    app.click_on(".spost-react-add .smsg-react");
+    app.settle();
+    assert!(shown(&app, ".spost-picks"), "☺ opens the picker");
+    // Shown, it is marked read, and loads again so.
+    let mut read = loaded;
+    read.root.message.unread = false;
+    state.social.reader.loaded.set(Some(read));
+    app.settle();
+    assert!(shown(&app, ".spost-picks"), "still open");
+}

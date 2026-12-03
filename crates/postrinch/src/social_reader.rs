@@ -8,7 +8,8 @@
 //! [`MessageAt`], and does nothing else: the reader loads it, marks it read
 //! as it is shown, and is shown in the right pane of Social's main area
 //! (ui/social.rs), where a thread opens beside a stream; opening one closes
-//! the other. ✕ is [`State::close_social_post`].
+//! the other. ✕ is [`State::close_social_post`]; opening another view or
+//! tab closes it too, as it does a thread (social_actions.rs).
 
 use postrinch_commands::{SocialItem, SocialPlaceInfo};
 use rinch::prelude::*;

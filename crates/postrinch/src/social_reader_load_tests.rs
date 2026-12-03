@@ -5,6 +5,7 @@ use super::*;
 use crate::social_post::PostPiece;
 use crate::social_stream_load::place_label;
 use crate::social_test_world::{ADA, GENERAL, World, message, world};
+use crate::state::State;
 
 const WHEN: i64 = 1_700_000_000_000;
 
@@ -149,4 +150,51 @@ fn a_post_gone_or_not_a_post_loads_nothing_to_show() {
     w.put("m1", ADA, WHEN);
     let loaded = load(&w.commands, &at("m1")).unwrap().unwrap();
     assert_eq!(loaded.post, None, "a chat message is not a post");
+}
+
+/// What the loader's answer for `id` does to a reader showing `open`,
+/// holding what was loaded for `held` (`p1`'s, as if it were `held`'s).
+fn answered(id: &str, open: &str, held: &str) -> (State, Option<LoadedPost>) {
+    let w = world();
+    keep(&w, &published());
+    let state = State::new();
+    let reader = state.social.reader;
+    let mut loaded = load(&w.commands, &at("p1")).unwrap().unwrap();
+    loaded.at = at(held);
+    reader.open.set(Some(at(open)));
+    reader.loaded.set(Some(loaded.clone()));
+    let loading = state.error.start_unasked("load a post", "");
+    answer(&w.commands, state, at(id), loading);
+    (state, Some(loaded))
+}
+
+#[test]
+fn a_post_gone_meanwhile_closes_the_reader() {
+    let (state, _) = answered("gone", "gone", "gone");
+    assert_eq!(state.social.reader.open.get(), None);
+    assert_eq!(state.social.reader.loaded.get(), None);
+}
+
+#[test]
+fn a_post_gone_that_is_no_longer_open_leaves_the_one_open() {
+    let (state, p1) = answered("gone", "p1", "p1");
+    assert_eq!(state.social.reader.open.get(), Some(at("p1")));
+    assert_eq!(state.social.reader.loaded.get(), p1);
+    assert_eq!(state.social.reader.shown(), p1);
+    // What was last loaded for it goes, the one open staying.
+    let (state, _) = answered("gone", "p1", "gone");
+    assert_eq!(state.social.reader.open.get(), Some(at("p1")));
+    assert_eq!(state.social.reader.loaded.get(), None);
+}
+
+#[test]
+fn a_post_loaded_is_shown() {
+    let w = world();
+    keep(&w, &published());
+    let state = State::new();
+    state.social.reader.open.set(Some(at("p1")));
+    let loading = state.error.start_unasked("load a post", "");
+    answer(&w.commands, state, at("p1"), loading);
+    let shown = state.social.reader.shown().expect("loaded");
+    assert_eq!(Some(shown), load(&w.commands, &at("p1")).unwrap());
 }
