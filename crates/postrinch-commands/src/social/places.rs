@@ -121,6 +121,18 @@ impl Commands {
         Ok(places)
     }
 
+    /// Whether `account` is one this caller sees and still has the place
+    /// `id`: a place left, or an account removed, is no longer known.
+    pub fn knows_social_place(&self, account: &str, id: &str) -> CommandResult<bool> {
+        if !self.sees_social(account) {
+            return Ok(false);
+        }
+        let Some(account) = self.store.social_account(account)? else {
+            return Ok(false);
+        };
+        Ok(self.store.social_place(&account.actor, id)?.is_some())
+    }
+
     /// The place `id` (a channel URI or a dmId) of an account.
     pub fn social_place(&self, account: &str, id: &str) -> CommandResult<SocialPlaceInfo> {
         let place = self.check_place(account, id)?;

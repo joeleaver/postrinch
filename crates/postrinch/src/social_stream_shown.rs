@@ -38,23 +38,33 @@ impl Shown {
     /// A key that changes whenever what the message shows does, so a
     /// keyed list draws it again then and only then.
     pub fn key(&self) -> String {
-        // Nothing shows whether it is read, which showing it changes.
-        let mut item = self.item.clone();
-        item.message.unread = false;
-        item.newest_unread_reply = None;
-        let m = &item.message;
-        let all = serde_json::to_string(&item).unwrap_or_else(|_| format!("{item:?}"));
         let place = self.place.as_deref().unwrap_or_default();
         let answering = self.answering.as_deref().unwrap_or_default();
         format!(
-            "{}|{}|{}|{}|{}|{place}|{answering}",
-            m.account,
-            m.place,
-            m.id,
-            hash(&all),
+            "{}|{}|{place}|{answering}",
+            item_key(&self.item),
             hash(&self.html)
         )
     }
+}
+
+/// A key that changes whenever what `item` holds does, but not when it is
+/// read: nothing shows whether it is, and showing it marks it so.
+pub fn item_key(item: &SocialItem) -> String {
+    let item = read_aside(item.clone());
+    let m = &item.message;
+    let all = serde_json::to_string(&item).unwrap_or_else(|_| format!("{item:?}"));
+    format!("{}|{}|{}|{}", m.account, m.place, m.id, hash(&all))
+}
+
+/// `item` without whether it, or a reply to it, is read: for what shows it
+/// without saying so. A keyed list draws a row again when its data changes
+/// as well as its key, which would lose what the person was doing in it
+/// (an open ☺) as it is marked read.
+pub fn read_aside(mut item: SocialItem) -> SocialItem {
+    item.message.unread = false;
+    item.newest_unread_reply = None;
+    item
 }
 
 /// One line of a stream: a day's heading, or a message, `cont` when it
@@ -372,7 +382,7 @@ fn date_of(ms: i64, tz: &TimeZone) -> Option<jiff::civil::Date> {
     zoned(ms, tz).map(|z| z.date())
 }
 
-fn hash(s: &str) -> u64 {
+pub(crate) fn hash(s: &str) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     s.hash(&mut h);

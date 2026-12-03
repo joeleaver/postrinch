@@ -2,7 +2,9 @@
 //! author's face and name (left out when it goes on their run), the time,
 //! the body, its reactions, "N replies", and the toolbar that shows on
 //! hover (☺ react, ↩ reply in a thread, ✎ edit, ⋯ more). The person's own
-//! message shows faded until its provider has it.
+//! message shows faded until its provider has it. An article shows as a
+//! card, and a memo with a line, that open it in the reader
+//! (ui/social_post_card.rs).
 
 use std::cell::OnceCell;
 use std::rc::Rc;
@@ -14,13 +16,16 @@ use rinch::untracked;
 
 use crate::social_compose::Composer;
 use crate::social_media::Media;
-use crate::social_stream::OpenMenu;
+use crate::social_post::PostKind;
+use crate::social_post_row::PostRow;
+use crate::social_stream::{MessageAt, OpenMenu};
 use crate::social_stream_shown::{
     QUICK_REACTIONS, Shown, author_names, edit_until, face_color, initial, is_mine, may_delete,
     may_ever_edit, pending_line, reaction_text, refused_change, replies_line, time_of, when_of,
 };
 use crate::state::State;
 use crate::ui::social_media;
+use crate::ui::social_post_card::{article_card, memo_opener};
 
 /// Where a message is shown, which changes what it offers.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -36,6 +41,8 @@ pub struct Context {
     /// Whether it is in the thread pane, where ↩ and "N replies" have no
     /// thread to open.
     pub in_thread: bool,
+    /// Whether ✎ is offered: only where a composer is there to edit in.
+    pub may_edit: bool,
 }
 
 #[component]
@@ -59,7 +66,9 @@ pub fn social_message(
         let ever = may_ever_edit(&item);
         let until = edit_until(&m);
         let account = m.account.clone();
-        Memo::new(move || ever && windows.open(until) && state.message_off(&account).is_none())
+        Memo::new(move || {
+            context.may_edit && ever && windows.open(until) && state.message_off(&account).is_none()
+        })
     };
     let (handle, address) = author_names(&m.author);
     let (handle, address) = (name_for_window(&handle), name_for_window(&address));
@@ -131,8 +140,12 @@ pub fn social_message(
             social_media::show_full(state, &all, media, caption);
         })
     };
+    let post = PostRow::of(&shown);
+    let article = post.as_ref().is_some_and(|p| p.kind == PostKind::Article);
     let body = if m.deleted {
         rsx! { div { class: "smsg-gone", "This message was deleted." } }
+    } else if let Some(row) = post.clone().filter(|_| article) {
+        article_card(__scope, state, row, MessageAt::of(&item), full.clone())
     } else if shown.html.trim().is_empty() {
         // Only a file or picture: no text, so no bubble.
         rsx! { span {} }
@@ -149,9 +162,13 @@ pub fn social_message(
             }
         }
     };
-    let media = (!shown.media.is_empty()).then(|| {
+    // An article's pictures and files are in the reader.
+    let media = (!shown.media.is_empty() && !article).then(|| {
         social_media::social_media(__scope, state, shown.media.clone(), full, context.in_thread)
     });
+    let opener = post
+        .filter(|p| p.kind == PostKind::Memo)
+        .map(|_| memo_opener(__scope, state, MessageAt::of(&item)));
     let pending = pending_line(&item).map(|line| rsx! { div { class: "smsg-pending", {line} } });
     let reacts: Vec<NodeHandle> = m
         .reactions
@@ -199,6 +216,7 @@ pub fn social_message(
                 {who}
                 {body}
                 {media}
+                {opener}
                 {pending}
                 {reacts}
                 {replies}
@@ -358,7 +376,7 @@ fn tools(
 }
 
 /// The lists messages scroll in.
-pub const LISTS: [&str; 2] = ["sstream-scroll", "sthread-scroll"];
+pub const LISTS: [&str; 3] = ["sstream-scroll", "sthread-scroll", "spost-scroll"];
 
 /// The height a menu may come to, in pixels: "Mark unread", "Give up" and
 /// "Delete…", its padding and the gap to its toolbar.

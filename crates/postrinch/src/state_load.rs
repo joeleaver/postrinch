@@ -71,6 +71,7 @@ impl State {
         self.load_calendar(ask.clone());
         self.load_social(ask.clone());
         self.load_social_stream(ask.clone());
+        self.load_social_post(ask.clone());
         self.keep_conversation();
         self.watch_messages();
         self.learn_social_people();

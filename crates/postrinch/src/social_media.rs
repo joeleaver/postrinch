@@ -135,7 +135,7 @@ pub fn media_of(item: &SocialItem) -> Vec<Media> {
     out
 }
 
-fn posted(m: &SocialMessage, a: &Attachment) -> Option<Media> {
+pub(crate) fn posted(m: &SocialMessage, a: &Attachment) -> Option<Media> {
     let author = Actor::canonicalize(&m.author).ok()?;
     let issuer = author.domain().to_string();
     let account = social_account_key(&m.account);
@@ -191,7 +191,7 @@ fn poster(m: &SocialMessage, author: &Actor, account: &str, t: &Thumbnail) -> Op
     })
 }
 
-fn draft(account: &str, client_id: &str, media: &DraftMedia) -> Option<Media> {
+pub(crate) fn draft(account: &str, client_id: &str, media: &DraftMedia) -> Option<Media> {
     let (file, mime) = match media {
         // Among the message's own already.
         DraftMedia::Uploaded { .. } => return None,

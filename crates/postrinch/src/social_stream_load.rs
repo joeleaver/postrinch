@@ -107,15 +107,31 @@ fn load(
     }))
 }
 
-/// An open thread as shown: each reply that answers another says whose.
+/// An open thread as shown.
 fn loaded_thread(
     commands: &Commands,
     at: &MessageAt,
     t: SocialThread,
 ) -> CommandResult<LoadedThread> {
-    let root_id = t.root.message.id.clone();
-    let authors: Vec<(String, String)> = std::iter::once(&t.root)
-        .chain(&t.replies)
+    let replies = shown_replies(commands, &t.root, t.replies)?;
+    Ok(LoadedThread {
+        at: at.clone(),
+        root: shown(commands, t.root, None, None)?,
+        replies,
+        place: t.place,
+    })
+}
+
+/// The replies to `root`, as shown under it: each that answers another
+/// says whose.
+pub(crate) fn shown_replies(
+    commands: &Commands,
+    root: &SocialItem,
+    replies: Vec<SocialItem>,
+) -> CommandResult<Vec<Shown>> {
+    let root_id = root.message.id.clone();
+    let authors: Vec<(String, String)> = std::iter::once(root)
+        .chain(&replies)
         .map(|i| (i.message.id.clone(), i.message.author.clone()))
         .collect();
     let answering = |item: &SocialItem| {
@@ -125,20 +141,13 @@ fn loaded_thread(
             &crate::social_stream_shown::author_names(author).0,
         ))
     };
-    let replies = t
-        .replies
+    replies
         .into_iter()
         .map(|r| {
             let to = answering(&r);
             shown(commands, r, None, to)
         })
-        .collect::<CommandResult<_>>()?;
-    Ok(LoadedThread {
-        at: at.clone(),
-        root: shown(commands, t.root, None, None)?,
-        replies,
-        place: t.place,
-    })
+        .collect()
 }
 
 /// The replies to go on listing by themselves.

@@ -118,7 +118,11 @@ pub(super) fn policy(source: Source) -> Policy {
 const ATTACHMENT_ATTRIBUTE: &str = "data-attachment";
 
 /// `html` from `source`, cleaned and finished.
-pub(super) fn render(html: &str, source: Source, finishing: &mut super::Finishing) -> String {
+pub(super) fn render(
+    html: &str,
+    source: Source,
+    finishing: &mut super::Finishing,
+) -> Vec<super::Piece> {
     let cleaned = clean(html, &policy(source));
     finish(
         &cleaned.html,

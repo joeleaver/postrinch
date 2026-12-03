@@ -170,6 +170,7 @@ fn messages(state: State, t: LoadedThread, composer: Composer) -> NodeHandle {
         may_moderate: t.place.may_moderate,
         private: t.place.place.kind == PlaceKind::Conversation,
         in_thread: true,
+        may_edit: true,
     };
     let now = crate::dates::now();
     let root_when = when_of(t.root.message().created, &now);

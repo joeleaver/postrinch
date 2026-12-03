@@ -25,6 +25,7 @@ impl State {
         self.close_social_panel();
         batch(|| {
             self.social.stream.menu.set(None);
+            self.social.reader.open.set(None);
             self.social.stream.thread.set(Some(MessageAt::of(item)));
         });
     }

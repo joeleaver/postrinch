@@ -2,6 +2,13 @@
 //! checked against §5.3's rule, its mentions marked and (for Markdown) its
 //! bare web addresses made links.
 //!
+//! For a post's reader ([`Finishing::split`]), an attachment a body shows
+//! (`![caption](attachment:<id>)`, `<img data-attachment>`) in running
+//! text, outside any list, quote, table or link, is not written into the
+//! HTML: the body is cut there into [`Piece`]s, the elements open around it
+//! closed before and opened again after, so that the window shows it in
+//! its own box (a picture, a video's player, a file's card).
+//!
 //! It reads what `rinch_html::clean` wrote, which html5ever serialized
 //! (every element closed but the void ones, attributes quoted, text
 //! escaped), so html5ever's tokenizer reads it exactly as it was written; no
@@ -17,19 +24,31 @@ use html5ever::tokenizer::{
 
 use super::html::TAGS;
 use super::text::escape_into;
-use super::{ATTACHMENT_CLASS, Finishing};
+use super::{ATTACHMENT_CLASS, Finishing, Piece, count_words, shows_nothing};
+
+/// The elements an attachment shown in its own box may be cut out of:
+/// a paragraph and the inline ones that only style its text. A `div` (or
+/// any element not among §5.3's, [`TAGS`]) never gets here: the cleaner
+/// unwraps it, so what it held is cut out as from the body itself.
+const CUTTABLE: &[&str] = &[
+    "p", "strong", "b", "em", "i", "u", "s", "del", "sub", "sup", "span",
+];
 
 /// `cleaned` finished: `mark` is the attribute rinch carried a picture's
-/// `data-attachment` through as (see [`html`](super::html)).
+/// `data-attachment` through as (see [`html`](super::html)). One piece of
+/// HTML, or none when it shows nothing, unless the body is
+/// [split](Finishing::split).
 pub(in crate::social) fn finish(
     cleaned: &str,
     mark: &str,
     linkify: bool,
     finishing: &mut Finishing,
-) -> String {
+) -> Vec<Piece> {
     let sink = Sink {
         state: RefCell::new(State {
             out: String::with_capacity(cleaned.len()),
+            pieces: Vec::new(),
+            open: Vec::new(),
             text: String::new(),
             links: Vec::new(),
             in_link: 0,
@@ -46,7 +65,8 @@ pub(in crate::social) fn finish(
     tokenizer.end();
     let mut state = tokenizer.sink.state.into_inner();
     state.flush();
-    state.out
+    state.cut();
+    state.pieces
 }
 
 struct Sink<'s, 'f, 'a> {
@@ -54,7 +74,13 @@ struct Sink<'s, 'f, 'a> {
 }
 
 struct State<'s, 'f, 'a> {
+    /// The piece being written.
     out: String,
+    /// The pieces before it.
+    pieces: Vec<Piece>,
+    /// The elements open, each with its name and its start tag as written:
+    /// closed before an attachment cut out of them, and opened after.
+    open: Vec<(String, String)>,
     /// Text not yet written: a run of text arrives in pieces.
     text: String,
     /// For each `<a>` open, whether it was kept as a link.
@@ -102,6 +128,7 @@ impl State<'_, '_, '_> {
             return;
         }
         let text = std::mem::take(&mut self.text);
+        self.finishing.words += count_words(&text);
         if self.in_link > 0 || self.in_code > 0 {
             escape_into(&mut self.out, &text);
         } else {
@@ -125,6 +152,7 @@ impl State<'_, '_, '_> {
                 if matches!(name, "code" | "pre") {
                     self.in_code += 1;
                 }
+                let begins = self.out.len();
                 self.out.push('<');
                 self.out.push_str(name);
                 for a in &tag.attrs {
@@ -139,6 +167,8 @@ impl State<'_, '_, '_> {
                     self.out.push('"');
                 }
                 self.out.push('>');
+                let written = self.out[begins..].to_owned();
+                self.open.push((name.to_owned(), written));
             }
             _ => {}
         }
@@ -151,6 +181,7 @@ impl State<'_, '_, '_> {
             "a" => {
                 if self.links.pop() == Some(true) {
                     self.in_link -= 1;
+                    self.open.pop();
                     self.out.push_str("</a>");
                 }
             }
@@ -158,6 +189,7 @@ impl State<'_, '_, '_> {
                 if matches!(name, "code" | "pre") {
                     self.in_code = self.in_code.saturating_sub(1);
                 }
+                self.open.pop();
                 self.out.push_str("</");
                 self.out.push_str(name);
                 self.out.push('>');
@@ -173,6 +205,7 @@ impl State<'_, '_, '_> {
         let href = attribute(tag, "href").unwrap_or_default().trim();
         let (scheme, rest) = href.split_once(':').unwrap_or_default();
         let scheme = scheme.to_ascii_lowercase();
+        let begins = self.out.len();
         let kept = match scheme.as_str() {
             "http" | "https" | "mailto" if !rest.is_empty() => {
                 self.out.push_str("<a href=\"");
@@ -189,6 +222,8 @@ impl State<'_, '_, '_> {
         };
         if kept {
             self.in_link += 1;
+            let written = self.out[begins..].to_owned();
+            self.open.push(("a".to_owned(), written));
         }
         self.links.push(kept);
     }
@@ -212,6 +247,16 @@ impl State<'_, '_, '_> {
             escape_into(&mut self.out, &caption);
             return;
         };
+        if self.finishing.split
+            && self
+                .open
+                .iter()
+                .all(|(name, _)| CUTTABLE.contains(&&**name))
+        {
+            self.finishing.place(attachment.id);
+            self.cut_out(attachment.id, caption);
+            return;
+        }
         let source = self.finishing.picture(&attachment);
         if let Some(source) = source {
             self.finishing.place(attachment.id);
@@ -237,5 +282,52 @@ impl State<'_, '_, '_> {
         self.attachment_link(attachment.id);
         escape_into(&mut self.out, &label);
         self.out.push_str("</a>");
+    }
+
+    /// Cut the attachment `id` out of the body where it is, closing the
+    /// elements open around it before and opening them again after.
+    fn cut_out(&mut self, id: &str, caption: String) {
+        for (name, _) in self.open.iter().rev() {
+            self.out.push_str("</");
+            self.out.push_str(name);
+            self.out.push('>');
+        }
+        self.cut();
+        self.pieces.push(Piece::Attachment {
+            id: id.to_owned(),
+            caption,
+        });
+        for (_, written) in &self.open {
+            self.out.push_str(written);
+        }
+    }
+
+    /// End the piece being written, leaving it out when it shows nothing.
+    /// Cut into pieces, a piece goes without the empty elements a cut left
+    /// on its edges, and the white space between blocks there.
+    fn cut(&mut self) {
+        let mut html = std::mem::take(&mut self.out);
+        if self.finishing.split {
+            html = without_empty(&html).trim().to_owned();
+        }
+        if !shows_nothing(&html) {
+            self.pieces.push(Piece::Html(html));
+        }
+    }
+}
+
+/// `html` without the elements a cut may leave empty (`<p></p>`,
+/// `<p><em></em></p>`): none of [`CUTTABLE`] keeps an attribute, so each
+/// is written as its bare name.
+fn without_empty(html: &str) -> String {
+    let mut html = html.to_owned();
+    loop {
+        let before = html.len();
+        for name in CUTTABLE {
+            html = html.replace(&format!("<{name}></{name}>"), "");
+        }
+        if html.len() == before {
+            return html;
+        }
     }
 }

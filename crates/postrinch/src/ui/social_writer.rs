@@ -1,7 +1,8 @@
 //! The article and memo editor, in Social's main pane while something is
 //! being written (docs/ofscp.md "Writing", the authoring mockup): its bar,
 //! the article or the memo, and a foot saying how it is written and what
-//! is still joining or going up.
+//! is still joining or going up; or, in their place, Preview
+//! (ui/social_writer_preview.rs).
 
 use postrinch_store::ContentKind;
 use rinch::prelude::*;
@@ -13,6 +14,7 @@ use crate::state::State;
 use crate::ui::social_writer_article::writer_article;
 use crate::ui::social_writer_bar::writer_bar;
 use crate::ui::social_writer_memo::writer_memo;
+use crate::ui::social_writer_preview::writer_preview;
 
 /// What an article's foot says of how it is written.
 const ARTICLE_FOOT: &str = "Written as Markdown. Pictures go where the caret is; videos and \
@@ -26,19 +28,27 @@ const MEMO_FOOT: &str = "A memo is a short post: plain text, and pictures shown 
 pub fn social_writer(state: State) -> NodeHandle {
     let w = state.social.writer;
     let article = Memo::new(move || w.kind.get() == ContentKind::Article);
+    let previewing = Memo::new(move || w.preview.with(Option::is_some));
     rsx! {
         div { class: "swr",
-            {writer_bar(__scope, state)}
-            if article.get() {
-                div { class: "swr-main",
-                    // A file dropped beside the body, not on it, goes after the text.
-                    ondropfiles: move |files: Vec<rinch::file::LocalFile>| w.attach(files, Goes::After),
-                    {writer_article(__scope, w)}
+            // The editor stays behind Preview as it was, its caret and
+            // undo kept.
+            div { style: {move || if previewing.get() { "display: none" } else { "display: contents" }},
+                {writer_bar(__scope, state)}
+                if article.get() {
+                    div { class: "swr-main",
+                        // A file dropped beside the body, not on it, goes after the text.
+                        ondropfiles: move |files: Vec<rinch::file::LocalFile>| w.attach(files, Goes::After),
+                        {writer_article(__scope, w)}
+                    }
+                } else {
+                    div { class: "swr-main", {writer_memo(__scope, w)} }
                 }
-            } else {
-                div { class: "swr-main", {writer_memo(__scope, w)} }
+                {foot(__scope, w, article)}
             }
-            {foot(__scope, w, article)}
+            if previewing.get() {
+                {writer_preview(__scope, state)}
+            }
         }
     }
 }

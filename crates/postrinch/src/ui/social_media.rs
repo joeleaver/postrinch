@@ -66,7 +66,7 @@ pub fn social_media(
 /// A picture in its box: a click shows it full size. What it waits for, or
 /// why it is not shown, is said in the box, which keeps its size.
 #[component]
-fn picture(
+pub fn picture(
     state: State,
     media: Media,
     shape: Shape,

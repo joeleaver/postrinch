@@ -318,14 +318,34 @@ impl State {
     /// Anywhere else that shows messages with ☺ or ⋯ must add them here,
     /// or their errors stay.
     pub fn shown_messages(self) -> Option<HashSet<Thing>> {
-        self.social.stream.loaded.with(|loaded| {
+        let live = |item: &SocialItem| !item.message.deleted || item.pending.is_some();
+        // The post open, not one closed or of a view left.
+        let post: Option<Vec<Thing>> = self.social.reader.shown().map(|loaded| {
+            let replies = loaded.replies.iter().map(|r| &r.item);
+            let shown = std::iter::once(&loaded.root).chain(replies);
+            shown
+                .filter(|i| live(i))
+                .map(|i| Thing::social_message(&i.message))
+                .collect()
+        });
+        let stream: Option<HashSet<Thing>> = self.social.stream.loaded.with(|loaded| {
             let loaded = loaded.as_ref()?;
             let thread = loaded.thread.iter();
             let thread = thread.flat_map(|t| std::iter::once(&t.root).chain(&t.replies));
             let shown = loaded.messages.iter().chain(thread);
-            let live = shown.filter(|s| !s.message().deleted || s.item.pending.is_some());
+            let live = shown.filter(|s| live(&s.item));
             Some(live.map(|s| Thing::social_message(s.message())).collect())
-        })
+        });
+        match (stream, post) {
+            (None, None) => None,
+            (stream, post) => Some(
+                stream
+                    .into_iter()
+                    .flatten()
+                    .chain(post.into_iter().flatten())
+                    .collect(),
+            ),
+        }
     }
 
     /// A stream about to load, its thread with it, as with `opening`: what
@@ -428,7 +448,7 @@ fn streams(entry: &SocialViewEntry, tab: Option<&PlaceRef>) -> bool {
 /// Mark each place read up to its message, until one can't be: `errors`
 /// says why, until that place is marked. Returns the accounts something
 /// was marked for.
-fn mark_read(
+pub(crate) fn mark_read(
     commands: &Commands,
     errors: NoticeBoard,
     unread: Vec<(String, String, String)>,
