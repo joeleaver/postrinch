@@ -170,8 +170,15 @@ impl Run<'_> {
                 self.group_gone(pointer, &uri, followed).await?;
                 return Ok(None);
             }
-            Reach::Refused => {
+            // Home lists its own groups by membership, which says the person
+            // is in them; a pointer to another provider's says nothing that
+            // provider does not confirm ([`super::unconfirmed`]).
+            Reach::Refused if self.is_home(&client) => {
                 self.spared.insert(uri.clone());
+                return Ok(Some(uri));
+            }
+            Reach::Refused => {
+                self.unconfirmed(&uri).await?;
                 return Ok(Some(uri));
             }
         };
@@ -224,6 +231,7 @@ impl Run<'_> {
             found: GroupFound::Member,
             notices: kept.and_then(|g| g.notices),
             asked_page: None,
+            unconfirmed: false,
         };
         self.social
             .blocking(move |store| store.put_social_group(&record))

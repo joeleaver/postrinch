@@ -181,3 +181,50 @@ fn views_keep_the_persons_order() {
     assert!(!store.remove_social_view("a").unwrap());
     assert_eq!(ids(&store), ["b", "c"]);
 }
+
+#[test]
+fn a_group_left_goes_from_every_view_which_stays() {
+    let (_dir, store) = store();
+    let place = |account: &str, id: &str| PlaceRef {
+        account: account.into(),
+        id: id.into(),
+    };
+    let group = |account: &str, uri: &str| GroupRef {
+        account: account.into(),
+        uri: uri.into(),
+    };
+    let view = |id: &str, places: Vec<PlaceRef>, groups: Vec<GroupRef>| SocialView {
+        id: id.into(),
+        order: 1,
+        name: id.into(),
+        places,
+        groups,
+        filters: SocialFilters::default(),
+        read_as: ReadAs::Stream,
+        count: SocialCount::Unread,
+    };
+    let elsewhere = "https://groups.example/api/groups/g2";
+    store
+        .put_social_view(&view(
+            "mixed",
+            vec![place(ADA, GENERAL), place(BOB, GENERAL), place(ADA, RANDOM)],
+            vec![group(ADA, GROUP), group(ADA, elsewhere), group(BOB, GROUP)],
+        ))
+        .unwrap();
+    store
+        .put_social_view(&view("only", vec![place(ADA, GENERAL)], vec![]))
+        .unwrap();
+
+    store
+        .forget_social_group_in_views("ADA@groups.example", GROUP, &[GENERAL.to_owned()])
+        .unwrap();
+
+    let mixed = store.social_view("mixed").unwrap().unwrap();
+    assert_eq!(mixed.places, [place(BOB, GENERAL), place(ADA, RANDOM)]);
+    assert_eq!(mixed.groups, [group(ADA, elsewhere), group(BOB, GROUP)]);
+    let only = store
+        .social_view("only")
+        .unwrap()
+        .expect("an emptied view stays");
+    assert!(only.places.is_empty() && only.groups.is_empty());
+}

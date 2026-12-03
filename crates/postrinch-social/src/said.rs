@@ -87,11 +87,33 @@ fn said_as(error: &SocialError, retry: Retry) -> String {
             Some(detail) => format!("This group does not let you join: “{detail}”."),
             None => "This group does not let you join.".into(),
         },
+        SocialError::OwnerCannotLeave {
+            provider, detail, ..
+        } => owner_cannot_leave("this group", provider, detail.as_deref()),
+        SocialError::LeftButListed { home, source, .. } => format!(
+            "You have left this group, but {home} still lists it among yours. {} Leave it \
+             again to finish.",
+            said_as(source, retry)
+        ),
         SocialError::NotAGroup(_) => "That is not the address of a group.".into(),
         SocialError::NotAChannel(_) => "That is not the address of a channel.".into(),
         SocialError::NotAnId(_) | SocialError::NotATime(_) => {
             "Postrinch could not make sense of what it was given. The log says more.".into()
         }
+    }
+}
+
+/// What the person is told when `provider` will not let its owner leave
+/// `group` (as the sentence names it), with its own words, if any (§5.7
+/// `409`). Not "this changed meanwhile", which a `409` says elsewhere.
+pub fn owner_cannot_leave(group: &str, provider: &str, words: Option<&str>) -> String {
+    let sentence = format!("You own {group}, so {provider} won\u{2019}t let you leave yet");
+    match words {
+        Some(words) if words.ends_with(['.', '!', '?', '\u{2026}']) => {
+            format!("{sentence}: \u{201c}{words}\u{201d}")
+        }
+        Some(words) => format!("{sentence}: \u{201c}{words}\u{201d}."),
+        None => format!("{sentence}."),
     }
 }
 

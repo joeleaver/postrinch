@@ -3,7 +3,9 @@
 //! at home, its channels and their messages.
 
 mod asked;
+mod leaving;
 mod members;
+mod unconfirmed;
 
 use postrinch_ofscp::Endpoint;
 use postrinch_ofscp::ofscp_core::wire::{FollowCreateRequest, GroupPointerRequest, Tier};

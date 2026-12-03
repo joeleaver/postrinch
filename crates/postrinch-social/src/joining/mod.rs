@@ -11,6 +11,7 @@
 //! kept as asked, and a sync that finds the person let in keeps it as
 //! theirs.
 
+mod leave;
 mod link;
 mod manage;
 mod members;
@@ -231,6 +232,7 @@ impl Social {
             found,
             notices: None,
             asked_page: None,
+            unconfirmed: false,
         };
         self.blocking(move |store| {
             let kept = store.social_group(&record.account, &record.uri)?;

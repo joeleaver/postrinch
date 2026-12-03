@@ -97,7 +97,7 @@ impl Run<'_> {
                     // Not a member: forgotten with the groups home leaves out.
                     Reach::Got(None) | Reach::Gone => {}
                     Reach::Refused => {
-                        self.spared.insert(group.uri.clone());
+                        self.unconfirmed(&group.uri).await?;
                         outside.spared.insert(group.uri.clone());
                     }
                 },
@@ -112,7 +112,7 @@ impl Run<'_> {
                 }
                 Reach::Gone => {}
                 Reach::Refused => {
-                    self.spared.insert(group.uri.clone());
+                    self.unconfirmed(&group.uri).await?;
                     outside.spared.insert(group.uri.clone());
                 }
             }
@@ -332,6 +332,7 @@ impl Run<'_> {
             found,
             notices: None,
             asked_page: None,
+            unconfirmed: false,
         };
         self.social
             .blocking(move |store| {

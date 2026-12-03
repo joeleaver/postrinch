@@ -1,9 +1,11 @@
-//! The group panel, after the Joining mockup: opened by ✎ on a group the
-//! person manages or moderates, in the right pane, where the view panel
-//! opens. Each button acts at once, so there is nothing to save, and Done
-//! closes it. Its requests to join, answered by Refuse or Approve, and, for
+//! The group panel, after the Joining and Leaving Groups mockups: opened by
+//! ✎ on a group the person is in, or is kept as in, in the right pane,
+//! where the view panel opens. Each button acts at once, so there is
+//! nothing to save, and Done closes it. For those who manage or moderate
+//! the group, its requests to join, answered by Refuse or Approve, and, for
 //! those who manage it, its invites: the form that makes one, the link
-//! shown once, and the list to revoke from, which asks first.
+//! shown once, and the list to revoke from, which asks first. For anyone
+//! else, where they stand. At its foot, the way out (`social_leave`).
 
 use postrinch_commands::SocialDirectoryGroup;
 use postrinch_model::name_for_window;
@@ -16,6 +18,7 @@ use crate::social_invites_shown::{ago, channel_choices, invite_about, invite_tit
 use crate::social_shown::uri_provider;
 use crate::social_stream_shown::{author_names, face_color, initial};
 use crate::state::State;
+use crate::ui::social_leave::{group_foot, standing_part};
 
 /// The panel, while it is open.
 #[component]
@@ -47,6 +50,8 @@ fn body(state: State, group: SocialDirectoryGroup) -> NodeHandle {
     let ui = state.social.join.invites;
     let requests = may_answer(&group).then(|| requests_part(__scope, state));
     let invites = may_manage(&group).then(|| invites_part(__scope, state, &group));
+    let standing = standing_part(__scope, &group);
+    let foot = group_foot(__scope, state, group.clone());
     let (name, provider) = (
         group_name(&group),
         uri_provider(&group.uri).unwrap_or_default(),
@@ -61,6 +66,7 @@ fn body(state: State, group: SocialDirectoryGroup) -> NodeHandle {
                 }
             }
             div { class: "panel-body",
+                {standing}
                 {requests}
                 {invites}
             }
@@ -68,10 +74,7 @@ fn body(state: State, group: SocialDirectoryGroup) -> NodeHandle {
             for why in ui.trouble.get() {
                 p { key: why.clone(), class: "panel-trouble", role: "alert", {why.clone()} }
             }
-            div { class: "panel-foot",
-                span { class: "spacer" }
-                Button { variant: "filled", size: "sm", onclick: move || ui.close(), "Done" }
-            }
+            {foot}
         }
     }
 }

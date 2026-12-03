@@ -291,6 +291,7 @@ fn group(uri: &str, name: &str, notices: Option<Notices>) -> SocialGroup {
         found: GroupFound::Member,
         notices,
         asked_page: None,
+        unconfirmed: false,
     }
 }
 

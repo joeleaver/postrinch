@@ -38,6 +38,9 @@ impl GroupAt {
 pub enum Stand {
     /// In it: the role, in a pill.
     Role(String),
+    /// Kept as in it, but a sync could not confirm it still is: a pill
+    /// that says so, in trouble's colours.
+    Unconfirmed,
     /// The button that joins a group open to anyone.
     Join,
     /// The button that asks to join one that takes requests.
@@ -52,6 +55,7 @@ pub enum Stand {
 pub fn stand(group: &SocialDirectoryGroup) -> Stand {
     match &group.standing {
         SocialGroupStanding::Member { role, .. } => Stand::Role(role_name(role)),
+        SocialGroupStanding::Unconfirmed { .. } => Stand::Unconfirmed,
         SocialGroupStanding::Asked => Stand::Said("Asked \u{b7} waiting for its managers"),
         SocialGroupStanding::Outside { policy } => match policy.as_deref() {
             Some("open") => Stand::Join,
@@ -69,6 +73,9 @@ pub fn group_sub(group: &SocialDirectoryGroup, asking: usize, several: bool) -> 
     let mut parts = vec![uri_provider(&group.uri).unwrap_or_default()];
     match &group.standing {
         SocialGroupStanding::Member { role, .. } => parts.push(you_are(role)),
+        SocialGroupStanding::Unconfirmed { .. } => {
+            parts.push("can\u{2019}t confirm you\u{2019}re still in it".to_owned());
+        }
         SocialGroupStanding::Asked => parts.push("takes requests".to_owned()),
         SocialGroupStanding::Outside { policy } => match policy.as_deref() {
             Some("open") => parts.push("open to anyone".to_owned()),
@@ -111,6 +118,29 @@ pub fn may_answer(group: &SocialDirectoryGroup) -> bool {
         group.standing,
         SocialGroupStanding::Member { manage, moderate, .. } if manage || moderate
     )
+}
+
+/// The way out of a group, at the foot of its panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WayOut {
+    /// Leave it: its provider is told, and its members see it. Not
+    /// Remove beside it, for the next sync would find the person still in
+    /// the group and bring it back.
+    Leave,
+    /// Remove it from the list, telling no one: for a group whose
+    /// membership a sync could not confirm, whose provider is not
+    /// answering for it, so a leave would fail too.
+    Remove,
+}
+
+/// How the person gets out of `group`, if they are in it, or are kept as
+/// in it. A request to join is not withdrawn here.
+pub fn way_out(group: &SocialDirectoryGroup) -> Option<WayOut> {
+    match group.standing {
+        SocialGroupStanding::Member { .. } => Some(WayOut::Leave),
+        SocialGroupStanding::Unconfirmed { .. } => Some(WayOut::Remove),
+        SocialGroupStanding::Asked | SocialGroupStanding::Outside { .. } => None,
+    }
 }
 
 /// Whether the account makes the group's invites.

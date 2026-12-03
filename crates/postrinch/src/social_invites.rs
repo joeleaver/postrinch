@@ -141,6 +141,12 @@ impl InvitesUi {
         });
     }
 
+    /// How many times the panel has been opened or closed: an answer to
+    /// what was asked in an earlier opening is not for this one.
+    pub(crate) fn turn(self) -> u64 {
+        self.turn.get()
+    }
+
     /// Whether `group`'s panel is open.
     pub fn is_of(self, group: &GroupAt) -> bool {
         self.open.with(|open| open.as_ref() == Some(group))
@@ -257,7 +263,7 @@ impl InvitesUi {
 }
 
 /// The panel's group, as its attempts' object.
-fn object(group: &GroupAt) -> Object {
+pub(crate) fn object(group: &GroupAt) -> Object {
     Object::group(&group.account, &group.uri).of(Thing::group(&group.account, &group.uri))
 }
 
