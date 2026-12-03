@@ -171,7 +171,7 @@ fn messages(state: State, t: LoadedThread, composer: Composer) -> NodeHandle {
         .root
         .item
         .apart
-        .then(|| further_back(__scope, state, MessageAt::of(&t.root.item)));
+        .then(|| further_back(__scope, state, t.at.clone()));
     let count = replies_line(t.replies.len()).map(|line| rsx! { div { class: "sday", {line} } });
     let replies: Vec<NodeHandle> = t
         .replies
@@ -192,12 +192,11 @@ fn messages(state: State, t: LoadedThread, composer: Composer) -> NodeHandle {
 /// so, and "Look further back", which fetches older pages until its start
 /// is here (social_thread_start.rs).
 #[component]
-fn further_back(state: State, from: MessageAt) -> NodeHandle {
+fn further_back(state: State, thread: MessageAt) -> NodeHandle {
     let seek = state.social.stream.seek;
-    let now = {
-        let from = from.clone();
-        Memo::new(move || seek.with(|s| s.as_ref().filter(|s| s.from == from).map(|s| s.state)))
-    };
+    let now = Memo::new(move || {
+        seek.with(|s| s.as_ref().filter(|s| s.thread == thread).map(|s| s.state))
+    });
     let line = Memo::new(move || now.get().map(seeking_line).unwrap_or_default());
     let button = Memo::new(move || match now.get() {
         None | Some(Seeking::NotYet) => Some("Look further back"),

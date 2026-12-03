@@ -114,7 +114,7 @@ fn a_thread_that_begins_further_back_says_so_and_offers_to_look() {
     let from = MessageAt::of(&root.item);
     let seeking = |state| {
         Some(crate::social_thread_start::Seek {
-            from: from.clone(),
+            thread: from.clone(),
             state,
             pages: 0,
         })
@@ -137,4 +137,29 @@ fn a_thread_that_begins_further_back_says_so_and_offers_to_look() {
     w.state.social.stream.seek.set(seeking(Seeking::Gone));
     w.app.settle();
     assert!(w.app.query(".sthread-look").is_none());
+    // A page that comes once the thread is closed ends the look.
+    let place = crate::social_ui::place_ref(
+        &w.world
+            .commands
+            .social_view_places(&w.world.view())
+            .unwrap()[0],
+    );
+    let page = crate::social_stream_older::Answer::Page {
+        shown: 0,
+        more: true,
+    };
+    w.state.social.stream.seek.set(seeking(Seeking::Looking));
+    w.state.social.stream.thread.set(Some(from.clone()));
+    let failed = crate::social_stream_older::Answer::Failed { retry: true };
+    w.state
+        .thread_page_came(from.clone(), place.clone(), failed);
+    assert_eq!(
+        w.state.social.stream.seek.get(),
+        seeking(Seeking::Failed { retry: true }),
+        "while it is open, a page goes on with the look"
+    );
+    w.state.social.stream.seek.set(seeking(Seeking::Looking));
+    w.state.social.stream.thread.set(None);
+    w.state.thread_page_came(from.clone(), place, page);
+    assert_eq!(w.state.social.stream.seek.get(), None);
 }

@@ -600,7 +600,9 @@ when an account is deleted.
     of it; a place out of reach stays a guess until a sync reaches it. It errs toward unread.
   Showing a place's messages whole marks them read: a tab, or "All" of a view without
   filters. A message shown with "N replies" stands for the replies under it, so their
-  newest unread is marked too. Mentions, and a view with "Only" filters or kinds, mark nothing, since a marker
+  newest unread is marked too. As the marker is up to a time, that also marks the place's
+  older unread messages, replies in other threads among them, as showing the newest
+  message does. Mentions, and a view with "Only" filters or kinds, mark nothing, since a marker
   is per place and up to a time, and would take the messages they don't show with it. A
   thread open beside a stream marks only where its view does.
 - **Groups on other providers** are kept as pointers at home (`/api/me/groups`, updated live

@@ -2,8 +2,9 @@
 //! keeps (the unkept-replies mockup, option 1): pages of the place's older
 //! messages are fetched, one after another, until the message the thread
 //! begins with is here, the beginning of the place's history is, or
-//! [`PAGES`] pages have come with neither. Only when the person asks: the
-//! start of a busy thread may be many pages back.
+//! [`PAGES`] pages have come with neither, or the thread is closed. Only
+//! while the person asks: the start of a busy thread may be many pages
+//! back.
 
 use postrinch_store::PlaceRef;
 
@@ -19,8 +20,11 @@ pub const PAGES: usize = 20;
 /// Looking for where a thread begins.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Seek {
-    /// The message the thread begins with as held when the person asked.
-    pub from: MessageAt,
+    /// The message the thread was opened from ([`LoadedThread::at`]):
+    /// what it begins with may change as pages come, this doesn't.
+    ///
+    /// [`LoadedThread::at`]: crate::social_stream::LoadedThread::at
+    pub thread: MessageAt,
     pub state: Seeking,
     /// How many pages have come since the person asked.
     pub pages: usize,
@@ -79,64 +83,69 @@ pub fn seeking_line(state: Seeking) -> &'static str {
 impl State {
     /// "Look further back" (or "Try again") in the open thread.
     pub fn seek_thread_start(self) {
-        let Some((from, place)) = self.social.stream.loaded.with(|l| {
+        let Some((thread, place)) = self.social.stream.loaded.with(|l| {
             let t = l.as_ref()?.thread.as_ref()?;
-            let root = &t.root.item;
-            root.apart.then(|| {
+            t.root.item.apart.then(|| {
                 let place = crate::social_ui::place_ref(&t.place);
-                (MessageAt::of(root), place)
+                (t.at.clone(), place)
             })
         }) else {
             return;
         };
         let looking = self.social.stream.seek.with(|s| {
             s.as_ref()
-                .is_some_and(|s| s.from == from && s.state == Seeking::Looking)
+                .is_some_and(|s| s.thread == thread && s.state == Seeking::Looking)
         });
         if looking {
             return;
         }
         self.social.stream.seek.set(Some(Seek {
-            from: from.clone(),
+            thread: thread.clone(),
             state: Seeking::Looking,
             pages: 0,
         }));
-        self.ask_thread_page(from, place);
+        self.ask_thread_page(thread, place);
     }
 
     /// Fetch the page of `place` older than what is kept.
-    fn ask_thread_page(self, from: MessageAt, place: PlaceRef) {
+    fn ask_thread_page(self, thread: MessageAt, place: PlaceRef) {
         let PlaceRef { account, id } = place.clone();
-        let asked = from.clone();
+        let asked = thread.clone();
         let started = on_engine(
             move |social| async move { social.fetch_older(&account, &id).await },
             move |answer| self.thread_page_came(asked, place, older_answer(answer)),
         );
         if !started {
-            self.seek_stops(&from, Seeking::Failed { retry: false });
+            self.seek_stops(&thread, Seeking::Failed { retry: false });
         }
     }
 
-    /// A page came while looking for where the thread `from` begins.
-    fn thread_page_came(self, from: MessageAt, place: PlaceRef, answer: Answer) {
+    /// A page came while looking for where the thread opened from
+    /// `thread` begins.
+    pub(crate) fn thread_page_came(self, thread: MessageAt, place: PlaceRef, answer: Answer) {
         let Some(pages) = self.social.stream.seek.with(|s| {
             s.as_ref()
-                .filter(|s| s.from == from && s.state == Seeking::Looking)
+                .filter(|s| s.thread == thread && s.state == Seeking::Looking)
                 .map(|s| s.pages)
         }) else {
-            // The thread closed, or another opened.
+            // The view changed, or another look began.
             return;
         };
-        match step(answer, pages, self.thread_start_here(&from)) {
+        if self.social.stream.thread.get().as_ref() != Some(&thread) {
+            // The thread closed, or another opened: looking ends with it.
+            self.social.stream.seek.set(None);
+            return;
+        }
+        match step(answer, pages, self.thread_start_here(&thread)) {
             Step::Again => {
                 self.social.stream.seek.update(|s| {
                     if let Some(s) = s {
                         s.pages += 1;
                     }
                 });
-                self.ask_thread_page(from, place);
+                self.ask_thread_page(thread, place);
             }
-            Step::Stop(state) => self.seek_stops(&from, state),
+            Step::Stop(state) => self.seek_stops(&thread, state),
             Step::Found => {
                 self.social.stream.seek.set(None);
                 // The thread loads again from what it begins with now.
@@ -145,12 +154,13 @@ impl State {
         }
     }
 
-    /// Whether what the thread `from` answers is here now.
-    fn thread_start_here(self, from: &MessageAt) -> bool {
+    /// Whether the thread opened from `thread` begins with a message that
+    /// answers none, or one gone from its provider, here now.
+    fn thread_start_here(self, thread: &MessageAt) -> bool {
         let Some(commands) = crate::actions::commands() else {
             return false;
         };
-        match commands.social_thread(&from.account, &from.place, &from.id) {
+        match commands.social_thread(&thread.account, &thread.place, &thread.id) {
             Ok(Some(t)) => !t.root.apart,
             Ok(None) => false,
             Err(e) => {
@@ -160,9 +170,9 @@ impl State {
         }
     }
 
-    fn seek_stops(self, from: &MessageAt, state: Seeking) {
+    fn seek_stops(self, thread: &MessageAt, state: Seeking) {
         self.social.stream.seek.update(|s| {
-            if let Some(s) = s.as_mut().filter(|s| s.from == *from) {
+            if let Some(s) = s.as_mut().filter(|s| s.thread == *thread) {
                 s.state = state;
             }
         });
