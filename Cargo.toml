@@ -25,19 +25,20 @@ postrinch-ofscp = { path = "crates/postrinch-ofscp" }
 postrinch-social = { path = "crates/postrinch-social" }
 postrinch-update = { path = "crates/postrinch-update" }
 
-# rinch, from its repository's main branch: rinch-html (HtmlView, the
-# cleaner) and rinch-visual-test's html-compare came in with rinch#2213,
-# rinch-html's `Policy::allow` (OFSCP bodies) with rinch#3094,
-# `TrayIcon::available` with rinch#3117, rinch-video's libmpv loaded from
-# an app's own path and its untrusted players with rinch#3116,
+# rinch, from its repository's main branch, named because rinch's default
+# branch is `develop`, which an unnamed git dependency would follow.
+# rinch-html (HtmlView, the cleaner) and rinch-visual-test's html-compare
+# came in with rinch#2213, rinch-html's `Policy::allow` (OFSCP bodies) with
+# rinch#3094, `TrayIcon::available` with rinch#3117, rinch-video's libmpv
+# loaded from an app's own path and its untrusted players with rinch#3116,
 # `font::inkless_chars` (which characters the app's fonts draw blank) with
 # rinch#3148.
-rinch = { git = "https://github.com/joeleaver/rinch.git" }
-rinch-html = { git = "https://github.com/joeleaver/rinch.git" }
-rinch-visual-test = { git = "https://github.com/joeleaver/rinch.git" }
+rinch = { git = "https://github.com/joeleaver/rinch.git", branch = "main" }
+rinch-html = { git = "https://github.com/joeleaver/rinch.git", branch = "main" }
+rinch-visual-test = { git = "https://github.com/joeleaver/rinch.git", branch = "main" }
 # The rich-text editor's document model and its Markdown, which rinch does
 # not re-export: the article editor keeps its body as Markdown.
-rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git" }
+rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", branch = "main" }
 
 # The OFSCP protocol core, shared with Joe's provider (docs/ofscp.md,
 # "Shared with re-ofscp"): re-ofscp v30, with `ErrorCode::FederationDenied`
