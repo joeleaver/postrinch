@@ -12,6 +12,7 @@ postrinch-rules = { workspace = true }
 dirs = "7"
 rhypedb-engine = { workspace = true }
 rhypedb-schema = { workspace = true }
+rhypedb-storage = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

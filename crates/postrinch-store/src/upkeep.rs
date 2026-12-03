@@ -24,8 +24,10 @@ const COMPACTED_KEY: &str = "compacted";
 /// (rhypedb 122fd73, rewritten by `rewrite_covers` before the compaction);
 /// 4, links whose copies of a message's thread and other to-one peers are
 /// right, which older engines could leave stale (rhypedb v0.2.0, repaired by
-/// the same rewrite).
-const LAYOUT: u32 = 4;
+/// the same rewrite); 5, files compressed block by block (format.rs,
+/// `open_options`), which the background compaction would otherwise reach
+/// only when it next rewrites the biggest file.
+const LAYOUT: u32 = 5;
 /// How many times the link rewrite runs when it loses a write to a
 /// concurrent writer; each run carries on where the last stopped.
 const REWRITE_ATTEMPTS: usize = 5;

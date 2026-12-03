@@ -16,9 +16,10 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use rhypedb_engine::database::Database;
+use rhypedb_engine::database::{Database, OpenOptions};
 use rhypedb_engine::object::Value;
 use rhypedb_engine::{CatalogError, EngineError};
+use rhypedb_storage::SstCompression;
 
 use crate::codec::{Fields, FieldsBuilder};
 use crate::{SCHEMA, Store, StoreError, StoreResult, blobs};
@@ -65,7 +66,7 @@ pub(crate) fn open(root: &Path) -> StoreResult<Store> {
     };
     let schema = rhypedb_schema::parser::parse_schema(SCHEMA)
         .map_err(|e| StoreError::Schema(e.to_string()))?;
-    let db = match Database::open(schema, &dir) {
+    let db = match Database::open_with_options(schema, &dir, open_options()) {
         Ok(db) => db,
         Err(EngineError::Catalog(CatalogError::SchemaShrinkRequiresOptIn {
             dropped_types,
@@ -151,6 +152,22 @@ pub(crate) fn open(root: &Path) -> StoreResult<Store> {
         }
     }
     Ok(store)
+}
+
+/// How the database is opened. Its files are written compressed, block by
+/// block: a mail store is mostly text (message bodies, their full-text
+/// index, copies of messages in links and indexes), which LZ4 shrinks about
+/// threefold (2.2 GB to 0.9 GB on a 76,000-message store). Reads that go
+/// row by row pay for it, as each decompresses a block of rows: on that
+/// store a 7,400-thread inbox listed in 114 ms rather than 36, while
+/// full-text search took as long as before. rhypedb reads files written
+/// either way; those written before are rewritten by the next full
+/// compaction (upkeep.rs, layout 5).
+pub(crate) fn open_options() -> OpenOptions {
+    OpenOptions {
+        block_compression: SstCompression::Lz4,
+        ..OpenOptions::default()
+    }
 }
 
 /// Bring the store from format `from` up to [`CURRENT`], recording each
