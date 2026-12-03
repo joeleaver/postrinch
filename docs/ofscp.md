@@ -590,7 +590,9 @@ when an account is deleted.
     that it may be the provider's federation policy, which says nothing of the membership.
     That it was received is kept with the provider in the store (`sends_federation_denied`);
   - the person missing from the complete member list, read for a group home doesn't list
-    whose provider sends no `membership`;
+    whose provider sends no `membership`. A list without an end (a cursor that comes back,
+    or pages past the most a walk follows, `LiveOptions::walk_pages`) isn't complete, and
+    leaves the group as it is;
   - for a group at home that home's list leaves out: `forbidden` or `not_found` from the
     group or its member list. Home lists every member it has, and its policy isn't for its
     own users, so the answer only agrees with the list.
@@ -619,7 +621,8 @@ when an account is deleted.
   lists every group it has the person in. A join answered 403 is `InviteOnly` only when the
   group can be read and takes members by invite; otherwise it is `JoinRefused`, with the
   provider's words. A 403 on reading the group leaves it asked (a group closed to outsiders
-  keeps its pending requests, §5.7); only a 404 `not_found` drops it. A group of a channel followed without
+  keeps its pending requests, §5.7); only a 404 `not_found` drops it, keeping the channels of
+  it followed, which go only on their own 404. A group of a channel followed without
   joining is kept as `Followed`, so All channels can name it and offer Join. Neither has a
   session of its own. Making, listing and revoking invites and answering requests ask the
   group's provider and keep nothing. The invite and request lists are paged per §7.2, newest

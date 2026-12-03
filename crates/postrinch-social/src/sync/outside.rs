@@ -9,8 +9,11 @@
 //! pointer written again and is synced as listed; anyone else is left to
 //! be forgotten (a group joined) or kept as asked. An answer that says
 //! neither (`gone`) leaves the group as it is kept, its channels and
-//! messages with it. An asked group is dropped only when it is not there
-//! (`404` `not_found`).
+//! messages with it, and so does a member list without an end: one whose
+//! cursors come back round, or that goes on past the most pages a walk
+//! follows (`LiveOptions::walk_pages`), as the walk holds the account's
+//! sync. An asked group is dropped only when it is not there (`404`
+//! `not_found`), and the channels of it followed are kept apart from it.
 //!
 //! A request can wait for long, on a group whose list is long, so a sync
 //! reads no more than one page of that list for it, and keeps with the
@@ -29,9 +32,10 @@ use postrinch_ofscp::ofscp_core::wire::{
 use postrinch_ofscp::ofscp_core::{Authority, LocalId, ObjectUri};
 use postrinch_store::{GroupFound, SocialGroup};
 
+use super::gone::forget_group;
 use super::places::to_json;
 use super::{Reach, Run};
-use crate::paging::next_page;
+use crate::paging::{Walked, next_page};
 use crate::uris::{group_uri, parse_group_uri};
 use crate::{SocialResult, refused};
 
@@ -46,8 +50,13 @@ pub(super) struct Outside {
 
 impl Run<'_> {
     /// Ask about each group kept as joined or asked that home's list
-    /// (`listed`, by URI) leaves out.
-    pub(super) async fn outside(&mut self, listed: &HashSet<String>) -> SocialResult<Outside> {
+    /// (`listed`, by URI) leaves out. A group gone keeps the channels of it
+    /// in `followed`, as [`forget_group`] does.
+    pub(super) async fn outside(
+        &mut self,
+        listed: &HashSet<String>,
+        followed: &HashSet<String>,
+    ) -> SocialResult<Outside> {
         let account = self.actor();
         let kept = self
             .social
@@ -93,10 +102,12 @@ impl Run<'_> {
                     }
                 },
                 Reach::Gone if asked => {
-                    // Not there for anyone: the group is gone.
+                    // Not there for anyone: the group is gone, but for the
+                    // channels of it followed, which go on their own answer.
                     let (account, uri) = (self.actor(), group.uri.clone());
+                    let followed = followed.clone();
                     self.social
-                        .blocking(move |store| store.remove_social_group(&account, &uri))
+                        .blocking(move |store| forget_group(store, &account, &uri, &followed))
                         .await?;
                 }
                 Reach::Gone => {}
@@ -136,7 +147,9 @@ impl Run<'_> {
             Some(cursor) if by_page => PageRequest::after(cursor.clone(), Direction::Backward),
             _ => PageRequest::newest(),
         };
-        let mut asked_for = HashSet::new();
+        let provider = client.provider().endpoint().authority().to_string();
+        let most = self.social.live.options.walk_pages;
+        let mut walk = Walked::new(&provider, &kept.uri, most);
         loop {
             let listed = match client.members(id, &page).await {
                 // A list closed to the person does not say they are not in
@@ -176,12 +189,18 @@ impl Run<'_> {
                     self.ask_from(kept, after.cursor).await?;
                     return Ok(Reach::Got(None));
                 }
-                // Back where it was: the list has no end that could say
-                // the person is not in it.
-                Some(after) if !asked_for.insert(after.cursor.clone()) => {
-                    return Ok(Reach::Refused);
+                // Back where it was, or on past the most pages a walk
+                // follows: the list has no end that could say the person
+                // is not in it. The walk holds the account's sync, so it
+                // stops there.
+                Some(after) => {
+                    let cursor = after.cursor.as_deref().expect("a next page has a cursor");
+                    if let Err(error) = walk.follow(cursor) {
+                        tracing::info!(actor = %self.actor(), %error, "member list left as kept");
+                        return Ok(Reach::Refused);
+                    }
+                    page = after;
                 }
-                Some(after) => page = after,
                 None if !by_page && listed.page.next_cursor.is_some() => {
                     return Ok(Reach::Refused);
                 }

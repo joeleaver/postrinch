@@ -240,7 +240,8 @@ impl Faults {
 
     /// Member lists come in pages that never end, with nobody on them: the
     /// cursor of each leads round `cursors` of them, so `1` gives back the
-    /// cursor it was asked with. `None` to stop.
+    /// cursor it was asked with, and `usize::MAX` never gives one twice.
+    /// `None` to stop.
     pub fn endless_members(&self, cursors: Option<usize>) {
         self.inner.faults.lock().unwrap().endless_members = cursors;
     }

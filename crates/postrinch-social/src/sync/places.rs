@@ -75,7 +75,7 @@ impl Run<'_> {
             }
         }
         // Groups kept here that home leaves out: joined elsewhere, or asked.
-        let outside = self.outside(&groups).await?;
+        let outside = self.outside(&groups, &followed_uris).await?;
         groups.extend(outside.spared);
         for pointer in &outside.pointers {
             if let Some(uri) = self.group(pointer, &followed_uris, &mut targets).await? {
