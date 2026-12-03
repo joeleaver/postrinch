@@ -2,8 +2,10 @@
 //! does not.
 
 use postrinch_ofscp::ofscp_core::wire::{JoinPolicy, Tier};
+use postrinch_social::LiveOptions;
 
 use super::{Away, UNCLEAR};
+use crate::common::in_time;
 
 #[tokio::test]
 async fn a_member_list_out_of_reach_is_no_removal() {
@@ -41,13 +43,20 @@ async fn the_whole_member_list_without_the_person_is_a_removal() {
 
 #[tokio::test]
 async fn a_member_list_without_an_end_is_no_removal() {
-    // The cursor it was asked with given back, and cursors going round.
-    for cursors in [1, 3] {
+    // The cursor it was asked with given back, cursors going round, and
+    // pages that go on past the most a walk follows: the sync ends, and
+    // the group is kept.
+    for cursors in [1, 3, usize::MAX] {
         let a = Away::new().await;
         a.away.faults().omit_membership(true);
         a.away.faults().endless_members(Some(cursors));
         a.unpoint().await;
-        a.sync().await;
+        let few = LiveOptions {
+            walk_pages: 5,
+            ..LiveOptions::default()
+        };
+        let social = a.h.social.clone().with_live_options(few);
+        in_time(social.sync(&a.h.account())).await.expect("syncs");
         a.assert_here(&format!("{cursors} cursors"));
     }
 }

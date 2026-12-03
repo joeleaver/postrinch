@@ -73,7 +73,7 @@ impl Commands {
                 let through = (newest.created.saturating_add(1), "");
                 let held = self
                     .store
-                    .social_messages(&key, &twin.id, Some(through), 1)?;
+                    .social_messages(&key, &twin.id, Some(through), 1, &[])?;
                 held.into_iter().next()
             }
         };

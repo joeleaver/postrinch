@@ -7,7 +7,9 @@ mod media;
 mod messages;
 mod outbox;
 mod places;
+mod reading;
 mod removals;
+mod threads;
 mod timeline;
 mod writing;
 
@@ -35,6 +37,7 @@ fn account(actor: &str) -> SocialAccount {
         settings: None,
         key_id: Some("dk_1".into()),
         added: None,
+        read_guessed: Default::default(),
     }
 }
 

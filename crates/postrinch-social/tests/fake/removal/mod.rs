@@ -2,12 +2,11 @@
 //! what says so forgets it. Any other answer keeps the group, its pointer
 //! at home, its channels and their messages.
 
+mod asked;
 mod members;
 
 use postrinch_ofscp::Endpoint;
-use postrinch_ofscp::ofscp_core::wire::{
-    FollowCreateRequest, GroupPointerRequest, JoinPolicy, Tier,
-};
+use postrinch_ofscp::ofscp_core::wire::{FollowCreateRequest, GroupPointerRequest, Tier};
 use postrinch_ofscp::ofscp_core::{LocalId, ObjectRef, ObjectUri};
 use postrinch_ofscp_fake::FakeProvider;
 use postrinch_store::GroupFound;
@@ -385,37 +384,6 @@ async fn a_followed_channel_is_kept_unless_it_is_not_there() {
     a.sync().await;
     assert_eq!(group(), None);
     assert!(a.h.messages(&a.place()).is_empty());
-}
-
-#[tokio::test]
-async fn a_request_to_join_is_dropped_only_when_the_group_is_not_there() {
-    let h = home().await;
-    let away = FakeProvider::start().await.unwrap();
-    let dan = away.add_user("dan", PASSWORD);
-    let group = away.create_group(&dan, "Away");
-    away.configure_group(&group, |g| {
-        g.tier = Tier::Public;
-        g.join_policy = JoinPolicy::Request;
-    });
-    h.add().await;
-    let uri = group_uri(&away, &group);
-    h.social
-        .join_group(&h.account(), &uri, None)
-        .await
-        .expect("asked");
-    let found = || {
-        let kept = h.social.store().social_group(&h.account(), &uri).unwrap();
-        kept.map(|g| g.found)
-    };
-    let path = format!("/api/groups/{group}");
-    for (status, code) in UNCLEAR.into_iter().chain([(403, Some("forbidden"))]) {
-        away.faults().answer_ending(&path, status, code);
-        h.social.sync(&h.account()).await.expect("syncs");
-        assert_eq!(found(), Some(GroupFound::Asked), "{status} {code:?}");
-    }
-    away.faults().answer_ending(&path, 404, Some("not_found"));
-    h.social.sync(&h.account()).await.expect("syncs");
-    assert_eq!(found(), None);
 }
 
 #[tokio::test]

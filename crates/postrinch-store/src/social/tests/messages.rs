@@ -76,37 +76,18 @@ fn a_place_pages_back_through_its_messages_newest_first() {
         .put_social_message(&message(BOB, GENERAL, "m9", 9), "m9")
         .unwrap();
 
-    let first = store.social_messages(ADA, GENERAL, None, 2).unwrap();
+    let first = store.social_messages(ADA, GENERAL, None, 2, &[]).unwrap();
     assert_eq!(ids(&first), ["m4", "m3"]);
     let last = &first[1];
     let next = store
-        .social_messages(ADA, GENERAL, Some((last.created, &last.id)), 2)
+        .social_messages(ADA, GENERAL, Some((last.created, &last.id)), 2, &[])
         .unwrap();
     assert_eq!(ids(&next), ["m2", "m1"], "a tie in time is not skipped");
     let last = &next[1];
     let end = store
-        .social_messages(ADA, GENERAL, Some((last.created, &last.id)), 2)
+        .social_messages(ADA, GENERAL, Some((last.created, &last.id)), 2, &[])
         .unwrap();
     assert!(end.is_empty());
-}
-
-#[test]
-fn replies_list_oldest_first_and_are_counted() {
-    let (_dir, store) = ada_with_general();
-    store
-        .put_social_message(&message(ADA, GENERAL, "m1", 1), "m1")
-        .unwrap();
-    for (id, created) in [("r2", 3), ("r1", 2)] {
-        store
-            .put_social_message(&reply(id, "m1", created), id)
-            .unwrap();
-    }
-    let replies = store.social_replies(ADA, GENERAL, "m1").unwrap();
-    assert_eq!(ids(&replies), ["r1", "r2"]);
-    assert_eq!(replies[0].parent.as_deref(), Some("m1"));
-    assert_eq!(store.social_reply_count(ADA, GENERAL, "m1").unwrap(), 2);
-    assert_eq!(store.social_reply_count(ADA, GENERAL, "r1").unwrap(), 0);
-    assert_eq!(store.social_reply_count(BOB, GENERAL, "m1").unwrap(), 0);
 }
 
 #[test]
@@ -230,7 +211,7 @@ fn an_interrupted_put_is_not_read_and_its_repeat_finishes_it() {
     assert_eq!(store.social_message(ADA, GENERAL, "m1").unwrap(), None);
     assert!(
         store
-            .social_messages(ADA, GENERAL, None, 10)
+            .social_messages(ADA, GENERAL, None, 10, &[])
             .unwrap()
             .is_empty()
     );

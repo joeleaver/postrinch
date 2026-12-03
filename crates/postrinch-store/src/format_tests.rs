@@ -15,10 +15,12 @@ use crate::{
 };
 
 /// The releases an upgrade starts from: their formats, and the schemas they
-/// wrote, kept as they were. Postrinch 0.1.38's, and 0.1.39's.
-const RELEASED: [(u32, &str); 2] = [
+/// wrote, kept as they were. Postrinch 0.1.38's, 0.1.39's, and 0.1.40's
+/// (0.1.41 wrote the same).
+const RELEASED: [(u32, &str); 3] = [
     (3, include_str!("format_fixtures/schema-format-3.rhype")),
     (4, include_str!("format_fixtures/schema-format-4.rhype")),
+    (5, include_str!("format_fixtures/schema-format-5.rhype")),
 ];
 
 /// A database of `schema` and `format`, with nothing else in it.
@@ -74,11 +76,32 @@ fn released_store(root: &std::path::Path, (format, schema): (u32, &str)) {
         .bool("starred", false)
         .bool("has_attachments", false)
         .u64("size", 120)
-        .bool("downloaded", false)
+        .bool("downloaded", true)
         .build();
-    db.create("Message", message).unwrap();
+    let message = db.create("Message", message).unwrap().id;
+    // Its content as releases before format 6 wrote it: the body in
+    // body_text, and again at the end of the search text.
+    let headers = postrinch_model::MessageHeaders {
+        subject: Some("Hello".into()),
+        ..Default::default()
+    };
+    let content = FieldsBuilder::new()
+        .str("key", "ada@example.org\u{1f}m1")
+        .relation("message", message)
+        .str("search_text", format!("Hello\n\n{RELEASED_BODY}"))
+        .str("body_text", RELEASED_BODY)
+        .json("headers", &headers)
+        .json(
+            "attachments",
+            &Vec::<postrinch_model::AttachmentInfo>::new(),
+        )
+        .build();
+    db.create("MessageContent", content).unwrap();
     drop(db);
 }
+
+/// The body of the message in a release's store.
+const RELEASED_BODY: &str = "Hello there, Ada. Café at noon?";
 
 fn recorded_format(store: &Store) -> u32 {
     let info = store.find(INFO, "key", INFO_KEY).unwrap().unwrap();
@@ -102,6 +125,21 @@ fn a_release_is_upgraded_and_keeps_its_mail(released: (u32, &str)) {
     assert_eq!(accounts.len(), 1);
     let ada = &accounts[0].address;
     assert_eq!(store.message_ids(ada).unwrap().len(), 1);
+    // Its body is read from where it is kept now, and found as before.
+    let m1 = postrinch_model::ProviderMessageId("m1".into());
+    let message = store.message(ada, &m1).unwrap().expect("the message reads");
+    assert_eq!(message.body_text, RELEASED_BODY);
+    let find = crate::Find {
+        text: Some("+café +noon".into()),
+        ..Default::default()
+    };
+    let found = store.find_messages(&find).unwrap();
+    assert_eq!(found.iter().map(|f| &f.id).collect::<Vec<_>>(), [&m1]);
+    // And so once it is kept once.
+    assert_eq!(store.keep_bodies_once().unwrap(), 1);
+    let message = store.message(ada, &m1).unwrap().expect("the message reads");
+    assert_eq!(message.body_text, RELEASED_BODY);
+    assert_eq!(store.find_messages(&find).unwrap(), found);
     assert!(store.social_accounts().unwrap().is_empty());
 
     // What the new format holds is written and kept.
@@ -112,6 +150,7 @@ fn a_release_is_upgraded_and_keeps_its_mail(released: (u32, &str)) {
         settings: None,
         key_id: Some("dk_1".into()),
         added: None,
+        read_guessed: Default::default(),
     };
     store.put_social_account(&account).unwrap();
     // The release's info has no outbox counter yet: the first change takes

@@ -252,6 +252,7 @@ pub fn put(store: &Store, commands: &Commands, now: &Zoned) -> DemoResult<usize>
         settings: None,
         key_id: Some("dk_demo".into()),
         added: None,
+        read_guessed: Default::default(),
     })?;
     for (uri, name, notices) in [
         (RUST, "Rust Audio", Some(Notices::MentionsAndReplies)),

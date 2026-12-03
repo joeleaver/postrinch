@@ -220,8 +220,8 @@ pub fn shows_tabs(entry: &SocialViewEntry, places: &[SocialPlaceInfo]) -> bool {
 
 /// The tab chosen, while it still is one: the view shows tabs and the
 /// place, or the copy of its channel shown, is still among its places.
-/// Else "All". All channels and Messages
-/// have no tabs, but their tab is the channel opened, or the conversation.
+/// Else "All". All channels and Messages have no tabs, but their tab is
+/// the channel opened, or the conversation.
 pub fn chosen_tab(
     entry: &SocialViewEntry,
     places: &[SocialPlaceInfo],

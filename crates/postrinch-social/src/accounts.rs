@@ -120,12 +120,13 @@ impl Social {
             settings: None,
             key_id: Some(identity.key_id().to_owned()),
             added: Some(crate::media::now_ms()),
+            read_guessed: Default::default(),
         };
         let kept = account.clone();
         self.blocking(move |store| store.put_social_account(&kept))
             .await?;
         let synced = self
-            .sync_as(&account, identity, crate::sync::Pages::All)
+            .sync_as(&account, identity, crate::sync::Pages::First)
             .await?;
         let account = self.account(identity.actor()).await?;
         Ok(Added { account, synced })

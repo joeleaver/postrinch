@@ -137,7 +137,7 @@ impl<'a> Shown<'a> {
         if item.message.deleted || !kept {
             return Ok(None);
         }
-        item.replies = self.commands.replies_of(outbox, &item)?;
+        self.commands.fill_thread(outbox, &mut item)?;
         Ok(Some(item))
     }
 }

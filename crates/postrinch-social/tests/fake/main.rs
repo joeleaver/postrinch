@@ -8,6 +8,7 @@ mod history;
 mod joining;
 mod live;
 mod media;
+mod optional_reads;
 mod outbox;
 mod removal;
 mod said;

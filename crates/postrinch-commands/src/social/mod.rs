@@ -45,8 +45,8 @@ pub use conversations::{SocialConversation, SocialLast};
 pub use directory::{SocialDirectoryGroup, SocialGroupStanding};
 pub use media::KeptMedia;
 pub use notices::{Heard, Notice, PROVIDER_DEFAULT, heard, notice};
-pub use overlay::{SocialItem, SocialPending};
-pub use pages::{SocialCursor, SocialPage};
+pub use overlay::{SocialItem, SocialPending, SocialReplyAt};
+pub use pages::{SocialCursor, SocialListing, SocialMessageRef, SocialPage};
 pub use places::{SocialGroupInfo, SocialPlaceInfo};
 pub use postrinch_render::social::Rendered as SocialRendered;
 pub use postrinch_store::{

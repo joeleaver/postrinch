@@ -15,6 +15,7 @@ mod places;
 mod posting;
 mod scope;
 mod search;
+mod threads;
 mod twins;
 mod views;
 
@@ -138,6 +139,7 @@ fn account(actor: &str, name: &str) -> SocialAccount {
         settings: None,
         key_id: Some("dk_1".into()),
         added: None,
+        read_guessed: Default::default(),
     }
 }
 

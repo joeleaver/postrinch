@@ -21,17 +21,19 @@ pub(crate) fn next_page<T>(found: &Paged<T>, page: &PageRequest) -> Option<PageR
     Some(PageRequest::after(cursor.clone(), Direction::Backward))
 }
 
-/// The most pages one walk through a place's messages follows: far more
-/// than any history fills at the page sizes providers give (§7.2 lets
-/// them cap a page at 100), so a walk past it has no end in sight.
+/// The most pages one walk through a place's messages, or a group's
+/// member list, follows: far more than any history or group fills at the
+/// page sizes providers give (§7.2 lets them cap a page at 100), so a walk
+/// past it has no end in sight.
 pub(crate) const MAX_WALK_PAGES: usize = 2_000;
 
-/// The cursors a walk through a place's messages followed, to an end the
-/// provider gives. A cursor given again goes round in a circle, and pages
-/// past the most there may be go on for ever: neither is where the place's
-/// history ends, and taking it for that would lose what is below, so the
-/// walk fails ([`SocialError::EndlessPages`]) instead of going on or
-/// stopping there.
+/// The cursors a walk through a place's messages (or a group's member
+/// list) followed, to an end the provider gives. A cursor given again goes
+/// round in a circle, and pages past the most there may be go on for ever:
+/// neither is where the place's history (or the list) ends, and taking it
+/// for that would lose what is below (or say the person is not in the
+/// group), so the walk fails ([`SocialError::EndlessPages`]) instead of
+/// going on or stopping there.
 pub(crate) struct Walked<'a> {
     provider: &'a str,
     place: &'a str,
