@@ -76,22 +76,13 @@ impl Social {
         run.home(account, pages).await?;
         let targets = run.places().await?;
         for target in &targets {
-            if run.reread {
-                run.read_as_home(target).await?;
-            }
             if pages == Pages::Unresumable && run.resumable(target).await? {
+                run.correct(target, false).await?;
                 run.mark_read(target).await?;
                 continue;
             }
-            run.page(target).await?;
-        }
-        if run.reread {
-            // Every place home has a marker for reads by it now.
-            let name = account.actor.clone();
-            self.blocking(move |store| {
-                store.change_social_account(&name, |a| a.read_guessed = false)
-            })
-            .await?;
+            let reached = run.page(target).await?;
+            run.correct(target, reached).await?;
         }
         run.record_providers().await?;
         Ok(run.synced)
@@ -126,9 +117,11 @@ pub(crate) struct Run<'a> {
     /// marker for: in the account's first sync, from a home provider that
     /// keeps no markers.
     guess_reads: bool,
-    /// Whether the places home has markers for are read by them, whatever
-    /// was read here: an earlier sync guessed instead ([`Self::guess_reads`]).
-    reread: bool,
+    /// Whether home gave its markers, which correct the read state of the
+    /// places an earlier sync guessed ([`Self::guess_reads`]).
+    marks_known: bool,
+    /// The places whose read state an earlier sync guessed.
+    guessed: HashSet<String>,
     /// Groups (by URI) and places (by id) whose provider's answer did not
     /// say what became of them: what is kept of them stays as it is.
     spared: HashSet<String>,
@@ -166,7 +159,8 @@ impl<'a> Run<'a> {
             providers,
             markers: HashMap::new(),
             guess_reads: false,
-            reread: false,
+            marks_known: false,
+            guessed: HashSet::new(),
             spared: HashSet::new(),
             synced: Synced::default(),
         }
@@ -197,15 +191,25 @@ impl<'a> Run<'a> {
     }
 
     /// Read `target` as home's marker says, where an earlier sync guessed
-    /// what of it was read. What the person read here since is unread
-    /// again: never the other way.
-    async fn read_as_home(&self, target: &places::Target) -> SocialResult<()> {
-        let places::Marker::Provider(read) = &target.marker else {
+    /// what of it was read; `reached` says its newest page was just kept.
+    /// What the person read here since is unread again: never the other
+    /// way. Home's markers list no marker for a scope with nothing read,
+    /// or one it keeps none for: either way, nothing of it is known read.
+    async fn correct(&self, target: &places::Target, reached: bool) -> SocialResult<()> {
+        if !self.marks_known || !self.guessed.contains(&target.place) {
             return Ok(());
+        }
+        let read = match &target.marker {
+            places::Marker::Provider(read) => read.clone(),
+            places::Marker::Own => None,
+            // Seen for the first time again: not the place guessed.
+            places::Marker::FirstSight | places::Marker::Guess => return Ok(()),
         };
-        let (account, place, read) = (self.actor(), target.place.clone(), read.clone());
+        let (account, place) = (self.actor(), target.place.clone());
         self.social
-            .blocking(move |store| store.read_social_place_as(&account, &place, read.as_deref()))
+            .blocking(move |store| {
+                store.correct_social_read_guess(&account, &place, read.as_deref(), reached)
+            })
             .await?;
         Ok(())
     }
@@ -325,7 +329,8 @@ impl<'a> Run<'a> {
         // as read; else places read by their own, unread where they have
         // none. Once markers come, they correct the guess.
         self.guess_reads = markers.is_none() && pages == Pages::First;
-        self.reread = markers.is_some() && account.read_guessed;
+        self.marks_known = markers.is_some();
+        self.guessed = account.read_guessed.iter().cloned().collect();
         self.markers = markers
             .into_iter()
             .flat_map(|markers| markers.scopes)
@@ -336,7 +341,6 @@ impl<'a> Run<'a> {
             .collect();
         let profile = serde_json::to_value(&me.profile).ok();
         let settings = notices.and_then(|n| serde_json::to_value(&n).ok());
-        let guessed = self.guess_reads;
         // A picture changed on another device is not served from the cache.
         let avatar = |profile: &Option<serde_json::Value>| {
             profile
@@ -354,7 +358,6 @@ impl<'a> Run<'a> {
                     a.profile = profile;
                     // Not offered now says nothing of what was kept before.
                     a.settings = settings.or(a.settings.take());
-                    a.read_guessed |= guessed;
                 })
             })
             .await?;

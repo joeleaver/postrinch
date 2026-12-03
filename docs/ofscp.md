@@ -584,10 +584,12 @@ when an account is deleted.
   - Read markers and notification settings are optional (§7.7, §10.2, §12). A home without
     them answers `404`, and the account is added and synced all the same: places read by their
     own markers, a marker moved here is done once kept here, and settings kept before stay.
-  - A `404` can also be a fault of the moment. So when adding the account took what was there
-    as read (`SocialAccount::read_guessed`), the first sync that gets markers reads each place
-    home has one for as that marker says, whatever was read here meanwhile, and then stops
-    guessing. It errs toward unread.
+  - A `404` can also be a fault of the moment. So the places where adding the account took
+    what was there as read are kept as guesses (`SocialAccount::read_guessed`). Once home gives
+    markers, each guessed place reads as its marker says, whatever was read here meanwhile, and
+    one home lists no marker for reads as nothing read. This happens after the place's newest
+    page is kept, so a marker naming a message not yet here is never taken as older than all
+    of it; a place out of reach stays a guess until a sync reaches it. It errs toward unread.
   Showing a place's messages whole marks them read: a tab, or "All" of a view without
   filters. Mentions, and a view with "Only" filters or kinds, mark nothing, since a marker
   is per place and up to a time, and would take the messages they don't show with it. A

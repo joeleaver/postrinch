@@ -17,8 +17,9 @@ use crate::SocialResult;
 use crate::live::apply;
 
 impl Run<'_> {
-    /// Fetch and keep `target`'s newest page.
-    pub(super) async fn page(&mut self, target: &Target) -> SocialResult<()> {
+    /// Fetch and keep `target`'s newest page. Returns whether it was
+    /// reached.
+    pub(super) async fn page(&mut self, target: &Target) -> SocialResult<bool> {
         // As it was before anything was asked.
         let (account, place) = (self.actor(), target.place.clone());
         let asked = self
@@ -33,7 +34,7 @@ impl Run<'_> {
             sent: sent_page,
         }) = self.newest(target).await?
         else {
-            return Ok(());
+            return Ok(false);
         };
         in_order(&mut held);
         let (account, place) = (self.actor(), target.place.clone());
@@ -43,9 +44,12 @@ impl Run<'_> {
             .await?;
         // A place with no provider marker reads by its own: nothing of it
         // is read where it has none, unless it is seen for the first time
-        // now and that counts (`Marker::FirstSight`), or it has one since.
+        // now and that counts (`Marker::FirstSight`, `Marker::Guess`), or it
+        // has one since.
         let marker = match (&target.marker, kept_place.and_then(|p| p.read_marker)) {
-            (Marker::Own | Marker::FirstSight, Some(own)) => Marker::Provider(Some(own)),
+            (Marker::Own | Marker::FirstSight | Marker::Guess, Some(own)) => {
+                Marker::Provider(Some(own))
+            }
             (Marker::Own, None) => Marker::Provider(None),
             (marker, None) => marker.clone(),
             (marker @ Marker::Provider(_), Some(_)) => marker.clone(),
@@ -87,12 +91,17 @@ impl Run<'_> {
                     let put = apply::put_paged(store, k, &keeping)?;
                     sent.extend(apply::sent(&k.message, &put));
                 }
+                if marker == Marker::Guess {
+                    store.change_social_account(&account, |a| {
+                        a.read_guessed.insert(place.clone());
+                    })?;
+                }
                 store.change_social_place_by_messages(&account, &place, |p, now| {
                     p.last_activity = p.last_activity.max(last_activity);
                     match marker {
                         Marker::Provider(read) => p.read_marker = read.or(p.read_marker.take()),
                         Marker::Own => {}
-                        Marker::FirstSight => {
+                        Marker::FirstSight | Marker::Guess => {
                             if newest_here.is_some() {
                                 p.read_marker = newest_here;
                             }
@@ -108,7 +117,7 @@ impl Run<'_> {
             self.social.live.tell(event);
         }
         self.synced.messages += count;
-        Ok(())
+        Ok(true)
     }
 
     /// The newest page of `target`, or `None` when it is out of reach.
@@ -201,7 +210,7 @@ pub(crate) fn unread(held: &[Held], host: &Authority, marker: &Marker, me: &str)
     let here =
         |h: &Held| h.holder == *host && social_account_key(&h.message.author.to_string()) != me;
     match marker {
-        Marker::FirstSight => vec![false; held.len()],
+        Marker::FirstSight | Marker::Guess => vec![false; held.len()],
         Marker::Own | Marker::Provider(None) => held.iter().map(here).collect(),
         Marker::Provider(Some(read)) => {
             let at = held

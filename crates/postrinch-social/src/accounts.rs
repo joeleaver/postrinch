@@ -119,7 +119,7 @@ impl Social {
             profile: None,
             settings: None,
             key_id: Some(identity.key_id().to_owned()),
-            read_guessed: false,
+            read_guessed: Default::default(),
         };
         let kept = account.clone();
         self.blocking(move |store| store.put_social_account(&kept))

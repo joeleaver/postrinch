@@ -72,7 +72,7 @@ fn store() -> (tempfile::TempDir, Store, Commands) {
             profile: None,
             settings: None,
             key_id: None,
-            read_guessed: false,
+            read_guessed: Default::default(),
         })
         .unwrap();
     let commands = Commands::new(store.clone());

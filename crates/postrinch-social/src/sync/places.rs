@@ -47,12 +47,14 @@ pub(crate) enum Marker {
     /// none, nothing of it was read. So a place known to be empty, or kept
     /// before its messages could be read, shows what comes as unread.
     Own,
-    /// None from the provider, for a place seen for the first time, whose
-    /// messages there now count as read: a channel elsewhere, which has no
-    /// read state but what is kept here (§7.7); or, in the account's first
-    /// sync, a place of a home provider keeping no markers. It then keeps
-    /// its own.
+    /// None from the provider, for a channel elsewhere seen for the first
+    /// time: it has no read state but what is kept here (§7.7), and its
+    /// messages there now count as read. It then keeps its own.
     FirstSight,
+    /// As [`Self::FirstSight`], for a place of a home provider that gave
+    /// no markers in the account's first sync: a guess, which home's
+    /// markers correct once it gives them (`Run::correct`).
+    Guess,
 }
 
 impl Run<'_> {
@@ -320,7 +322,7 @@ impl Run<'_> {
     fn marker(&self, scope: &str, new: bool) -> Marker {
         match self.markers.get(scope) {
             Some(read) => Marker::Provider(read.clone()),
-            None if new && self.guess_reads => Marker::FirstSight,
+            None if new && self.guess_reads => Marker::Guess,
             None => Marker::Own,
         }
     }

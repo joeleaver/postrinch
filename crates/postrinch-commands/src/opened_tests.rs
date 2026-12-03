@@ -242,7 +242,7 @@ fn a_social_accounts_copies_go_with_it() {
             profile: None,
             settings: None,
             key_id: None,
-            read_guessed: false,
+            read_guessed: Default::default(),
         };
         w.store.put_social_account(&account).unwrap();
     }

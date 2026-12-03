@@ -193,6 +193,12 @@ async fn reading_here_stays_read() {
     assert_eq!(unread(&h, &place), [false, true]);
 }
 
+/// Whether the read state of `place` is a guess.
+fn guessed(h: &Home, place: &str) -> bool {
+    let account = h.social.store().social_account(&h.account()).unwrap();
+    account.unwrap().read_guessed.contains(place)
+}
+
 /// A `404` for the markers when the account was added, that was a fault of
 /// the moment: once home gives its markers, they say what is read.
 #[tokio::test]
@@ -206,21 +212,13 @@ async fn a_guess_is_corrected_once_markers_come() {
     h.add().await;
     let account = h.account();
     assert_eq!(unread(&h, &place), [false, false], "taken as read");
-    let guessed = |h: &Home| {
-        let store = h.social.store();
-        store
-            .social_account(&account)
-            .unwrap()
-            .unwrap()
-            .read_guessed
-    };
-    assert!(guessed(&h));
+    assert!(guessed(&h, &place));
 
     h.provider.faults().no_read_markers(false);
     read_on_phone(&h, &channel, &one.id).await;
     h.social.sync(&account).await.unwrap();
     assert_eq!(unread(&h, &place), [false, true], "as home says");
-    assert!(!guessed(&h));
+    assert!(!guessed(&h, &place));
     // And no more: what is read here from now on stays read.
     h.social
         .store()
@@ -228,4 +226,53 @@ async fn a_guess_is_corrected_once_markers_come() {
         .unwrap();
     h.social.sync(&account).await.unwrap();
     assert_eq!(unread(&h, &place), [false, false]);
+}
+
+/// A conversation taken as read when the account was added is corrected
+/// too, as nothing of it read at home.
+#[tokio::test]
+async fn a_guessed_conversation_is_corrected() {
+    let h = home().await;
+    let (carol, carol_client) = user(&h, "carol").await;
+    let dm = dm_id(&carol, &h.ada);
+    for (id, text) in [("c1", "hi"), ("c2", "there")] {
+        carol_client
+            .send_dm(&dm, &to_ada(&h, id, text))
+            .await
+            .unwrap();
+    }
+    h.provider.faults().no_read_markers(true);
+    h.add().await;
+    assert_eq!(unread(&h, dm.as_str()), [false, false], "taken as read");
+    assert!(guessed(&h, dm.as_str()));
+
+    h.provider.faults().no_read_markers(false);
+    h.social.sync(&h.account()).await.unwrap();
+    assert_eq!(unread(&h, dm.as_str()), [true, true], "none read at home");
+    assert!(!guessed(&h, dm.as_str()));
+}
+
+/// Home's marker names a message not kept here yet: the correction reads
+/// by it once the newest page is kept, so what it says is read is read.
+#[tokio::test]
+async fn a_guess_is_corrected_by_a_marker_ahead_of_what_is_kept() {
+    let h = home().await;
+    let (bob, group, channel) = h.bob_with_group();
+    let place = channel_uri(&h.provider, &group, &channel);
+    h.provider.post_as(&bob, &group, &channel, "one");
+    h.provider.post_as(&bob, &group, &channel, "two");
+    h.provider.faults().no_read_markers(true);
+    h.add().await;
+    let account = h.account();
+
+    h.provider.faults().no_read_markers(false);
+    // Later: a message in the marker's own second may be on either side
+    // of it, and is unread.
+    h.provider.faults().set_clock_offset(10);
+    let three = h.provider.post_as(&bob, &group, &channel, "three");
+    h.provider.post_as(&bob, &group, &channel, "four");
+    read_on_phone(&h, &channel, &three.id).await;
+    h.social.sync(&account).await.unwrap();
+    assert_eq!(unread(&h, &place), [false, false, false, true]);
+    assert!(!guessed(&h, &place));
 }

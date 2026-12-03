@@ -52,55 +52,70 @@ impl Store {
         }
     }
 
-    /// Read `place` as the home provider's read marker `read` says, and
-    /// nothing else: whatever was read here before, every message up to the
-    /// one it names is read, and every later one unread but the person's
-    /// own; with no marker, every one but theirs is unread. A marker naming
-    /// a message not kept here is older than all that is (kept history runs
-    /// from the newest message back). Times are whole seconds on the wire,
-    /// so another message of the marker's own second may be on either side
-    /// of it: it is unread. The place's own marker becomes `read`. For a place whose read state was a guess, never one the
-    /// person or the provider gave. Returns how many messages changed;
-    /// nothing changes when the place is not here.
-    pub fn read_social_place_as(
+    /// Correct the guessed read state of `place` (one of the account's
+    /// [`read_guessed`](super::SocialAccount::read_guessed)) to the home
+    /// provider's read marker `read`, whatever was read here since: every
+    /// message up to the one it names is read, every later one unread but
+    /// the person's own; with no marker, every one but theirs is unread.
+    /// The place's own marker becomes `read`, and it is no longer a guess.
+    ///
+    /// Times are whole seconds on the wire, so another message of the
+    /// marker's own second may be on either side of it: it is unread.
+    ///
+    /// A marker naming a message not kept here is older than all that is,
+    /// as kept history runs back from the newest page, if `newest_kept`
+    /// says that page was just kept. Else the marker may be newer than what
+    /// is kept, and nothing changes: `None`, still a guess. Otherwise how
+    /// many messages changed; `Some(0)` too for a place no longer here or
+    /// not a guess.
+    pub fn correct_social_read_guess(
         &self,
         account: &str,
         place: &str,
         read: Option<&str>,
-    ) -> StoreResult<usize> {
+        newest_kept: bool,
+    ) -> StoreResult<Option<usize>> {
         let me = social_account_key(account);
         self.social_locked(|| {
-            let Some(mut kept) = self.kept_social_place(account, place)? else {
-                return Ok(0);
+            let Some(mut guessing) = self.social_account(account)? else {
+                return Ok(Some(0));
             };
+            if !guessing.read_guessed.contains(place) {
+                return Ok(Some(0));
+            }
             let marker = read.map(|id| message_key(account, place, id));
             let up_to = match &marker {
                 Some(key) => match self.find(MESSAGE, KEY, key)? {
                     Some(scalars) => Some(scalars.datetime("created")?),
-                    None => None,
+                    None if newest_kept => None,
+                    None => return Ok(None),
                 },
                 None => None,
             };
             let mut changed = 0;
-            let scope = scoped(account, place);
-            for scalars in self.social_where(MESSAGE, "place", &scope)? {
-                let key = scalars.str(KEY)?;
-                let mine = social_account_key(&scalars.str("author")?) == me;
-                let created = scalars.datetime("created")?;
-                let is_marker = marker.as_deref() == Some(key.as_str());
-                let read = up_to.is_some_and(|at| created < at || (created == at && is_marker));
-                let unread = !mine && !read;
-                if scalars.bool("unread")? != unread {
-                    let fields = FieldsBuilder::new().bool("unread", unread).build();
-                    self.db_update(MESSAGE, scalars.id(), fields)?;
-                    let mentions = unread.then_some(scalars.bool("mentions_me")?);
-                    self.timelines.unread(&scope, &key, mentions);
-                    changed += 1;
+            if let Some(mut kept) = self.kept_social_place(account, place)? {
+                let scope = scoped(account, place);
+                for scalars in self.social_where(MESSAGE, "place", &scope)? {
+                    let key = scalars.str(KEY)?;
+                    let mine = social_account_key(&scalars.str("author")?) == me;
+                    let created = scalars.datetime("created")?;
+                    let is_marker = marker.as_deref() == Some(key.as_str());
+                    let read = up_to.is_some_and(|at| created < at || (created == at && is_marker));
+                    let unread = !mine && !read;
+                    if scalars.bool("unread")? != unread {
+                        let fields = FieldsBuilder::new().bool("unread", unread).build();
+                        self.db_update(MESSAGE, scalars.id(), fields)?;
+                        let mentions = unread.then_some(scalars.bool("mentions_me")?);
+                        self.timelines.unread(&scope, &key, mentions);
+                        changed += 1;
+                    }
                 }
+                kept.read_marker = read.map(str::to_owned);
+                self.write_social_place(&kept)?;
             }
-            kept.read_marker = read.map(str::to_owned);
-            self.write_social_place(&kept)?;
-            Ok(changed)
+            guessing.read_guessed.remove(place);
+            self.write_social_account(&guessing)?;
+            Ok(Some(changed))
         })
     }
 }

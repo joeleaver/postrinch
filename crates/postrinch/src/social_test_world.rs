@@ -39,7 +39,7 @@ pub fn world() -> World {
             profile: None,
             settings: None,
             key_id: Some("dk_1".into()),
-            read_guessed: false,
+            read_guessed: Default::default(),
         })
         .unwrap();
     store
