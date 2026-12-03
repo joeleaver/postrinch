@@ -61,6 +61,7 @@ impl App {
             postrinch_agents::serve::Hooks {
                 on_change: Arc::new(|_: &Changed| {}),
                 remote: None,
+                ink: ink::inked(),
             },
         )
         .unwrap();
@@ -173,5 +174,7 @@ fn guarding(id: u32) -> Vec<Rule> {
     all
 }
 
+#[path = "../support/ink.rs"]
+mod ink;
 mod labels;
 mod rules;

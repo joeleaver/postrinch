@@ -1,12 +1,12 @@
 //! Reading a place's messages: its newest, what is unread, mentions of the
-//! person, and search. Pages and replies are in `threads.rs`, the writes in
-//! `messages.rs`.
+//! person. Pages and replies are in `threads.rs`, search in `search.rs`, the
+//! writes in `messages.rs`.
 
 use std::cmp::Reverse;
 
 use rhypedb_engine::CompareOp;
 
-use super::messages::{CONTENT, MESSAGE, order_of};
+use super::messages::{MESSAGE, order_of};
 use super::{SocialMessage, scoped};
 use crate::codec::Fields;
 use crate::{Store, StoreResult};
@@ -85,26 +85,5 @@ impl Store {
             .collect::<StoreResult<Vec<_>>>()?;
         found.sort_by(|a, b| b.0.cmp(&a.0));
         self.decode_social_messages(found.into_iter().map(|(_, s)| s), limit)
-    }
-
-    /// The best `limit` full-text matches for `text` among every account's
-    /// messages, best first. `text` is in rhypedb's `.matches` language.
-    pub fn search_social_messages(
-        &self,
-        text: &str,
-        limit: usize,
-    ) -> StoreResult<Vec<SocialMessage>> {
-        let result = self
-            .db
-            .fulltext_search(CONTENT, "search_text", text, limit, None, None)?;
-        let mut found = Vec::with_capacity(result.hits.len());
-        for hit in &result.hits {
-            if let Some(id) = self.link(CONTENT, hit.object_id, "message")?
-                && let Some(message) = self.decode_social_message(&self.get(MESSAGE, id)?)?
-            {
-                found.push(message);
-            }
-        }
-        Ok(found)
     }
 }

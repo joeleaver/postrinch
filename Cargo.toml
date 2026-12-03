@@ -29,7 +29,9 @@ postrinch-update = { path = "crates/postrinch-update" }
 # cleaner) and rinch-visual-test's html-compare came in with rinch#2213,
 # rinch-html's `Policy::allow` (OFSCP bodies) with rinch#3094,
 # `TrayIcon::available` with rinch#3117, rinch-video's libmpv loaded from
-# an app's own path and its untrusted players with rinch#3116.
+# an app's own path and its untrusted players with rinch#3116,
+# `font::inkless_chars` (which characters the app's fonts draw blank) with
+# rinch#3148.
 rinch = { git = "https://github.com/joeleaver/rinch.git" }
 rinch-html = { git = "https://github.com/joeleaver/rinch.git" }
 rinch-visual-test = { git = "https://github.com/joeleaver/rinch.git" }

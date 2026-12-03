@@ -5,6 +5,7 @@
 //! until the person saves or discards it in the rule editor.
 
 use postrinch_model::EmailAddress;
+use postrinch_rules::visible::Ink;
 use postrinch_rules::{Proposed, Rule, RuleEdit, RuleSet, gmail, guard};
 use serde::{Deserialize, Serialize};
 
@@ -33,16 +34,22 @@ impl Commands {
     /// Make a change to the account's rules for an agent, unless it is the
     /// person's to make ([`guard::agent_may`]). Deciding and changing are
     /// one step, so no other change comes between. A saved rule stays on or
-    /// off as it is.
+    /// off as it is. `ink` says which characters the rule editor's fonts
+    /// draw blank, for whether the editor can show a saved rule
+    /// ([`Rule::editor_shows`]).
     pub fn edit_rules_for_agent(
         &self,
         account: &EmailAddress,
         mut edit: RuleEdit,
+        ink: &dyn Ink,
     ) -> CommandResult<AgentEdit> {
         self.check(account)?;
+        let mut shown = false;
         if let RuleEdit::Save(rule) = &edit {
             rule.check()
                 .map_err(|e| CommandError::Invalid(e.to_string()))?;
+            // Before the rules are locked: laying text out takes a while.
+            shown = rule.editor_shows(ink);
         }
         self.store.update_rules(account, |settings, local| {
             let id = edit.rule();
@@ -68,7 +75,7 @@ impl Commands {
                 return Ok(AgentEdit::Done(changed));
             }
             Ok(saves
-                .filter(Rule::editor_shows)
+                .filter(|_| shown)
                 .map_or(AgentEdit::Persons, AgentEdit::Proposable))
         })?
     }

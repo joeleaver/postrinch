@@ -32,6 +32,8 @@ pub(crate) struct Asker<'a> {
     pub remote: Option<&'a dyn Remote>,
     /// To tell the window about changes that finish after the answer.
     pub on_change: &'a OnChange,
+    /// Which characters the window's fonts draw blank.
+    pub ink: &'a dyn postrinch_rules::visible::Ink,
 }
 
 /// Run a call and shape its answer.
@@ -64,7 +66,7 @@ pub(crate) fn run(commands: &Commands, call: Call, asker: &Asker) -> Result<Valu
             crate::calendar_share::run(commands, call, asker.remote)
         }
         Call::CreateLabel { .. } | Call::RenameLabel { .. } | Call::DeleteLabel { .. } => {
-            remote::run(commands, call, asker.remote)
+            remote::run(commands, call, asker.remote, asker.ink)
         }
         Call::Accounts => {
             let accounts = commands.accounts().map_err(say)?;

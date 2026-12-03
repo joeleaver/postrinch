@@ -150,6 +150,13 @@ impl PlaceKind {
             Self::Conversation => "conversation",
         }
     }
+
+    /// The kind the store indexes by `name`.
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
+        [Self::Channel, Self::Conversation]
+            .into_iter()
+            .find(|kind| kind.name() == name)
+    }
 }
 
 /// A channel or a private conversation, as one account knows it.

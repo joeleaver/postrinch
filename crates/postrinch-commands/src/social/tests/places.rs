@@ -451,3 +451,19 @@ fn a_name_with_a_control_character_is_refused_before_it_is_queued() {
     assert_eq!(saved.display_name.as_deref(), Some("\u{2067}Ada\u{2069}"));
     assert_eq!(world.store.social_outbox(ADA).unwrap().len(), 1);
 }
+
+/// A conversation whose record did not read, repaired with nothing of it
+/// read: reading it here tells home, as for any place nothing of which
+/// was read.
+#[test]
+fn reading_a_repaired_conversation_moves_homes_marker() {
+    let world = world();
+    world.bob(DM, "d1", 1, "hi");
+    world.store.spoil_social_place(ADA, DM);
+    world
+        .store
+        .keep_or_repair_social_place(conversation(ADA, DM), |kept, _| kept)
+        .unwrap();
+    assert_eq!(world.commands.mark_social_read(ADA, DM, None).unwrap(), 1);
+    assert_eq!(reads(&world), ["d1"]);
+}

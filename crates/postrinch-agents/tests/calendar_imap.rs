@@ -2,6 +2,9 @@
 //! IMAP account is refused in a sentence saying so, before anything is
 //! asked of the provider; a Google account beside it keeps its calendars.
 
+#[path = "support/ink.rs"]
+mod ink;
+
 use std::net::TcpListener;
 use std::sync::Arc;
 
@@ -101,6 +104,7 @@ fn calendar_calls_for_an_imap_account_are_refused_by_name() {
         postrinch_agents::serve::Hooks {
             on_change: Arc::new(|_| {}),
             remote: None,
+            ink: ink::inked(),
         },
     )
     .unwrap();

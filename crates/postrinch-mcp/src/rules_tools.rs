@@ -111,8 +111,8 @@ impl Postrinch {
     /// nothing happens until they save it. Refused there, as the person
     /// could not be shown it: `not` with a condition other than from,
     /// subject_words, words, has_attachment, unread, label or category, a
-    /// size finer than 0.01 MB, or a line break or invisible character in
-    /// any name, value or prompt.
+    /// size finer than 0.01 MB, or a line break, an invisible character or
+    /// one Postrinch's fonts draw blank in any name, value or prompt.
     #[tool(name = "save_rule")]
     async fn save_rule(
         &self,

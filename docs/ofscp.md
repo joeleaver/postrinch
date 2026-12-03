@@ -439,8 +439,14 @@ when an account is deleted.
     A side of which nothing is known begins again from its newest page; what was here is
     fetched again on scrolling. (Store format 5. From format 4 every run is kept; a side with
     none begins again, as does a place whose cursors don't read. A place whose whole record
-    doesn't read is left untouched with its messages: passed over by lists, syncs and events,
-    never written over, and gone only when it or its account is removed.) Removing messages
+    doesn't read is left untouched with its messages: passed over by lists, search, syncs and
+    events, and never written over by a sync. Its scalar fields still say its kind, group and
+    whether it is followed, so it goes by its id wherever one that reads would: leaving its
+    group, unfollowing it, removing it or its account; one listed is not taken for gone.
+    Starting the conversation again, or a private message or `dm.conversation` coming to it,
+    repairs it: the provider's record is written in its place, both sides begin again, and it
+    is read up to the newest of its messages read (with none read, the oldest), so nothing
+    counts as read that wasn't.) Removing messages
     forgets how far the place was read before the first of them goes, and the place's record
     goes last, so an interrupted removal leaves nothing that claims what is gone.
     A page read before events came to a side with no run begins none, and a newest page or a

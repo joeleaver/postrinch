@@ -1,5 +1,8 @@
 //! An agent's bridge and the app, over a real loopback connection.
 
+#[path = "support/ink.rs"]
+mod ink;
+
 use std::net::TcpListener;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -82,6 +85,7 @@ fn an_agent_reads_and_changes_only_what_it_was_given() {
                 counter.fetch_add(1, Ordering::SeqCst);
             }),
             remote: None,
+            ink: ink::inked(),
         },
     )
     .unwrap();

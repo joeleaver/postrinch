@@ -162,3 +162,19 @@ fn an_edit_being_sent_is_searched_as_edited_whatever_follows_it() {
             .is_empty()
     );
 }
+
+#[test]
+fn the_messages_of_a_place_that_does_not_read_are_not_found() {
+    let world = world();
+    world.bob(GENERAL, "g1", 1, "the quick brown fox");
+    world.bob(NEWS, "n1", 2, "a quick note");
+    world.store.spoil_social_place(ADA, NEWS);
+
+    let found = world.commands.search_social("quick", 10).unwrap();
+    assert_eq!(ids(&found), ["g1"]);
+    for item in &found {
+        world.commands.render_social(&item.message, false).unwrap();
+    }
+    let found = world.commands.search_social("from:bob", 10).unwrap();
+    assert_eq!(ids(&found), ["g1"]);
+}
