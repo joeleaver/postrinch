@@ -236,10 +236,9 @@ impl State {
             let list = row_ids(self);
             let settled = self.picking.rows.with(|s| s.settled(&list));
             if !matches!(settled, Settled::Many(_)) {
-                untracked(|| {
-                    self.picking.rows.update(Selection::clear);
-                    self.settle(&list);
-                });
+                // Settling to one opens it, and to none closes what was
+                // open; either lets go of the rest.
+                untracked(|| self.settle(&list));
             }
         });
     }
@@ -268,3 +267,7 @@ impl State {
         vec![ThreadAction::Archive]
     }
 }
+
+#[cfg(test)]
+#[path = "picking_ui_tests.rs"]
+mod tests;

@@ -13,7 +13,12 @@ use crate::ui::list::{RowId, account_index, find_row};
 
 /// A row: its thread as now loaded, with pending actions on it applied.
 #[component]
-pub fn row(state: State, id: RowId) -> NodeHandle {
+pub fn row(
+    state: State,
+    id: RowId,
+    picked: Memo<Vec<RowId>>,
+    anchor: Memo<Option<RowId>>,
+) -> NodeHandle {
     let first = find_row(state, &id);
     let Some(first) = first else {
         return rsx! { div {} };
@@ -39,8 +44,8 @@ pub fn row(state: State, id: RowId) -> NodeHandle {
                 if summary().unread_count > 0 { class.push_str(" unread"); }
                 if summary().replied_last.is_some() { class.push_str(" mine"); }
                 if state.selected.get().as_ref() == Some(&chosen) { class.push_str(" chosen"); }
-                if state.picked().contains(&chosen) { class.push_str(" picked"); }
-                if state.picking_anchor().as_ref() == Some(&chosen) { class.push_str(" cursor"); }
+                if picked.get().contains(&chosen) { class.push_str(" picked"); }
+                if anchor.get().as_ref() == Some(&chosen) { class.push_str(" cursor"); }
                 class
             }},
             onclick: {

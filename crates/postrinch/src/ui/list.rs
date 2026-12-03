@@ -13,6 +13,9 @@ use crate::sync::thousands;
 #[component]
 pub fn thread_list(state: State) -> NodeHandle {
     let searching = move || state.search.get().is_some();
+    // Worked out once for every row, not by each.
+    let picked = Memo::new(move || state.picked());
+    let anchor = Memo::new(move || state.picking_anchor());
     rsx! {
         section {
             class: "list",
@@ -36,7 +39,7 @@ pub fn thread_list(state: State) -> NodeHandle {
                 // rinch puts moved rows in the wrong order (rinch#2129).
                 for (thread, latest) in row_keys(state) {
                     div { key: format!("{}|{}|{}|{}", thread.0.key(), thread.1.0, thread.2.as_ref().map_or("", |m| m.0.as_str()), latest.as_millis()),
-                        {crate::ui::list_row::row(__scope, state, thread.clone())}
+                        {crate::ui::list_row::row(__scope, state, thread.clone(), picked, anchor)}
                     }
                 }
                 if !searching() && state.page.get().is_some_and(|p| p.threads.is_empty()) {
