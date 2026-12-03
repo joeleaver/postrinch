@@ -6,7 +6,7 @@
 //! the view's places, and the open thread's messages.
 
 use postrinch_commands::{
-    ALL_CHANNELS, CommandResult, Commands, SocialItem, SocialPage, SocialPlaceInfo,
+    ALL_CHANNELS, CommandResult, Commands, SocialCursor, SocialItem, SocialPage, SocialPlaceInfo,
 };
 use postrinch_model::name_for_window;
 use postrinch_store::{PlaceRef, social_account_key};
@@ -115,18 +115,22 @@ fn opened(ask: &StreamAsk) -> Option<&PlaceRef> {
 /// The messages to show: the newest `limit`, and more down to the one to
 /// keep, but none below `floor` unless it is shown already.
 fn read(commands: &Commands, ask: &StreamAsk, floor: Option<i64>) -> CommandResult<SocialPage> {
-    let mut limit = ask.limit;
-    let mut page = loop {
-        let page = match opened(ask) {
-            Some(at) => commands.social_place_page(&at.account, &at.id, None, limit)?,
-            None => commands.social_view_page(&ask.view, ask.tab.as_ref(), None, limit)?,
-        };
-        let reached = ask.keep.as_ref().is_none_or(|keep| reaches_to(&page, keep));
-        if page.older.is_none() || reached {
-            break page;
-        }
-        limit += PAGE;
+    let page_of = |before: Option<&SocialCursor>, limit: usize| match opened(ask) {
+        Some(at) => commands.social_place_page(&at.account, &at.id, before, limit),
+        None => commands.social_view_page(&ask.view, ask.tab.as_ref(), before, limit),
     };
+    let mut page = page_of(None, ask.limit)?;
+    // Down to the message to keep, a page at a time from where the last
+    // left off.
+    while let Some(older) = page.older.take() {
+        if ask.keep.as_ref().is_none_or(|keep| reaches_to(&page, keep)) {
+            page.older = Some(older);
+            break;
+        }
+        let more = page_of(Some(&older), PAGE)?;
+        page.items.extend(more.items);
+        page.older = more.older;
+    }
     if let Some(floor) = floor {
         let floor = ask.keep.as_ref().map_or(floor, |k| floor.min(k.created));
         let read = page.items.len();
@@ -194,3 +198,7 @@ pub fn place_label(info: &SocialPlaceInfo) -> String {
 #[cfg(test)]
 #[path = "social_stream_load_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "social_stream_load_timing.rs"]
+mod timing;

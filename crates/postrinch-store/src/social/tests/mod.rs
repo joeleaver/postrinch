@@ -8,6 +8,7 @@ mod messages;
 mod outbox;
 mod places;
 mod removals;
+mod timeline;
 mod writing;
 
 use serde_json::json;

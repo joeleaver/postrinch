@@ -15,9 +15,6 @@ use super::overlay::{PlaceOutbox, SocialItem, client_ids};
 use super::views_built_in::BuiltInView;
 use crate::{CommandError, CommandResult, Commands};
 
-/// How many messages are read from a place at a time while filling a page.
-const CHUNK: usize = 50;
-
 /// A page of messages, newest first.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SocialPage {
@@ -140,25 +137,19 @@ impl Commands {
         let outbox = self.place_outbox(&account, id)?;
         // From the cursor's time on, those made at that very time sorted
         // out below by the whole order.
-        let mut from: Option<(i64, String)> =
-            before.map(|c| (c.created.saturating_add(1), String::new()));
+        let from = before.map(|c| (c.created.saturating_add(1), ""));
         let mut items = Vec::new();
         let mut kept = HashSet::new();
-        loop {
-            let at = from.as_ref().map(|(created, id)| (*created, id.as_str()));
-            let chunk = self.store.social_messages(&account, id, at, CHUNK)?;
-            let read = chunk.len();
-            from = chunk.last().map(|m| (m.created, m.id.clone()));
-            kept.extend(client_ids(&chunk));
-            for message in chunk {
-                if before.is_none_or(|c| older(&message, c)) {
-                    let item = outbox.lay_over(message);
-                    if filter.keeps(&item.message) {
-                        items.push(item);
-                    }
+        for message in self.store.newest_social_messages(&account, id, from)? {
+            let message = message?;
+            kept.extend(client_ids([&message]));
+            if before.is_none_or(|c| older(&message, c)) {
+                let item = outbox.lay_over(message);
+                if filter.keeps(&item.message) {
+                    items.push(item);
                 }
             }
-            if read < CHUNK || items.len() > limit {
+            if items.len() > limit {
                 break;
             }
         }

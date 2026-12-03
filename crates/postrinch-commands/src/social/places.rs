@@ -267,9 +267,7 @@ impl Commands {
         let pending = self
             .place_outbox(&place.account, &place.id)?
             .lay_over_place(&mut place);
-        let unread = self
-            .store
-            .social_unread_messages(&place.account, &place.id)?;
+        let unread = self.store.social_unread(&place.account, &place.id)?;
         let group_name = match &place.group {
             Some(uri) => self
                 .store
@@ -281,8 +279,8 @@ impl Commands {
         Ok(SocialPlaceInfo {
             name: place_name(&place),
             group_name,
-            unread: unread.len(),
-            mentions: unread.iter().filter(|m| m.mentions_me).count(),
+            unread: unread.unread,
+            mentions: unread.mentions,
             may_post: standing.kinds(),
             may_reply: standing.reply_kinds(),
             may_reply_to: standing.answerable(),

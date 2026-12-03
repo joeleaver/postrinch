@@ -25,6 +25,7 @@ mod notifications;
 mod outbox;
 mod places;
 mod side;
+mod timeline;
 mod types;
 mod upgrade;
 mod upload_check;
@@ -40,6 +41,8 @@ pub use media_cache::Trimmed;
 pub use messages::MessagePut;
 pub use outbox::TakeBack;
 pub use side::{EventOf, Mark, NewestPage, PlaceCursors, Run, Side, SideEvent, Stamp};
+pub(crate) use timeline::Timelines;
+pub use timeline::{NewestMessages, SocialUnread};
 pub use types::*;
 pub use upload_check::NotUploadable;
 
