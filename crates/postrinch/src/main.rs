@@ -55,6 +55,7 @@ mod rule_field_tests;
 mod rule_run_now;
 mod rules;
 mod rules_ui;
+mod signals;
 mod social_accounts;
 mod social_actions;
 mod social_add;
@@ -236,6 +237,7 @@ fn main() -> ExitCode {
         icon: Some(include_bytes!("../assets/icons/postrinch-256.png")),
         ..Default::default()
     };
+    signals::quit_on_signals();
     App::new(move |scope| ui::app(scope, state, store))
         .window_props(window)
         .fonts(FONTS)
