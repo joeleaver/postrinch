@@ -5,6 +5,7 @@
 use jiff::Zoned;
 use jiff::tz::TimeZone;
 use postrinch_commands::{SocialDirectoryGroup, SocialPlaceInfo};
+use postrinch_model::name_for_window;
 use postrinch_social::GroupInvite;
 use postrinch_store::social_account_key;
 use serde_json::Value;
@@ -52,7 +53,7 @@ pub fn role_choices(group: &SocialDirectoryGroup) -> Vec<(String, String)> {
     for role in defined.into_iter().flatten() {
         if let Some(name) = role.get("name").and_then(Value::as_str) {
             let label = role.get("label").and_then(Value::as_str);
-            add(name, label.map_or_else(|| role_name(name), str::to_owned));
+            add(name, label.map_or_else(|| role_name(name), name_for_window));
         }
     }
     // The one role every group has beside a member's (§5.2).
@@ -62,9 +63,9 @@ pub fn role_choices(group: &SocialDirectoryGroup) -> Vec<(String, String)> {
 
 /// An invite's first line: where it lands and the role it gives.
 pub fn invite_title(invite: &GroupInvite, group: Option<&SocialDirectoryGroup>) -> String {
-    let role = invite.role.as_deref().unwrap_or(MEMBER);
+    let role = name_for_window(invite.role.as_deref().unwrap_or(MEMBER));
     let Some(channel) = &invite.channel else {
-        return role.to_owned();
+        return role;
     };
     let known = group
         .into_iter()
@@ -84,9 +85,9 @@ pub fn invite_about(invite: &GroupInvite, me: &str, now: &Zoned) -> String {
         None => format!("{} used", invite.uses),
     };
     let by = if social_account_key(&invite.created_by) == social_account_key(me) {
-        "you"
+        "you".to_owned()
     } else {
-        &invite.created_by
+        name_for_window(&invite.created_by)
     };
     format!(
         "{uses} \u{b7} {} \u{b7} by {by}, {}",
@@ -137,7 +138,11 @@ fn expires(at_ms: Option<i64>, now: &Zoned) -> String {
 }
 
 fn channel_name(channel: &SocialPlaceInfo) -> String {
-    format!("{} {}", place_glyph(channel), channel.name)
+    format!(
+        "{} {}",
+        place_glyph(channel),
+        name_for_window(&channel.name)
+    )
 }
 
 fn zoned(at_ms: i64, tz: &TimeZone) -> Option<Zoned> {

@@ -10,6 +10,11 @@ use super::*;
 const ME: &str = "sam@forumall.example";
 const RUST: &str = "https://forumall.example/api/groups/rust";
 
+/// A name as the window shows it: isolated for bidirectional text.
+fn i(name: &str) -> String {
+    format!("\u{2068}{name}\u{2069}")
+}
+
 fn group() -> SocialGroupInfo {
     SocialGroupInfo {
         group: SocialGroup {
@@ -82,15 +87,15 @@ fn chips_name_what_is_known_and_say_where() {
     let general = place_ref(&channel("general"));
     let shown = chips(&[group_ref()], std::slice::from_ref(&general), &choices());
     assert_eq!(shown.len(), 2);
-    assert_eq!(shown[0].name, "Rust Audio");
+    assert_eq!(shown[0].name, i("Rust Audio"));
     assert_eq!(shown[0].detail, "every channel");
     assert_eq!(
         shown[0].bell,
         Some(Bell::Notices(Some(Notices::MentionsAndReplies)))
     );
     assert_eq!(shown[1].chosen, Chosen::Place(general));
-    assert_eq!(shown[1].before, "Rust Audio \u{203a} ");
-    assert_eq!(shown[1].name, "# general");
+    assert_eq!(shown[1].before, format!("{} \u{203a} ", i("Rust Audio")));
+    assert_eq!(shown[1].name, format!("# {}", i("general")));
     assert_eq!(shown[1].detail, "forumall.example");
     assert_eq!(shown[1].bell, Some(Bell::Notices(None)));
 }
@@ -108,7 +113,7 @@ fn a_conversations_chip_offers_to_mute_it() {
     let shown_muted = chips(&[], &[place_ref(&muted)], &choices);
     assert_eq!(shown_muted[0].bell, Some(Bell::Muted(true)));
     assert_eq!(shown[0].before, "");
-    assert_eq!(shown[0].name, "\u{2709} Mira");
+    assert_eq!(shown[0].name, format!("\u{2709} {}", i("Mira")));
 }
 
 #[test]
@@ -128,13 +133,19 @@ fn offers_leave_out_what_the_view_has() {
     let general = place_ref(&channel("general"));
     let offered = offers(&[group_ref()], &[general], &choices(), "a");
     let names: Vec<&str> = offered.iter().map(|o| o.name.as_str()).collect();
-    assert_eq!(names, ["# standup", "\u{2709} Mira"]);
+    assert_eq!(
+        names,
+        [
+            format!("# {}", i("standup")),
+            format!("\u{2709} {}", i("Mira"))
+        ]
+    );
 }
 
 #[test]
 fn a_groups_offer_says_its_provider() {
     let offered = offers(&[], &[], &choices(), "rust");
-    assert_eq!(offered[0].name, "Rust Audio");
+    assert_eq!(offered[0].name, i("Rust Audio"));
     assert_eq!(offered[0].detail, "every channel \u{b7} forumall.example");
 }
 
@@ -146,7 +157,11 @@ fn offers_match_what_is_typed_in_name_group_or_provider() {
             .map(|o| o.name)
             .collect()
     };
-    assert_eq!(names("  STAND "), ["# standup"]);
+    assert_eq!(names("  STAND "), [format!("# {}", i("standup"))]);
+    // What is typed is matched as it reads, across the isolates.
+    assert_eq!(names("# stand"), [format!("# {}", i("standup"))]);
+    assert_eq!(names("audio \u{203a}").len(), 2);
+    assert_eq!(names(&i("standup")), [format!("# {}", i("standup"))]);
     assert_eq!(names("rust audio").len(), 3);
     assert_eq!(names("forumall").len(), 4);
     assert!(names("nowhere").is_empty());

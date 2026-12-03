@@ -2,6 +2,7 @@
 //! Profile"): who it is with, as far as they tell, and the groups shared.
 //! Nothing is changed here.
 
+use postrinch_model::name_for_window;
 use rinch::prelude::*;
 
 use crate::social_add_flow::shown_actor;
@@ -24,7 +25,8 @@ pub fn social_person(state: State) -> NodeHandle {
 
 /// The line about the groups shared; nothing where none is known.
 fn both_in(groups: &[String]) -> String {
-    match groups {
+    let names: Vec<String> = groups.iter().map(|g| name_for_window(g)).collect();
+    match names.as_slice() {
         [] => String::new(),
         [only] => format!("Both in {only}"),
         [first @ .., last] => format!("Both in {} and {last}", first.join(", ")),
@@ -37,6 +39,7 @@ fn about(state: State, account: String, user: String) -> NodeHandle {
     let letter = initial(&user);
     let address = shown_actor(&user);
     let copies = address.clone();
+    let address = name_for_window(&address);
     let copied = Signal::new(false);
     let at = (account, user);
     let name = Memo::new({
@@ -100,7 +103,11 @@ mod tests {
     fn the_groups_shared_are_listed() {
         let groups = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
         assert_eq!(both_in(&[]), "");
-        assert_eq!(both_in(&groups(&["A"])), "Both in A");
-        assert_eq!(both_in(&groups(&["A", "B", "C"])), "Both in A, B and C");
+        let i = |name: &str| format!("\u{2068}{name}\u{2069}");
+        assert_eq!(both_in(&groups(&["A"])), format!("Both in {}", i("A")));
+        assert_eq!(
+            both_in(&groups(&["A", "B", "C"])),
+            format!("Both in {}, {} and {}", i("A"), i("B"), i("C"))
+        );
     }
 }

@@ -3,6 +3,7 @@
 //! page, what is said once of them all, and the question before it is
 //! signed out and removed. The state is `social_accounts`.
 
+use postrinch_model::name_for_window;
 use postrinch_store::SocialAccountState;
 use rinch::prelude::*;
 
@@ -121,7 +122,11 @@ pub fn social_account_detail(state: State, row: SocialAccountRow) -> NodeHandle 
     let actor = row.info.actor.clone();
     let account_state = row.info.state;
     let domain = domain_of(&actor).to_owned();
-    let name = row.info.display_name.clone().unwrap_or_else(|| "—".into());
+    let name = row
+        .info
+        .display_name
+        .as_deref()
+        .map_or_else(|| "—".into(), name_for_window);
     let device = crate::actions::sync()
         .map(|sync| sync.social.device_name().to_owned())
         .unwrap_or_else(|| "this computer".into());

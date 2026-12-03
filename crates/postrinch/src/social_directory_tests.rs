@@ -4,6 +4,11 @@ use serde_json::json;
 
 use super::*;
 
+/// A name as the window shows it: isolated for bidirectional text.
+fn i(name: &str) -> String {
+    format!("\u{2068}{name}\u{2069}")
+}
+
 const ME: &str = "sam@forumall.example";
 const RUST: &str = "https://forumall.example/api/groups/rust";
 const SYNTH: &str = "https://sonic.example/api/groups/synth";
@@ -76,7 +81,11 @@ fn outside(policy: Option<&str>) -> SocialGroupStanding {
 #[test]
 fn each_standing_offers_its_one_thing() {
     let stand_of = |s| stand(&group(RUST, "Rust Audio", s));
-    assert_eq!(stand_of(member("admin")), Stand::Role("Admin".into()));
+    assert_eq!(stand_of(member("admin")), Stand::Role(i("Admin")));
+    assert_eq!(
+        stand_of(member("\u{202e}admin")),
+        Stand::Role(i("\u{202e}admin"))
+    );
     assert_eq!(stand_of(member("")), Stand::Role("Member".into()));
     assert_eq!(stand_of(outside(Some("open"))), Stand::Join);
     assert_eq!(stand_of(outside(Some("request"))), Stand::Ask);
@@ -96,7 +105,10 @@ fn the_line_under_a_group_says_its_provider_and_standing() {
     let sub = |s, asking, several| group_sub(&group(RUST, "Rust Audio", s), asking, several);
     assert_eq!(
         sub(member("admin"), 2, false),
-        "forumall.example \u{b7} you are an admin \u{b7} 2 asking to join"
+        format!(
+            "forumall.example \u{b7} you are an {} \u{b7} 2 asking to join",
+            i("admin")
+        )
     );
     assert_eq!(
         sub(member("member"), 0, false),
@@ -104,7 +116,7 @@ fn the_line_under_a_group_says_its_provider_and_standing() {
     );
     assert_eq!(
         sub(member("moderator"), 0, false),
-        "forumall.example \u{b7} you are a moderator"
+        format!("forumall.example \u{b7} you are a {}", i("moderator"))
     );
     assert_eq!(
         sub(member("owner"), 0, false),
@@ -176,11 +188,14 @@ fn the_banner_names_what_was_joined_once_it_is_kept() {
     assert_eq!(before.open, None);
     let groups = [group(SYNTH, "Synth Makers", member("member"))];
     let kept = banner(&landed, &groups);
-    assert_eq!(kept.name.as_deref(), Some("Synth Makers"));
-    assert_eq!(kept.rest, " on sonic.example, landing in # general.");
+    assert_eq!(kept.name, Some(i("Synth Makers")));
+    assert_eq!(
+        kept.rest,
+        format!(" on sonic.example, landing in # {}.", i("general"))
+    );
     let (place, name) = kept.open.unwrap();
     assert_eq!(place.id, format!("{SYNTH}/channels/general"));
-    assert_eq!(name, "# general");
+    assert_eq!(name, format!("# {}", i("general")));
     let nowhere = Landed {
         channel: None,
         ..landed
@@ -193,8 +208,8 @@ fn an_open_channels_header_says_where_it_is() {
     assert_eq!(
         opened_head(&channel(RUST, "general")),
         (
-            "# general".to_owned(),
-            "Rust Audio \u{b7} forumall.example".to_owned()
+            format!("# {}", i("general")),
+            format!("{} \u{b7} forumall.example", i("Rust Audio"))
         )
     );
     let mut unnamed = channel(RUST, "general");

@@ -5,6 +5,7 @@
 //! window.
 
 use postrinch_commands::{SocialDirectoryGroup, SocialGroupStanding, SocialPlaceInfo};
+use postrinch_model::name_for_window;
 use postrinch_store::PlaceRef;
 
 use crate::social_add_flow::shown_actor;
@@ -85,12 +86,13 @@ pub fn group_sub(group: &SocialDirectoryGroup, asking: usize, several: bool) -> 
     parts.join(" \u{b7} ")
 }
 
-/// The group's name; what it is, when Postrinch does not know the name.
+/// The group's name, made safe to show; what it is, when Postrinch does not
+/// know the name.
 pub fn group_name(group: &SocialDirectoryGroup) -> String {
     if group.name == group.uri {
         "A group you follow a channel of".to_owned()
     } else {
-        group.name.clone()
+        name_for_window(&group.name)
     }
 }
 
@@ -150,11 +152,11 @@ pub fn filtered(groups: &[SocialDirectoryGroup], typed: &str) -> Vec<SocialDirec
 
 /// All channels with one of its channels open: what the header says.
 pub fn opened_head(place: &SocialPlaceInfo) -> (String, String) {
-    let name = format!("{} {}", place_glyph(place), place.name);
+    let name = format!("{} {}", place_glyph(place), name_for_window(&place.name));
     let provider = crate::social_shown::place_provider(place);
     let sub = match &place.group_name {
         Some(group) if Some(group) != place.place.group.as_ref() => {
-            format!("{group} \u{b7} {provider}")
+            format!("{} \u{b7} {provider}", name_for_window(group))
         }
         _ => provider,
     };
@@ -188,7 +190,11 @@ pub fn banner(landed: &Landed, groups: &[SocialDirectoryGroup]) -> Banner {
         let channel = group?.channels.iter().find(|c| c.place.id == *id)?;
         Some((
             place_ref(channel),
-            format!("{} {}", place_glyph(channel), channel.name),
+            format!(
+                "{} {}",
+                place_glyph(channel),
+                name_for_window(&channel.name)
+            ),
         ))
     });
     let landing = open
@@ -196,7 +202,9 @@ pub fn banner(landed: &Landed, groups: &[SocialDirectoryGroup]) -> Banner {
         .map(|(_, name)| format!(", landing in {name}"))
         .unwrap_or_default();
     Banner {
-        name: group.filter(|g| g.name != g.uri).map(|g| g.name.clone()),
+        name: group
+            .filter(|g| g.name != g.uri)
+            .map(|g| name_for_window(&g.name)),
         rest: format!(
             " on {}{landing}.",
             uri_provider(&landed.group.uri).unwrap_or_default()
@@ -205,11 +213,11 @@ pub fn banner(landed: &Landed, groups: &[SocialDirectoryGroup]) -> Banner {
     }
 }
 
-/// A role as a pill names it: `admin` → "Admin".
+/// A role as a pill names it, made safe to show: `admin` → "Admin".
 pub fn role_name(role: &str) -> String {
     let mut chars = role.chars();
     match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
+        Some(first) => name_for_window(&first.to_uppercase().chain(chars).collect::<String>()),
         None => "Member".to_owned(),
     }
 }
@@ -224,6 +232,7 @@ fn you_are(role: &str) -> String {
                 .chars()
                 .next()
                 .is_some_and(|c| "aeiou".contains(c.to_ascii_lowercase()));
+            let role = name_for_window(role);
             format!("you are {} {role}", if vowel { "an" } else { "a" })
         }
     }

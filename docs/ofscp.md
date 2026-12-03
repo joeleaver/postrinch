@@ -271,6 +271,15 @@ provider**, not by provider or group.
     the conversation, with ← between them.
 - **Call channels** show who is in a call, and say that Postrinch can't join yet (calls come
   in a later wave).
+- **Names are shown safely** (§5.1.1). A display name, a group's or channel's name, a handle,
+  a role or a provider's software name is shown through `postrinch_model::name_for_window`
+  (`safe_name.rs`): a control character shows as U+FFFD, and the name is wrapped in a first
+  strong isolate (U+2068 … U+2069), its own isolates balanced, so a right-to-left name or an
+  override such as U+202E can't reorder the text around it. Rinch lays text out with Parley,
+  which follows Unicode's bidi algorithm with its isolates and draws no glyph for them. It is
+  done where the name is shown, never where it is kept or compared: the stored names, the
+  addresses copied or typed into To, and a name offered for the person's own view (which gets
+  `plain_name`) stay without isolates. Cut a name short before isolating it, never after.
 
 ### Writing
 
@@ -638,7 +647,9 @@ when an account is deleted.
 - Writing: drafts, posts, replies, private messages, reactions, edits, deletes.
 - Read markers, follows, joining, and the views themselves.
 
-Everything a third party wrote goes under `untrusted`.
+Everything a third party wrote goes under `untrusted`. A name from a provider goes out through
+`postrinch_model::plain_name`: control characters as U+FFFD and no bidi controls, since an
+agent reads it as data and does not lay it out.
 
 **Anything that speaks for the person to others is a proposal** (decided), as with mail's
 `propose_message`: posts, replies, private messages, reactions, edits and deletes of

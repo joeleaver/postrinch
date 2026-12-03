@@ -8,6 +8,7 @@
 //! (chooser.rs).
 
 use postrinch_commands::{SocialGroupInfo, SocialPlaceInfo};
+use postrinch_model::{name_for_window, plain_name};
 use postrinch_store::{GroupRef, Notices, PlaceKind, PlaceRef};
 use rinch::prelude::*;
 
@@ -56,7 +57,7 @@ fn group_shown(info: &SocialGroupInfo) -> Shown {
             uri: info.group.uri.clone(),
         }),
         before: String::new(),
-        name: info.name.clone(),
+        name: name_for_window(&info.name),
         detail: "every channel".to_owned(),
         bell: Some(Bell::Notices(info.group.notices)),
     }
@@ -72,9 +73,9 @@ fn place_shown(info: &SocialPlaceInfo) -> Shown {
         before: info
             .group_name
             .as_ref()
-            .map(|g| format!("{g} \u{203a} "))
+            .map(|g| format!("{} \u{203a} ", name_for_window(g)))
             .unwrap_or_default(),
-        name: format!("{} {}", place_glyph(info), info.name),
+        name: format!("{} {}", place_glyph(info), name_for_window(&info.name)),
         detail: place_provider(info),
         bell: Some(bell),
     }
@@ -141,14 +142,17 @@ fn offers(
     choices: &Choices,
     typed: &str,
 ) -> Vec<Shown> {
-    let typed = typed.trim().to_lowercase();
+    // A name pasted from the window brings its isolates: read it plainly too.
+    let typed = plain_name(typed.trim()).to_lowercase();
     if typed.is_empty() {
         return Vec::new();
     }
+    // Matched as read: the isolates round each name are taken out, or
+    // "# gen" would not find "general" isolated (U+2068 … U+2069).
     let matches = |s: &Shown| {
         [&s.before, &s.name, &s.detail]
             .iter()
-            .any(|t| t.to_lowercase().contains(&typed))
+            .any(|t| plain_name(t).to_lowercase().contains(&typed))
     };
     let groups = choices
         .groups

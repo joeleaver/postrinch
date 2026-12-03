@@ -12,3 +12,6 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+# Unicode's bidi algorithm, to check that a shown name can't reorder the
+# text around it. Already in the graph (through lopdf's stringprep).
+unicode-bidi = "0.3.18"

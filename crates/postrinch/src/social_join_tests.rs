@@ -1,4 +1,4 @@
-use postrinch_commands::SocialGroupStanding;
+use postrinch_commands::{SocialDirectoryGroup, SocialGroupStanding};
 use postrinch_store::GroupFound;
 
 use super::*;
@@ -201,4 +201,34 @@ fn a_links_notice_does_not_keep_the_link() {
     let answer = redeem_answer(Ok(Err(words)), &link);
     state.redeemed(u64::MAX, attempt, answer);
     assert!(!told(state).expect("it is told").contains("s3cret"));
+}
+
+/// A group's name offered for a new view is the person's from then on: it
+/// keeps none of the provider's control or bidi characters.
+#[test]
+fn a_new_view_named_after_a_group_is_named_plainly() {
+    let state = state();
+    state
+        .social
+        .join
+        .groups
+        .set(Some(vec![SocialDirectoryGroup {
+            account: ADA.into(),
+            uri: TAPE.into(),
+            name: "\u{202e}Tape\nLoops\u{2069}".into(),
+            standing: SocialGroupStanding::Member {
+                role: "member".into(),
+                manage: false,
+                moderate: false,
+            },
+            group: None,
+            channels: Vec::new(),
+        }]));
+    state.social.join.landed.set(Some(Landed {
+        group: at(TAPE),
+        channel: None,
+    }));
+    state.add_landed_to_view(None);
+    let edit = state.social.edit.get().expect("the view panel opens");
+    assert_eq!(edit.draft.name, "Tape\u{FFFD}Loops");
 }

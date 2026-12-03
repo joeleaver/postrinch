@@ -8,6 +8,7 @@ use std::cell::OnceCell;
 use std::rc::Rc;
 
 use postrinch_commands::SocialItem;
+use postrinch_model::name_for_window;
 use rinch::prelude::*;
 use rinch::untracked;
 
@@ -56,6 +57,7 @@ pub fn social_message(
         Memo::new(move || ever && windows.open(until))
     };
     let (handle, address) = author_names(&m.author);
+    let (handle, address) = (name_for_window(&handle), name_for_window(&address));
     let own = context.private && is_mine(&m);
     let name = {
         let (account, author) = (m.account.clone(), m.author.clone());

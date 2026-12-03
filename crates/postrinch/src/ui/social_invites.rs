@@ -6,6 +6,7 @@
 //! shown once, and the list to revoke from, which asks first.
 
 use postrinch_commands::SocialDirectoryGroup;
+use postrinch_model::name_for_window;
 use postrinch_social::{GroupInvite, PendingRequest};
 use rinch::prelude::*;
 
@@ -115,6 +116,7 @@ fn requests_part(__scope: &mut RenderScope, state: State) -> NodeHandle {
 fn request_row(state: State, request: PendingRequest) -> NodeHandle {
     let busy = state.social.join.invites.busy;
     let (name, address) = author_names(&request.user);
+    let (name, address) = (name_for_window(&name), name_for_window(&address));
     let face = format!("background: {}", face_color(&request.user));
     let letter = initial(&request.user);
     let when = format!(

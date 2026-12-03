@@ -177,7 +177,7 @@ fn one_chosen_before_it_is_listed_is_waited_for() {
 fn a_composer_names_the_person() {
     let state = messages();
     let bob = with("dm_bob", BOB).place;
-    assert_eq!(state.social_place_label(&bob), "bob");
+    assert_eq!(state.social_place_label(&bob), "\u{2068}bob\u{2069}");
     let known = Known {
         name: Some("Bob Tanaka".into()),
         bio: None,
@@ -187,7 +187,7 @@ fn a_composer_names_the_person() {
         .social
         .people
         .update(|p| drop(p.insert(key(ADA, BOB), known)));
-    assert_eq!(state.social_place_label(&bob), "Bob Tanaka");
+    assert_eq!(state.social_place_label(&bob), "\u{2068}Bob Tanaka\u{2069}");
 }
 
 #[test]

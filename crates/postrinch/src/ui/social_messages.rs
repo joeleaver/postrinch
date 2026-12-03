@@ -3,7 +3,7 @@
 //! with first, and the head of the conversation beside them.
 
 use postrinch_commands::SocialConversation;
-use postrinch_model::Timestamp;
+use postrinch_model::{Timestamp, name_for_window};
 use postrinch_ofscp::ofscp_core::wire::Availability;
 use postrinch_store::PlaceRef;
 use rinch::prelude::*;
@@ -94,7 +94,7 @@ fn row(state: State, place: PlaceRef, with: String) -> NodeHandle {
             accounts.with(|a| row_to(a, &account)).unwrap_or_default()
         })
     };
-    let address = author_names(&with).1;
+    let address = name_for_window(&author_names(&with).1);
     let face = face(__scope, state, &place.account, &with);
     rsx! {
         div {
@@ -229,7 +229,7 @@ pub fn conversation_head(state: State) -> NodeHandle {
 #[component]
 fn head_of(state: State, account: String, with: String) -> NodeHandle {
     let face = face(__scope, state, &account, &with);
-    let address = author_names(&with).1;
+    let address = name_for_window(&author_names(&with).1);
     let sub = {
         let (account, with) = (account.clone(), with.clone());
         Memo::new(move || {

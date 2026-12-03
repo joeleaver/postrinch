@@ -23,6 +23,11 @@ fn window(state: State) -> TestApp {
     app
 }
 
+/// A name as the window shows it: isolated for bidirectional text.
+fn i(name: &str) -> String {
+    format!("\u{2068}{name}\u{2069}")
+}
+
 fn texts(app: &TestApp, selector: &str) -> Vec<String> {
     app.query_all(selector)
         .iter()
@@ -39,10 +44,10 @@ fn it_lists_people_by_name_with_what_was_last_said() {
         bob.place.unread = 2;
     });
     let mut app = window(state);
-    assert_eq!(texts(&app, ".sdm-name"), ["bob", "zoe"]);
+    assert_eq!(texts(&app, ".sdm-name"), [i("bob"), i("zoe")]);
     assert_eq!(
         texts(&app, ".sdm-address"),
-        ["@bob@far.example", "@zoe@far.example"]
+        [i("@bob@far.example"), i("@zoe@far.example")]
     );
     assert_eq!(texts(&app, ".sdm-last"), ["You: see you there", ""]);
     assert_eq!(app.query_all(".sdm-row.unread").len(), 1);
@@ -59,8 +64,8 @@ fn it_lists_people_by_name_with_what_was_last_said() {
         .people
         .update(|p| drop(p.insert(key(ADA, BOB), known)));
     app.settle();
-    assert_eq!(texts(&app, ".sdm-name"), ["Bob Tanaka", "zoe"]);
-    assert_eq!(texts(&app, ".social-name"), ["Bob Tanaka"]);
+    assert_eq!(texts(&app, ".sdm-name"), [i("Bob Tanaka"), i("zoe")]);
+    assert_eq!(texts(&app, ".social-name"), [i("Bob Tanaka")]);
 }
 
 #[test]
@@ -68,10 +73,10 @@ fn the_head_is_about_the_one_chosen() {
     let state = messages();
     state.keep_conversation();
     let mut app = window(state);
-    assert_eq!(texts(&app, ".social-name"), ["bob"]);
+    assert_eq!(texts(&app, ".social-name"), [i("bob")]);
     app.click_on("[title=\"zoe@far.example\"]");
     app.settle();
-    assert_eq!(texts(&app, ".social-name"), ["zoe"]);
+    assert_eq!(texts(&app, ".social-name"), [i("zoe")]);
     assert_eq!(app.query_all(".sdm-row.chosen").len(), 1);
     // Nothing is said between the head and the conversation.
     assert_eq!(texts(&app, ".sdm-about"), texts(&app, ".social-head"));
@@ -104,7 +109,7 @@ fn signed_out_it_says_so_and_offers_to_sign_in() {
     assert!(texts(&app, ".sdm-notice").is_empty());
     assert_eq!(
         texts(&app, ".social-sub"),
-        ["@bob@far.example \u{b7} online"]
+        [format!("{} \u{b7} online", i("@bob@far.example"))]
     );
     let out = account(ADA, NeedsSignIn);
     state.social.messages.accounts.set(vec![out]);
@@ -112,7 +117,7 @@ fn signed_out_it_says_so_and_offers_to_sign_in() {
     let notice = texts(&app, ".sdm-notice span");
     assert!(notice[0].starts_with("@ada@groups.example is signed out."));
     // What is kept of presence is of before.
-    assert_eq!(texts(&app, ".social-sub"), ["@bob@far.example"]);
+    assert_eq!(texts(&app, ".social-sub"), [i("@bob@far.example")]);
 }
 
 #[test]
@@ -132,4 +137,34 @@ fn with_nobody_yet_it_offers_to_write() {
     app.click_on("[title=\"New message\"]");
     app.settle();
     assert!(state.social.messages.picking.get());
+}
+
+/// Rinch lays text out with Parley, which draws nothing for the isolates
+/// round a shown name: an isolated name takes exactly the room of its
+/// letters, in Latin and in Hebrew, with an override inside it or not.
+#[test]
+fn an_isolated_name_takes_the_room_of_its_letters() {
+    use postrinch_model::name_for_window;
+    for raw in ["Ada Lovelace", "שלום עולם", "\u{202e}gnp.exe"] {
+        let (plain, shown) = (raw.replace('\u{202e}', ""), name_for_window(raw));
+        let mut app = TestApp::builder(move |__scope| {
+            rsx! {
+                div {
+                    span { id: "plain", style: "display: inline-block", {plain.clone()} }
+                    span { id: "shown", style: "display: inline-block", {shown.clone()} }
+                }
+            }
+        })
+        .size(600, 100)
+        .mount();
+        app.settle();
+        let (plain, shown) = (app.bounds("#plain"), app.bounds("#shown"));
+        assert!(plain.width > 10.0, "{raw:?} was laid out");
+        assert!(
+            (plain.width - shown.width).abs() < 0.01,
+            "{raw:?}: {} wide plain, {} isolated",
+            plain.width,
+            shown.width
+        );
+    }
 }
