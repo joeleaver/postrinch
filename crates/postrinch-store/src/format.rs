@@ -88,6 +88,7 @@ pub(crate) fn open(root: &Path) -> StoreResult<Store> {
         root: root.to_path_buf(),
         outbox_lock: Arc::default(),
         outbox_cache: Arc::default(),
+        timelines: Arc::default(),
         thread_lock: Arc::default(),
         rules_lock: Arc::default(),
         account_lock: Arc::default(),

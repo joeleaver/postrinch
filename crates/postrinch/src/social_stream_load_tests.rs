@@ -140,7 +140,10 @@ fn new_messages_push_none_out_while_the_person_reads_back() {
     });
     let held = StreamAsk { keep, ..ask(50) };
     let l = load_with(&w, &held, &[]);
-    assert_eq!(l.messages.first().unwrap().message().id, "m0");
+    // Every one down to it, each once, in order.
+    let ids: Vec<_> = l.messages.iter().map(|m| m.message().id.clone()).collect();
+    let all: Vec<_> = (0..200).map(|at| format!("m{at}")).collect();
+    assert_eq!(ids, all);
     assert!(!l.older);
     assert_eq!(l.limit, 50, "the limit itself is as it was");
     assert_eq!(load_with(&w, &ask(50), &[]).messages.len(), 50);

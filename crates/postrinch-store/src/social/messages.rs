@@ -7,6 +7,7 @@ use rhypedb_engine::CompareOp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::timeline::At;
 use super::{KEY, RECORD, ReactionSum, SocialMessage, scoped, social_account_key};
 use crate::codec::{Fields, FieldsBuilder};
 use crate::keys::SEP;
@@ -32,7 +33,7 @@ pub struct MessagePut {
     pub settled: Option<String>,
 }
 
-fn message_key(account: &str, place: &str, id: &str) -> String {
+pub(super) fn message_key(account: &str, place: &str, id: &str) -> String {
     format!("{}{SEP}{id}", scoped(account, place))
 }
 
@@ -96,7 +97,11 @@ impl Store {
         search_text: &str,
     ) -> StoreResult<bool> {
         let key = message_key(&message.account, &message.place, &message.id);
-        let kept = self.social_message_at(&key)?;
+        let row = self.find(MESSAGE, KEY, &key)?;
+        let kept = match &row {
+            Some(scalars) => self.decode_social_message(scalars)?,
+            None => None,
+        };
         let account = social_account_key(&message.account);
         // As it reads back: by its account's key, read as it is here. What
         // the person wrote is never unread to them.
@@ -127,6 +132,29 @@ impl Store {
             .bool("mentions_me", message.mentions_me)
             .bool("unread", message.unread);
         let id = self.social_put(MESSAGE, KEY, &key, scalars)?;
+        // What its place's timeline holds of it (social/timeline.rs).
+        let place = scoped(&message.account, &message.place);
+        let unread = |m: &SocialMessage| m.unread.then_some(m.mentions_me);
+        match &kept {
+            // Its fields were written by a put interrupted before its
+            // content, maybe as they are no more.
+            None if row.is_some() => self.timelines.forget(&place),
+            Some(k) if k.created != message.created || k.parent != message.parent => {
+                self.timelines.forget(&place);
+            }
+            _ => {
+                if kept.is_none() && message.parent.is_none() {
+                    let at = At {
+                        created: message.created,
+                        key: key.clone(),
+                    };
+                    self.timelines.added(&place, at);
+                }
+                if kept.as_ref().map(unread) != Some(unread(message)) {
+                    self.timelines.unread(&place, &key, unread(message));
+                }
+            }
+        }
         let body = Body {
             message: message.message.clone(),
             reactions: message.reactions.clone(),
@@ -176,19 +204,9 @@ impl Store {
         before: Option<(i64, &str)>,
         limit: usize,
     ) -> StoreResult<Vec<SocialMessage>> {
-        let before = before.map(|(created, id)| (created, message_key(account, place, id)));
-        let mut found = Vec::new();
-        for scalars in self.social_where(MESSAGE, "place", &scoped(account, place))? {
-            if scalars.opt_str("parent")?.is_some() {
-                continue;
-            }
-            let at = (scalars.datetime("created")?, scalars.str(KEY)?);
-            if before.as_ref().is_none_or(|before| &at < before) {
-                found.push((at, scalars));
-            }
-        }
-        found.sort_by(|a, b| b.0.cmp(&a.0));
-        self.decode_social_messages(found.into_iter().map(|(_, s)| s), limit)
+        self.newest_social_messages(account, place, before)?
+            .take(limit)
+            .collect()
     }
 
     /// The messages that answer `parent` in a place, oldest first.
@@ -245,13 +263,7 @@ impl Store {
 
     /// How many of a place's messages are unread.
     pub fn social_unread_count(&self, account: &str, place: &str) -> StoreResult<usize> {
-        let mut unread = 0;
-        for scalars in self.social_where(MESSAGE, "place", &scoped(account, place))? {
-            if scalars.bool("unread")? {
-                unread += 1;
-            }
-        }
-        Ok(unread)
+        Ok(self.social_unread(account, place)?.unread)
     }
 
     /// A place's unread messages, replies among them, newest first.
@@ -315,10 +327,12 @@ impl Store {
     ) -> StoreResult<usize> {
         let _held = self.social_lock.lock().unwrap_or_else(|e| e.into_inner());
         let mut marked = 0;
-        for scalars in self.social_where(MESSAGE, "place", &scoped(account, place))? {
+        let place = scoped(account, place);
+        for scalars in self.social_where(MESSAGE, "place", &place)? {
             if scalars.bool("unread")? && scalars.datetime("created")? <= up_to {
                 let read = FieldsBuilder::new().bool("unread", false).build();
                 self.db_update(MESSAGE, scalars.id(), read)?;
+                self.timelines.unread(&place, &scalars.str(KEY)?, None);
                 marked += 1;
             }
         }
@@ -338,6 +352,9 @@ impl Store {
             Some(scalars) => {
                 let fields = FieldsBuilder::new().bool("unread", unread).build();
                 self.db_update(MESSAGE, scalars.id(), fields)?;
+                let mentions = unread.then_some(scalars.bool("mentions_me")?);
+                self.timelines
+                    .unread(&scoped(account, place), &scalars.str(KEY)?, mentions);
                 Ok(true)
             }
             None => Ok(false),
@@ -380,6 +397,7 @@ impl Store {
                 self.forget_how_far_read(account, place)?;
             }
             self.social_remove(MESSAGE, KEY, &key)?;
+            self.timelines.forget(&scoped(account, place));
             Ok(())
         })
     }
@@ -404,13 +422,16 @@ impl Store {
             for &id in &ids {
                 self.db_delete(MESSAGE, id)?;
             }
+            self.timelines.forget_all();
             Ok(ids.len())
         })
     }
 
     /// Forget every message of the place whose key is `place`.
     pub(super) fn remove_social_messages_of_place(&self, place: &str) -> StoreResult<usize> {
-        self.social_remove_where(MESSAGE, "place", place)
+        let removed = self.social_remove_where(MESSAGE, "place", place)?;
+        self.timelines.forget(place);
+        Ok(removed)
     }
 
     /// The first `limit` of `scalars` that have their content, decoded.
@@ -433,7 +454,10 @@ impl Store {
 
     /// A message from its scalars and content. `None` when its content is
     /// not here yet: a put was interrupted, and its repeat finishes it.
-    fn decode_social_message(&self, scalars: &Fields) -> StoreResult<Option<SocialMessage>> {
+    pub(super) fn decode_social_message(
+        &self,
+        scalars: &Fields,
+    ) -> StoreResult<Option<SocialMessage>> {
         let key = scalars.str(KEY)?;
         let Some(content) = self.find(CONTENT, KEY, &key)? else {
             return Ok(None);

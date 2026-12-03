@@ -94,6 +94,9 @@ pub struct Store {
     root: PathBuf,
     /// Held while an outbox entry takes the next sequence number.
     outbox_lock: Arc<Mutex<()>>,
+    /// The order of the social places whose pages were read
+    /// (social/timeline.rs).
+    timelines: Arc<social::Timelines>,
     /// The outbox in memory, once read (outbox_cache.rs).
     outbox_cache: Arc<Mutex<Option<outbox_cache::OutboxCache>>>,
     /// Held while a thread's latest activity is read and written, as sync
