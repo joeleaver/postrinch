@@ -1,7 +1,9 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use super::again::{came_back, said_after};
 use super::*;
+use crate::social_media_fetch::SHOWN;
 
 const KEY: &str = "acct|att_1|Single";
 
@@ -116,4 +118,47 @@ fn only_a_provider_not_there_before_has_come_back() {
     assert!(!came_back(&one, &one));
     assert!(!came_back(&one, &set(&[])));
     assert!(came_back(&one, &set(&[("ada", "b")])));
+}
+
+#[test]
+fn a_load_given_up_while_it_waits_for_its_turn_lets_go_at_once() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    // Every turn is taken: what is given up does not wait for one.
+    let _held = crate::social_media_turn::every();
+    runtime.block_on(async {
+        let (given_up, mut wanted) = tokio::sync::oneshot::channel::<()>();
+        drop(given_up);
+        let bytes = vec![0u8; 1024 * 1024];
+        let made = load::made(bytes, Shape::Single, KEY.into(), &mut wanted);
+        let made = tokio::time::timeout(Duration::from_secs(30), made).await;
+        assert_eq!(made.expect("given up at once"), Err(Trouble::Failed));
+    });
+}
+
+#[test]
+fn a_slow_load_lets_others_start_beside_it() {
+    let now = Instant::now();
+    let ago = |secs: u64| now.checked_sub(Duration::from_secs(secs)).unwrap();
+    let room = |started: &[Instant]| load::has_room(started.iter().copied(), now);
+    // Four coming at a fair pace hold every place.
+    assert!(!room(&[ago(1); 4]));
+    assert!(room(&[ago(1); 3]));
+    // Four slow ones hold none.
+    assert!(room(&[ago(30); 4]));
+    assert!(!room(&[ago(30), ago(30), ago(1), ago(1), ago(1), ago(1)]));
+    // But only so many load at once.
+    assert!(!room(&[ago(30); 12]));
+}
+
+#[test]
+fn a_large_picture_is_given_the_time_it_takes() {
+    let small = load::longest(Some(200 * 1024));
+    assert!(small < Duration::from_secs(2 * 60), "{small:?}");
+    // 60 MB on a line of 100 KB a second takes about ten minutes.
+    let large = load::longest(Some(60 * 1024 * 1024));
+    assert!(large > Duration::from_secs(20 * 60), "{large:?}");
+    assert_eq!(load::longest(None), load::longest(Some(SHOWN)));
 }

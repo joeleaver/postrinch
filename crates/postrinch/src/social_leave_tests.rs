@@ -93,12 +93,18 @@ fn followed_channels_are_said_to_stay() {
     let mut spec = group(SPEC, "OFSCP spec", member());
     spec.channels[0].place.followed = true;
     let rest = question(&spec, WayOut::Leave).1;
-    assert!(rest.contains(" Its channel goes from"), "{rest}");
+    assert!(rest.contains(" One of its channels goes from"), "{rest}");
     assert!(
         rest.contains(" The channel you follow stays until you unfollow it."),
         "{rest}"
     );
     let mut synth = group(SYNTH, "Synth Makers", unsure());
+    synth.channels[0].place.followed = true;
+    let rest = question(&synth, WayOut::Remove).1;
+    assert!(
+        rest.contains(" It goes from this computer, with one of its channels and its messages,"),
+        "{rest}"
+    );
     for c in &mut synth.channels {
         c.place.followed = true;
     }

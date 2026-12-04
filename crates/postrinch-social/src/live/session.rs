@@ -291,7 +291,8 @@ impl Context {
 impl Live<'_> {
     /// Catch up after connecting: home reads again what nothing replays;
     /// then every place is subscribed from its cursor, and what cannot be
-    /// replayed is backfilled.
+    /// replayed is backfilled. Another provider's session then reads its
+    /// call channels again, as nothing replays their calls either.
     async fn catch_up(&mut self) -> Result<(), End> {
         if self.cx.is_home() {
             self.refresh().await?;
@@ -305,6 +306,9 @@ impl Live<'_> {
             }
         }
         let backfilled = self.resubscribe().await?;
+        if !self.cx.is_home() {
+            self.reread_calls().await?;
+        }
         self.watch().await?;
         self.cx.tell(LiveEvent::CaughtUp {
             account: self.cx.actor(),

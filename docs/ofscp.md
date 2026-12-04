@@ -498,8 +498,12 @@ when an account is deleted.
     yet to close a gap before it). Pages scrolled back to lower the bottom; a newest page or a
     backfill that meets the run joins it. Any other message is a stray: shown, and passed over.
     A side of which nothing is known begins again from its newest page; what was here is
-    fetched again on scrolling. (Store format 5. From format 4 every run is kept; a side with
-    none begins again, as does a place whose cursors don't read. A place whose whole record
+    fetched again on scrolling. (Store format 5. From format 4 no run is kept: 0.1.39 could begin one
+    above messages it was missing, which nothing kept tells from a whole run, so every side
+    with one begins again, as does one that may have missed messages since, one that says it
+    is empty or not there while a message of the place is here, and a place whose cursors
+    don't read. Only a side found empty, or not there, with none of the place's messages here
+    is kept. A place whose whole record
     doesn't read is left untouched with its messages: passed over by lists, search, syncs and
     events, and never written over by a sync. Its scalar fields still say its kind, group and
     whether it is followed, so it goes by its id wherever one that reads would: leaving its
@@ -527,6 +531,17 @@ when an account is deleted.
   - Pages are read again only for places with no cursor. The rest resume from it.
   - A 4003 from a provider other than home is checked with home, the only judge of the key.
     While home still accepts the key, the session retries.
+- **Calls:** joining one is a later wave, but a call channel's call is kept live
+  (`live/calls.rs`). `call.started`, `call.participant` and `call.ended` (§9.3) change the
+  `call` of the channel's kept record, `{active, participants}` (§5.2, §9.1), and tell
+  `LiveEvent::Place`, which the window reloads on. Whoever starts a call is its first
+  participant, also when the record still says a call is going; a join makes the call active
+  even when its start was missed; `call.ended` empties it. ofscp-core decodes these events as
+  `Event::Other`, so their data is read by the spec's `ws/call-*.json`. A call event is kept
+  holding the account, as a sync is, so a sync running meanwhile cannot write the channel as it
+  was over it. Call events have no cursor, so what a socket misses is never replayed: home's
+  session reads every place again when it reconnects (its refresh), and any other provider's
+  session `GET`s that provider's call channels kept here once it has subscribed them.
 - **Duplicates:** delivery is at least once (§7.1). An event that changes nothing that is kept
   is neither written nor reported. A reaction event refetches the message's reactions in
   full, so a repeated one changes nothing.
@@ -660,7 +675,9 @@ when an account is deleted.
     scrolling to its newest page, is unread, but for the person's own messages.
   - What a place has when first seen counts as read only for a channel elsewhere, which has no
     read state but the one kept here (§7.7), and, when the account is added, for a place at a
-    home provider that keeps no markers.
+    home provider that keeps no markers. A channel elsewhere is first seen when its newest page
+    is first reached, not when it is kept: one kept while its provider was out of reach has
+    its history read once reached. One reached empty, or with a message of it here, was seen.
   - Read markers and notification settings are optional (§7.7, §10.2, §12). A home without
     them answers `404`, and the account is added and synced all the same: places read by their
     own markers, a marker moved here is done once kept here, and settings kept before stay.

@@ -120,6 +120,13 @@ pub enum SocialError {
         home: String,
         source: Box<SocialError>,
     },
+    /// The person left the group, but what is kept of it here could not be
+    /// forgotten: as home no longer lists it, the next sync forgets it.
+    #[error("left {group}, but it could not be forgotten here: {source}")]
+    LeftButKept {
+        group: String,
+        source: Box<SocialError>,
+    },
     /// Not the URI of a group (§2.2 `https://{provider}/api/groups/{id}`).
     #[error("{0:?} is not a group")]
     NotAGroup(String),

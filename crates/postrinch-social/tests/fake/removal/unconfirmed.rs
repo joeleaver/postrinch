@@ -70,3 +70,39 @@ async fn a_group_home_lists_by_membership_is_never_unconfirmed() {
     h.social.sync(&h.account()).await.expect("syncs");
     assert_eq!(unconfirmed(&h, &uri), Some(false));
 }
+
+/// A refused signature is a key or clock trouble, and may clear up: the
+/// group is kept as it is, and not marked.
+#[tokio::test]
+async fn a_signature_refused_elsewhere_does_not_mark_the_group() {
+    let a = Away::new().await;
+    a.away
+        .faults()
+        .answer_ending(&a.path(""), 401, Some("unauthorized"));
+    a.sync().await;
+    a.assert_kept("signature refused").await;
+    assert_eq!(unconfirmed(&a.h, &a.uri()), Some(false));
+}
+
+/// A mark set while home did not list a group of its own goes once home
+/// lists it again, though the group itself will not answer.
+#[tokio::test]
+async fn home_listing_its_own_group_clears_a_mark_set_before() {
+    let h = home().await;
+    let (_bob, group, _channel) = h.bob_with_group();
+    h.add().await;
+    let uri = crate::common::group_uri(&h.provider, &group);
+    let store = h.social.store();
+    let kept = store.social_group(&h.account(), &uri).unwrap().unwrap();
+    store
+        .put_social_group(&postrinch_store::SocialGroup {
+            unconfirmed: true,
+            ..kept
+        })
+        .unwrap();
+    h.provider
+        .faults()
+        .answer_ending(&format!("/api/groups/{group}"), 403, None);
+    h.social.sync(&h.account()).await.expect("syncs");
+    assert_eq!(unconfirmed(&h, &uri), Some(false));
+}

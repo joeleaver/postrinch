@@ -99,7 +99,7 @@ mod social_sidebar;
 mod social_stop_edit;
 mod social_stream;
 #[cfg(test)]
-mod social_test_window;
+pub(crate) mod social_test_window;
 mod social_thread;
 mod social_tray;
 mod social_video;
