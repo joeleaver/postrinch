@@ -107,6 +107,7 @@ mod social_post;
 mod social_post_draft;
 mod social_post_row;
 mod social_profile;
+mod social_proposals;
 mod social_reader;
 mod social_reader_load;
 mod social_said;

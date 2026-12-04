@@ -252,6 +252,7 @@ pub(super) fn draft(account: &str, id: &str, place: Option<&str>) -> SocialDraft
             mime: Some("image/png".into()),
         }],
         edits: None,
+        proposal: None,
     }
 }
 

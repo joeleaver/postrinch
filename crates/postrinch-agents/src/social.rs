@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::social_shape::{self as shape, cursor_of, cursor_text};
 use crate::social_wire::SocialCall;
+use crate::social_write as write;
 use crate::views::say;
 
 /// The most messages a page or search gives. Fewer than one is the
@@ -15,7 +16,7 @@ use crate::views::say;
 const MAX_LIMIT: usize = 100;
 
 /// Run a Social call and shape its answer.
-pub(crate) fn run(commands: &Commands, call: SocialCall) -> Result<Value, String> {
+pub(crate) fn run(commands: &Commands, call: SocialCall, agent: &str) -> Result<Value, String> {
     match call {
         SocialCall::Accounts => {
             let accounts = commands.social_accounts().map_err(say)?;
@@ -25,7 +26,7 @@ pub(crate) fn run(commands: &Commands, call: SocialCall) -> Result<Value, String
             let mut out = Vec::new();
             for entry in commands.social_views().map_err(say)? {
                 let tally = commands.social_view_tally(&entry.view.id).map_err(say)?;
-                out.push(shape::view(&entry, &tally));
+                out.push(crate::social_view_shape::read(&entry, &tally));
             }
             Ok(Value::Array(out))
         }
@@ -85,6 +86,42 @@ pub(crate) fn run(commands: &Commands, call: SocialCall) -> Result<Value, String
                 "replies": thread.replies.iter().map(shape::item).collect::<Vec<_>>(),
             }))
         }
+        SocialCall::Drafts => write::drafts(commands),
+        SocialCall::SaveDraft {
+            draft,
+            account,
+            place,
+            reply_to,
+            kind,
+            title,
+            body,
+            tags,
+            reason,
+        } => write::save_draft(
+            commands,
+            write::Written {
+                id: draft,
+                account,
+                place,
+                reply_to,
+                kind,
+                title,
+                body,
+                tags,
+                reason,
+            },
+            agent,
+        ),
+        SocialCall::DiscardDraft { draft } => write::discard_draft(commands, &draft),
+        SocialCall::MarkRead {
+            account,
+            place,
+            up_to,
+        } => write::mark_read(commands, &account, &place, up_to.as_deref()),
+        SocialCall::SaveView { view, change } => {
+            write::save_view(commands, view.as_deref(), &change)
+        }
+        SocialCall::DeleteView { view } => write::delete_view(commands, &view),
         SocialCall::Search { query, limit } => {
             let found = commands
                 .search_social(&query, limit.min(MAX_LIMIT))

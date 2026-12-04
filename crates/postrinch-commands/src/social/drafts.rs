@@ -33,6 +33,7 @@ impl Commands {
             cover: None,
             attachments: Vec::new(),
             edits: None,
+            proposal: None,
         };
         self.checked_draft(&draft)
     }
@@ -44,12 +45,23 @@ impl Commands {
     /// its time for edits is over, and with [`CommandError::NotEditable`]
     /// when it is deleted or gone, also when that happens while this runs
     /// (the store judges it in one step with the write).
+    ///
+    /// An agent's proposal stays with the draft until it is published,
+    /// sent or discarded: saved without one, the draft keeps the one it
+    /// has, as the person changes what an agent wrote. A caller limited to
+    /// some accounts, an agent, saves only proposals.
     pub fn save_social_draft(&self, draft: &SocialDraft) -> CommandResult<SocialDraft> {
         let mut draft = self.checked_draft(draft)?;
+        if draft.proposal.is_none() && !self.sees_all() {
+            return Err(CommandError::Invalid("A proposal names its agent.".into()));
+        }
         if draft.id.is_empty() {
             draft.id = new_id();
         } else if let Some(kept) = self.store.social_draft(&draft.id)? {
             self.check_social(&kept.account)?;
+            if draft.proposal.is_none() {
+                draft.proposal = kept.proposal;
+            }
         }
         if let Err(error) = self.still_editable(&draft) {
             if matches!(

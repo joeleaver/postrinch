@@ -357,6 +357,7 @@ impl State {
                     Box::new(move || self.open_event_proposal(&account, &p)),
                 ));
             }
+            now.extend(self.waiting_social_proposals());
             let first = !seeded.replace(true);
             let prefs = untracked(|| self.notices.prefs.get());
             for (key, title, open) in now {
@@ -381,7 +382,7 @@ impl State {
 
 /// Something waiting for the person: its key, its notice's title, and
 /// what a click opens.
-type Waiting = (String, String, Box<dyn Fn()>);
+pub(crate) type Waiting = (String, String, Box<dyn Fn()>);
 
 /// The view name new mail is told under: invitations come from the inbox.
 const INVITATIONS: &str = "\u{1f}invitations";

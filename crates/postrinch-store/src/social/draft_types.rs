@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 
+use postrinch_model::Proposal;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -50,6 +51,10 @@ pub struct SocialDraft {
     /// `None` for something new.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edits: Option<String>,
+    /// The agent that wrote it for the person, and why: it goes only when
+    /// the person publishes or sends it, as an agent's mail does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proposal: Option<Proposal>,
 }
 
 /// A file of a draft, uploaded as it joined the draft's tray, before the

@@ -190,12 +190,25 @@ fn an_agent_proposes_what_speaks_for_the_person_and_changes_the_rest() {
     world.bob(GENERAL, "m1", 1, "hello");
     world.put(&message(ADA, GENERAL, "mine", 2, ADA, "mine"));
 
-    // Drafts are local: an agent writes them.
+    // Drafts are local: an agent writes them, as proposals the person
+    // publishes or not.
     let mut draft = agent
         .start_social_draft(ADA, Some(GENERAL), None, ContentKind::Chat)
         .unwrap();
     draft.body = "hi".into();
+    assert!(refused(agent.save_social_draft(&draft)).contains("names its agent"));
+    draft.proposal = Some(postrinch_model::Proposal {
+        agent: "Helper".into(),
+        reason: Some("You asked me to say hi.".into()),
+    });
     let draft = agent.save_social_draft(&draft).unwrap();
+
+    // The person changes it: the proposal stays with it until it goes.
+    let mut theirs = world.commands.social_draft(&draft.id).unwrap().unwrap();
+    (theirs.body, theirs.proposal) = ("hello".into(), None);
+    let kept = world.commands.save_social_draft(&theirs).unwrap();
+    assert_eq!(kept.proposal, draft.proposal);
+    assert_eq!(kept.body, "hello");
     assert!(says(agent.send_social(&draft)));
     assert!(says(agent.edit_social_message(
         ADA,
