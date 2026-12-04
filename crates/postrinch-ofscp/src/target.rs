@@ -30,14 +30,17 @@ pub(crate) fn has_dot_segment(path: &str) -> bool {
     })
 }
 
-/// The first query parameter name that `url` gives more than once, the
+/// The first query parameter name that `url` gives more than once and
+/// that `defined` says the specification defines for the endpoint, the
 /// names compared as the `application/x-www-form-urlencoded` parser
-/// decodes them (§2.5): so `limit` and `%6Cimit` are the same name.
-pub(crate) fn repeated_parameter(url: &Url) -> Option<String> {
+/// decodes them (§2.5): so `limit` and `%6Cimit` are the same name. A
+/// provider answers such a repeat `400`; a parameter it defines itself
+/// may repeat.
+pub(crate) fn repeated_parameter(url: &Url, defined: impl Fn(&str) -> bool) -> Option<String> {
     let mut seen = HashSet::new();
     url.query_pairs()
         .map(|(name, _)| name)
-        .find(|name| !seen.insert(name.clone()))
+        .find(|name| !seen.insert(name.clone()) && defined(name))
         .map(|name| name.into_owned())
 }
 
@@ -89,19 +92,29 @@ mod tests {
     #[test]
     fn a_repeated_name_is_found_after_decoding() {
         let url = |s| Url::parse(s).unwrap();
+        let all = |_: &str| true;
         assert_eq!(
-            repeated_parameter(&url("https://a.example/x?limit=5&%6Cimit=9")),
+            repeated_parameter(&url("https://a.example/x?limit=5&%6Cimit=9"), all),
             Some("limit".into())
         );
         assert_eq!(
-            repeated_parameter(&url("https://a.example/x?cursor=a&limit=2&cursor")),
+            repeated_parameter(&url("https://a.example/x?cursor=a&limit=2&cursor"), all),
             Some("cursor".into())
         );
         assert_eq!(
-            repeated_parameter(&url("https://a.example/x?cursor=a&limit=2")),
+            repeated_parameter(&url("https://a.example/x?cursor=a&limit=2"), all),
             None
         );
-        assert_eq!(repeated_parameter(&url("https://a.example/x")), None);
+        assert_eq!(repeated_parameter(&url("https://a.example/x"), all), None);
+    }
+
+    #[test]
+    fn only_a_defined_parameter_may_not_repeat() {
+        let url = Url::parse("https://a.example/x?tag=a&limit=5&tag=b&limit=9").unwrap();
+        let defined = |name: &str| name == "limit";
+        assert_eq!(repeated_parameter(&url, defined), Some("limit".into()));
+        let tags = Url::parse("https://a.example/x?tag=a&limit=5&%74ag=b").unwrap();
+        assert_eq!(repeated_parameter(&tags, defined), None);
     }
 
     #[test]

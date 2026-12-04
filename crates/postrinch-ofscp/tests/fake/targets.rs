@@ -1,7 +1,7 @@
-//! Conforming targets (§4.4.2 *Targets*) and unrepeated query parameters
+//! Conforming targets (§4.4.2 *Targets*) and repeated query parameters
 //! (§2.5): what is signed is what is sent, the fake refusing any target
 //! URL parsing would change; and what cannot be sent so is refused here,
-//! before anything goes out.
+//! before anything goes out. A parameter the provider defines may repeat.
 
 use ofscp_core::DmId;
 use ofscp_core::wire::{Paged, Reaction, ReactionPut};
@@ -154,4 +154,23 @@ async fn a_parameter_given_twice_is_refused_before_anything_is_sent() {
         "{refused:?}"
     );
     assert_eq!(w.provider.requests().len(), before, "nothing was sent");
+}
+
+#[tokio::test]
+async fn a_parameter_the_provider_defines_may_be_given_twice() {
+    let w = world().await;
+    let query = Query::new().repeatable("tag", "b").repeatable("tag", "a");
+    w.alice
+        .get::<serde_json::Value>("/api/me".to_owned(), query)
+        .await
+        .unwrap();
+    let [sent] = &requests_to(&w.provider, "/api/me")[..] else {
+        panic!("one GET of the account");
+    };
+    assert_eq!(sent.query.as_deref(), Some("tag=b&tag=a"));
+    assert!(
+        matches!(sent.authentication, Authentication::Verified { .. }),
+        "{:?}",
+        sent.authentication
+    );
 }
