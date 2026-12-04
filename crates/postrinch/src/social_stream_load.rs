@@ -111,6 +111,7 @@ fn load(
         thread,
         list: ask.list,
         replies: ask.replies,
+        kept: ask.keep.clone(),
     }))
 }
 

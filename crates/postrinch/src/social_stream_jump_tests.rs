@@ -47,6 +47,7 @@ fn loaded(messages: Vec<Shown>, older: bool) -> Loaded {
         thread: None,
         list: false,
         replies: SocialReplies::Stream,
+        kept: None,
     }
 }
 
@@ -93,11 +94,20 @@ fn a_jump_arrives_once_its_message_is_loaded_or_is_missed_past_it() {
             .unwrap()
             .missed
     );
-    assert!(
-        jump.arrives(&loaded(vec![shown("x", 20)], false))
-            .unwrap()
-            .missed
-    );
+    let asked = |kept: Option<i64>| Loaded {
+        kept: kept.map(|created| Keep {
+            at: at("k"),
+            created,
+        }),
+        ..loaded(vec![shown("x", 20)], false)
+    };
+    assert!(jump.arrives(&asked(Some(10))).unwrap().missed);
+    assert!(jump.arrives(&asked(Some(4))).unwrap().missed);
+    // Nothing older, but the load wasn't asked to go back to it (one from
+    // before the quote was followed, stopped at a view's floor): still on
+    // the way, for the load that is.
+    assert_eq!(jump.arrives(&asked(None)), None);
+    assert_eq!(jump.arrives(&asked(Some(15))), None);
 }
 
 #[test]
@@ -130,7 +140,11 @@ fn following_a_quote_loads_back_to_it_and_keeps_it_until_back() {
 fn a_quote_gone_meanwhile_ends_the_jump() {
     let state = State::new();
     state.follow_quote(&reply("p", 10, true));
-    let l = loaded(vec![shown("x", 20)], false);
+    // Loaded as asked, back to it, and it isn't there.
+    let l = Loaded {
+        kept: state.social.stream.keep(),
+        ..loaded(vec![shown("x", 20)], false)
+    };
     assert_eq!(state.quote_arrives(&l), None);
     assert_eq!(state.social.stream.jump.get(), None);
 }

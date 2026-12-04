@@ -131,8 +131,10 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
                 state.social.pictures.look_soon();
                 reads_back(state, loaded, &on_scroll);
                 state.go_back_social(on_scroll.top() < NEAR_TOP);
-                // Back at the newest, a quote followed is over.
-                if on_scroll.at_end() && state.social.stream.jump.with(Option::is_some) {
+                // Back at the newest, and away from the message a quote went
+                // to, the jump is over. Not on the way there, nor when that
+                // message is among the newest.
+                if on_scroll.at_end() && left_quote(state, &on_scroll) {
                     state.social.stream.jump.set(None);
                 }
             },
@@ -262,6 +264,17 @@ fn load_mark(state: State, scrolled: Scrolled) -> NodeHandle {
         }
     });
     mark
+}
+
+/// Whether the stream went to a followed quote's message, and it is no
+/// longer in sight.
+fn left_quote(state: State, scrolled: &Scrolled) -> bool {
+    let at = state
+        .social
+        .stream
+        .jump
+        .with(|j| j.as_ref().and_then(|j| j.at.clone()));
+    at.is_some_and(|at| !scrolled.sees(&anchor(&at)))
 }
 
 /// Keep the stream scrolled to what it should show (social_scroll.rs), with

@@ -107,6 +107,7 @@ impl Window {
             thread: None,
             list: true,
             replies: Default::default(),
+            kept: None,
         };
         stream.loaded.set(Some(loaded));
         self.app.settle();

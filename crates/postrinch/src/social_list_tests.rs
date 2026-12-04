@@ -30,6 +30,7 @@ fn list_of(view: &str) -> Loaded {
         thread: None,
         list: true,
         replies: Default::default(),
+        kept: None,
     }
 }
 

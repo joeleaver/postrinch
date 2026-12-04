@@ -120,7 +120,8 @@ pub struct StreamAsk {
     /// Replies to go on showing by themselves ([`StreamUi::apart`]).
     pub apart: Vec<MessageAt>,
     /// A message to show, with all newer ones, whatever the limit: the
-    /// oldest shown, while the person reads back.
+    /// oldest shown while the person reads back, or a followed quote's
+    /// ([`StreamUi::keep`]).
     pub keep: Option<Keep>,
     pub older: Wants,
     /// What says how far back places go; `None` where the engine doesn't
@@ -171,6 +172,9 @@ pub struct Loaded {
     /// Where its replies show: in their threads, or each in the stream at
     /// its own time, quoting what it answers.
     pub replies: SocialReplies,
+    /// The message it was loaded back to, with every newer one
+    /// ([`StreamAsk::keep`]).
+    pub kept: Option<Keep>,
 }
 
 /// An open thread as loaded: its place, the message it answers and the

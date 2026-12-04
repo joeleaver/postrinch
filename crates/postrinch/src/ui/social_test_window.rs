@@ -63,6 +63,7 @@ pub fn stream(state: State, messages: Vec<Shown>) -> Loaded {
         thread: None,
         list: false,
         replies: Default::default(),
+        kept: None,
     }
 }
 

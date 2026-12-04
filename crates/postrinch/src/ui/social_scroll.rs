@@ -101,6 +101,12 @@ impl Scrolled {
         self.at_end.get()
     }
 
+    /// Whether the row with element id `id` was in sight when the list
+    /// last moved or settled.
+    pub fn sees(&self, id: &str) -> bool {
+        self.in_sight.borrow().iter().any(|(seen, _)| seen == id)
+    }
+
     /// How far down the list is scrolled.
     pub fn top(&self) -> f64 {
         self.list.get().map_or(0.0, NodeHandle::scroll_top)

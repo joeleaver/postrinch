@@ -32,6 +32,7 @@ fn loaded(state: State, ask: Option<&str>) -> Loaded {
         thread: None,
         list: false,
         replies: Default::default(),
+        kept: None,
     }
 }
 

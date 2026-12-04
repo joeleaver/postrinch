@@ -37,7 +37,9 @@ impl Jump {
 
     /// Where the stream is in getting to the message: its row once it is
     /// loaded, or [`Jump::missed`] once `loaded` goes back past it without
-    /// it. `None` while it is still on the way.
+    /// it. `None` while it is still on the way. That nothing older waits
+    /// says it is gone only of a load asked to go back to it: one from
+    /// before may have stopped short, at a view's floor.
     pub fn arrives(&self, loaded: &Loaded) -> Option<Jump> {
         self.on_the_way()?;
         if let Some(shown) = loaded
@@ -54,11 +56,19 @@ impl Jump {
             .messages
             .first()
             .is_some_and(|oldest| oldest.message().created < self.to.created)
-            || !loaded.older;
+            || (!loaded.older && self.asked_by(loaded));
         past.then(|| Jump {
             missed: true,
             ..self.clone()
         })
+    }
+
+    /// Whether `loaded` was asked to go back as far as the message.
+    fn asked_by(&self, loaded: &Loaded) -> bool {
+        loaded
+            .kept
+            .as_ref()
+            .is_some_and(|k| k.created <= self.to.created)
     }
 }
 

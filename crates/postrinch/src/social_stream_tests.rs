@@ -18,6 +18,7 @@ fn only_what_is_open_and_shown_whole_marks_read() {
         thread: None,
         list: false,
         replies: Default::default(),
+        kept: None,
     };
     assert!(marks(&loaded, "v", Some(&general)));
     assert!(!marks(&loaded, "other", Some(&general)));
@@ -175,6 +176,7 @@ fn with_thread() -> (crate::social_test_world::World, State, MessageAt) {
         }),
         list: false,
         replies: Default::default(),
+        kept: None,
     };
     state.social.stream.loaded.set(Some(loaded));
     (w, state, root)

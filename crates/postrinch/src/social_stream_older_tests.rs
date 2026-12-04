@@ -28,6 +28,7 @@ fn loaded(older: &Older, ask: Option<&str>) -> Loaded {
         thread: None,
         list: false,
         replies: Default::default(),
+        kept: None,
     }
 }
 

@@ -111,6 +111,51 @@ fn a_quote_of_a_message_not_yet_shown_loads_back_to_it() {
 }
 
 #[test]
+fn a_quote_below_a_views_floor_waits_for_the_load_that_goes_back_to_it() {
+    let mut w = open(messages(2, true));
+    let all = w.state.social.stream.loaded.get().unwrap().messages;
+    // Shown whole to a floor: nothing older is offered, yet it is kept.
+    w.load(inline(&w, all[10..].to_vec()));
+    w.app.click_on(quote_of(40).as_str());
+    w.app.settle();
+    let jump = w.state.social.stream.jump.get();
+    assert!(jump.is_some_and(|j| j.on_the_way().is_some()), "on its way");
+    w.load(inline(&w, all));
+    assert!(in_sight(&w, 2), "went to it once loaded");
+}
+
+#[test]
+fn scrolling_back_to_the_newest_ends_a_jump_to_an_older_message() {
+    let mut w = open(messages(2, true));
+    w.app.click_on(quote_of(40).as_str());
+    w.app.settle();
+    assert!(back_shows(&w));
+    let most = w.list().scroll_height() - w.list().client_height();
+    w.scroll_to(most);
+    w.app.settle();
+    assert_eq!(w.state.social.stream.jump.get(), None);
+    assert!(!back_shows(&w));
+}
+
+#[test]
+fn a_quote_of_one_of_the_newest_stays_marked_at_the_end() {
+    let mut w = open(messages(38, true));
+    w.app.click_on(quote_of(40).as_str());
+    w.app.settle();
+    let marked = w.app.handle(row_at(38).as_str()).get_attribute("class");
+    assert_eq!(marked.as_deref(), Some("sstream-row marked"));
+    assert!(back_shows(&w));
+    // At the newest it is in sight still, so only Back ends it.
+    let most = w.list().scroll_height() - w.list().client_height();
+    w.scroll_to(most);
+    w.app.settle();
+    assert!(back_shows(&w));
+    w.app.click_on(".sstream-back-pill");
+    w.app.settle();
+    assert_eq!(w.state.social.stream.jump.get(), None);
+}
+
+#[test]
 fn a_quote_the_stream_doesnt_list_opens_its_thread() {
     let mut w = open(messages(2, false));
     w.app.click_on(quote_of(40).as_str());

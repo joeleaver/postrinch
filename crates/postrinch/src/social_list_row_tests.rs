@@ -86,6 +86,7 @@ fn loaded(messages: Vec<Shown>) -> Loaded {
         thread: None,
         list: true,
         replies: Default::default(),
+        kept: None,
     }
 }
 
