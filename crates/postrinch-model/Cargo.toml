@@ -9,6 +9,9 @@ repository.workspace = true
 [dependencies]
 serde = { workspace = true }
 thiserror = { workspace = true }
+# UTS #39 confusable skeletons, to tell when two people's names would look
+# alike (`look_alike.rs`).
+unicode-security = "0.1.3"
 
 [dev-dependencies]
 serde_json = { workspace = true }

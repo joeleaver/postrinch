@@ -190,10 +190,11 @@ impl State {
     }
 
     /// A place as a composer or a thread names it: the other person of a
-    /// conversation by name, a channel with its group.
+    /// conversation by name (with their address when another has a name
+    /// like theirs), a channel with its group.
     pub fn social_place_label(self, info: &SocialPlaceInfo) -> String {
         match info.place.kind {
-            PlaceKind::Conversation => self.person_name(&info.place.account, &info.name),
+            PlaceKind::Conversation => self.person_label(&info.place.account, &info.name),
             PlaceKind::Channel => place_label(info),
         }
     }

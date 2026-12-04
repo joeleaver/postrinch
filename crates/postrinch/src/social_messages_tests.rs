@@ -191,6 +191,73 @@ fn a_composer_names_the_person() {
     assert_eq!(state.social_place_label(&bob), "\u{2068}Bob Tanaka\u{2069}");
 }
 
+/// Someone `ADA` knows, named `name`.
+fn named(state: State, user: &str, name: &str) {
+    let known = Known {
+        name: Some(name.into()),
+        bio: None,
+        presence: None,
+    };
+    state
+        .social
+        .people
+        .update(|p| drop(p.insert(key(ADA, user), known)));
+}
+
+#[test]
+fn a_composer_tells_apart_two_people_whose_names_look_alike() {
+    const MALLORY: &str = "mallory@evil.example";
+    let state = messages();
+    let bob = with("dm_bob", BOB).place;
+    let mallory = with("dm_mallory", MALLORY).place;
+    named(state, BOB, "Bob Tanaka");
+    named(state, MALLORY, "Carol");
+    assert_eq!(state.social_place_label(&bob), "\u{2068}Bob Tanaka\u{2069}");
+    // Mallory takes a name that only looks like Bob's: a Cyrillic о, a
+    // zero-width space, and case.
+    named(state, MALLORY, "B\u{043E}b\u{200B} TANAKA");
+    let isolated = |s: &str| format!("\u{2068}{s}\u{2069}");
+    assert_eq!(
+        state.social_place_label(&bob),
+        format!(
+            "{} ({})",
+            isolated("Bob Tanaka"),
+            isolated("@bob@far.example")
+        )
+    );
+    assert_eq!(
+        state.social_place_label(&mallory),
+        format!(
+            "{} ({})",
+            isolated("B\u{043E}b\u{200B} TANAKA"),
+            isolated("@mallory@evil.example")
+        )
+    );
+    // Known by another account, a name is no one's here.
+    state.social.people.update(|p| {
+        let known = p.remove(&key(ADA, MALLORY)).unwrap();
+        p.insert(key("ada@other.example", MALLORY), known);
+    });
+    assert_eq!(state.social_place_label(&bob), "\u{2068}Bob Tanaka\u{2069}");
+}
+
+/// A name taken from another's handle, before that one's profile is read,
+/// is told apart too.
+#[test]
+fn a_name_like_anothers_handle_is_told_apart() {
+    let state = messages();
+    let bob = with("dm_bob", BOB).place;
+    state
+        .social
+        .people
+        .update(|p| drop(p.insert(key(ADA, BOB), Known::default())));
+    named(state, "mallory@evil.example", "bob");
+    assert_eq!(
+        state.social_place_label(&bob),
+        "\u{2068}bob\u{2069} (\u{2068}@bob@far.example\u{2069})"
+    );
+}
+
 #[test]
 fn with_several_accounts_it_says_which_is_meant() {
     use crate::social_new_message::tests::account;
