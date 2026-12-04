@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Social: how replies show in chat</title>
+<!--
+  Mockup for Overboard card cmx7zpbff0018kaf0nmfxtlfx: a choice of how replies
+  show in a chat stream.
+  - In threads (today, Slack-style): the stream lists what answers nothing; a
+    reply is counted in its root's "N replies" and read in the thread pane.
+  - In the stream (Forumall-style): every message at its own time; a reply
+    quotes its direct parent (author and first line), and clicking the quote
+    jumps to it.
+  Where it's set: proposed in each view's panel, under HOW IT SHOWS, with a
+  Settings › Reading default drawn as the alternative.
+  The window, colours and panel are ofscp-social.html's (its CSS is copied
+  here as is, then this mockup's own parts). A parent older than what is kept
+  reads as ofscp-unkept-replies.html settled.
+-->
+<style>
+:root {
+  --surface:#fff; --panel:#f4f5f7; --rail:#e9ebef; --ink:#16181d; --ink-2:#3a3f4a; --muted:#5b6170; --faint:#8a909c;
+  --line:#dfe2e7; --line-soft:#eceef1; --field:#d4d8de; --hover:#eaecef; --row-hover:#f8f9fa;
+  --accent:#2456b8; --accent-tint:#e6eefb; --accent-ink:#173d84; --mark:#fbe7b0; --scrim:rgba(10,12,16,.82);
+  --warn-bg:#fdf4e3; --warn-line:#f0cf96; --trouble:#7a3f06;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --surface:#16181d; --panel:#1d2026; --rail:#121418; --ink:#e7e9ee; --ink-2:#c4c8d0; --muted:#949aa6; --faint:#6b717d;
+  --line:#2d3139; --line-soft:#262a31; --field:#3a3f49; --hover:#2a2e36; --row-hover:#1f2329;
+  --accent:#6f9cf0; --accent-tint:#1f2d48; --accent-ink:#b6cdf7; --mark:#5c4a12;
+  --warn-bg:#3a2c12; --warn-line:#6b5220; --trouble:#f0b46a;
+}}
+:root[data-theme="dark"] {
+  --surface:#16181d; --panel:#1d2026; --rail:#121418; --ink:#e7e9ee; --ink-2:#c4c8d0; --muted:#949aa6; --faint:#6b717d;
+  --line:#2d3139; --line-soft:#262a31; --field:#3a3f49; --hover:#2a2e36; --row-hover:#1f2329;
+  --accent:#6f9cf0; --accent-tint:#1f2d48; --accent-ink:#b6cdf7; --mark:#5c4a12;
+  --warn-bg:#3a2c12; --warn-line:#6b5220; --trouble:#f0b46a;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--panel); color: var(--ink); font: 14px/1.45 "IBM Plex Sans", "Inter", system-ui, sans-serif; }
+.states { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.states button { font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 12px; border: 1px solid var(--field); background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.states button.on { background: var(--accent-tint); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.note { max-width: 1240px; margin: 12px auto 0; padding: 0 16px; color: var(--muted); font-size: 12.5px; }
+.window { max-width: 1240px; margin: 10px auto 40px; display: grid; grid-template-columns: 68px 230px 1fr; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 10px; overflow: hidden; height: 680px; position: relative; }
+.main { display: grid; grid-template-columns: 1fr; min-width: 0; overflow: hidden; }
+.main.split { grid-template-columns: 320px 1fr; }
+.main.thread { grid-template-columns: 1fr 340px; }
+@media (max-width: 760px) { .window { grid-template-columns: 56px 1fr; height: auto; } .sidebar { display: none; } .main, .main.split, .main.thread { grid-template-columns: 1fr; } }
+/* Modes rail */
+.rail { background: var(--rail); border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; padding: 10px 0; gap: 4px; }
+.mode { width: 56px; padding: 6px 0 5px; border-radius: 8px; display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--ink-2); font-size: 11px; cursor: pointer; position: relative; }
+.mode svg { width: 22px; height: 22px; }
+.mode:hover { background: var(--hover); }
+.mode.on { background: var(--surface); color: var(--accent-ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.mode .badge { position: absolute; top: 2px; right: 6px; }
+.rail .gap { flex: 1; }
+/* Sidebar */
+.sidebar { background: var(--panel); border-right: 1px solid var(--line); padding: 10px 8px; display: flex; flex-direction: column; gap: 1px; overflow-y: auto; }
+.side-head { display: flex; align-items: center; padding: 2px 6px 8px 10px; font-weight: 700; font-size: 15px; }
+.side-head span { flex: 1; }
+.folder { min-height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 10px; border-radius: 6px; cursor: pointer; }
+.folder:hover { background: var(--hover); }
+.folder.chosen { background: var(--accent-tint); color: var(--accent-ink); font-weight: 600; }
+.folder.unread .name { font-weight: 600; }
+.folder .edit { display: none; color: var(--muted); font-size: 13px; padding: 0 4px; }
+.folder:hover .edit { display: inline; } .folder:hover .count, .folder:hover .badge { display: none; }
+.name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.count { color: var(--muted); font-weight: 500; font-size: 12.5px; }
+.badge { background: var(--accent); color: #fff; border-radius: 9px; font-size: 11px; font-weight: 600; padding: 0 6px; line-height: 17px; }
+.glyph { width: 18px; color: var(--muted); text-align: center; flex-shrink: 0; font-size: 13px; }
+.stack { display: inline-flex; flex-shrink: 0; } .stack .av { width: 16px; height: 16px; font-size: 8px; border: 1.5px solid var(--panel); margin-left: -5px; } .stack .av:first-child { margin-left: 0; }
+.section { font-size: 11.5px; font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: .05em; padding: 12px 10px 4px; }
+.line { height: 1px; background: var(--line); margin: 8px 4px; }
+/* Avatars: pictures where people set one, initials otherwise */
+.av { width: 34px; height: 34px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; background-size: cover; }
+.av.sq { border-radius: 7px; }
+.p1 { background: radial-gradient(circle at 50% 38%, #f3d2b3 0 26%, transparent 27%), radial-gradient(circle at 50% 100%, #c2621a 0 45%, transparent 46%), linear-gradient(#ffe3c2, #f7b37a); }
+.p2 { background: radial-gradient(circle at 50% 38%, #d9b08c 0 26%, transparent 27%), radial-gradient(circle at 50% 100%, #3a3f4a 0 45%, transparent 46%), linear-gradient(#cfe0f5, #8fb3e3); }
+.p3 { background: radial-gradient(circle at 50% 38%, #f0c9a5 0 26%, transparent 27%), radial-gradient(circle at 50% 100%, #2f8a55 0 45%, transparent 46%), linear-gradient(#e3f3d6, #a7d88c); }
+.p4 { background: radial-gradient(circle at 50% 38%, #e8bf98 0 26%, transparent 27%), radial-gradient(circle at 50% 100%, #2456b8 0 45%, transparent 46%), linear-gradient(#e6e0f7, #b5a6e8); }
+/* Header with the view's places as tabs */
+.head { border-bottom: 1px solid var(--line-soft); padding: 10px 16px 0; }
+.head-row { display: flex; align-items: center; gap: 10px; }
+.head h2 { font-size: 16px; margin: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.head .sub { color: var(--muted); font-size: 12.5px; font-weight: 400; margin-left: 8px; }
+.tabs { display: flex; gap: 2px; margin-top: 8px; overflow-x: auto; }
+.tabs span { padding: 6px 10px; font-size: 13px; color: var(--ink-2); border-bottom: 2px solid transparent; white-space: nowrap; cursor: pointer; }
+.tabs span.on { border-color: var(--accent); color: var(--ink); font-weight: 600; }
+.tabs span b { font-size: 11px; color: var(--accent); margin-left: 3px; }
+.tabs .where { color: var(--faint); font-size: 11.5px; }
+.ghost { height: 30px; border: 1px solid var(--field); border-radius: 6px; background: var(--surface); color: var(--ink-2); font: inherit; font-size: 12.5px; padding: 0 10px; }
+.filter { width: 170px; height: 30px; border: 1px solid var(--field); border-radius: 6px; padding: 0 10px; font: inherit; font-size: 13px; background: var(--surface); color: var(--ink); }
+.write { width: 30px; height: 30px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center; }
+.pane { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.pane + .pane { border-left: 1px solid var(--line); }
+.scroll { overflow-y: auto; flex: 1; padding: 10px 14px; }
+/* Messages */
+.msg { display: grid; grid-template-columns: 40px 1fr; gap: 8px; padding: 5px 8px; border-radius: 6px; position: relative; }
+.msg:hover { background: var(--row-hover); } .msg:hover .tools { display: flex; }
+.msg.cont { padding-top: 0; } .msg.cont > .av { visibility: hidden; height: 0; }
+.who { font-size: 13px; } .who b { font-weight: 600; } .who .h { color: var(--faint); margin-left: 4px; } .who time { color: var(--faint); margin-left: 8px; font-size: 12px; }
+.place { display: inline-block; font-size: 11.5px; color: var(--ink-2); background: var(--hover); border-radius: 9px; padding: 0 7px; margin-left: 6px; }
+.body .mention { background: var(--mark); border-radius: 3px; padding: 0 2px; }
+.body code { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12.5px; background: var(--hover); padding: 1px 4px; border-radius: 4px; }
+.edited { color: var(--faint); font-size: 12px; }
+.reacts { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
+.reacts span { border: 1px solid var(--line); border-radius: 10px; padding: 0 7px; font-size: 12px; background: var(--surface); }
+.reacts span.mine { border-color: var(--accent); background: var(--accent-tint); color: var(--accent-ink); }
+.replies { margin-top: 4px; font-size: 12.5px; color: var(--accent); font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px; }
+.tools { position: absolute; right: 8px; top: -10px; display: none; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 2px; box-shadow: 0 2px 6px rgba(0,0,0,.08); }
+.tools span { width: 26px; height: 24px; display: flex; align-items: center; justify-content: center; border-radius: 4px; font-size: 13px; color: var(--ink-2); }
+.day { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--faint); margin: 10px 0 6px; } .day::before, .day::after { content: ""; flex: 1; height: 1px; background: var(--line-soft); }
+/* Private messages: own messages, the other states (row 19) */
+.msg.own .body { background: var(--accent-tint); border-radius: 8px; padding: 5px 10px; width: fit-content; max-width: 100%; }
+.newmsg { max-width: 560px; padding: 22px 24px; display: flex; flex-direction: column; gap: 12px; }
+.newmsg label { font-size: 12.5px; color: var(--muted); }
+.newmsg input, .newmsg select { width: 100%; height: 34px; border: 1px solid var(--field); border-radius: 6px; padding: 0 10px; font: inherit; background: var(--surface); color: var(--ink); }
+.found { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.found > div { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
+.found > div + div { border-top: 1px solid var(--line-soft); }
+.found .on { background: var(--accent-tint); }
+.found small { color: var(--faint); }
+.newmsg .foot { display: flex; justify-content: flex-end; gap: 8px; }
+.newmsg .trouble { color: var(--trouble); font-size: 13px; }
+.empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--muted); text-align: center; padding: 24px; }
+.empty b { color: var(--ink); font-size: 15px; }
+.notice { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: var(--warn-bg); border-bottom: 1px solid var(--warn-line); font-size: 13px; }
+.notice span { flex: 1; }
+.composer.off .box { opacity: .55; }
+.person { position: absolute; right: 0; top: 0; bottom: 0; width: 300px; background: var(--surface); border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgba(0,0,0,.08); padding: 14px 18px; }
+.person .x { float: right; color: var(--muted); } .person .av { width: 76px; height: 76px; font-size: 28px; margin-top: 18px; }
+.person h3 { margin: 10px 0 0; font-size: 16px; } .person p { margin: 4px 0; color: var(--muted); font-size: 13px; } .person p.bio { color: var(--ink); margin: 12px 0; }
+/* Media */
+.media { display: grid; gap: 4px; margin-top: 6px; max-width: 460px; }
+.media.two { grid-template-columns: 1fr 1fr; }
+.pic { border-radius: 8px; height: 220px; cursor: zoom-in; position: relative; overflow: hidden; }
+.media.two .pic { height: 160px; }
+.pic.a { background: linear-gradient(160deg, #3b5b8c, #7fa3cf 45%, #e7c58f 46%, #b07c45); }
+.pic.b { background: linear-gradient(200deg, #2f3a2a, #5c7a4a 50%, #a8b98a); }
+.pic.c { background: linear-gradient(120deg, #6b4b7a, #c08aa8 60%, #f0d5c0); }
+.video { border-radius: 8px; height: 230px; max-width: 420px; margin-top: 6px; background: linear-gradient(135deg, #1b1f2a, #34405a); position: relative; display: flex; align-items: center; justify-content: center; color: #fff; }
+.video .play { width: 54px; height: 54px; border-radius: 50%; background: rgba(255,255,255,.18); display: flex; align-items: center; justify-content: center; font-size: 22px; }
+.video .bar { position: absolute; left: 10px; right: 10px; bottom: 8px; display: flex; gap: 8px; align-items: center; font-size: 11.5px; }
+.video .bar i { flex: 1; height: 3px; background: rgba(255,255,255,.3); border-radius: 2px; }
+.file { margin-top: 6px; display: inline-flex; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 13px; }
+.file i { width: 28px; height: 28px; background: var(--hover); border-radius: 5px; display: inline-block; }
+/* Composer (detail in ofscp-authoring.html) */
+.composer { border-top: 1px solid var(--line); padding: 10px 14px 12px; }
+.box { border: 1px solid var(--field); border-radius: 8px; padding: 8px 10px; min-height: 42px; color: var(--faint); display: flex; align-items: center; gap: 8px; }
+.box span { flex: 1; } .box .t { color: var(--muted); font-size: 15px; }
+.send { height: 28px; padding: 0 12px; border-radius: 6px; border: 0; background: var(--accent); color: #fff; font: inherit; font-size: 13px; font-weight: 600; }
+.to { font-size: 12px; color: var(--muted); margin-bottom: 5px; } .to b { color: var(--ink-2); }
+/* Lists and readers */
+.row { padding: 10px 14px; border-bottom: 1px solid var(--line-soft); cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 0 10px; }
+.row:hover { background: var(--row-hover); } .row.chosen { background: var(--accent-tint); }
+.row .top { font-size: 12.5px; color: var(--muted); grid-column: 1 / -1; display: flex; gap: 6px; align-items: center; } .row .top b { color: var(--ink); } .row .top time { margin-left: auto; }
+.row .title { font-weight: 600; margin: 2px 0; }
+.row .snip { color: var(--muted); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.row .thumb { width: 64px; height: 48px; border-radius: 6px; grid-row: 2 / span 2; grid-column: 2; }
+.row.unread .title::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-right: 6px; vertical-align: 2px; }
+.kind { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--faint); }
+.article { max-width: 680px; }
+.article .cover { height: 200px; border-radius: 10px; margin-bottom: 14px; }
+.article h1 { font-size: 24px; margin: 4px 0 6px; }
+.byline { color: var(--muted); font-size: 13px; margin-bottom: 14px; display: flex; gap: 8px; align-items: center; }
+.article p { margin: 0 0 12px; }
+.tag { display: inline-block; font-size: 11.5px; padding: 0 7px; border-radius: 9px; background: var(--hover); color: var(--ink-2); }
+.presence { width: 9px; height: 9px; border-radius: 50%; background: #2f8a55; display: inline-block; border: 2px solid var(--surface); }
+.presence.away { background: #c2621a; }
+/* Lightbox */
+.overlay { position: absolute; inset: 0; background: var(--scrim); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #fff; z-index: 3; }
+.overlay .big { width: min(760px, 86%); height: 470px; border-radius: 6px; }
+.overlay .cap { font-size: 13px; opacity: .85; display: flex; gap: 14px; }
+.overlay .x { position: absolute; top: 14px; right: 18px; font-size: 22px; opacity: .8; }
+/* The panel: Mail's, value for value (ui/view_panel.rs and ui/chooser.rs). It is a pane, not an overlay. */
+.main.edit { grid-template-columns: var(--list, 420px) minmax(0, 1fr); }
+.main.edit .head h2 .sub { display: none; } .main.edit .head h2 { flex: none; } .main.edit .head .filter { flex: 1; min-width: 0; } .main.edit .head .write { margin-left: auto; }
+.main.alone { grid-template-columns: 1fr; }
+.vp { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); border-left: 1px solid var(--line); }
+.main.alone .vp { border-left: 0; }
+.vp-head { padding: 12px 24px 14px; border-bottom: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 6px; }
+.vp-kind { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .06em; color: var(--muted); }
+.vp-head input { height: 38px; font-size: 17px; font-weight: 600; } .vp-head b { font-size: 17px; font-weight: 600; }
+.vp input { width: 100%; min-height: 32px; border: 1px solid var(--field); border-radius: 8px; padding: 0 14px; font-family: inherit; background: var(--panel); color: var(--ink); }
+.vp input.at { border-color: var(--accent); } .vp input.mono { font: 12px "IBM Plex Mono", ui-monospace, monospace; }
+.vp-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 24px 16px; display: flex; flex-direction: column; gap: 8px; }
+.vp-group { margin: 12px 0 2px; padding-top: 12px; border-top: 1px solid var(--line-soft); font-size: 11px; font-weight: 600; letter-spacing: .06em; color: var(--muted); }
+.vp-group:first-child { border-top: 0; padding-top: 0; }
+.vp-field { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: start; gap: 12px; } .vp-field > span { font-size: 13px; color: var(--ink-2); line-height: 32px; }
+.vp-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-top: 2px; }
+.vp-chips { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
+.vchip { height: 28px; padding: 0 12px; display: flex; align-items: center; border: 1px solid var(--field); border-radius: 14px; color: var(--ink-2); font-size: 13px; }
+.vchip.on, .pchip { border-color: var(--accent); background: var(--accent-tint); color: var(--accent-ink); }
+.pchip { min-height: 26px; padding: 2px 4px 2px 10px; border: 1px solid; border-radius: 13px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; align-self: flex-start; }
+.pchip small { color: var(--muted); font-size: 11px; } .pchip i { font-style: normal; padding: 0 5px; }
+.offers { border: 1px solid var(--line); border-radius: 6px; padding: 4px; } .offers div { height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 8px; font-size: 13px; border-radius: 5px; } .offers div:first-child { background: var(--row-hover); } .offers small { color: var(--muted); }
+.vp-trouble { margin: 0; padding: 8px 24px; background: var(--warn-bg); color: var(--trouble); font-size: 13px; border-top: 1px solid var(--warn-line); }
+.vp-foot { display: flex; align-items: center; gap: 8px; padding: 12px 24px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-2); min-height: 56px; }
+.vp-foot .gap { flex: 1; } .vp-foot .del { color: #a3271d; padding: 0 4px; } .vp-foot .undo { padding: 0 6px; } .vp-foot .say { color: var(--muted); }
+.btn.danger { background: #a3271d; border-color: #a3271d; color: #fff; }
+.fresh { outline: 2px solid var(--mark); outline-offset: -2px; border-radius: 6px; }
+.btn { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--field); background: var(--surface); color: var(--ink); }
+.btn.filled { background: var(--accent); border-color: var(--accent); color: #fff; }
+.hint { color: var(--muted); font-size: 12.5px; margin: 4px 0 0; }
+svg { width: 16px; height: 16px; }
+/* ---- This mockup's own parts ---- */
+.window { height: 700px; }
+.msg > div { min-width: 0; }
+.main.two { grid-template-columns: 1fr 1fr; }
+.main.edit { grid-template-columns: minmax(0, 1fr) 400px; }
+.mode-tag { font-size: 11px; font-weight: 600; letter-spacing: .06em; color: var(--muted); background: var(--panel); border-bottom: 1px solid var(--line-soft); padding: 6px 16px; }
+.msg.new { box-shadow: inset 3px 0 0 var(--accent); }
+.msg.flash { background: var(--mark); }
+/* The quoted line over a reply, inline mode. */
+.quote { overflow: hidden; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; cursor: pointer; margin: 1px 0 2px; min-width: 0; white-space: nowrap; }
+.quote b { font-weight: 600; color: var(--ink-2); }
+.quote .q { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; border-left: 2px solid var(--field); padding-left: 6px; color: var(--ink-2); }
+.quote:hover, .quote:hover b, .quote:hover .q { color: var(--accent); }
+.quote.gone { cursor: pointer; }
+.back { align-self: center; margin: -44px auto 10px; position: relative; z-index: 1; width: fit-content; background: var(--accent); color: #fff; font-size: 12.5px; font-weight: 600; border-radius: 14px; padding: 4px 12px; box-shadow: 0 2px 6px rgba(0,0,0,.15); cursor: pointer; }
+.replying { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); margin-bottom: 6px; min-width: 0; }
+.replying .q { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 2px solid var(--accent); padding-left: 6px; color: var(--ink-2); }
+.replying i { font-style: normal; cursor: pointer; padding: 0 4px; }
+.tools.shown { display: flex; }
+.cap { font-size: 11.5px; color: var(--faint); margin: 0 0 0 48px; }
+/* Settings, as ui/settings.rs and ui/reading_settings.rs draw it */
+.set-nav { background: var(--panel); border-right: 1px solid var(--line); padding: 14px 8px; display: flex; flex-direction: column; gap: 1px; }
+.set-nav .t { font-weight: 700; font-size: 15px; padding: 0 10px 10px; }
+.set-nav div:not(.t) { padding: 6px 10px; border-radius: 6px; font-size: 13.5px; color: var(--ink-2); }
+.set-nav .on { background: var(--accent-tint); color: var(--accent-ink) !important; font-weight: 600; }
+.set-page { padding: 22px 32px; overflow-y: auto; }
+.set-page h1 { font-size: 20px; margin: 0 0 14px; }
+.set-page h2 { font-size: 14px; margin: 20px 0 8px; }
+.set-page h2.new { outline: 2px solid var(--mark); outline-offset: 4px; border-radius: 3px; }
+.opt { display: grid; grid-template-columns: 22px 1fr; gap: 4px 8px; padding: 6px 0; font-size: 13.5px; }
+.opt .dot { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--field); margin-top: 2px; }
+.opt.on .dot { border: 5px solid var(--accent); }
+.opt small { grid-column: 2; color: var(--muted); font-size: 12.5px; }
+.set-hint { color: var(--muted); font-size: 12.5px; margin: 6px 0 0; }
+.explain { max-width: 1240px; margin: 0 auto 40px; padding: 0 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.ecard { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; font-size: 13px; }
+.ecard h3 { margin: 0 0 6px; font-size: 14px; } .ecard ul { margin: 6px 0; padding-left: 18px; } .ecard li { margin: 3px 0; }
+.ecard.rec { border-color: var(--accent); }
+@media (max-width: 900px) { .explain { grid-template-columns: 1fr; } .main.two, .main.edit { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="states" id="states"></div>
+<p class="note" id="note"></p>
+<div class="window" id="window"></div>
+<div class="explain">
+  <div class="ecard">
+    <h3>How each part behaves</h3>
+    <ul>
+      <li><b>In threads</b> is today, unchanged: the stream lists what answers nothing; a reply is counted in its root's "N replies" and read in the thread pane.</li>
+      <li><b>In the stream</b>: every message is at its own time. A reply carries one quoted line, the author and first line of the message it answers (its direct parent, so a reply to a reply quotes the reply). Clicking the line jumps there and marks it; "↓ Back" returns.</li>
+      <li>If the parent isn't in this stream (filtered out by the view, or in another channel the view doesn't hold), the line still quotes it from the store, and clicking opens the thread pane on it instead of jumping.</li>
+      <li>If the parent is older than what is kept, the line reads "↩ to a message further back", as already built for unkept replies (PR #126); clicking opens what is held of the thread. Once "Look further back" brings the parent in, the line quotes it.</li>
+      <li><b>Replying</b> in the stream: ↩ puts "Replying to …" over the stream's own composer. The thread pane stays: "Open thread" on the message's tools.</li>
+      <li><b>Unread</b>: in threads, as today. In the stream, every reply is in the stream, so seeing the stream reads it, and the badge counts each one at most once either way.</li>
+      <li><b>Messages</b> (private) follows its own panel's choice like any view; <b>List and reader</b> views have no stream, so the choice shows only when "Read as" is Stream.</li>
+    </ul>
+  </div>
+  <div class="ecard rec">
+    <h3>Recommendation: the view panel, and only there</h3>
+    <ul>
+      <li>"Replies" goes in each view's panel under HOW IT SHOWS, beside "Read as" and "Count": one affordance (✎ on the view's row), one panel, one home. New views start "In threads".</li>
+      <li>It is a choice about how a view shows, like Read as, and Social's other "how it shows" choices live only there. A channel where people chat fast (Forumall-style) and one where they thread (Slack-style) can each read as they're written.</li>
+      <li>Not per account: one view can hold places from several accounts. Not app-wide only: that forces one style on every group.</li>
+      <li>The alternative is Mail's pattern, a default in Settings › Reading plus the per-view choice ("Settings default" state). It's two homes for one setting, so I'd add it only if you want to flip every view at once.</li>
+    </ul>
+  </div>
+</div>
+<script>
+const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const I = {
+  mail: svg('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>'),
+  cal: svg('<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M16 3v4M8 3v4M4 11h16"/>'),
+  social: svg('<path d="M21 14l-3-3h-7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v10"/><path d="M14 15v2a1 1 0 0 1-1 1H6l-3 3V11a1 1 0 0 1 1-1h2"/>'),
+  gear: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>'),
+};
+const av = (p, l = '', style = '') => `<span class="av ${p}" ${style}>${l}</span>`;
+const people = { mira: ['p1', 'Mira'], tomas: ['p2', 'Tomás'], ada: ['p3', 'Ada'], joe: ['p4', 'Joe'] };
+// o.quote: [who, text] or 'gone'; o.replies: "N replies" line; o.cls: extra classes; o.tools: show the hover tools
+const msg = (who, t, body, o = {}) => { const [p, n] = people[who];
+  const q = o.quote === 'gone' ? '<div class="quote gone" data-go="gone">↩ to a message further back</div>'
+    : o.quote ? `<div class="quote" data-go="${o.jump || 'jumped'}">↩ <b>${people[o.quote[0]][1]}</b><span class="q">${o.quote[1]}</span></div>` : '';
+  return `<div class="msg ${o.cls || ''}">${av(p)}<div>
+  <div class="who"><b>${n}</b><time>${t}</time></div>${q}
+  <div class="body">${body}</div>${o.replies ? `<div class="replies" data-go="thread">${o.replies}</div>` : ''}</div>
+  <div class="tools ${o.tools ? 'shown' : ''}"><span title="React">☺</span><span title="${o.inline ? 'Reply' : 'Reply in thread'}">↩</span>${o.inline ? '<span title="Open thread">☰</span>' : ''}<span title="More">⋯</span></div></div>`; };
+const rail = (on = 'social') => `<nav class="rail">
+  <div class="mode ${on === 'mail' ? 'on' : ''}">${I.mail}<span>Mail</span></div>
+  <div class="mode">${I.cal}<span>Calendar</span></div>
+  <div class="mode ${on === 'social' ? 'on' : ''}">${I.social}<span>Social</span><span class="badge">3</span></div>
+  <div class="gap"></div><div class="mode ${on === 'set' ? 'on' : ''}">${I.gear}<span>Settings</span></div></nav>`;
+const row = (glyph, name, tail = '', cls = '') => `<div class="folder ${cls}"><span class="glyph">${glyph}</span><span class="name">${name}</span>${tail}<span class="edit" title="Edit view" data-go="panel">✎</span></div>`;
+const sidebar = (badge = '3') => `<nav class="sidebar"><div class="side-head"><span>Social</span></div>
+  ${row('⌂', 'Home', '<span class="count">8</span>')}${row('@', 'Mentions')}${row('✉', 'Messages')}
+  <div class="section">Your views</div>
+  ${row('R', 'Rust Audio', badge ? `<span class="badge">${badge}</span>` : '', 'chosen unread')}${row('▤', 'Long reads', '<span class="count">6</span>')}
+  <div class="line"></div>${row('#', 'All channels')}</nav>`;
+const head = (sub = 'forumall.app · 128 members') => `<div class="head" style="padding-bottom:10px"><div class="head-row"><h2># general<span class="sub">${sub}</span></h2></div></div>`;
+const composer = (replying = '') => `<div class="composer">${replying}<div class="box"><span class="t">＋</span><span>Message #general</span><span class="t" style="flex:0">☺</span><button class="send">Send</button></div></div>`;
+const R = {
+  notes: 'Release notes for 0.14 are up: resampler rewrite, new block sizes.',
+  ask: 'Is the resampler change in this one?',
+  yes: 'Yes, and the <code>block_size</code> fix too.',
+  bench: '<b style="background:var(--mark);font-weight:400;border-radius:3px;padding:0 2px">@joe</b> could you post the mixer benchmark here?',
+  here: 'Here it is.<div class="file"><i></i>bench-results.csv · 14 KB</div>',
+  fixed: 'Fixed it for me: set <code>block_size</code> to a multiple of 64 and the clicks stop.',
+  docs: 'Can we put that in the docs?',
+};
+// Today in #general. Threads: Ada and Tomás answer Tomás's notes; Joe answers Mira; Mira answers a thread from last week.
+const threads = (o = {}) => `<div class="scroll">
+  <div class="day">Today</div>
+  ${msg('tomas', '09:02', R.notes, { replies: '2 replies · last 09:24' })}
+  ${msg('mira', '09:30', R.bench, { replies: '1 reply · last 09:41' })}
+  ${msg('mira', '10:15', R.fixed, { quote: 'gone', cls: 'new' }).replace('quote gone" data-go="gone">↩ to a message further back', 'quote gone" data-go="gone">↩ in a thread further back')}
+  ${msg('ada', '10:21', R.docs, { cls: 'new', tools: o.tools })}
+</div>`;
+const inline = (o = {}) => `<div class="scroll">
+  ${o.older ? `<div class="day">Yesterday</div>${msg('ada', '17:48', 'Has anyone tried the new resampler on 48k input? Clicks at buffer edges.', { cls: 'flash', inline: true })}<div class="day">Today</div>` : '<div class="day">Today</div>'}
+  ${msg('tomas', '09:02', R.notes, { inline: true })}
+  ${msg('ada', '09:20', R.ask, { quote: ['tomas', R.notes], inline: true })}
+  ${msg('tomas', '09:24', R.yes, { quote: ['ada', R.ask], inline: true })}
+  ${msg('mira', '09:30', R.bench, { inline: true })}
+  ${msg('joe', '09:41', R.here, { quote: ['mira', '@joe could you post the mixer benchmark here?'], inline: true })}
+  ${msg('mira', '10:15', R.fixed, { quote: o.parentKept ? ['ada', 'Has anyone tried the new resampler on 48k input? Clicks at buffer edges.'] : 'gone', cls: 'new', inline: true })}
+  ${msg('ada', '10:21', R.docs, { quote: ['mira', R.fixed.replace(/<[^>]+>/g, '')], cls: 'new', inline: true, tools: o.tools })}
+</div>`;
+const tag = (t) => `<div class="mode-tag">${t}</div>`;
+const pane = (body, t = '', replying = '') => `<div class="pane">${t ? tag(t) : ''}${head()}${body}${composer(replying)}</div>`;
+const threadPane = `<div class="pane"><div class="head" style="padding-bottom:10px"><div class="head-row"><h2>Thread<span class="sub"># general</span></h2><button class="ghost" data-go="threads">✕</button></div></div>
+  <div class="scroll">${msg('tomas', 'Today 09:02', R.notes)}<div class="day">2 replies</div>${msg('ada', '09:20', R.ask)}${msg('tomas', '09:24', R.yes)}</div>${composer().replace('Message #general', 'Reply…')}</div>`;
+const gonePane = `<div class="pane"><div class="head" style="padding-bottom:10px"><div class="head-row"><h2>Thread<span class="sub"># general</span></h2><button class="ghost" data-go="inline">✕</button></div></div>
+  <div class="scroll"><div class="cap" style="margin:4px 0 8px">Started further back, older than what # general keeps. <u>Look further back</u></div>${msg('mira', 'Today 10:15', R.fixed)}${msg('ada', '10:21', R.docs)}</div>${composer().replace('Message #general', 'Reply…')}</div>`;
+const shell = (main, cls = '') => `${rail()}${sidebar()}<div class="main ${cls}">${main}</div>`;
+// The view panel (ofscp-social.html "Edit a view"), with Replies added under HOW IT SHOWS.
+const pick = (n, names, on, fresh = false) => `<div class="vp-field ${fresh ? 'fresh' : ''}"><span>${n}</span><div class="vp-chips">${names.map((c, i) => `<span class="vchip ${i === on ? 'on' : ''}" ${n === 'Replies' ? `data-go="${i ? 'panelInline' : 'panel'}"` : ''}>${c}</span>`).join('')}</div></div>`;
+const vpanel = (on, settings = false) => `<section class="vp"><div class="vp-head"><p class="vp-kind">EDIT VIEW</p><input value="Rust Audio"></div><div class="vp-body">
+  <p class="vp-group">WHICH MESSAGES</p>
+  <div class="vp-field"><span>Places</span><div class="vp-col"><span class="pchip">Rust Audio <small>every channel · 🔔 mentions and replies ▾</small><i>✕</i></span><input placeholder="Add a group, channel or person"></div></div>
+  ${pick('Kinds', ['Chat', 'Memos', 'Articles'], -1).replace(/vchip /g, 'vchip on ')}
+  <div class="vp-field"><span>Only</span><input class="mono" placeholder="from:mira tag:meetup"></div>
+  <p class="vp-group">HOW IT SHOWS</p>
+  ${pick('Read as', ['Stream', 'List and reader'], 0)}
+  ${pick('Replies', settings ? ['As Settings says (in threads)', 'In threads', 'In the stream'] : ['In threads', 'In the stream'], on, true)}
+  <p class="hint" style="margin:-2px 0 0 132px">${on === (settings ? 2 : 1) ? 'Every message at its own time; a reply quotes what it answers.' : 'A reply shows under what it answers, as "N replies".'}</p>
+  ${pick('Count', ['Unread', 'Unread mentions', 'No count'], 0)}
+  </div><div class="vp-foot"><span class="del">Delete view</span><span class="gap"></span><button class="btn filled" data-go="${on === 1 && !settings ? 'inline' : 'threads'}">Done</button></div></section>`;
+const settingsPage = `${rail('set')}<nav class="set-nav"><div class="t">Settings</div><div>Accounts</div><div>General</div><div class="on">Reading</div><div>Notifications</div><div>Labels</div><div>Rules</div><div>Agents</div><div>Appearance</div><div>About</div></nav>
+  <div class="set-page"><h1>Reading</h1><h2>Show mail</h2>
+  <div class="opt on"><span class="dot"></span>As conversations<small>A message and its replies are one row in the list, read together.</small></div>
+  <div class="opt"><span class="dot"></span>One message at a time<small>Every message is its own row, newest first.</small></div>
+  <p class="set-hint">A view can choose for itself: the pencil on its row, then Show.</p>
+  <h2 class="new">Replies in Social chat</h2>
+  <div class="opt on"><span class="dot"></span>In threads<small>The stream shows what answers nothing. A reply is under it as "N replies" and opens beside the stream.</small></div>
+  <div class="opt"><span class="dot"></span>In the stream<small>Every message at its own time. A reply quotes the message it answers; click the quote to go to it.</small></div>
+  <p class="set-hint">A view can choose for itself: the pencil on its row, then Replies.</p>
+  <h2>In a conversation, show</h2><div class="opt on"><span class="dot"></span>The newest message at the top</div></div>`;
+const states = {
+  side: { label: 'Side by side', html: () => shell(pane(threads(), 'REPLIES IN THREADS (TODAY)') + pane(inline(), 'REPLIES IN THE STREAM'), 'two'),
+    note: 'The same morning in # general both ways. Left, today: four roots; replies hide behind "N replies". Right: all eight messages at their own times; each reply quotes its direct parent (Tomás 09:24 answers Ada, so it quotes Ada). Mira\'s 10:15 answers a message older than what is kept.' },
+  threads: { label: 'In threads', html: () => shell(pane(threads())), note: 'Today\'s stream, unchanged. "N replies" opens the thread beside the stream.' },
+  thread: { label: 'In threads: thread open', html: () => shell(pane(threads()) + threadPane, 'thread'), note: 'As today.' },
+  inline: { label: 'In the stream', html: () => shell(pane(inline())), note: 'Every message at its own time. Click a quoted line to go to what it quotes.' },
+  jumped: { label: 'Quote clicked', html: () => shell(`<div class="pane">${head()}${inline({ older: true, parentKept: true })}<div class="back" data-go="inline">↓ Back to 10:15</div>${composer()}</div>`),
+    note: 'Clicking a quote scrolls to that message and marks it briefly; "↓ Back to 10:15" returns to where you were. Here Mira\'s 10:15 quotes Ada\'s question from yesterday, which is kept, so the stream scrolled back to it.' },
+  gone: { label: 'Parent further back', html: () => shell(pane(inline()) + gonePane, 'thread'), note: 'A parent older than what is kept: the line says so in place of a quote, and clicking opens the thread pane with what is held, as unkept replies already work. Look further back fetches it; then the line quotes it.' },
+  reply: { label: 'Replying', html: () => shell(pane(inline({ tools: true }), '', `<div class="replying">Replying to <b>Ada</b><span class="q">${R.docs}</span><i title="Stop replying">✕</i></div>`)),
+    note: 'In the stream, ↩ on a message\'s tools replies in the stream\'s own composer, the parent named over it. ☰ opens the thread pane, which stays available in this style.' },
+  panel: { label: 'Where it\'s set', html: () => shell(pane(threads()) + vpanel(0), 'edit'), note: 'Recommended: ✎ on the view\'s row opens its panel; Replies sits under HOW IT SHOWS beside Read as and Count, and only when Read as is Stream. Click "In the stream" to see it change; it keeps at once, as the panel\'s other choices do.' },
+  panelInline: { label: 'Set to In the stream', html: () => shell(pane(inline()) + vpanel(1), 'edit'), note: 'Changed: the stream on the left shows it at once. Done closes.' },
+  settings: { label: 'Alternative: Settings default', html: () => `${settingsPage}`, note: 'The alternative, Mail\'s pattern: a default in Settings › Reading, and the panel\'s Replies gains "As Settings says". Two homes for one setting, so not recommended unless you want to flip every view at once.' },
+};
+const strip = document.getElementById('states'), win = document.getElementById('window');
+function show(name) {
+  const st = states[name];
+  win.style.gridTemplateColumns = name === 'settings' ? '68px 200px 1fr' : '';
+  win.innerHTML = st.html(); document.getElementById('note').innerHTML = st.note;
+  strip.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.name === name));
+  win.querySelectorAll('[data-go]').forEach(e => e.onclick = (ev) => { ev.stopPropagation(); if (states[e.dataset.go]) show(e.dataset.go); });
+  if (name === 'jumped') win.querySelector('.scroll').scrollTop = 0; else win.querySelectorAll('.scroll').forEach(s => s.scrollTop = s.scrollHeight);
+  history.replaceState(null, '', '#' + name);
+}
+Object.keys(states).forEach(name => { const b = document.createElement('button'); b.textContent = states[name].label; b.dataset.name = name; b.onclick = () => show(name); strip.appendChild(b); });
+show(states[location.hash.slice(1)] ? location.hash.slice(1) : 'side');
+</script>
+</body>
+</html>

@@ -56,6 +56,7 @@ pub fn draft_item(draft: &SocialDraft) -> (SocialItem, Vec<(String, Media)>) {
         pending: None,
         apart: false,
         newest_unread_reply: None,
+        quote: None,
     };
     let drafts = draft_media(&account, &draft.id, &content);
     (item, drafts)

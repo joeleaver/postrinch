@@ -18,6 +18,7 @@ fn ask(limit: usize) -> StreamAsk {
         reaches: None,
         apart: Vec::new(),
         list: false,
+        replies: Default::default(),
     }
 }
 

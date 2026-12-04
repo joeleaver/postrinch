@@ -29,6 +29,8 @@ fn list_of(view: &str) -> Loaded {
         places: Vec::new(),
         thread: None,
         list: true,
+        replies: Default::default(),
+        kept: None,
     }
 }
 

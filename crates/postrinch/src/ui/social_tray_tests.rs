@@ -17,6 +17,7 @@ fn shown(state: State, composer: Composer) -> TestApp {
                 label: "general".into(),
                 placeholder: "Message # general".into(),
                 answering: None,
+                replying: None,
             })
         });
         let choices = Memo::new(Vec::new);

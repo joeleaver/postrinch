@@ -355,6 +355,7 @@ fn a_list_lists_posts_alone_and_pages_them() {
         groups: Vec::new(),
         filters: SocialFilters::default(),
         read_as: ReadAs::List,
+        replies: Default::default(),
         count: SocialCount::default(),
     };
     let saved = world.commands.save_social_view(&view).unwrap();

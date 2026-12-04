@@ -38,6 +38,7 @@ pub fn minutes(n: i64, minute: i64, author: &str) -> Shown {
             pending: None,
             apart: false,
             newest_unread_reply: None,
+            quote: None,
         },
         html: "<p>hi</p>".into(),
         place: None,
@@ -61,6 +62,8 @@ pub fn stream(state: State, messages: Vec<Shown>) -> Loaded {
         places: Vec::new(),
         thread: None,
         list: false,
+        replies: Default::default(),
+        kept: None,
     }
 }
 

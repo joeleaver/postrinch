@@ -28,6 +28,7 @@ fn view(name: &str, places: &[(&str, &str)], groups: &[(&str, &str)]) -> SocialV
             .collect(),
         filters: SocialFilters::default(),
         read_as: ReadAs::Stream,
+        replies: Default::default(),
         count: SocialCount::Unread,
     }
 }

@@ -1,7 +1,8 @@
 //! An agent limited to some social accounts sees and changes only theirs.
 
 use postrinch_store::{
-    ContentKind, PlaceRef, ReadAs, SocialCount, SocialFilters, SocialProposal, SocialView,
+    ContentKind, PlaceRef, ReadAs, SocialCount, SocialFilters, SocialProposal, SocialReplies,
+    SocialView,
 };
 
 use super::*;
@@ -77,6 +78,7 @@ fn an_agent_changes_only_views_of_its_accounts_alone() {
         groups: vec![],
         filters: SocialFilters::default(),
         read_as: ReadAs::Stream,
+        replies: Default::default(),
         count: SocialCount::Unread,
     };
     assert!(matches!(
@@ -122,6 +124,7 @@ fn a_view_hidden_from_an_agent_answers_as_a_missing_one_does() {
         filters: SocialFilters::default(),
         read_as: ReadAs::Stream,
         count: SocialCount::Unread,
+        replies: SocialReplies::Threads,
     };
     let adas = world
         .commands
@@ -151,6 +154,7 @@ fn an_agent_orders_its_views_among_their_places_only() {
         groups: vec![],
         filters: SocialFilters::default(),
         read_as: ReadAs::Stream,
+        replies: Default::default(),
         count: SocialCount::Unread,
     };
     let c1 = world

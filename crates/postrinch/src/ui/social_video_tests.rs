@@ -58,6 +58,7 @@ fn video() -> Media {
         pending: None,
         apart: false,
         newest_unread_reply: None,
+        quote: None,
     };
     media_of(&item).remove(0)
 }

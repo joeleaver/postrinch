@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 use postrinch_commands::{Commands, SocialItem, SocialPlaceInfo};
 use postrinch_social::DraftFileUpload;
-use postrinch_store::PlaceRef;
+use postrinch_store::{PlaceRef, SocialReplies};
 use rinch::prelude::*;
 use rinch::{Effect, untracked};
 
@@ -19,6 +19,7 @@ use crate::notice_object::{Object, Thing};
 use crate::social_compose::Composer;
 use crate::social_engine;
 use crate::social_list::{Reads, reads};
+use crate::social_stream_jump::Jump;
 use crate::social_stream_older::{Older, Stamp, Wants};
 use crate::social_stream_reach::Reaches;
 use crate::social_stream_shown::{Shown, to_mark};
@@ -73,6 +74,9 @@ pub struct StreamUi {
     pub failed: Signal<bool>,
     /// Asks the stream to load again, each time it changes.
     pub again: Signal<u64>,
+    /// The quote followed, in a stream that shows replies at their own
+    /// time, until Back (social_stream_jump.rs).
+    pub jump: Signal<Option<Jump>>,
 }
 
 /// A message's open menu: its message may be drawn again meanwhile.
@@ -116,7 +120,8 @@ pub struct StreamAsk {
     /// Replies to go on showing by themselves ([`StreamUi::apart`]).
     pub apart: Vec<MessageAt>,
     /// A message to show, with all newer ones, whatever the limit: the
-    /// oldest shown, while the person reads back.
+    /// oldest shown while the person reads back, or a followed quote's
+    /// ([`StreamUi::keep`]).
     pub keep: Option<Keep>,
     pub older: Wants,
     /// What says how far back places go; `None` where the engine doesn't
@@ -125,6 +130,8 @@ pub struct StreamAsk {
     /// Whether it is for a list (social_list.rs): the view's posts alone,
     /// and no thread.
     pub list: bool,
+    /// Where the view's replies show; a list's are in their threads.
+    pub replies: SocialReplies,
 }
 
 /// A message and when it was made.
@@ -162,6 +169,12 @@ pub struct Loaded {
     /// Whether it is a list's (social_list.rs): the view's posts alone,
     /// which showing doesn't mark read.
     pub list: bool,
+    /// Where its replies show: in their threads, or each in the stream at
+    /// its own time, quoting what it answers.
+    pub replies: SocialReplies,
+    /// The message it was loaded back to, with every newer one
+    /// ([`StreamAsk::keep`]).
+    pub kept: Option<Keep>,
 }
 
 /// An open thread as loaded: its place, the message it answers and the
@@ -194,6 +207,7 @@ impl StreamUi {
             deleting: Signal::new(None),
             failed: Signal::new(false),
             again: Signal::new(0),
+            jump: Signal::new(None),
         }
     }
 
@@ -209,20 +223,7 @@ impl StreamUi {
         self.apart.set(Vec::new());
         self.seek.set(None);
         self.failed.set(false);
-    }
-
-    /// The oldest message shown, to be kept while the person reads back.
-    fn keep(self) -> Option<Keep> {
-        if !self.reading_back.get() {
-            return None;
-        }
-        self.loaded.with(|l| {
-            let oldest = l.as_ref()?.messages.first()?;
-            Some(Keep {
-                at: MessageAt::of(&oldest.item),
-                created: oldest.message().created,
-            })
-        })
+        self.jump.set(None);
     }
 }
 
@@ -258,6 +259,11 @@ impl State {
                 return;
             };
             let list = reads == Reads::List;
+            let replies = if list {
+                SocialReplies::Threads
+            } else {
+                entry.view.replies
+            };
             let thread = self.social.stream.thread.get();
             let ask_for = StreamAsk {
                 view: entry.view.id,
@@ -269,6 +275,7 @@ impl State {
                 older: older.get(),
                 reaches: crate::actions::sync().map(|sync| Reaches::new(sync.store)),
                 list,
+                replies,
             };
             untracked(|| {
                 let loading = self.loading_stream(&ask_for);
@@ -382,7 +389,8 @@ impl State {
     /// Keep showing by themselves the replies `loaded` shows so, if it is
     /// of what is open.
     fn hold_apart(self, loaded: &Loaded) {
-        if !self.is_open_social(loaded) {
+        // A stream that lists every reply holds none apart.
+        if !self.is_open_social(loaded) || loaded.replies == SocialReplies::Stream {
             return;
         }
         let shown = loaded.messages.iter().filter(|s| s.item.apart);

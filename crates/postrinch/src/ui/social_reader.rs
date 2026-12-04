@@ -71,6 +71,7 @@ pub fn social_post_pane(state: State) -> NodeHandle {
             label: String::new(),
             placeholder: "Reply".into(),
             answering: None,
+            replying: None,
         })
     });
     let target = targets.target;
@@ -156,6 +157,7 @@ fn target_of(state: State, loaded: &LoadedPost) -> Target {
         label: state.social_place_label(&loaded.place),
         placeholder: "Reply".into(),
         answering: Some(Answering { author, kind }),
+        replying: None,
     }
 }
 
@@ -174,6 +176,7 @@ fn context_of(loaded: &LoadedPost) -> Context {
         may_moderate: loaded.place.may_moderate,
         private: false,
         in_thread: true,
+        inline: false,
         // ✎ on one's own reply writes it again in the reader's composer.
         may_edit: true,
     }

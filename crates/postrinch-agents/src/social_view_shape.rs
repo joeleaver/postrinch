@@ -2,7 +2,9 @@
 //! as Social's view panel offers them. Only the settings given change.
 
 use postrinch_commands::{SocialViewEntry, SocialViewTally};
-use postrinch_store::{ContentKind, GroupRef, PlaceRef, ReadAs, SocialCount, SocialView};
+use postrinch_store::{
+    ContentKind, GroupRef, PlaceRef, ReadAs, SocialCount, SocialReplies, SocialView,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -34,6 +36,11 @@ pub struct SocialViewShape {
     /// as mail).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_as: Option<String>,
+    /// Where replies show when it reads as a stream: `threads` (under what
+    /// each answers, as "N replies") or `stream` (each at its own time,
+    /// quoting what it answers).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replies: Option<String>,
     /// What the sidebar counts beside it: `unread`, `mentions` or `none`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count: Option<String>,
@@ -100,6 +107,16 @@ impl SocialViewShape {
                 &[("stream", ReadAs::Stream), ("list", ReadAs::List)],
             )?;
         }
+        if let Some(replies) = &self.replies {
+            view.replies = word(
+                "replies",
+                replies,
+                &[
+                    ("threads", SocialReplies::Threads),
+                    ("stream", SocialReplies::Stream),
+                ],
+            )?;
+        }
         if let Some(count) = &self.count {
             view.count = word(
                 "count",
@@ -129,6 +146,7 @@ pub(crate) fn read(entry: &SocialViewEntry, tally: &SocialViewTally) -> Value {
         "kinds": v.filters.kinds.iter().filter_map(kind_word).collect::<Vec<_>>(),
         "search": v.filters.search,
         "read_as": v.read_as,
+        "replies": v.replies,
         "count": v.count,
         "unread": tally.unread,
         "mentions": tally.mentions,
@@ -146,6 +164,7 @@ pub(crate) fn new_view() -> SocialView {
         filters: Default::default(),
         read_as: Default::default(),
         count: Default::default(),
+        replies: Default::default(),
     }
 }
 
@@ -172,6 +191,33 @@ mod tests {
         );
         assert_eq!(view.count, SocialCount::Mentions);
         assert_eq!(view.read_as, ReadAs::Stream);
+        assert_eq!(view.replies, SocialReplies::Threads);
+    }
+
+    #[test]
+    fn replies_show_in_threads_or_in_the_stream() {
+        let mut view = new_view();
+        let shape = |replies: &str| -> SocialViewShape {
+            serde_json::from_value(json!({ "replies": replies })).unwrap()
+        };
+        shape(" Stream").apply(&mut view).unwrap();
+        assert_eq!(view.replies, SocialReplies::Stream);
+        shape("threads").apply(&mut view).unwrap();
+        assert_eq!(view.replies, SocialReplies::Threads);
+        assert!(shape("inline").apply(&mut view).is_err());
+        let entry = postrinch_commands::SocialViewEntry {
+            view,
+            built_in: None,
+            original: None,
+        };
+        let tally = postrinch_commands::SocialViewTally {
+            id: entry.view.id.clone(),
+            unread: 0,
+            mentions: 0,
+            called: 0,
+        };
+        let read = read(&entry, &tally);
+        assert_eq!(read["replies"], "threads");
     }
 
     #[test]

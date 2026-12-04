@@ -79,7 +79,7 @@ pub fn first_paragraph(html: &str) -> Option<String> {
 }
 
 /// `html`'s text: its tags gone, its escapes read, its spaces one.
-fn plain(html: &str) -> String {
+pub(crate) fn plain(html: &str) -> String {
     let mut text = String::with_capacity(html.len());
     let mut rest = html;
     while let Some((before, tag)) = rest.split_once('<') {

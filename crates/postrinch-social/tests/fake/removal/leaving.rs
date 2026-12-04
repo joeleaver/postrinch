@@ -22,6 +22,7 @@ fn views(a: &Away) {
         groups,
         filters: SocialFilters::default(),
         read_as: ReadAs::Stream,
+        replies: Default::default(),
         count: SocialCount::Unread,
     };
     let group = GroupRef {

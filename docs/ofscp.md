@@ -225,6 +225,17 @@ provider**, not by provider or group.
     fetches older pages of that place, at most 20 a press, until the start is here. Once
     it is, the reply goes under it the next time the view or tab is opened, never while it
     is read (`SocialListing::apart`);
+  - **where replies show is the view's** ("Replies" under HOW IT SHOWS, offered while it reads
+    as a stream; design/mockups/ofscp-reply-style.html). "In threads", what a new view
+    starts with, is the above. "In the stream" lists every message at its own time
+    (`SocialListing::replies`, the store's `newest_social_messages_all`). A reply carries
+    one quoted line, the author and first line of the message it answers
+    (`SocialItem::quote`); clicking it goes there, loading back to it if need be, and marks
+    it, and "↓ Back to 10:15" returns (`social_stream_jump.rs`). A quoted message the
+    view doesn't list opens in its thread instead, and one older than what is kept reads
+    "↩ to a message further back", which opens what is held of its thread. ↩ replies in
+    the stream's own composer under "Replying to …" (✕ stops), and ☰ opens the thread. No
+    "N replies" shows, and showing a reply marks it read like any message;
   - your own message shows faded until the provider confirms it.
   - scrolled near its top, a stream shows more of what the store holds. Once that runs out
     it asks the provider for the next older page (*Scrolling back*, below). So does one too
@@ -453,7 +464,7 @@ when an account is deleted.
 | `SocialProvider` | domain | — | discovery document, capabilities, clock offset, whether it has sent `federation_denied` |
 | `SocialGroup` | acct + group URI | account, provider | group, my role, how it was found, notices |
 | `SocialPlace` | acct + channel URI or dmId | account, group (optional), kind, followed, last activity | channel or conversation, resume cursors, read marker, notices (channels) |
-| `SocialView` | view id | order | name, places and groups, filters, read as, count |
+| `SocialView` | view id | order | name, places and groups, filters, read as, where replies show, count |
 | `SocialMessage` | acct + place + message id | place, author, type, created, parent, deleted, `mentions_me`, unread | — (small scalars only) |
 | `SocialMessageContent` | as message | `search_text @fulltext` | the message whole, reactions summed |
 | `SocialLastPosted` | as place | — (scalars: when the account last posted there, and that message's key) | — |
