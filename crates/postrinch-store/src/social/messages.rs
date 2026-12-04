@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use super::ties::Arrival;
 use super::timeline::At;
+use super::unread_facts::Unread;
 use super::{KEY, RECORD, ReactionSum, SocialMessage, scoped, social_account_key};
 use crate::codec::{Fields, FieldsBuilder};
 use crate::keys::SEP;
@@ -144,51 +145,41 @@ impl Store {
             .str("kind", message.kind.clone())
             .datetime("created", message.created)
             .i64("seq", message.seq)
-            .opt_str("parent", parent.clone())
+            .opt_str("parent", parent)
             .bool("deleted", message.deleted)
             .bool("mentions_me", message.mentions_me)
             .bool("unread", message.unread);
         let id = self.social_put(MESSAGE, KEY, &key, scalars)?;
-        // The changes kept for one's own post deleted have nothing to edit.
-        if own && message.deleted && kept.as_ref().is_none_or(|k| !k.deleted) {
-            self.remove_social_edits_of(&message.account, &message.place, &message.id)?;
-        }
-        // What its place's timeline holds of it (social/timeline.rs).
         let place = scoped(&message.account, &message.place);
-        let unread = |m: &SocialMessage| m.unread.then_some(m.mentions_me);
-        match &kept {
-            // Its fields were written by a put interrupted before its
-            // content, maybe as they are no more.
-            None if row.is_some() => self.timelines.forget(&place),
-            Some(k) if k.created != message.created || k.parent != message.parent => {
-                self.timelines.forget(&place);
-            }
-            _ => {
-                if kept.is_none() {
-                    // It begins what is kept of its thread when what it
-                    // answers isn't here. If replies kept here answer it,
-                    // the order is read again: they may no longer begin
-                    // their threads, or it may close a circle of them, as
-                    // one that answers itself does (social/cycles.rs).
-                    let begins = match &parent {
-                        None => true,
-                        Some(parent) => self.find(MESSAGE, KEY, parent)?.is_none(),
-                    };
-                    if !self.social_where(MESSAGE, "parent", &key)?.is_empty() {
-                        self.timelines.forget(&place);
-                    } else if begins {
-                        let at = At {
-                            created: message.created,
-                            seq,
-                            key: key.clone(),
-                        };
-                        self.timelines.added(&place, at);
-                    }
-                }
-                if kept.as_ref().map(unread) != Some(unread(message)) {
-                    self.timelines.unread(&place, &key, unread(message));
-                }
-            }
+        // What its place's timeline holds of it (social/timeline.rs)
+        // changes once its content is here too: a timeline read and kept
+        // meanwhile is told after. Anything failing once its scalars are
+        // written has the timeline read again.
+        let finished = self
+            .finish_social_message(id, &key, own, kept.as_ref(), message, search_text)
+            .and_then(|()| {
+                self.change_timeline(&place, &key, row.is_some(), kept.as_ref(), message)
+            });
+        if finished.is_err() {
+            self.timelines.forget(&place);
+        }
+        finished.map(|()| true)
+    }
+
+    /// What keeping `message` (`kept` before; `own` if the account wrote
+    /// it) does once its scalars are written, as object `id`: its content.
+    fn finish_social_message(
+        &self,
+        id: u64,
+        key: &str,
+        own: bool,
+        kept: Option<&SocialMessage>,
+        message: &SocialMessage,
+        search_text: &str,
+    ) -> StoreResult<()> {
+        // The changes kept for one's own post deleted have nothing to edit.
+        if own && message.deleted && kept.is_none_or(|k| !k.deleted) {
+            self.remove_social_edits_of(&message.account, &message.place, &message.id)?;
         }
         let body = Body {
             message: message.message.clone(),
@@ -199,10 +190,61 @@ impl Store {
             .json(RECORD, &body);
         let create = content
             .clone()
-            .str(KEY, key.clone())
+            .str(KEY, key.to_owned())
             .relation("message", id);
-        self.upsert(CONTENT, KEY, &key, create.build(), content.build())?;
-        Ok(true)
+        self.upsert(CONTENT, KEY, key, create.build(), content.build())?;
+        Ok(())
+    }
+
+    /// Tell the timeline of `place` of `message`, kept whole as `key`:
+    /// `kept` is what was here before, and `row` whether its scalars were.
+    fn change_timeline(
+        &self,
+        place: &str,
+        key: &str,
+        row: bool,
+        kept: Option<&SocialMessage>,
+        message: &SocialMessage,
+    ) -> StoreResult<()> {
+        let unread = |m: &SocialMessage| m.unread.then(|| Unread::of(m));
+        match kept {
+            // Its fields were written by a put interrupted before its
+            // content, maybe as they are no more.
+            None if row => self.timelines.forget(place),
+            Some(k) if k.created != message.created || k.parent != message.parent => {
+                self.timelines.forget(place);
+            }
+            _ => {
+                if kept.is_none() {
+                    // It begins what is kept of its thread when what it
+                    // answers isn't here. If replies kept here answer it,
+                    // the order is read again: they may no longer begin
+                    // their threads, or it may close a circle of them, as
+                    // one that answers itself does (social/cycles.rs).
+                    let begins = match &message.parent {
+                        None => true,
+                        Some(parent) => {
+                            let parent = message_key(&message.account, &message.place, parent);
+                            self.find(MESSAGE, KEY, &parent)?.is_none()
+                        }
+                    };
+                    if !self.social_where(MESSAGE, "parent", key)?.is_empty() {
+                        self.timelines.forget(place);
+                    } else {
+                        let at = At {
+                            created: message.created,
+                            seq: message.seq,
+                            key: key.to_owned(),
+                        };
+                        self.timelines.added(place, at, begins);
+                    }
+                }
+                if kept.map(unread) != Some(unread(message)) {
+                    self.timelines.unread(place, key, unread(message));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The message `id` of a place.
