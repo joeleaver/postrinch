@@ -9,6 +9,7 @@ mod state;
 mod timeline;
 mod twins;
 
+use std::panic::Location;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,9 +17,11 @@ use postrinch_ofscp::Endpoint;
 use postrinch_ofscp::http::Client;
 use postrinch_ofscp::ofscp_core::Actor;
 use postrinch_social::{LiveEvent, LiveOptions, Social};
+use postrinch_store::Store;
 use tokio::sync::broadcast;
 
-use crate::common::{Home, LONGEST, PASSWORD, in_time};
+use crate::common::{Home, PASSWORD, in_time};
+use crate::waiting::{Patience, Work};
 
 /// Quick reconnects, for tests.
 pub fn options() -> LiveOptions {
@@ -29,12 +32,14 @@ pub fn options() -> LiveOptions {
     }
 }
 
-/// How long an engine may tell nothing before what is waited for is given up.
-const QUIET: Duration = Duration::from_secs(15);
+/// How long a wait for an event reads before it looks at its patience.
+const LOOK: Duration = Duration::from_millis(100);
 
 /// What a live engine told, read as it comes.
 pub struct Told {
     events: broadcast::Receiver<LiveEvent>,
+    /// The engine's store, whose writes show it at work between events.
+    store: Store,
     /// Everything read so far, for failure messages and counting.
     pub seen: Vec<LiveEvent>,
 }
@@ -44,38 +49,83 @@ impl Told {
     pub fn new(social: &Social) -> Self {
         Self {
             events: social.live_events(),
+            store: social.store().clone(),
             seen: Vec::new(),
         }
     }
 
-    /// Wait for the first event `wanted` matches, failing once nothing has
-    /// been told for [`QUIET`], or after [`LONGEST`] however much was. A
-    /// slow disk makes a long catch-up take more than any one wait's worth.
-    pub async fn until(&mut self, what: &str, wanted: impl Fn(&LiveEvent) -> bool) -> LiveEvent {
-        let waiting = async {
-            loop {
-                let event = tokio::time::timeout(QUIET, self.events.recv())
-                    .await
-                    .ok()?
-                    .expect("the engine is alive");
-                self.seen.push(event.clone());
-                if wanted(&event) {
-                    return Some(event);
+    /// Wait for the first event `wanted` matches, as long as the engine is
+    /// at work: telling things or writing its store. It fails once it has
+    /// done neither for [`QUIET`], or after [`LONGEST`] in all
+    /// (`crate::waiting`). A slow disk makes a catch-up, which tells nothing
+    /// until it is done, take longer than any flat wait's worth.
+    ///
+    /// [`QUIET`]: crate::waiting::QUIET
+    /// [`LONGEST`]: crate::common::LONGEST
+    #[track_caller]
+    pub fn until<'a>(
+        &'a mut self,
+        what: &'a str,
+        wanted: impl Fn(&LiveEvent) -> bool + 'a,
+    ) -> impl Future<Output = LiveEvent> + 'a {
+        self.until_at(what, wanted, Location::caller())
+    }
+
+    async fn until_at(
+        &mut self,
+        what: &str,
+        wanted: impl Fn(&LiveEvent) -> bool,
+        at: &'static Location<'static>,
+    ) -> LiveEvent {
+        let mut patience = Patience::new(what, at, self.work());
+        loop {
+            match tokio::time::timeout(LOOK, self.events.recv()).await {
+                Ok(Ok(event)) => {
+                    self.seen.push(event.clone());
+                    if wanted(&event) {
+                        return event;
+                    }
                 }
+                Ok(Err(ended)) => panic!(
+                    "waiting for {what} at {at}: no more events to read ({ended}: \
+                     closed means the engine stopped, lagged that events were \
+                     dropped unread); told {:#?}",
+                    self.seen
+                ),
+                Err(_) => {}
             }
-        };
-        match tokio::time::timeout(LONGEST, waiting).await {
-            Ok(Some(event)) => event,
-            _ => panic!("no {what}; told {:#?}", self.seen),
+            if let Err(gave_up) = patience.note(self.work()) {
+                let last = match self.seen.last() {
+                    Some(event) => format!("{event:?}"),
+                    None => "nothing, since it began reading".to_owned(),
+                };
+                panic!(
+                    "{gave_up}\n  the last event told: {last}\n  told in all: {:#?}",
+                    self.seen
+                );
+            }
+        }
+    }
+
+    /// The work the engine was seen doing.
+    fn work(&self) -> Work {
+        Work {
+            told: Some(self.seen.len()),
+            writes: self.store.writes(),
+            requests: None,
         }
     }
 
     /// Wait until every session of the account has caught up, `n` times
     /// in all from now.
-    pub async fn caught_up(&mut self, n: usize) {
-        for _ in 0..n {
-            self.until("catching up", |e| matches!(e, LiveEvent::CaughtUp { .. }))
-                .await;
+    #[track_caller]
+    pub fn caught_up(&mut self, n: usize) -> impl Future<Output = ()> + '_ {
+        let at = Location::caller();
+        async move {
+            for _ in 0..n {
+                let caught_up = |e: &LiveEvent| matches!(e, LiveEvent::CaughtUp { .. });
+                self.until_at("catching up", caught_up, at).await;
+            }
         }
     }
 
