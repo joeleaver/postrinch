@@ -110,3 +110,7 @@ fn save_edit(
 #[cfg(test)]
 #[path = "social_send_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "social_send_fake_tests.rs"]
+mod fake_tests;

@@ -10,7 +10,8 @@
 //! lists every group there (design/mockups/ofscp-joining.html), until one of
 //! its channels is opened.
 //! With no social account, each view says how to add one; a view with no
-//! places says so.
+//! places says so. Drafts lists what is being written beside the editor
+//! (ui/social_drafts.rs).
 
 use postrinch_commands::BuiltInView;
 use rinch::prelude::*;
@@ -18,9 +19,9 @@ use rinch::{Effect, untracked};
 
 use crate::state::State;
 use crate::ui::{
-    social_delete, social_directory, social_head, social_invites, social_list, social_messages,
-    social_new_message, social_panel, social_person, social_reader, social_sidebar, social_stream,
-    social_thread, social_writer, splitter,
+    social_delete, social_directory, social_drafts, social_head, social_invites, social_list,
+    social_messages, social_new_message, social_panel, social_person, social_reader,
+    social_sidebar, social_stream, social_thread, social_writer, splitter,
 };
 
 /// The width below which there is no room for two panes: Messages' list
@@ -171,9 +172,13 @@ fn pane(state: State, listing: Memo<bool>, class: Memo<&'static str>) -> NodeHan
     let placeless = Memo::new(move || placeless(state));
     let composer = state.social.stream.composer;
     let writing = Memo::new(move || state.social.writer.open.get());
+    // Drafts lists them beside the editor.
+    let in_drafts = Memo::new(move || state.in_drafts() && !no_accounts(state));
     rsx! {
         div { class: {move || class.get()},
-            if writing.get() {
+            if in_drafts.get() {
+                {social_drafts::social_drafts(__scope, state)}
+            } else if writing.get() {
                 {social_writer::social_writer(__scope, state)}
             } else if picking.get() {
                 {social_new_message::social_new_message(__scope, state)}
@@ -182,7 +187,7 @@ fn pane(state: State, listing: Memo<bool>, class: Memo<&'static str>) -> NodeHan
             } else {
                 {social_head::social_head(__scope, state)}
             }
-            if writing.get() || picking.get() {
+            if in_drafts.get() || writing.get() || picking.get() {
                 ""
             } else if no_account.get() {
                 {no_account_yet(__scope, state)}

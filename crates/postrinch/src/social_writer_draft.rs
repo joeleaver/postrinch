@@ -2,15 +2,20 @@
 //! started when New post opens the editor, saved as the person types, its
 //! files uploaded once it keeps them; Discard deletes it, and Publish sends
 //! it through the outbox, after which the place's stream shows it being
-//! sent.
+//! sent. Changes to a post that can no longer be edited are not kept: the
+//! editor closes and says why; or, when the post's time for edits is
+//! over, stays open with what was typed, to copy, and says so, Save no
+//! longer offered, until it is closed.
 
-use postrinch_commands::SocialPlaceInfo;
+use postrinch_commands::{CommandError, SocialPlaceInfo};
 use postrinch_store::{ContentKind, DraftMedia, PlaceRef, SocialDraft};
-use rinch::{Effect, untracked};
+use rinch::{Effect, batch, untracked};
 
 use crate::notice_object::Object;
-use crate::social_draft_uploads::{cancel_draft_file, discard_draft, upload_draft_file};
-use crate::social_said::said_command;
+use crate::social_draft_uploads::{
+    cancel_draft_file, discard_draft, forget, stop_draft_uploads, upload_draft_file,
+};
+use crate::social_said::{said_command, sentence};
 use crate::social_ui::{is_place, place_ref};
 use crate::social_writer::{Writer, is_empty, media_of};
 use crate::social_writer_places::first_choice;
@@ -19,8 +24,14 @@ use crate::state::State;
 impl Writer {
     /// Keep the draft as it is now, and upload the files it has come to
     /// have; those it no longer has stop going up. With nothing left in
-    /// it, the draft goes.
+    /// it, the draft goes; changes to a post published already are kept
+    /// also when they empty it, as Save then says. Nothing is kept once
+    /// the post's time for edits is over ([`Writer::ended`]).
     pub(crate) fn save(self) {
+        if self.ended.with(Option::is_some) {
+            self.dirty.set(false);
+            return;
+        }
         let Some(draft) = self.draft_now() else {
             return;
         };
@@ -29,7 +40,7 @@ impl Writer {
         };
         self.dirty.set(false);
         let before = self.kept.get();
-        if is_empty(&draft) {
+        if is_empty(&draft) && !self.is_editing() {
             if self.saved.get().is_some() {
                 if let Err(error) = discard_draft(self.uploads, &draft.id, &draft.account) {
                     self.error.set(Some(error));
@@ -51,11 +62,64 @@ impl Writer {
                     self.cancel(media);
                 }
             }
+            Err(CommandError::NotEditable(why)) => self.not_editable(&draft, &why),
+            Err(CommandError::EditsOver(why)) => self.edits_over(&draft, &why),
             Err(e) => {
                 self.dirty.set(true);
                 self.error.set(Some(said_command(&e)));
             }
         }
+    }
+
+    /// The post `draft` changes can no longer be edited (deleted, most
+    /// likely, since it was opened), so its changes were not kept, as
+    /// `why` says: the editor closes, its files stop going up, and the
+    /// window says so where the bar no longer can.
+    fn not_editable(self, draft: &SocialDraft, why: &str) {
+        forget(self.uploads, |u| u.draft == draft.id);
+        stop_draft_uploads(&draft.account, &draft.id);
+        let kind = match draft.kind {
+            ContentKind::Article => "article",
+            _ => "memo",
+        };
+        let of = match &draft.place {
+            Some(place) => Object::place(&draft.account, place),
+            None => Object::social_account(&draft.account),
+        };
+        self.notices
+            .start_unasked("keep your changes", of)
+            .failed(format!(
+                "The {kind} you were editing can no longer be edited, so your changes \
+                 to it were not kept. {}",
+                sentence(why)
+            ));
+        self.clear();
+    }
+
+    /// The time for edits of the post `draft` changes is over, as `why`
+    /// says: the changes kept for it are gone (the commands took them) and
+    /// are kept no more. The editor stays open, showing what was typed so
+    /// that it can be copied, and says so in place of Save; its files stop
+    /// going up, and closing it lets the changes go.
+    pub(crate) fn edits_over(self, draft: &SocialDraft, why: &str) {
+        forget(self.uploads, |u| u.draft == draft.id);
+        stop_draft_uploads(&draft.account, &draft.id);
+        let kind = match draft.kind {
+            ContentKind::Article => "article",
+            _ => "memo",
+        };
+        batch(|| {
+            self.ended.set(Some(format!(
+                "{} Your changes to this {kind} can no longer be saved: copy what you \
+                 need before you close it.",
+                sentence(why)
+            )));
+            self.saved.set(None);
+            self.kept.set(Vec::new());
+            self.dirty.set(false);
+            self.publish.set(false);
+            self.error.set(None);
+        });
     }
 
     /// Upload `media`, a file the kept draft has.
@@ -87,7 +151,8 @@ impl Writer {
     }
 
     /// Discard, once asked: the draft is deleted with its uploads, and the
-    /// editor closes.
+    /// editor closes. Discard changes, editing a post: the changes kept
+    /// for it go so, and it stays as published.
     pub fn discard(self) {
         if let Some(id) = self.draft.get()
             && let Err(error) = discard_draft(self.uploads, &id, &self.account.get())
@@ -104,8 +169,12 @@ impl State {
     /// ✎ New post in a view's header: the article or memo left being
     /// written for one of the view's places, or for no place from one of
     /// their accounts, comes back; otherwise a new one starts, where the
-    /// header is when that takes a post.
+    /// header is when that takes a post. Drafts lists those left, so its
+    /// ✎ always starts one (social_drafts.rs).
     pub fn new_post(self) {
+        if self.in_drafts() {
+            return self.new_draft_post();
+        }
         let social = self.social;
         let places = social.open_places();
         let view = social.open.get();
@@ -136,14 +205,23 @@ impl State {
 
     /// Publish: the post is queued in the outbox, the editor closes, and
     /// the place's stream shows it being sent. It waits for files still
-    /// being read; the outbox waits for those still going up.
+    /// being read; the outbox waits for those still going up. Editing a
+    /// post, this is Save, which queues the edit.
     pub fn publish_post(self) {
         let writer = self.social.writer;
+        // Nothing can be saved of a post whose time for edits is over.
+        if writer.ended.with(Option::is_some) {
+            writer.publish.set(false);
+            return;
+        }
         if writer.joining.get() > 0 {
             writer.publish.set(true);
             return;
         }
         writer.publish.set(false);
+        if writer.is_editing() {
+            return self.save_post_edit();
+        }
         let Some(commands) = crate::actions::commands() else {
             return;
         };
@@ -208,7 +286,7 @@ fn written_for(draft: &SocialDraft, places: &[SocialPlaceInfo]) -> bool {
             .iter()
             .any(|info| info.place.account.eq_ignore_ascii_case(&draft.account)),
     };
-    post && draft.reply_to.is_none() && here
+    post && draft.reply_to.is_none() && draft.edits.is_none() && here
 }
 
 #[cfg(test)]

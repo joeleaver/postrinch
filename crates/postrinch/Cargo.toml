@@ -65,4 +65,6 @@ tokio = { version = "1", features = ["rt-multi-thread", "time", "test-util"] }
 # window (rule_field_tests.rs, ui/social_scroll_tests.rs).
 rinch = { workspace = true, features = ["testing"] }
 postrinch-mailtest = { path = "../postrinch-mailtest" }
+# A provider to reply to a post on, end to end (social_send_fake_tests.rs).
+postrinch-ofscp-fake = { path = "../postrinch-ofscp-fake" }
 tempfile = { workspace = true }

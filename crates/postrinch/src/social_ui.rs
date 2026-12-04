@@ -85,6 +85,8 @@ pub struct SocialUi {
     pub writer: crate::social_writer::Writer,
     /// The post open in the reader (social_reader.rs).
     pub reader: crate::social_reader::ReaderUi,
+    /// The drafts Drafts lists (social_drafts.rs), once loaded for it.
+    pub drafts: Signal<Option<Vec<crate::social_drafts::Listed>>>,
 }
 
 /// What the panel offers to put in a view.
@@ -95,7 +97,8 @@ pub struct Choices {
 }
 
 impl SocialUi {
-    pub fn new() -> Self {
+    /// Social's state, telling the window's trouble through `notices`.
+    pub fn new(notices: crate::notice_board::NoticeBoard) -> Self {
         // The editor hears of its uploads with the composers.
         let stream = crate::social_stream::StreamUi::new();
         Self {
@@ -125,8 +128,9 @@ impl SocialUi {
             full: Signal::new(None),
             video: crate::social_video::VideoUi::new(),
             edit_windows: crate::social_edit_window::EditWindows::new(),
-            writer: crate::social_writer::Writer::new(stream.uploads),
+            writer: crate::social_writer::Writer::new(stream.uploads, notices),
             reader: crate::social_reader::ReaderUi::new(),
+            drafts: Signal::new(None),
         }
     }
 
@@ -187,7 +191,8 @@ pub fn place_ref(info: &SocialPlaceInfo) -> PlaceRef {
 impl State {
     /// Keep Social loaded while it is shown: again whenever sync changes
     /// the store, a change is made here, another view is opened, or the
-    /// panel or the editor opens (for what they offer).
+    /// panel or the editor opens (for what they offer); in Drafts, also
+    /// whenever the draft open is saved, for its row.
     pub fn load_social(self, ask: impl Fn(Request) + 'static) {
         let shown = Memo::new(move || self.view.get() == View::Social);
         let panel = Memo::new(move || self.social.edit.with(Option::is_some));
@@ -199,6 +204,9 @@ impl State {
                 return;
             }
             let open = self.social.open.get();
+            if open == postrinch_commands::DRAFTS {
+                self.social.writer.saved.get();
+            }
             let panel = panel.get();
             let writer = writer.get();
             untracked(|| {

@@ -160,7 +160,7 @@ fn replies_say_how_many() {
 }
 
 #[test]
-fn only_ones_own_sent_message_is_edited_and_only_until_edit_until() {
+fn only_ones_own_sent_message_or_post_is_edited_and_only_until_edit_until() {
     let now_ms = at(&now(), 0);
     let mine = item(message("a", "Sam@forumall.example", now_ms));
     assert!(may_ever_edit(&mine));
@@ -170,6 +170,12 @@ fn only_ones_own_sent_message_is_edited_and_only_until_edit_until() {
         "mira@forumall.app",
         now_ms
     ))));
+    // One's own article and memo are edited too; a reaction never is.
+    for (kind, edited) in [("article", true), ("memo", true), ("reaction", false)] {
+        let mut post = mine.clone();
+        post.message.kind = kind.into();
+        assert_eq!(may_ever_edit(&post), edited, "{kind}");
+    }
     let mut sending = mine.clone();
     sending.posted = false;
     assert!(!may_ever_edit(&sending));

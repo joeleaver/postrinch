@@ -1,6 +1,6 @@
 //! Preview in the editor's place, after the authoring mockup: its bar
 //! ("Preview — as readers will see it in <place>", Back to editing, and
-//! Publish rightmost) over the post as the reader shows it
+//! Publish rightmost, or Save for a published post being edited) over the post as the reader shows it
 //! (ui/social_reader_post.rs). The editor waits behind it, as it was.
 
 use rinch::prelude::*;
@@ -31,8 +31,14 @@ pub fn writer_preview(state: State) -> NodeHandle {
                 for error in w.error.get() {
                     span { key: error.clone(), class: "swr-error", role: "alert", {error.clone()} }
                 }
+                for ended in w.ended.get() {
+                    span { key: ended.clone(), class: "swr-ended", role: "status", {ended.clone()} }
+                }
                 button { class: "social-btn", onclick: move || w.back_to_editing(), "Back to editing" }
-                button { class: "social-btn filled", onclick: move || state.publish_post(), "Publish" }
+                button { class: "social-btn filled", onclick: move || state.publish_post(),
+                    disabled: {move || w.ended.with(Option::is_some)},
+                    {move || if w.is_editing() { "Save" } else { "Publish" }}
+                }
             }
             div { class: "spost-scroll",
                 onscroll: move |_: ScrollEvent| state.social.pictures.look_soon(),

@@ -1,11 +1,12 @@
 //! Loading Social mode, on the loader's thread (loader.rs): the views, each
 //! one's unread count and the groups its places are in, the open view's
 //! places, the social accounts, and, while the view panel is open, every
-//! group and place to choose from, as the editor's "To ▾" does every place.
+//! group and place to choose from, as the editor's "To ▾" does every place;
+//! in Drafts, the drafts it lists, with every place to name theirs.
 
 use std::collections::HashMap;
 
-use postrinch_commands::{BuiltInView, CommandResult, Commands, MESSAGES, SocialPlaceInfo};
+use postrinch_commands::{BuiltInView, CommandResult, Commands, DRAFTS, MESSAGES, SocialPlaceInfo};
 use postrinch_store::GroupFound;
 
 use crate::notice_object::{Object, Thing};
@@ -75,6 +76,7 @@ pub fn answer(commands: &Commands, state: State, ask: Ask) {
             state.social.conversations.send(Some(list));
         }
     }
+    let drafts = ask.open == DRAFTS;
     // The open view's places are sent first: the header waits on them.
     state.social.places.send((ask.open, open_places));
     let places = load("list Social's places", "").ended(commands.social_place_refs());
@@ -107,7 +109,14 @@ pub fn answer(commands: &Commands, state: State, ask: Ask) {
             state.social.choices.send(choices);
         }
     }
-    if ask.writer {
+    if drafts {
+        let loading = load("list your drafts", DRAFTS);
+        if let Some(drafts) = loading.ended(commands.social_drafts()) {
+            let listed = crate::social_drafts::listed(commands, drafts);
+            state.social.drafts.send(Some(listed));
+        }
+    }
+    if ask.writer || drafts {
         let places = load("list where a post can go", "").ended(commands.social_places());
         if let Some(places) = places {
             state.social.writer.places.send(places);

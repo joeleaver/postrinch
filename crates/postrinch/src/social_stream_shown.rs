@@ -214,10 +214,13 @@ pub fn is_mine(m: &SocialMessage) -> bool {
 
 /// Whether ✎ is offered for the message while its edit window is open
 /// (§7.1: until `editUntil`, or always when it has none; see
-/// social_edit_window.rs): the person's own message, sent and not deleted.
+/// social_edit_window.rs): the person's own message, article or memo, sent
+/// and not deleted. A message is written again in its composer, a post in
+/// the editor (social_writer_edit.rs).
 pub fn may_ever_edit(item: &SocialItem) -> bool {
     let m = &item.message;
-    item.posted && !m.deleted && is_mine(m) && m.kind == "message"
+    let kind = matches!(m.kind.as_str(), "message" | "article" | "memo");
+    item.posted && !m.deleted && is_mine(m) && kind
 }
 
 /// When the message's provider stops taking edits to it, in milliseconds

@@ -8,17 +8,7 @@ use crate::social_writer_files::Goes;
 
 /// The window, with the view of both channels open and its places loaded.
 fn state(w: &World) -> State {
-    let state = State::new();
-    let view = w.view();
-    let places = w.commands.social_view_places(&view).unwrap();
-    state.social.open.set(view.clone());
-    state.social.places.set((view, places));
-    state
-        .social
-        .writer
-        .places
-        .set(w.commands.social_places().unwrap());
-    state
+    w.window()
 }
 
 /// What was posted to `place`, sent or still going: its kind, and its
@@ -112,6 +102,13 @@ fn a_chat_or_a_reply_left_being_written_is_not_a_post_to_come_back_to() {
         ..kept(ContentKind::Memo, None)
     };
     assert!(!written_for(&elsewhere, &places));
+    // Changes kept for a post published already are the post's, brought
+    // back by ✎ on it, not a post being written.
+    let changes = SocialDraft {
+        edits: Some("a1".into()),
+        ..kept(ContentKind::Article, None)
+    };
+    assert!(!written_for(&changes, &places));
 }
 
 #[test]

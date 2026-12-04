@@ -4,7 +4,8 @@
 //! draft it is kept as. Its files are social_writer_files.rs's, the
 //! pictures the body shows social_writer_pictures.rs's, saving, Discard
 //! and Publish social_writer_draft.rs's, Preview social_writer_preview.rs's,
-//! and the body's form in a draft social_writer_body.rs's.
+//! the body's form in a draft social_writer_body.rs's, and editing a post
+//! already published social_writer_edit.rs's.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -13,9 +14,11 @@ use postrinch_social::DraftFileUpload;
 use postrinch_store::{ContentKind, DraftMedia, PlaceRef, SocialDraft, social_account_key};
 use rinch::prelude::*;
 
+use crate::notice_board::NoticeBoard;
 use crate::social_compose::TrayItem;
 use crate::social_compose_draft::{item_of, save_soon};
 use crate::social_writer_body::{Numbered, as_memo, editing, stored};
+use crate::social_writer_edit::PostEdit;
 use crate::social_writer_places::kept_place;
 
 /// The editor's signals. `Copy`, like the window's state.
@@ -85,6 +88,15 @@ pub struct Writer {
     /// Which opening this is: what was asked for one before is not
     /// wanted by the next.
     pub(crate) session: Signal<u64>,
+    /// The published post being edited: the draft holds changes to it.
+    pub editing: Signal<Option<PostEdit>>,
+    /// Why the post being edited can no longer be, its time for edits
+    /// over while it was open: what was typed stays shown, to copy, but is
+    /// kept no more and can't be saved (social_writer_draft.rs).
+    pub ended: Signal<Option<String>>,
+    /// Where the window tells what the editor can't say in its own bar,
+    /// once it has closed: that the post being edited can no longer be.
+    pub(crate) notices: NoticeBoard,
 }
 
 /// Tiles' numbers, across the window: a picture's is in the name its
@@ -97,8 +109,9 @@ pub fn tile_number() -> u64 {
 }
 
 impl Writer {
-    /// An editor that hears of its uploads through `uploads`.
-    pub fn new(uploads: Signal<Vec<DraftFileUpload>>) -> Self {
+    /// An editor that hears of its uploads through `uploads`, and tells
+    /// the window through `notices`.
+    pub fn new(uploads: Signal<Vec<DraftFileUpload>>, notices: NoticeBoard) -> Self {
         Self {
             open: Signal::new(false),
             kind: Signal::new(ContentKind::Article),
@@ -129,6 +142,9 @@ impl Writer {
             dirty: Signal::new(false),
             keys: Signal::new(0),
             session: Signal::new(0),
+            editing: Signal::new(None),
+            ended: Signal::new(None),
+            notices,
         }
     }
 
@@ -136,6 +152,13 @@ impl Writer {
     /// one just started (`kept` false), or one kept already, whose files
     /// go up again where they are not up yet.
     pub fn open_draft(self, draft: SocialDraft, kept: bool, from: &str) {
+        self.show(draft, kept, None, from);
+    }
+
+    /// Open `draft`, as [`Writer::open_draft`] does; with `edit`, it holds
+    /// changes to that post, published already (social_writer_edit.rs):
+    /// its kind and place are fixed.
+    pub(crate) fn show(self, draft: SocialDraft, kept: bool, edit: Option<PostEdit>, from: &str) {
         self.close();
         let article = draft.kind == ContentKind::Article;
         let commands = crate::actions::commands();
@@ -154,8 +177,12 @@ impl Writer {
             account: draft.account.clone(),
             id,
         });
-        // Asked for again where it doesn't take this kind.
-        let to = kept_place(&self.places.get(), went.as_ref(), draft.kind);
+        // Asked for again where it doesn't take this kind; a post being
+        // edited stays where it is.
+        let to = match &edit {
+            Some(_) => went.clone(),
+            None => kept_place(&self.places.get(), went.as_ref(), draft.kind),
+        };
         batch(|| {
             self.session.update(|s| *s += 1);
             self.kind.set(draft.kind);
@@ -164,6 +191,8 @@ impl Writer {
             self.went.set(went);
             self.account.set(draft.account);
             self.draft.set(Some(draft.id));
+            self.editing.set(edit);
+            self.ended.set(None);
             self.title.set(draft.title.unwrap_or_default());
             self.tags.set(draft.tags);
             self.cover.set(cover);
@@ -193,7 +222,8 @@ impl Writer {
     }
 
     /// Stop writing: what changed is kept first, and what was drawn for it
-    /// goes. Its files still going up keep going, for the draft.
+    /// goes. Its files still going up keep going, for the draft. Changes to
+    /// a post whose time for edits is over go ([`Writer::ended`]).
     pub fn close(self) {
         if !self.open.get() {
             return;
@@ -211,6 +241,8 @@ impl Writer {
             self.session.update(|s| *s += 1);
             self.open.set(false);
             self.draft.set(None);
+            self.editing.set(None);
+            self.ended.set(None);
             self.went.set(None);
             self.cover.set(None);
             self.pictures.set(Vec::new());
@@ -232,7 +264,7 @@ impl Writer {
     /// is otherwise asked for again, the draft keeping it meanwhile.
     pub fn set_kind(self, kind: ContentKind) {
         let was = self.kind.get();
-        if was == kind {
+        if was == kind || self.is_editing() {
             return;
         }
         let places = self.places.get();
@@ -275,6 +307,9 @@ impl Writer {
     /// files are uploaded for that account when it is another.
     pub fn choose(self, place: PlaceRef) {
         self.picking.set(false);
+        if self.is_editing() {
+            return;
+        }
         self.error.set(None);
         let account = self.account.get();
         if !account.eq_ignore_ascii_case(&place.account) {
@@ -333,9 +368,15 @@ impl Writer {
         save_soon(self.keys, move || self.save());
     }
 
+    /// Whether a published post is being edited.
+    pub fn is_editing(self) -> bool {
+        self.editing.with(Option::is_some)
+    }
+
     /// The draft as it is now; `None` before it has one.
     pub fn draft_now(self) -> Option<SocialDraft> {
         let id = self.draft.get()?;
+        let editing = self.editing.with(|e| e.as_ref().map(|e| e.at.id.clone()));
         let kind = self.kind.get();
         let article = kind == ContentKind::Article;
         let numbered = |items: Vec<TrayItem>| -> Vec<Numbered> {
@@ -357,9 +398,15 @@ impl Writer {
             kind,
             title: (article && !title.trim().is_empty()).then_some(title),
             body: kept.body,
-            tags: if article { self.tags.get() } else { Vec::new() },
+            // A memo edited keeps what tags it was published with.
+            tags: if article || editing.is_some() {
+                self.tags.get()
+            } else {
+                Vec::new()
+            },
             cover: self.cover.get().filter(|_| article).map(|c| c.media),
             attachments: kept.attachments,
+            edits: editing,
         })
     }
 

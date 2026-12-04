@@ -7,15 +7,19 @@ use std::thread;
 use std::time::Duration;
 
 use postrinch_commands::Commands;
-use postrinch_store::{ContentKind, DraftMedia, SocialDraft};
+use postrinch_store::{ContentKind, DraftMedia, PlaceRef, SocialDraft};
 use rinch::prelude::*;
 
 use crate::off_window::off_window;
 use crate::social_compose::{Composer, TrayItem, TrayKind, WriteTo, draft_of, uploaded_item};
+use crate::social_compose_held::Held;
 use crate::social_compose_join::{drawn, look};
 
 /// How long after the last key the draft's text is saved.
 const SAVE_AFTER: Duration = Duration::from_millis(500);
+
+/// Said before the window has its services.
+const NOT_READY: &str = "Postrinch isn\u{2019}t ready to open drafts yet.";
 
 impl Composer {
     /// The text changed: kept, and saved soon when it is a draft's. It is
@@ -130,21 +134,106 @@ impl Composer {
             return;
         };
         let media = draft.attachments.clone();
-        let tray = draft
-            .attachments
-            .into_iter()
-            .map(|m| self.numbered(item_of(m)))
-            .collect();
+        let tray = self.tray_of(draft.attachments);
         self.change(message, |h| {
             h.text = draft.body;
             h.tray = tray;
             h.to = Some(to.clone());
             h.draft = Some(draft.id);
         });
+        self.bring_files(&commands, message, media);
+    }
+
+    /// Hold `draft`, a reply or message chosen in Drafts, for `key`, the
+    /// thread or view's tab it is written for: it comes back there with
+    /// its files, which go up if they aren't yet. Held already in another
+    /// place's composer here, it is saved and moves; something else being
+    /// written for `key` is kept as a draft of its own first.
+    pub fn hold_draft(self, key: &str, draft: SocialDraft) -> Result<(), String> {
+        let commands = crate::actions::commands().ok_or(NOT_READY)?;
+        let Some(place) = draft.place.clone() else {
+            return Err("Where it was written for is gone, so there is nowhere to send it.".into());
+        };
+        let there = self.held_for(key);
+        if there.as_ref().and_then(|h| h.draft.as_deref()) == Some(draft.id.as_str()) {
+            return Ok(());
+        }
+        if let Some(held) = there.filter(|h| !h.is_empty()) {
+            self.park(&commands, held)?;
+        }
+        let mut draft = draft;
+        if let Some(message) = self.message_writing(&draft.id) {
+            // Saved as it stands, so what was typed there comes along.
+            self.keep_draft(message);
+            self.done(message);
+            draft = commands
+                .social_draft(&draft.id)
+                .map_err(|e| crate::social_said::said_command(&e))?
+                .ok_or("That draft was sent or discarded meanwhile.")?;
+        }
+        let to = WriteTo {
+            place: PlaceRef {
+                account: draft.account.clone(),
+                id: place,
+            },
+            reply_to: draft.reply_to.clone(),
+        };
+        let media = draft.attachments.clone();
+        let held = Held {
+            text: draft.body,
+            tray: self.tray_of(draft.attachments),
+            to: Some(to.clone()),
+            draft: Some(draft.id),
+            ..self.fresh()
+        };
+        let message = held.message;
+        batch(|| {
+            let at = (key.to_owned(), to);
+            if self.resumed.with(|r| !r.contains(&at)) {
+                self.resumed.update(|r| r.push(at));
+            }
+            if self.key.with(|k| k == key) {
+                self.put(held);
+            } else {
+                self.elsewhere.update(|e| {
+                    e.insert(key.to_owned(), held);
+                });
+            }
+        });
+        self.bring_files(&commands, message, media);
+        Ok(())
+    }
+
+    /// Keep `held`, being written where a draft is to come back, as a
+    /// draft of its own, so the draft can take its place.
+    fn park(self, commands: &Commands, held: Held) -> Result<(), String> {
+        if held.editing.is_some() {
+            return Err("A sent message is being edited there: save or cancel that first.".into());
+        }
+        if held.joining > 0 {
+            return Err("Files are still being added there: try again once they are in.".into());
+        }
+        self.start_draft(commands, held.message)?;
+        self.keep_draft(held.message);
+        Ok(())
+    }
+
+    /// A draft's files as its tray shows them, each with a number of its
+    /// own.
+    fn tray_of(self, media: Vec<DraftMedia>) -> Vec<TrayItem> {
+        media
+            .into_iter()
+            .map(|m| self.numbered(item_of(m)))
+            .collect()
+    }
+
+    /// The files of a draft that came back into the message numbered
+    /// `message`: those not up yet go up, and they are looked at.
+    fn bring_files(self, commands: &Commands, message: u64, media: Vec<DraftMedia>) {
         for media in &media {
             self.upload(message, media);
         }
-        self.draw(&commands, message, media);
+        self.draw(commands, message, media);
     }
 
     /// Show the sizes and pictures of the files of a draft that came back,

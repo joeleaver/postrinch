@@ -7,9 +7,25 @@
 
 use rinch::prelude::*;
 
-use postrinch_store::DraftMedia;
+use postrinch_store::{DraftMedia, PlaceRef};
 
 use crate::social_compose::{Composer, Editing, TrayItem, WriteTo};
+use crate::social_stream::MessageAt;
+
+/// What a stream's composer writes for: the view's tab `tab`, or the view
+/// alone with no tab chosen.
+pub fn tab_key(view: &str, tab: Option<&PlaceRef>) -> String {
+    match tab {
+        Some(tab) => format!("{view}|{}|{}", tab.account, tab.id),
+        None => view.to_owned(),
+    }
+}
+
+/// What a thread's composer writes for: the message the thread answers,
+/// whether the thread beside the stream or the reader shows it.
+pub fn thread_key(at: &MessageAt) -> String {
+    format!("{}|{}|{}", at.account, at.place, at.id)
+}
 
 /// A message being written: what the composer's signals hold.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -55,6 +71,15 @@ impl Held {
     /// Whether the draft `id` is being written in it.
     fn writes(&self, id: &str) -> bool {
         self.draft.as_deref() == Some(id) || self.before.as_ref().is_some_and(|b| b.writes(id))
+    }
+
+    /// The number of the message the draft `id` is written in: this one,
+    /// or the one behind ✎.
+    fn writing_message(&self, id: &str) -> Option<u64> {
+        if self.draft.as_deref() == Some(id) {
+            return Some(self.message);
+        }
+        self.before.as_ref().and_then(|b| b.writing_message(id))
     }
 
     /// The message numbered `message`: this one, or the one behind ✎.
@@ -295,6 +320,23 @@ impl Composer {
     /// Whether the draft `id` is being written here, for any place.
     pub(crate) fn writing(self, id: &str) -> bool {
         self.held().writes(id) || self.elsewhere.with(|e| e.values().any(|h| h.writes(id)))
+    }
+
+    /// The number of the message the draft `id` is being written in here,
+    /// for any place.
+    pub(crate) fn message_writing(self, id: &str) -> Option<u64> {
+        self.held().writing_message(id).or_else(|| {
+            self.elsewhere
+                .with(|e| e.values().find_map(|h| h.writing_message(id)))
+        })
+    }
+
+    /// What is being written for `key`, here or kept for it.
+    pub(crate) fn held_for(self, key: &str) -> Option<Held> {
+        if self.key.with(|k| k == key) {
+            return Some(self.held());
+        }
+        self.elsewhere.with(|e| e.get(key).cloned())
     }
 
     /// Write `held`.
