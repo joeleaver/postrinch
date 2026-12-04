@@ -269,7 +269,7 @@ fn an_older_page_keeps_its_replies_where_they_begin() {
     // r2 answers one older still; r1 answers r2.
     let page = vec![older("r2", Some("gone"), 2), older("r1", Some("r2"), 1)];
     store
-        .keep_older_social_messages(ADA, GENERAL, page, |_, _| None, |_| true)
+        .keep_older_social_messages(ADA, GENERAL, page, &|_| true, |_, _| None, |_| true)
         .unwrap();
     assert_eq!(newest(&store, None), ["c", "r2"]);
     let (order, _) = afresh(&dir, store);

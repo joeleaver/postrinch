@@ -11,7 +11,7 @@ use postrinch_ofscp::ofscp_core::wire::MessagesPage;
 use postrinch_store::{NewestPage, PlaceCursors, Stamp};
 
 use super::Run;
-use super::message::{Held, Reader, held_by, in_order, keep, marks, page_order};
+use super::message::{Held, Reader, held_by, in_order, keep, marks, of_holder, page_orders};
 use super::places::{Marker, Source, Target};
 use crate::SocialResult;
 use crate::live::{apply, markers, twin_marks};
@@ -74,6 +74,8 @@ impl Run<'_> {
             .find(|h| h.holder == target.host)
             .map(|h| h.message.id.to_string());
         let count = kept.len();
+        let orders = page_orders(&held, &kept);
+        let host = target.host.clone();
         let (account, place) = (self.actor(), target.place.clone());
         let history = Arc::clone(&self.social.history);
         let sent = self
@@ -91,7 +93,10 @@ impl Run<'_> {
                     let put = apply::put_paged(store, k, &keeping)?;
                     sent.extend(apply::sent(&k.message, &put));
                 }
-                store.order_social_ties(&account, &place, &page_order(&kept))?;
+                // Each provider's page puts its own in order.
+                for (holder, order) in &orders {
+                    store.order_social_ties(&account, &place, order, &of_holder(&host, holder))?;
+                }
                 if marker == Marker::Guess {
                     store.change_social_account(&account, |a| {
                         a.read_guessed.insert(place.clone());

@@ -46,10 +46,7 @@ fn move_to_with(
         if marker.as_deref() == Some(id) || !is_forward(store, account, place, id, &marker)? {
             return Ok(false);
         }
-        let read = store.social_message(account, place, id)?;
-        if let Some(read) = read {
-            store.set_social_messages_read(account, place, (read.created, read.seq))?;
-        }
+        store.set_social_messages_read_to(account, place, id)?;
         between();
         let mut moved = false;
         store.change_social_place(account, place, |p| {
