@@ -161,3 +161,35 @@ fn a_place_not_guessed_or_not_here_changes_nothing() {
     let ada = store.social_account(ADA).unwrap().unwrap();
     assert!(ada.read_guessed.is_empty());
 }
+
+#[test]
+fn a_place_forgotten_is_no_longer_a_guess() {
+    let (_dir, store) = all_read();
+    guessed(&store);
+    let other = "https://groups.example/api/groups/g1/channels/other";
+    store
+        .change_social_account(ADA, |a| {
+            a.read_guessed.insert(other.into());
+        })
+        .unwrap();
+    store.remove_social_place(ADA, GENERAL).unwrap();
+    assert!(!is_guessed(&store));
+    // Only the place forgotten.
+    let ada = store.social_account(ADA).unwrap().unwrap();
+    assert!(ada.read_guessed.contains(other));
+}
+
+#[test]
+fn a_group_forgotten_takes_its_channels_guesses() {
+    let (_dir, store) = all_read();
+    let other = "https://groups.example/api/groups/g1/channels/other";
+    store.put_social_place(&channel(ADA, other, None)).unwrap();
+    store
+        .change_social_account(ADA, |a| {
+            a.read_guessed.insert(other.into());
+        })
+        .unwrap();
+    store.remove_social_group(ADA, GROUP).unwrap();
+    let ada = store.social_account(ADA).unwrap().unwrap();
+    assert!(ada.read_guessed.is_empty());
+}
