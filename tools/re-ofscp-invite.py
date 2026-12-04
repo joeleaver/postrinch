@@ -5,9 +5,10 @@ re-ofscp has no open registration: accounts come from admins and invites
 (its docs/decisions/0004). tools/ofscp-interop.sh runs this against the
 provider it started, which has no admin yet, to get the invite the interop
 test registers with. It goes the way the admin console does
-(docs/decisions/0005): the first owner from the setup token, whose
-session may only enroll TOTP; TOTP enrolled and confirmed with a code made
-here (RFC 6238: HMAC-SHA1, 6 digits, 30 s); then the invite.
+(docs/decisions/0005): the first owner, made with the setup token; its
+sign-in, whose session may only enroll TOTP; TOTP enrolled and confirmed
+with a code made here (RFC 6238: HMAC-SHA1, 6 digits, 30 s); then the
+invite.
 
 The provider runs with ADMIN_LOOPBACK_HTTP=true on a localhost DOMAIN, so
 plain http from `http://{DOMAIN}` is accepted. Its session cookie is marked
@@ -71,14 +72,10 @@ def main() -> None:
         sys.exit(__doc__)
     address, domain, setup_token = sys.argv[1:]
     admin = Admin(address, domain)
-    session = admin.post(
-        "/api/admin/setup",
-        {
-            "setupToken": setup_token,
-            "username": "interop-owner",
-            "password": secrets.token_urlsafe(24),
-        },
-    )
+    owner = {"username": "interop-owner", "password": secrets.token_urlsafe(24)}
+    admin.post("/api/admin/setup", {"setupToken": setup_token, **owner})
+    # Without TOTP, a sign-in opens a session that may only enroll it.
+    session = admin.post("/api/admin/login", owner)
     admin.csrf = session["csrfToken"]
     enrolled = admin.post("/api/admin/totp/enroll", {})
     admin.post("/api/admin/totp/confirm", {"code": totp(enrolled["secret"], time.time())})
