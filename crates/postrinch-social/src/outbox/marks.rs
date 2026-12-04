@@ -44,12 +44,46 @@ impl Sender<'_> {
         let home = self.client(self.home());
         let moved = home.update_read_markers(&request).await;
         match self.checked(&home, moved).await {
-            // Home keeps no markers (§7.7 lets it leave them out): read
-            // here is all there is. A place or message gone is answered
-            // `200` (§7.7), so a `404` says nothing else.
-            Err(error) if is_not_found(&error) => Ok(Outcome::Done),
-            answer => answer.map(|_| Outcome::Done),
+            Ok(_) => {
+                self.keeps_read_markers(true).await?;
+                Ok(Outcome::Done)
+            }
+            // A place or message gone is answered `200` (§7.7), so a `404`
+            // says home keeps no markers (§7.7 lets it leave them out), and
+            // read here is all there is; or that it failed for now. From a
+            // home known to keep them it is taken as failing, once: a
+            // second says it keeps them no longer, and the move is given
+            // up rather than holding back the place's later changes.
+            Err(error) if is_not_found(&error) => {
+                if going.attempts == 0 && self.keeps_read_markers(false).await? {
+                    return Ok(Outcome::Again {
+                        error: crate::said_retried(&error),
+                        retry_after: None,
+                    });
+                }
+                tracing::info!(client_id = going.client_id, %error, "home keeps no read marker for this; read here is all there is");
+                Ok(Outcome::Done)
+            }
+            Err(error) => Err(error),
         }
+    }
+
+    /// Whether home is known to keep read markers
+    /// ([`postrinch_store::SocialAccount::keeps_read_markers`]); with
+    /// `seen`, keep that it does first.
+    async fn keeps_read_markers(&self, seen: bool) -> SocialResult<bool> {
+        let account = self.actor().to_string();
+        self.social
+            .blocking(move |store| {
+                let keeps = store
+                    .social_account(&account)?
+                    .is_some_and(|a| a.keeps_read_markers);
+                if seen && !keeps {
+                    store.change_social_account(&account, |a| a.keeps_read_markers = true)?;
+                }
+                Ok(keeps || seen)
+            })
+            .await
     }
 
     /// Follow the channel, or stop following it (§7.6), at home; then keep
