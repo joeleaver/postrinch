@@ -12,10 +12,11 @@
 #    repository or a push to `develop`.
 # 2. A fresh sandbox HOME, as a hosted runner starts with, keeping only the
 #    link to kache's config and GreenMail's checked jar.
-# 3. Tells the trial's logger which job is running.
+# 3. Tells the trial's logger which job this runner instance is running.
 set -euo pipefail
 TRIAL="${CI_TRIAL_DIR:?set in the runner .env by install.sh}"
 SANDBOX="${CI_SANDBOX_HOME:?set in the runner .env by install.sh}"
+INSTANCE="${CI_RUNNER_INSTANCE:?set in the runner .env by install.sh}"
 REPO=joeleaver/postrinch
 WORKFLOW=".github/workflows/shadow-selfhosted.yml"
 
@@ -44,8 +45,9 @@ find "$SANDBOX/.cache" -mindepth 1 -maxdepth 1 ! -name postrinch -exec rm -rf --
 find "$SANDBOX/.cache/postrinch" -mindepth 1 -maxdepth 1 ! -name greenmail -exec rm -rf -- {} + 2>/dev/null || true
 mkdir -p "$SANDBOX/.run" && chmod 700 "$SANDBOX/.run"
 
-mkdir -p "$TRIAL/state" "$TRIAL/data"
+state="$TRIAL/state/$INSTANCE"
+mkdir -p "$state" "$TRIAL/data"
 job="${GITHUB_RUN_ID}/${GITHUB_RUN_ATTEMPT}/${GITHUB_JOB}"
-date +%s >"$TRIAL/state/job-start"
-echo "$job" >"$TRIAL/state/job"
-echo "$(date -Is),start,$job,$GITHUB_SHA,$GITHUB_EVENT_NAME" >>"$TRIAL/data/jobs.csv"
+date +%s >"$state/job-start"
+echo "$job" >"$state/job"
+echo "$(date -Is),start,$job,$GITHUB_SHA,$GITHUB_EVENT_NAME,$INSTANCE" >>"$TRIAL/data/jobs.csv"

@@ -1,14 +1,16 @@
-# Samples the machine while the postrinch runner is up (the CI trial,
-# docs/ci-selfhosted-trial.md): load, the runner's CPU and memory, which job
-# is running, and every 2 minutes a fixed `cargo check` probe at normal
-# priority, timing what Joe's own sessions would see. Started and stopped
-# with the runner unit (PartOf, and the runner's Wants=).
+# Samples the machine while the postrinch runners are up (the CI trial,
+# docs/ci-selfhosted-trial.md): load, the runners' combined CPU and memory,
+# which jobs are running, and every 2 minutes a fixed `cargo check` probe at
+# normal priority, timing what Joe's own sessions would see. Runs outside
+# the runners' slice, and starts and stops with postrinch-runners.target.
 [Unit]
 Description=Load logger for the postrinch self-hosted runner trial
-PartOf=postrinch-runner.service
-After=postrinch-runner.service
+PartOf=postrinch-runners.target
 
 [Service]
 ExecStart=%h/actions-runner/trial/bin/logger.sh
 Restart=on-failure
 RestartSec=30s
+
+[Install]
+WantedBy=postrinch-runners.target
