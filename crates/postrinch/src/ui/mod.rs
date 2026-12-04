@@ -70,6 +70,7 @@ mod social;
 mod social_account;
 mod social_add;
 mod social_ask;
+mod social_call;
 mod social_composer;
 mod social_controls;
 mod social_delete;
@@ -235,7 +236,7 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
                 style { {rail::CSS} {status_line::CSS} }
                 style { {social::CSS} {social_sidebar::CSS} {social_head::CSS} {social_panel_places::CSS} {social_controls::CSS} }
                 style { {social_messages::CSS} {social_new_message::CSS} {social_person::CSS} {social_stream::CSS} {social_message::CSS} {social_media::CSS} {social_video::CSS} {social_lightbox::CSS} {social_thread::CSS} {social_composer::CSS} {social_tray::CSS} {social_delete::CSS} }
-                style { {social_list::CSS} {social_post_card::CSS} {social_reader::CSS} {social_reader_post::CSS} }
+                style { {social_list::CSS} {social_post_card::CSS} {social_reader::CSS} {social_reader_post::CSS} {social_call::CSS} }
                 style { {social_directory::CSS} {social_ask::CSS} {social_join::CSS} {social_invites::CSS} {social_leave::CSS} }
                 style { {social_add::CSS} {social_account::CSS} {social_profile::CSS} }
                 style { {social_writer::CSS} {social_drafts::CSS} {social_discard_ask::CSS} {social_writer_bar::CSS} {social_writer_article::CSS} {social_writer_memo::CSS} {social_writer_preview::CSS} }

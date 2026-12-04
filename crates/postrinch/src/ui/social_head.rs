@@ -7,6 +7,7 @@ use postrinch_commands::{ALL_CHANNELS, SocialPlaceInfo};
 use postrinch_model::name_for_window;
 use rinch::prelude::*;
 
+use crate::social_call::call_on;
 use crate::social_directory::opened_head;
 use crate::social_shown::{place_glyph, shows_tabs, sub_line, tabs_say_where};
 use crate::social_ui::{is_place, place_ref};
@@ -155,6 +156,16 @@ fn tab(
             .find(|p| is_place(p, &counted))
             .map_or(0, |p| p.unread)
     });
+    // How many are in a call on in a call channel, as its record says.
+    let in_call_of = r.clone();
+    let in_call = Memo::new(move || {
+        places
+            .get()
+            .iter()
+            .find(|p| is_place(p, &in_call_of))
+            .and_then(call_on)
+            .map(|call| call.people.len())
+    });
     let where_shown = Memo::new(move || tabs_say_where(&places.get()));
     let label = format!("{} {}", place_glyph(&place), name_for_window(&place.name));
     let group = name_for_window(place.group_name.as_deref().unwrap_or_default());
@@ -174,6 +185,11 @@ fn tab(
                 class: "social-tab-count",
                 style: {move || if unread.get() > 0 { "" } else { "display: none" }},
                 {move || unread.get().to_string()}
+            }
+            i {
+                class: "social-tab-call",
+                style: {move || if in_call.get().is_some() { "" } else { "display: none" }},
+                {move || in_call.get().map(|n| format!("\u{25cf} {n}")).unwrap_or_default()}
             }
         }
     }
@@ -211,6 +227,7 @@ pub const CSS: &str = r#"
 .social-tab.on { border-bottom-color: var(--accent); color: var(--ink); font-weight: 600; }
 .social-where { color: var(--faint); font-size: 11.5px; font-weight: 400; }
 .social-tab-count { font-size: 11px; color: var(--accent); margin-left: -1px; }
+.social-tab-call { font-style: normal; font-size: 11px; color: var(--green-ink); margin-left: 2px; }
 .social-ghost {
     display: flex; align-items: center; height: 30px; padding: 0 10px; flex-shrink: 0;
     border: 1px solid var(--field); border-radius: 6px; background: var(--surface);

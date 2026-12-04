@@ -69,6 +69,7 @@ mod social_add;
 mod social_add_flow;
 mod social_ask;
 mod social_avatars;
+mod social_call;
 mod social_compose;
 mod social_compose_draft;
 mod social_compose_held;

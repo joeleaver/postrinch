@@ -261,7 +261,7 @@ pub fn place_glyph(info: &SocialPlaceInfo) -> &'static str {
     if info.place.kind == PlaceKind::Conversation {
         return "\u{2709}";
     }
-    if object.get("type").and_then(|t| t.as_str()) == Some("call") {
+    if crate::social_call::is_call_channel(info) {
         return "\u{25d6}";
     }
     let no_chat = object
