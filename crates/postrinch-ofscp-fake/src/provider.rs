@@ -83,6 +83,13 @@ impl FakeProvider {
         self.inner.log.lock().unwrap().clone()
     }
 
+    /// How many HTTP requests were received so far: the length of
+    /// [`FakeProvider::requests`], without copying them, for a test that
+    /// checks often whether the provider is still being asked things.
+    pub fn request_count(&self) -> usize {
+        self.inner.log.lock().unwrap().len()
+    }
+
     /// The actor `handle@authority` of this provider.
     ///
     /// # Panics
