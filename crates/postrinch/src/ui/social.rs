@@ -7,8 +7,8 @@
 //! the profile waits behind. A view read as a list shows its posts below
 //! the header instead, at the list's width, and the post chosen beside them
 //! (ui/social_list.rs); in a narrow window, the post alone. All channels
-//! lists every group there
-//! (design/mockups/ofscp-joining.html), until one of its channels is opened.
+//! lists every group there (design/mockups/ofscp-joining.html), until one of
+//! its channels is opened.
 //! With no social account, each view says how to add one; a view with no
 //! places says so.
 

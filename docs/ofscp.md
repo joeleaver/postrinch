@@ -255,6 +255,12 @@ provider**, not by provider or group.
     a `title` takes its leading level-1 heading.
   - Preview in the editor is the same reader, fed the draft made the message the outbox will
     send; files not yet uploaded show from their bytes here.
+  - The list (`social_list*.rs`, `ui/social_list*.rs`) shows a view read as a list, and
+    Home, at the list's width beside the reader: articles and memos only, newest first. Showing
+    it marks nothing read; the reader marks the post it opens. A list is never shown whole, so
+    unlike a stream it keeps no floor across its places: where they reach back unevenly, older
+    posts of one place can show without another's of that time, and a list goes on at the
+    providers only when the person asks ("Look further back").
 - **Media:**
   - Pictures show large, and open full size over the window.
     - Every box has its size before its picture is here, so nothing moves: one alone is 220 px
