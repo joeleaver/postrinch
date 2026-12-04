@@ -12,6 +12,10 @@ use rinch::testing::TestApp;
 
 use super::social_visual_window::{HEIGHT, WIDTH};
 
+/// The least opacity, all ancestors' multiplied, at which a part still
+/// shows: the window dims parts to 0.4 at the least on purpose.
+const MIN_OPACITY: f32 = 0.1;
+
 /// `selector`'s one element, which must be there.
 pub fn one(app: &TestApp, selector: &str) -> NodeHandle {
     app.query(selector)
@@ -33,14 +37,20 @@ pub fn seen(app: &TestApp, node: &NodeHandle, what: &str) -> ElementBounds {
             && b.y + b.height <= HEIGHT as f32 + 0.5,
         "{what} is not inside the window: {b:?}"
     );
+    // Opacity multiplies down the tree: what is left of it is what shows.
+    let mut opacity = 1.0f32;
     let mut at = Some(node.clone());
     while let Some(n) = at {
         let style = |name| app.computed_style(&n, name).unwrap_or_default();
         assert_ne!(style("display"), "None", "{what} is not displayed");
         assert_eq!(style("visibility"), "Visible", "{what} is hidden");
-        assert_ne!(style("opacity"), "0.0", "{what} is transparent");
+        opacity *= style("opacity").parse::<f32>().unwrap_or(1.0);
         at = n.parent_node();
     }
+    assert!(
+        opacity >= MIN_OPACITY,
+        "{what} is all but transparent: opacity {opacity}"
+    );
     b
 }
 
@@ -62,12 +72,16 @@ pub fn reads(app: &TestApp, node: &NodeHandle, text: &str) -> ElementBounds {
         !transparent(&color),
         "{text:?} is drawn in a transparent colour: {color}"
     );
-    let behind = background(app, node);
-    assert_ne!(
-        color.get(..7),
-        behind.get(..7),
-        "{text:?} is drawn in the colour behind it"
-    );
+    match background(app, node) {
+        Behind::Color(behind) => assert_ne!(
+            color.get(..7),
+            behind.get(..7),
+            "{text:?} is drawn in the colour behind it"
+        ),
+        // A gradient or picture has no one colour to compare with.
+        Behind::Painted => {}
+        Behind::Nothing => panic!("{text:?} has no background under it to be read against"),
+    }
     let size: f32 = app
         .computed_style(node, "font_size")
         .and_then(|s| s.parse().ok())
@@ -96,20 +110,46 @@ fn transparent(color: &str) -> bool {
     !color.starts_with('#') || (color.len() == 9 && color.ends_with("00"))
 }
 
-/// The colour `node` is drawn on: the nearest background of it or an
-/// ancestor that is not transparent; empty if none is.
-fn background(app: &TestApp, node: &NodeHandle) -> String {
+/// What a node is drawn on.
+#[derive(Debug, PartialEq)]
+enum Behind {
+    /// One colour, `#rrggbb` (or `#rrggbbaa`).
+    Color(String),
+    /// A gradient or picture.
+    Painted,
+    /// No background on it or any ancestor.
+    Nothing,
+}
+
+/// What `node` is drawn on: the nearest background of it or an ancestor
+/// that draws something. rinch's computed `background` reads as
+/// `{"Color":"#rrggbb"}`, `"None"` or a gradient; under it lies
+/// `background_underlay`, a colour or `null`.
+fn background(app: &TestApp, node: &NodeHandle) -> Behind {
     let mut at = Some(node.clone());
     while let Some(n) = at {
-        let color = app
-            .computed_style(&n, "background_color")
+        let fill = app.computed_style(&n, "background").unwrap_or_default();
+        match fill_color(&fill) {
+            Some(color) if !transparent(&color) => return Behind::Color(color),
+            Some(_) => {}
+            None if fill != "None" && !fill.is_empty() => return Behind::Painted,
+            None => {}
+        }
+        let under = app
+            .computed_style(&n, "background_underlay")
             .unwrap_or_default();
-        if !transparent(&color) {
-            return color;
+        if !transparent(&under) {
+            return Behind::Color(under);
         }
         at = n.parent_node();
     }
-    String::new()
+    Behind::Nothing
+}
+
+/// The colour of a computed `background` that is one colour.
+fn fill_color(fill: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(fill).ok()?;
+    Some(value.get("Color")?.as_str()?.to_owned())
 }
 
 /// Whether `c` is meant to draw nothing: a space, or a mark that sets the
@@ -161,5 +201,56 @@ pub fn apart(boxes: &[ElementBounds], what: &str) {
                 "{what} overlap: {a:?} and {b:?}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A window of one `div` styled `outer`, holding a `span` styled
+    /// `inner` that says "Hello".
+    fn window(outer: &'static str, inner: &'static str) -> TestApp {
+        TestApp::builder(move |__scope| {
+            rsx! { div { style: outer, span { class: "t", style: inner, "Hello" } } }
+        })
+        .size(WIDTH, HEIGHT)
+        .mount()
+    }
+
+    #[test]
+    #[should_panic(expected = "is drawn in the colour behind it")]
+    fn text_in_its_background_colour_is_not_read() {
+        let app = window(
+            "background: #123456; padding: 10px;",
+            "color: #123456; font-size: 14px;",
+        );
+        reads_at(&app, ".t", "Hello");
+    }
+
+    #[test]
+    #[should_panic(expected = "is drawn in the colour behind it")]
+    fn a_background_further_up_counts_too() {
+        let app = window(
+            "background: #123456; padding: 10px;",
+            "color: #123456; font-size: 14px; background: transparent;",
+        );
+        reads_at(&app, ".t", "Hello");
+    }
+
+    #[test]
+    fn the_background_is_found() {
+        let app = window("background: #123456;", "color: #fedcba;");
+        assert_eq!(
+            background(&app, &one(&app, ".t")),
+            Behind::Color("#123456".into())
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "is all but transparent")]
+    fn a_part_its_parents_fade_out_is_not_seen() {
+        let app = window("opacity: 0.2;", "opacity: 0.2;");
+        seen_at(&app, ".t");
     }
 }

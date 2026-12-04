@@ -86,5 +86,5 @@ pub(crate) fn window_css() -> String {
         super::notices_settings::CSS,
         super::general_settings::CSS,
     ]
-    .concat()
+    .join("\n")
 }
