@@ -281,6 +281,7 @@ fn a_social_accounts_copies_still_there_when_it_is_added_again_go() {
             key_id: None,
             added: Some(added),
             read_guessed: Default::default(),
+            keeps_read_markers: false,
         };
         w.store.put_social_account(&account).unwrap();
     };
