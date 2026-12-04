@@ -333,6 +333,9 @@ pub enum Changed {
     Answers,
     /// A calendar changed, or a change to one waits for the person.
     Calendar,
+    /// Social changed here: a draft, a view, a read marker. With the
+    /// account whose outbox has something to send.
+    Social(Option<String>),
 }
 
 impl Call {
@@ -355,6 +358,7 @@ impl Call {
             | Call::DeleteEvent { .. }
             | Call::AnswerEvent { .. }
             | Call::AddCalendar { .. } => Some(Changed::Calendar),
+            Call::Social(call) => call.changes().map(Changed::Social),
             _ => None,
         }
     }

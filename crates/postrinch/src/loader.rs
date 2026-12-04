@@ -251,6 +251,7 @@ fn answer(commands: &Commands, state: State, request: Request) {
             {
                 state.calendar.proposals.send(proposals);
             }
+            crate::social_proposals::load(commands, state);
         }
         Request::Accounts => {
             if let Some(accounts) = load_all("load the accounts").ended(commands.accounts()) {

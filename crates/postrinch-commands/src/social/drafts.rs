@@ -3,7 +3,8 @@
 //! [`super::posting`]'s.
 
 use postrinch_store::{
-    ContentKind, DraftPut, SocialDraft, SocialMessage, SocialPlace, social_account_key,
+    ContentKind, DraftPut, SocialDraft, SocialMessage, SocialPlace, SocialProposal,
+    social_account_key,
 };
 
 use super::{new_id, now};
@@ -33,6 +34,7 @@ impl Commands {
             cover: None,
             attachments: Vec::new(),
             edits: None,
+            proposal: None,
         };
         self.checked_draft(&draft)
     }
@@ -44,12 +46,29 @@ impl Commands {
     /// its time for edits is over, and with [`CommandError::NotEditable`]
     /// when it is deleted or gone, also when that happens while this runs
     /// (the store judges it in one step with the write).
+    ///
+    /// This is the person's save. An agent's proposal stays with the
+    /// draft until it is published, sent or discarded, still naming the
+    /// agent, but taken over: what it says is the person's from then, and
+    /// no agent changes it. A caller limited to some accounts, an agent,
+    /// proposes instead ([`Commands::propose_social_draft`]).
     pub fn save_social_draft(&self, draft: &SocialDraft) -> CommandResult<SocialDraft> {
+        if !self.sees_all() {
+            return Err(CommandError::Invalid(
+                "An agent proposes drafts: they are the person's to save.".into(),
+            ));
+        }
         let mut draft = self.checked_draft(draft)?;
+        // Only an agent's proposal names one; the person's save never does.
+        draft.proposal = None;
         if draft.id.is_empty() {
             draft.id = new_id();
         } else if let Some(kept) = self.store.social_draft(&draft.id)? {
             self.check_social(&kept.account)?;
+            draft.proposal = kept.proposal.map(|p| SocialProposal {
+                taken_over: true,
+                ..p
+            });
         }
         if let Err(error) = self.still_editable(&draft) {
             if matches!(

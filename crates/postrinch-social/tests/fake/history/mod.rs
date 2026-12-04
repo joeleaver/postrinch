@@ -4,6 +4,7 @@ mod begun;
 mod dms;
 mod empty;
 mod endless;
+mod forgotten;
 mod gaps;
 mod held;
 mod losses;

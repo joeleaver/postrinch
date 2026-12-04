@@ -13,6 +13,7 @@ mod change_tools;
 mod files;
 mod rules_tools;
 mod social_tools;
+mod social_write_tools;
 mod tools;
 mod view_tools;
 
