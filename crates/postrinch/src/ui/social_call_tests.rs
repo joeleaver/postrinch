@@ -2,6 +2,7 @@
 //! screen.
 
 use postrinch_commands::SocialPlaceInfo;
+use postrinch_store::ReadAs;
 use rinch::testing::TestApp;
 use serde_json::{Value, json};
 
@@ -9,11 +10,14 @@ use super::*;
 use crate::social_test_world::{GENERAL, World, world};
 use crate::social_ui::place_ref;
 use crate::state::View;
-use crate::ui::{social, social_head, social_stream};
+use crate::ui::{social, social_head, social_list, social_stream};
 
 struct Window {
     _w: World,
     view: String,
+    /// Whether the view holds general alone: a list has no tabs, so it
+    /// shows a place on its own only when that is its only place.
+    alone: bool,
     state: State,
     app: TestApp,
 }
@@ -22,16 +26,32 @@ impl Window {
     /// Social open on a view of both channels, with general made a call channel whose `call`
     /// is `call`, and its tab chosen.
     fn open(call: Value) -> Self {
+        Self::open_as(call, ReadAs::Stream)
+    }
+
+    /// The same, the view read as `read_as`; read as a list, the view holds
+    /// general alone.
+    fn open_as(call: Value, read_as: ReadAs) -> Self {
         let w = world();
         let state = State::with(crate::appearance::Settings::default());
+        let alone = read_as == ReadAs::List;
         let view = w.view();
-        state.social.views.set(w.commands.social_views().unwrap());
+        let mut views = w.commands.social_views().unwrap();
+        for entry in &mut views {
+            if entry.view.id == view {
+                entry.view.read_as = read_as;
+                if alone {
+                    entry.view.places.retain(|p| p.id == GENERAL);
+                }
+            }
+        }
+        state.social.views.set(views);
         state.social.open.set(view.clone());
         state.view.set(View::Social);
         let app = TestApp::builder(move |__scope| {
             rsx! {
                 div { style: "display: flex; height: 600px;",
-                    style { {crate::ui::panel::CSS} {social::CSS} {social_head::CSS} {social_stream::CSS} {CSS} }
+                    style { {crate::ui::panel::CSS} {social::CSS} {social_head::CSS} {social_stream::CSS} {social_list::CSS} {CSS} }
                     style { ".panes { flex: 1; display: flex; min-width: 0; } .sidebar { width: 200px; flex: none; }" }
                     {social::social(__scope, state)}
                 }
@@ -42,6 +62,7 @@ impl Window {
         let mut win = Self {
             _w: w,
             view,
+            alone,
             state,
             app,
         };
@@ -61,6 +82,9 @@ impl Window {
     /// with `call`.
     fn set_call(&mut self, call: Value) {
         let mut places = self._w.commands.social_view_places(&self.view).unwrap();
+        if self.alone {
+            places.retain(|p| p.place.id == GENERAL);
+        }
         for p in &mut places {
             if p.place.id == GENERAL {
                 p.place.object["type"] = json!("call");
@@ -143,6 +167,23 @@ fn a_call_on_shows_who_is_in_it_and_follows_the_record() {
     );
     assert_eq!(win.tab_call(), "\u{25cf} 3");
 
+    // Mira leaves, and the record says Tomas started it.
+    win.set_call(json!({
+        "active": true,
+        "participants": ["tomas@c.example", "ada@a.example"],
+        "startedBy": "tomas@c.example",
+    }));
+    let people: Vec<String> = (win.app.query_all(".scall-person").into_iter())
+        .map(|n| win.app.text(n))
+        .collect();
+    assert_eq!(people.len(), 2, "{people:?}");
+    assert!(people.iter().all(|p| !p.contains("mira")), "{people:?}");
+    let started: Vec<bool> = (win.app.query_all(".scall-started").into_iter())
+        .map(|n| win.app.bounds(n).width > 0.0)
+        .collect();
+    assert_eq!(started, [true, false], "Tomas started it");
+    assert_eq!(win.tab_call(), "\u{25cf} 2");
+
     // The call ends.
     win.set_call(json!({"active": false, "participants": []}));
     assert!(!win.shown(".scall-live"));
@@ -152,4 +193,18 @@ fn a_call_on_shows_who_is_in_it_and_follows_the_record() {
             .contains("No call in \u{2068}general\u{2069} right now")
     );
     assert_eq!(win.tab_call(), "");
+}
+
+#[test]
+fn a_view_read_as_a_list_shows_a_call_channel_whole() {
+    let win = Window::open_as(json!({"active": false, "participants": []}), ReadAs::List);
+    assert!(win.shown(".scall"));
+    assert!(!win.shown(".slist"), "no list");
+    assert!(!win.shown(".slist-none"), "nothing to choose beside it");
+    let pane = win.app.bounds(".social-pane");
+    assert!(
+        pane.width > 600.0,
+        "the window's width, not the list's: {}",
+        pane.width
+    );
 }

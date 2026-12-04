@@ -218,10 +218,12 @@ fn no_accounts(state: State) -> bool {
 }
 
 /// Whether the open view shows its list of posts: one read so, with an
-/// account, places and nothing being written in its place.
+/// account, places and nothing being written in its place, and no call
+/// channel open, which shows its call instead.
 fn list_shown(state: State) -> bool {
     state.social_lists()
         && !state.social.writer.open.get()
+        && !social_call::shows_call(state)
         && !no_accounts(state)
         && !placeless(state)
 }

@@ -64,7 +64,8 @@ fn live_line(call: &Call) -> String {
 }
 
 /// One person in the call: their face, name and address, and whether
-/// they started it.
+/// they started it. The address is shown always, so the name alone
+/// beside it.
 fn person(
     __scope: &mut RenderScope,
     state: State,
@@ -80,7 +81,7 @@ fn person(
     rsx! {
         div { class: "scall-person",
             span { class: "scall-av", style: face, {initial(&user)} }
-            span { class: "scall-name", {move || state.person_label(&account.get(), &named)} }
+            span { class: "scall-name", {move || state.person_name(&account.get(), &named)} }
             span { class: "scall-h", {address} }
             span {
                 class: "scall-h scall-started",
