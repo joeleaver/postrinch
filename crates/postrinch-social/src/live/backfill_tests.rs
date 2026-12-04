@@ -120,7 +120,7 @@ fn what_is_after_the_marker_is_unread_across_pages() {
         marker: Some("m2".into()),
         passed_marker: false,
     };
-    let me = "ada@a.example";
+    let me = &Mine::only(["ada@a.example"]);
     let newest = [held("m3", "bob@a.example"), held("m4", "ada@a.example")];
     assert_eq!(walk.unread(&newest, me), [true, false]);
     let older = [held("m1", "bob@a.example"), held("m2", "bob@a.example")];
@@ -134,5 +134,17 @@ fn without_a_marker_everything_from_others_is_unread() {
         passed_marker: false,
     };
     let page = [held("m1", "bob@a.example"), held("m2", "ada@a.example")];
-    assert_eq!(walk.unread(&page, "ada@a.example"), [true, false]);
+    let me = &Mine::only(["ada@a.example"]);
+    assert_eq!(walk.unread(&page, me), [true, false]);
+}
+
+#[test]
+fn what_any_of_the_persons_accounts_wrote_is_read() {
+    let mut walk = Walk {
+        marker: None,
+        passed_marker: false,
+    };
+    let page = [held("m1", "bob@a.example"), held("m2", "carl@b.example")];
+    let mine = &Mine::only(["ada@a.example", "carl@b.example"]);
+    assert_eq!(walk.unread(&page, mine), [true, false]);
 }

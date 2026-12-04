@@ -80,6 +80,7 @@ mod keys;
 mod live;
 mod locks;
 mod media;
+mod mine;
 mod outbox;
 mod paging;
 mod people;

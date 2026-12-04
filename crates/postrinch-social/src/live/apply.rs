@@ -128,7 +128,7 @@ pub(crate) fn keep_message(
         happened(store, &kept_place, came, (sent, EventOf::Missing), None)?;
         return Ok(Vec::new());
     }
-    if existing.is_none() && is_new_unread(store, &kept_place, &held.message, reader.account)? {
+    if existing.is_none() && is_new_unread(store, &kept_place, &held.message)? {
         kept.message.unread = true;
     }
     // Events carry no reactions: those kept stay, as does whether
@@ -408,16 +408,15 @@ fn happened(
     Ok(())
 }
 
-/// Whether a message new here is unread: not the person's own, and after
-/// the place's read marker (the provider's at home, the place's own
-/// elsewhere, §7.7).
-fn is_new_unread(
-    store: &Store,
-    place: &SocialPlace,
-    message: &Message,
-    me: &postrinch_ofscp::ofscp_core::Actor,
-) -> StoreResult<bool> {
-    if social_account_key(&message.author.to_string()) == social_account_key(&me.to_string()) {
+/// Whether a message new here is unread: not the person's own (written
+/// as any of their accounts: a post as one lands read in every account's
+/// copy of its channel), and after the place's read marker (the
+/// provider's at home, the place's own elsewhere, §7.7).
+fn is_new_unread(store: &Store, place: &SocialPlace, message: &Message) -> StoreResult<bool> {
+    let author = message.author.to_string();
+    if social_account_key(&author) == social_account_key(&place.account)
+        || store.is_social_account(&author)?
+    {
         return Ok(false);
     }
     let Some(marker) = &place.read_marker else {

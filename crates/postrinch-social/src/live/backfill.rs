@@ -19,12 +19,13 @@ use std::sync::Arc;
 use postrinch_ofscp::http::{Client, Direction, PageRequest};
 use postrinch_ofscp::ofscp_core::Authority;
 use postrinch_ofscp::ofscp_core::wire::MessagesPage;
-use postrinch_store::{NewestPage, Side, Stamp, Store, StoreResult, social_account_key};
+use postrinch_store::{NewestPage, Side, Stamp, Store, StoreResult};
 
 use super::apply;
 use super::session::Context;
 use super::subscribe::Scope;
 use super::{LiveEvent, MessageChange};
+use crate::mine::Mine;
 use crate::paging::{PAGE_LIMIT, Walked};
 use crate::refused;
 use crate::sync::message::{Held, Kept, Reader, held_by, keep, page_order};
@@ -82,7 +83,11 @@ pub(crate) async fn backfill(cx: &Context, scope: &Scope) -> SocialResult<Filled
     had.retain(|id| held_at(&host, id) == cx.authority);
     let before = kept.cursors.side(sent).clone();
     let client = cx.client();
-    let me = social_account_key(&cx.actor());
+    let account = cx.actor();
+    let mine = cx
+        .social
+        .blocking(move |store| Mine::of(store, &account))
+        .await?;
     let mut walk = Walk {
         marker: kept.read_marker.clone(),
         passed_marker: false,
@@ -124,7 +129,7 @@ pub(crate) async fn backfill(cx: &Context, scope: &Scope) -> SocialResult<Filled
             .is_none_or(|run| run.meets(&read.marks, |id| had.contains(id)));
         let MessagesPage { items, .. } = *page;
         let held = held_by(&cx.authority, items);
-        let unread = walk.unread(&held, &me);
+        let unread = walk.unread(&held, &mine);
         let kept_page: Vec<Kept> = held
             .iter()
             .zip(unread)
@@ -348,7 +353,8 @@ async fn keep_page(cx: &Context, had: &HashSet<String>, page: Vec<Kept>) -> Soci
 }
 
 /// Which messages are unread, walking a place from its newest message
-/// back: those after the read marker, unless the person wrote them.
+/// back: those after the read marker, unless the person wrote them (as
+/// any of their accounts).
 pub(crate) struct Walk {
     pub(crate) marker: Option<String>,
     /// Whether the marker's message was passed: everything older is read.
@@ -357,14 +363,13 @@ pub(crate) struct Walk {
 
 impl Walk {
     /// Whether each of a page's messages (oldest first) is unread.
-    pub(crate) fn unread(&mut self, held: &[Held], me: &str) -> Vec<bool> {
+    pub(crate) fn unread(&mut self, held: &[Held], mine: &Mine) -> Vec<bool> {
         let mut unread = vec![false; held.len()];
         for (i, h) in held.iter().enumerate().rev() {
             if self.marker.as_deref() == Some(h.message.id.as_str()) {
                 self.passed_marker = true;
             }
-            let mine = social_account_key(&h.message.author.to_string()) == me;
-            unread[i] = !self.passed_marker && !mine;
+            unread[i] = !self.passed_marker && !mine.wrote(&h.message.author);
         }
         unread
     }

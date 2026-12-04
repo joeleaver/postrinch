@@ -17,27 +17,70 @@ use postrinch_store::{Store, StoreResult};
 
 use super::LiveEvent;
 use super::session::Context;
-use crate::SocialResult;
+use super::twin_marks::{Moved, move_with_twins};
 use crate::uris::channel_uri;
+use crate::{Social, SocialResult};
 
 /// Move `place`'s read marker to the message `id`, if that is further on
 /// than where it is, marking read every message up to it. Whether the
 /// marker moved.
 pub(crate) fn move_to(store: &Store, account: &str, place: &str, id: &str) -> StoreResult<bool> {
-    let Some(kept) = store.social_place(account, place)? else {
-        return Ok(false);
-    };
-    if kept.read_marker.as_deref() == Some(id) {
-        return Ok(false);
+    move_to_with(store, account, place, id, || {})
+}
+
+/// [`move_to`], calling `between` after the marker is read and before it
+/// is written: where it moved meanwhile (the person read here, or
+/// another sync moved it), it is weighed again, so it never moves back.
+fn move_to_with(
+    store: &Store,
+    account: &str,
+    place: &str,
+    id: &str,
+    mut between: impl FnMut(),
+) -> StoreResult<bool> {
+    loop {
+        let Some(kept) = store.social_place(account, place)? else {
+            return Ok(false);
+        };
+        let marker = kept.read_marker;
+        if marker.as_deref() == Some(id) || !is_forward(store, account, place, id, &marker)? {
+            return Ok(false);
+        }
+        let read = store.social_message(account, place, id)?;
+        if let Some(read) = read {
+            store.set_social_messages_read(account, place, (read.created, read.seq))?;
+        }
+        between();
+        let mut moved = false;
+        store.change_social_place(account, place, |p| {
+            if p.read_marker == marker {
+                p.read_marker = Some(id.to_owned());
+                moved = true;
+            }
+        })?;
+        if moved {
+            return Ok(true);
+        }
     }
+}
+
+/// Whether the message `id` is further on in `place` than its read
+/// marker, at `marker`.
+fn is_forward(
+    store: &Store,
+    account: &str,
+    place: &str,
+    id: &str,
+    marker: &Option<String>,
+) -> StoreResult<bool> {
     // Where each comes in the place: of one instant, by `seq`.
     let at = |m: postrinch_store::SocialMessage| (m.created, m.seq);
     let read = store.social_message(account, place, id)?.map(at);
-    let current = match &kept.read_marker {
+    let current = match marker {
         Some(current) => store.social_message(account, place, current)?.map(at),
         None => None,
     };
-    let forward = match (read, current) {
+    Ok(match (read, current) {
         (Some(read), Some(current)) => read > current,
         // Where the place's own marker is, is unknown: the provider's
         // stands.
@@ -48,18 +91,11 @@ pub(crate) fn move_to(store: &Store, account: &str, place: &str, id: &str) -> St
         // marker is the one behind. (A message too new to be kept yet is
         // read by the marker the next refresh reads.)
         (None, Some(_)) => false,
-    };
-    if !forward {
-        return Ok(false);
-    }
-    if let Some(read) = read {
-        store.set_social_messages_read(account, place, read)?;
-    }
-    store.change_social_place(account, place, |p| p.read_marker = Some(id.to_owned()))?;
-    Ok(true)
+    })
 }
 
-/// Apply markers the home provider sent (`read.updated`).
+/// Apply markers the home provider sent (`read.updated`), to the places'
+/// twins too ([`twin_marks`](super::twin_marks)).
 pub(crate) async fn read_updated(cx: &Context, markers: Vec<ReadMarker>) -> SocialResult<()> {
     let home = cx.identity.actor().domain().clone();
     let account = cx.actor();
@@ -77,21 +113,28 @@ pub(crate) async fn read_updated(cx: &Context, markers: Vec<ReadMarker>) -> Soci
                     Some(group) => channel_uri(&home, group, &marker.scope_id),
                     None => marker.scope_id.to_string(),
                 };
-                if move_to(store, &account, &place, id.as_str())? {
-                    moved.push((place, id.to_string()));
-                }
+                moved.extend(move_with_twins(store, &account, &place, id.as_str())?);
             }
             Ok(moved)
         })
         .await?;
-    for (place, marker) in moved {
-        cx.tell(LiveEvent::Read {
-            account: cx.actor(),
-            place,
-            marker,
+    tell_moved(&cx.social, moved);
+    Ok(())
+}
+
+/// Tell of each copy whose marker moved, and have the outbox send the
+/// moves queued for twins.
+pub(crate) fn tell_moved(social: &Social, moved: Vec<Moved>) {
+    for moved in moved {
+        if moved.queued {
+            social.outbox_changed(&moved.account);
+        }
+        social.live.tell(LiveEvent::Read {
+            account: moved.account,
+            place: moved.place,
+            marker: moved.marker,
         });
     }
-    Ok(())
 }
 
 #[cfg(test)]

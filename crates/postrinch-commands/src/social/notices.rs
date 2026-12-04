@@ -165,7 +165,8 @@ impl Commands {
     }
 
     /// What an unread `message` of a heard place is to the person. A
-    /// message of their own, or one deleted, is quiet.
+    /// message of their own, written as any of their accounts, or one
+    /// deleted, is quiet.
     pub(crate) fn notice_of(
         &self,
         hearing: &Hearing,
@@ -175,6 +176,7 @@ impl Commands {
         if hearing.heard == Heard::Nothing
             || message.deleted
             || same_actor(&message.author, &place.account)
+            || self.store.is_social_account(&message.author)?
         {
             return Ok(Notice::Quiet);
         }
