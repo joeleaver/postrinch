@@ -96,7 +96,7 @@ fn said_as(error: &SocialError, retry: Retry) -> String {
             said_as(source, retry)
         ),
         SocialError::LeftButKept { .. } => "You have left this group, but Postrinch could not \
-             forget it on this computer. It goes with the next sync."
+             forget it on this computer. To finish, remove it from your list."
             .into(),
         SocialError::NotAGroup(_) => "That is not the address of a group.".into(),
         SocialError::NotAChannel(_) => "That is not the address of a channel.".into(),

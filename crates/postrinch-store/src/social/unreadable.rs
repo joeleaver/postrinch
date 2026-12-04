@@ -19,7 +19,8 @@ pub enum KeptPlace {
 
 /// What the scalar fields of a place whose record does not read say of it.
 /// A field that does not read either says the least: no kind, no group,
-/// not followed, so that nothing is taken away for it.
+/// not followed. So nothing is unfollowed for it, and a leave of a group
+/// that names it takes it away with the group.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnreadablePlace {
     /// Its account's key ([`social_account_key`]).

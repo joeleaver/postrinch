@@ -24,7 +24,9 @@ use crate::SocialResult;
 impl Run<'_> {
     /// The person's group `uri` could not be read for whether they are
     /// still in it: it is spared, and marked unconfirmed if it is kept as
-    /// theirs, unless its provider refused the account's signature.
+    /// theirs, unless its provider refused the account's signature
+    /// anywhere in this sync: then nothing it refused says anything of the
+    /// membership.
     pub(super) async fn unconfirmed(&mut self, uri: &str) -> SocialResult<()> {
         self.spared.insert(uri.to_owned());
         let unsigned =

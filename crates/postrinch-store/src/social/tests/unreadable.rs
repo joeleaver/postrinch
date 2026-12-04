@@ -316,10 +316,13 @@ fn a_place_whose_key_does_not_read_goes_with_its_account() {
     assert_eq!(store.social_account(ADA).unwrap(), None);
 }
 
+/// A group or account removal lists place records, then removes each:
+/// one removed in between (by a sync, say) is passed over, not an error.
 #[test]
 fn a_place_record_removed_meanwhile_is_left_gone() {
     let (_dir, store) = ada_with_general();
     let record = store.social_place_records(ADA).unwrap()[0].id();
     store.remove_social_place(ADA, GENERAL).unwrap();
     store.remove_kept_social_place(record).unwrap();
+    assert!(store.social_place_records(ADA).unwrap().is_empty());
 }
