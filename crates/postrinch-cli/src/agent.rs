@@ -3,13 +3,14 @@
 //! window is open: it touches only the agents file and the apps' settings,
 //! never the store.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use postrinch_agents::connect::{self, Changes, Outcome};
 use postrinch_agents::setup::{bridge_path, json_snippet};
 use postrinch_agents::{Agent, Agents, App, Chosen, Reach};
 use postrinch_model::{EmailAddress, Timestamp};
 use postrinch_ofscp::ofscp_core::Actor;
+use postrinch_store::Store;
 
 use crate::{AgentApp, AgentCommand};
 
@@ -186,13 +187,27 @@ fn when(t: Timestamp) -> String {
 
 /// Take `actor` from every agent before it is added here: one kept it if
 /// the account's removal could not change the agents file. The person
-/// gives it to an agent again.
-pub(crate) fn forget_social(actor: &str) -> Result<()> {
-    let Some(path) = Agents::default_path() else {
-        return Ok(());
-    };
+/// gives it to an agent again. An account still here keeps its agents:
+/// adding it again is refused.
+pub(crate) fn forget_social(store: &Store, actor: &str) -> Result<()> {
+    match Agents::default_path() {
+        Some(path) => forget_social_at(&path, store, actor),
+        None => Ok(()),
+    }
+}
+
+fn forget_social_at(path: &Path, store: &Store, actor: &str) -> Result<()> {
     let actor = Actor::canonicalize(actor.trim())
         .map_or_else(|_| actor.trim().to_owned(), |a| a.to_string());
-    Agents::load(&path)?.forget_social_accounts(|a| a.eq_ignore_ascii_case(&actor))?;
+    if store.social_account(&actor)?.is_some() {
+        return Ok(());
+    }
+    let cleared = Agents::load(path)
+        .and_then(|mut agents| agents.forget_social_accounts(|a| a.eq_ignore_ascii_case(&actor)));
+    cleared.map_err(|e| format!("taking {actor} from agents before adding it: {e}"))?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "agent_tests.rs"]
+mod tests;

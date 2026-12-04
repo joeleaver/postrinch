@@ -35,8 +35,9 @@ pub(crate) async fn run(cli: Cli) -> Result<()> {
             let mut terminal = Terminal {
                 from_stdin: password_stdin,
             };
-            crate::agent::forget_social(&actor)?;
-            crate::ofscp::add(&cx.social()?, &actor, &mut terminal).await
+            let social = cx.social()?;
+            crate::agent::forget_social(social.store(), &actor)?;
+            crate::ofscp::add(&social, &actor, &mut terminal).await
         }
         Command::Ofscp(command) => {
             let from_stdin = matches!(

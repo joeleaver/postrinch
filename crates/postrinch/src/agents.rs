@@ -222,13 +222,14 @@ impl State {
     /// or the app stopped first) goes from it now, before it can be added
     /// again. Each by itself, under the notice its removal gave.
     pub fn forget_absent_social_in_agents(self, here: &HashSet<String>) {
-        let absent = match open() {
-            Ok(agents) => agents.social_accounts_not(|a| here.contains(&social_account_key(a))),
-            Err(e) => {
-                tracing::warn!("reading the agents, to clear removed social accounts: {e}");
-                return;
-            }
+        let attempt = self.notice.start_unasked(
+            "take removed accounts from agents",
+            Object::new("absent social accounts"),
+        );
+        let Some(agents) = attempt.ended(open()) else {
+            return;
         };
+        let absent = agents.social_accounts_not(|a| here.contains(&social_account_key(a)));
         for actor in absent {
             self.forget_social_in_agents(&actor);
         }
