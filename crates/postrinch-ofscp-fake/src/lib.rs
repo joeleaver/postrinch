@@ -15,15 +15,21 @@
 //! # What it does not serve
 //!
 //! Groups and channels are seeded ([`FakeProvider::create_group`],
-//! [`FakeProvider::create_channel`]), not created or changed over REST.
+//! [`FakeProvider::create_channel`], [`FakeProvider::create_call_channel`]),
+//! not created or changed over REST. So are calls: a call channel's call is
+//! started, joined, left and ended by [`FakeProvider::start_call`] and its
+//! kin, which tell the channel's subscribers (§9.3); the call endpoints and
+//! signalling are not served.
 //! Invites (§5.6) and join requests (§5.7) are served, and their lists
 //! are paged per §7.2: by `createdAt` and `requestedAt`, newest first,
 //! ties broken by id; invites not expired, and pending requests only. A
 //! join takes no body or any JSON; one that asks takes a `JoinCreate`,
 //! its message at most 500 characters, and keeps it on the request.
-//! Contacts, privacy and notification settings, push, webhooks, calls, discovery, guests,
-//! account recovery and pre-signed uploads are not served (`404`).
+//! Contacts, privacy and notification settings, push, webhooks, the call
+//! endpoints, discovery, guests, account recovery and pre-signed uploads are
+//! not served (`404`).
 
+mod calls;
 mod clock;
 mod faults;
 mod http;

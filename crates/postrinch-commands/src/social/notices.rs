@@ -6,11 +6,11 @@
 //! ([`super::told`]); what calls for the person (a mention, a reply to
 //! them, a private message) makes a view's count a badge.
 
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 
 use postrinch_store::{
-    Notices, PlaceKind, SocialMessage, SocialOutboxEntry, SocialPlace, social_account_key,
+    Notices, PlaceKind, SocialOutboxEntry, SocialPlace, SocialUnreadFacts, social_account_key,
 };
 use serde::{Deserialize, Serialize};
 
@@ -164,36 +164,39 @@ impl Commands {
         self.social_place(&place.account, &place.id)
     }
 
-    /// What an unread `message` of a heard place is to the person. A
-    /// message of their own, written as any of their accounts, or one
-    /// deleted, is quiet.
+    /// What an unread message of a heard place is to the person, from
+    /// what its place keeps of it. A message of their own, written as any
+    /// of their accounts (`mine`, by key: `Store::social_account_keys`), or
+    /// one deleted, is quiet.
     pub(crate) fn notice_of(
         &self,
         hearing: &Hearing,
-        message: &SocialMessage,
+        unread: &SocialUnreadFacts,
+        mine: &HashSet<String>,
     ) -> CommandResult<Notice> {
         let place = &hearing.place;
         if hearing.heard == Heard::Nothing
-            || message.deleted
-            || same_actor(&message.author, &place.account)
-            || self.store.is_social_account(&message.author)?
+            || unread.deleted
+            || same_actor(&unread.author, &place.account)
+            || mine.contains(&social_account_key(&unread.author))
         {
             return Ok(Notice::Quiet);
         }
         let to_me = place.kind == PlaceKind::Conversation
-            || message.mentions_me
-            || self.answers(&place.account, message)?;
+            || unread.mentions_me
+            || self.answers(place, unread.parent.as_deref())?;
         Ok(notice(hearing.heard, to_me))
     }
 
-    /// Whether `message` replies to one of `account`'s own.
-    fn answers(&self, account: &str, message: &SocialMessage) -> CommandResult<bool> {
-        let Some(parent) = &message.parent else {
+    /// Whether the message `parent` of `place`, one a message answers, is
+    /// one of its account's own.
+    fn answers(&self, place: &SocialPlace, parent: Option<&str>) -> CommandResult<bool> {
+        let Some(parent) = parent else {
             return Ok(false);
         };
         Ok(self
             .store
-            .social_message(account, &message.place, parent)?
-            .is_some_and(|p| same_actor(&p.author, account)))
+            .social_message_author(&place.account, &place.id, parent)?
+            .is_some_and(|author| same_actor(&author, &place.account)))
     }
 }

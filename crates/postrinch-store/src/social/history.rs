@@ -93,17 +93,20 @@ impl Store {
     /// `merge` says what to keep of a message already here, given as kept
     /// and as the page has it; `None` leaves it as it is. `page` is newest
     /// first, in its provider's order: those of it made in one instant are
-    /// kept in that order, below any of that instant kept before. A queued post
-    /// the page has the copy of is settled, as
+    /// kept in that order, and among the others of that instant as
+    /// [`Store::order_ties`] puts them, `ours` saying which messages kept
+    /// here, by id, are of the timeline the page is of. A queued post the
+    /// page has the copy of is settled, as
     /// [`Store::put_social_message`] does. Interrupted part-way, the place
     /// still says where the page starts: it is fetched again, and keeping
-    /// it finishes what was left. `change` and `merge` must not call the
+    /// it finishes what was left. `ours`, `change` and `merge` must not call the
     /// store: the social lock is held while they run.
     pub fn keep_older_social_messages(
         &self,
         account: &str,
         place: &str,
         page: Vec<OlderMessage>,
+        ours: &dyn Fn(&str) -> bool,
         merge: impl Fn(&SocialMessage, OlderMessage) -> Option<OlderMessage>,
         change: impl FnOnce(&mut SocialPlace) -> bool,
     ) -> StoreResult<Option<OlderKept>> {
@@ -145,7 +148,7 @@ impl Store {
                     put: MessagePut { changed, settled },
                 });
             }
-            let moved = self.order_ties(account, place, &order)?;
+            let moved = self.order_ties(account, place, &order, ours)?;
             for older in &mut put {
                 if let Some(seq) = moved.get(&older.message.id) {
                     older.message.seq = *seq;

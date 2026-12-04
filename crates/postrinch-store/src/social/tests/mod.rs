@@ -3,6 +3,7 @@
 mod accounts;
 mod draft_uploads;
 mod history;
+mod last_posted;
 mod media;
 mod messages;
 mod outbox;
@@ -12,6 +13,8 @@ mod removals;
 mod threads;
 mod ties;
 mod timeline;
+mod timeline_cost;
+mod unread_facts;
 mod unreadable;
 mod views;
 mod writing;

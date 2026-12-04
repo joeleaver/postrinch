@@ -207,7 +207,9 @@ impl Commands {
         Ok(out)
     }
 
-    /// How many unread messages a view shows.
+    /// How many unread messages a view shows. Read from what each place
+    /// keeps of its unread messages: only a filter by tags or words reads
+    /// a message, and only one its kind and author let through.
     pub fn social_view_tally(&self, id: &str) -> CommandResult<SocialViewTally> {
         let entry = self.social_view(id)?;
         let mut tally = SocialViewTally {
@@ -222,18 +224,26 @@ impl Commands {
         let filter = Filter::of_view(&entry.view.filters)?;
         let only_mentions = entry.built_in == Some(BuiltInView::Mentions);
         let mut hearer = Hearer::new(self);
+        let mine = self.store.social_account_keys()?;
         for place in self.view_places(&entry)? {
             let hearing = hearer.hear(place)?;
-            for message in self
-                .store
-                .social_unread_messages(&hearing.place.account, &hearing.place.id)?
-            {
-                if filter.keeps(&message) && (message.mentions_me || !only_mentions) {
-                    tally.unread += 1;
-                    tally.mentions += usize::from(message.mentions_me);
-                    let notice = self.notice_of(&hearing, &message)?;
-                    tally.called += usize::from(notice == Notice::Called);
+            let (account, place) = (&hearing.place.account, &hearing.place.id);
+            for unread in self.store.social_unread_facts(account, place)? {
+                if (only_mentions && !unread.mentions_me)
+                    || !filter.keeps_kind_and_author(&unread.kind, &unread.author)
+                {
+                    continue;
                 }
+                if filter.reads_messages() {
+                    let message = self.store.social_message(account, place, &unread.id)?;
+                    if !message.is_some_and(|m| filter.keeps(&m)) {
+                        continue;
+                    }
+                }
+                tally.unread += 1;
+                tally.mentions += usize::from(unread.mentions_me);
+                let notice = self.notice_of(&hearing, &unread, &mine)?;
+                tally.called += usize::from(notice == Notice::Called);
             }
         }
         Ok(tally)

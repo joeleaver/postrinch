@@ -31,12 +31,7 @@ impl Commands {
                     )));
                 }
             },
-            None => match self
-                .store
-                .social_unread_messages(&account, &place.id)?
-                .into_iter()
-                .next()
-            {
+            None => match self.newest_unread(&account, &place.id)? {
                 Some(message) => message,
                 None => return Ok(0),
             },
@@ -48,14 +43,25 @@ impl Commands {
         Ok(marked)
     }
 
+    /// A place's newest unread message, replies among them, read alone
+    /// from what the place keeps of its unread messages.
+    fn newest_unread(&self, account: &str, place: &str) -> CommandResult<Option<SocialMessage>> {
+        // Newest first; one gone since is passed over.
+        for unread in self.store.social_unread_facts(account, place)? {
+            if let Some(message) = self.store.social_message(account, place, &unread.id)? {
+                return Ok(Some(message));
+            }
+        }
+        Ok(None)
+    }
+
     /// Mark a place's messages read up to `newest`, and move its read
     /// marker there, at home too. Returns how many were unread.
     fn mark_read_to(&self, place: &SocialPlace, newest: &SocialMessage) -> CommandResult<usize> {
         let account = social_account_key(&place.account);
-        let up_to = (newest.created, newest.seq);
         let marked = self
             .store
-            .set_social_messages_read(&account, &place.id, up_to)?;
+            .set_social_messages_read_to(&account, &place.id, &newest.id)?;
         self.move_read_marker(place, newest)?;
         Ok(marked)
     }
