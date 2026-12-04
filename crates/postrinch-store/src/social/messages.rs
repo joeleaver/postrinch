@@ -174,13 +174,13 @@ impl Store {
                     };
                     if !self.social_where(MESSAGE, "parent", &key)?.is_empty() {
                         self.timelines.forget(&place);
-                    } else if begins {
+                    } else {
                         let at = At {
                             created: message.created,
                             seq,
                             key: key.clone(),
                         };
-                        self.timelines.added(&place, at);
+                        self.timelines.added(&place, at, begins);
                     }
                 }
                 if kept.as_ref().map(unread) != Some(unread(message)) {

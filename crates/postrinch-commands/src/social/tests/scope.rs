@@ -75,6 +75,7 @@ fn an_agent_changes_only_views_of_its_accounts_alone() {
         groups: vec![],
         filters: SocialFilters::default(),
         read_as: ReadAs::Stream,
+        replies: Default::default(),
         count: SocialCount::Unread,
     };
     assert!(matches!(
@@ -118,6 +119,7 @@ fn an_agent_orders_its_views_among_their_places_only() {
         groups: vec![],
         filters: SocialFilters::default(),
         read_as: ReadAs::Stream,
+        replies: Default::default(),
         count: SocialCount::Unread,
     };
     let c1 = world

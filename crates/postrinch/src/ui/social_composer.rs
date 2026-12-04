@@ -17,6 +17,7 @@ use crate::social_shown::{as_account, several_accounts};
 use crate::social_stream_load::place_label;
 use crate::social_ui::place_ref;
 use crate::state::State;
+use crate::ui::social_composer_reply::{Replying, replying_line};
 use crate::ui::social_stop_edit::social_stop_edit;
 use crate::ui::social_tray::social_tray;
 
@@ -30,6 +31,9 @@ pub struct Target {
     pub placeholder: String,
     /// The post it answers, under a post in the reader.
     pub answering: Option<Answering>,
+    /// The message it answers, chosen with ↩ in a stream that shows
+    /// replies at their own time (ui/social_composer_reply.rs).
+    pub replying: Option<Replying>,
 }
 
 /// The post a reply answers, as its composer names it.
@@ -109,6 +113,16 @@ pub fn social_composer(
             }
         }
     };
+    // ↩ on a message puts the keys in the text box.
+    let asked = field.clone();
+    Effect::new(move || {
+        if composer.focus.get() == 0 {
+            return;
+        }
+        if let Some(area) = asked.query_selector("textarea") {
+            area.focus();
+        }
+    });
     // ✎ goes on in the text box, after the message's last word.
     let editor = field.clone();
     Effect::new(move || {
@@ -149,6 +163,7 @@ pub fn social_composer(
             onkeydown: move |k: &KeyEventData| keys(composer, k),
             {to_line(__scope, state, composer, target, choices)}
             {answer_line(__scope, composer, target)}
+            {replying_line(__scope, composer, target)}
             if composer.editing.get().is_some() {
                 div { class: "scomp-editing",
                     span { "Editing your message" }

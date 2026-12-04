@@ -32,6 +32,7 @@ fn message(place: &str, id: char, author: &str, posted: bool) -> Shown {
             pending: None,
             apart: false,
             newest_unread_reply: None,
+            quote: None,
         },
         html: String::new(),
         place: None,

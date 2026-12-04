@@ -379,7 +379,9 @@ impl Composer {
     /// it, it goes nowhere yet.
     pub(crate) fn unpin(self, message: u64) {
         self.change(message, |h| {
-            if h.is_empty() && h.draft.is_none() {
+            // A reply chosen with ↩ stays until ✕ (social_compose_reply.rs).
+            let chosen = h.to.as_ref().is_some_and(|to| self.chose_reply(to));
+            if h.is_empty() && h.draft.is_none() && !chosen {
                 h.to = None;
             }
         });

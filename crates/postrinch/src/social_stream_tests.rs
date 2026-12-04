@@ -17,6 +17,7 @@ fn only_what_is_open_and_shown_whole_marks_read() {
         places: Vec::new(),
         thread: None,
         list: false,
+        replies: Default::default(),
     };
     assert!(marks(&loaded, "v", Some(&general)));
     assert!(!marks(&loaded, "other", Some(&general)));
@@ -77,6 +78,7 @@ fn a_streams_failed_load_is_told_while_it_is_open() {
             reaches: None,
             apart: Vec::new(),
             list: false,
+            replies: Default::default(),
         };
         state.loading_stream(&ask)
     };
@@ -172,6 +174,7 @@ fn with_thread() -> (crate::social_test_world::World, State, MessageAt) {
             replies: thread.replies.into_iter().map(shown).collect(),
         }),
         list: false,
+        replies: Default::default(),
     };
     state.social.stream.loaded.set(Some(loaded));
     (w, state, root)

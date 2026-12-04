@@ -25,6 +25,7 @@ fn post(id: &str, kind: &str, minutes: i64, object: serde_json::Value) -> Shown 
             pending: None,
             apart: false,
             newest_unread_reply: None,
+            quote: None,
         },
         html: "<p>Library again. Bring a laptop.</p>".into(),
         place: None,
@@ -84,6 +85,7 @@ fn loaded(messages: Vec<Shown>) -> Loaded {
         places: vec![general()],
         thread: None,
         list: true,
+        replies: Default::default(),
     }
 }
 

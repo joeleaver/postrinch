@@ -42,6 +42,7 @@ fn item(message: SocialMessage) -> SocialItem {
         pending: None,
         apart: false,
         newest_unread_reply: None,
+        quote: None,
     }
 }
 

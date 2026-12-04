@@ -1,9 +1,10 @@
 //! What a stream needs of a place, held in memory beside the database for
 //! the places whose streams are read: the messages that begin what it
 //! keeps of its threads in order (those that answer none, and those that
-//! answer one not here: social/threads.rs), so that a page of a long place reads that page and not the whole
-//! place, and which of its messages are unread, so that its counts read
-//! none.
+//! answer one not here: social/threads.rs) in order, and all of its
+//! messages in order for a stream that shows replies at their own time, so
+//! that a page of a long place reads that page and not the whole place;
+//! and which of its messages are unread, so that its counts read none.
 //!
 //! The database can find a place's messages, but not in order, nor count
 //! them: each read decodes every one, which for a place of thousands is
@@ -46,6 +47,8 @@ pub(super) struct Timeline {
     /// The messages that begin what it keeps of its threads, oldest
     /// first.
     order: Vec<At>,
+    /// All of its messages, replies among them, oldest first.
+    every: Vec<At>,
     /// Its unread messages, replies among them, by key: whether each
     /// mentions the person.
     unread: HashMap<String, bool>,
@@ -133,15 +136,18 @@ impl Timelines {
         timeline
     }
 
-    /// A message of `place` that begins what is kept of its thread was
-    /// kept for the first time.
-    pub(super) fn added(&self, place: &str, at: At) {
+    /// A message of `place` was kept for the first time; `begins` when it
+    /// begins what is kept of its thread.
+    pub(super) fn added(&self, place: &str, at: At, begins: bool) {
         let mut held = self.held();
         held.changed(place);
         if let Some((timeline, _)) = held.places.get_mut(place) {
             // The timeline may have been read with it already.
-            if let Err(i) = timeline.order.binary_search(&at) {
-                Arc::make_mut(timeline).order.insert(i, at);
+            if begins && let Err(i) = timeline.order.binary_search(&at) {
+                Arc::make_mut(timeline).order.insert(i, at.clone());
+            }
+            if let Err(i) = timeline.every.binary_search(&at) {
+                Arc::make_mut(timeline).every.insert(i, at);
             }
         }
     }
@@ -177,14 +183,20 @@ impl Timelines {
     }
 }
 
-/// The messages that begin what a place keeps of its threads, newest
-/// first, each read as it is reached ([`Store::newest_social_messages`]). One whose content is not here yet
+/// The messages that begin what a place keeps of its threads, or all of
+/// them, newest first, each read as it is reached
+/// ([`Store::newest_social_messages`], [`Store::newest_social_messages_all`]).
+/// One whose content is not here yet
 /// (a put was interrupted, and its repeat finishes it), or that left the
 /// place since its order was read, is passed over.
 pub struct NewestMessages<'a> {
     store: &'a Store,
     timeline: Arc<Timeline>,
-    /// The messages below this index in `order` are still to come.
+    /// Whether it walks all of the place's messages, not only those that
+    /// begin its threads.
+    every: bool,
+    /// The messages below this index in the walked order are still to
+    /// come.
     next: usize,
     /// Replies listed too, whatever they answer, oldest first; those below
     /// `next_extra` are still to come.
@@ -197,7 +209,12 @@ impl Iterator for NewestMessages<'_> {
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
-            let order = self.next.checked_sub(1).map(|i| &self.timeline.order[i]);
+            let walked = if self.every {
+                &self.timeline.every
+            } else {
+                &self.timeline.order
+            };
+            let order = self.next.checked_sub(1).map(|i| &walked[i]);
             let extra = self.next_extra.checked_sub(1).map(|i| &self.extra[i]);
             let key = match (order, extra) {
                 (None, None) => return None,
@@ -263,6 +280,31 @@ impl Store {
             next_extra: extra.len(),
             extra,
             timeline,
+            every: false,
+            next,
+        })
+    }
+
+    /// All of a place's messages, replies among them, newest first, from
+    /// just before `before` (the `created` and `seq` of the oldest one
+    /// shown) or from the newest: for a stream that shows each reply at
+    /// its own time. What each says is read only as the walk reaches it.
+    pub fn newest_social_messages_all(
+        &self,
+        account: &str,
+        place: &str,
+        before: Option<(i64, i64)>,
+    ) -> StoreResult<NewestMessages<'_>> {
+        let timeline = self.timeline(&scoped(account, place))?;
+        let next = timeline
+            .every
+            .partition_point(|at| before.is_none_or(|b| (at.created, at.seq) < b));
+        Ok(NewestMessages {
+            store: self,
+            next_extra: 0,
+            extra: Vec::new(),
+            timeline,
+            every: true,
             next,
         })
     }
@@ -290,15 +332,18 @@ impl Store {
                 None => true,
                 Some(parent) => !keys.contains(&parent),
             };
+            let at = at_of(&scalars)?;
             if begins {
-                timeline.order.push(at_of(&scalars)?);
+                timeline.order.push(at.clone());
             }
+            timeline.every.push(at);
             if scalars.bool("unread")? {
                 let mentions = scalars.bool("mentions_me")?;
                 timeline.unread.insert(scalars.str(KEY)?, mentions);
             }
         }
         timeline.order.sort_unstable();
+        timeline.every.sort_unstable();
         Ok(self.timelines.keep(place, epoch, timeline))
     }
 }

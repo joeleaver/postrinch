@@ -10,7 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::hash::{Hash, Hasher};
 
 use postrinch_commands::{MESSAGES, SocialPlaceInfo};
-use postrinch_store::PlaceKind;
+use postrinch_store::{PlaceKind, SocialReplies};
 use rinch::prelude::*;
 use rinch::{Effect, untracked};
 
@@ -22,9 +22,12 @@ use crate::social_stream_shown::{Row, Shown, lasting, rows};
 use crate::social_ui::{is_place, place_ref};
 use crate::state::State;
 use crate::ui::social_composer::{Target, Targets, social_composer};
+use crate::ui::social_composer_reply::Replying;
 use crate::ui::social_message::{Context, social_message};
 use crate::ui::social_messages;
+use crate::ui::social_quote::quoted_name;
 use crate::ui::social_scroll::{Go, Scrolled, Seen, stream_goes};
+use crate::ui::social_stream_back::{marked, social_stream_back};
 
 /// How near its top, in pixels, the stream is scrolled before it shows a
 /// page more.
@@ -69,10 +72,14 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
             .iter()
             .find(|p| is_place(p, &to.place))
             .map(|p| state.social_place_label(p));
-        named(
+        let mut target = named(
             to.clone(),
             name.unwrap_or_else(|| "a place not in this view".into()),
-        )
+        );
+        target.replying = loaded
+            .get()
+            .and_then(|l| replying(state, &l, &places.get(), to));
+        target
     });
     let target = targets.target;
     let off = Memo::new(move || {
@@ -81,6 +88,12 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
     });
     let mounted = Memo::new(move || targets.mounted.get() && off.get().is_none());
     let choices = Memo::new(move || post_choices(&places.get(), tab.get().as_ref()));
+    // Replies at their own time, each quoting what it answers.
+    let inline = Memo::new(move || {
+        loaded
+            .get()
+            .is_some_and(|l| l.replies == SocialReplies::Stream)
+    });
     let rows = Memo::new(move || {
         loaded
             .get()
@@ -96,14 +109,16 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
     let end = rsx! { div { class: "sstream-end" } };
     let scrolled = Scrolled::new(end.clone());
     let on_scroll = scrolled.clone();
-    let load = Signal::new(0);
-    let loads = Memo::new(move || vec![load.get()]);
+    let marks = scrolled.marks();
+    let loads = Memo::new(move || vec![marks.get()]);
     let row_list = rsx! {
         div { class: "sstream-rows",
             for row in rows.get() {
                 let id = row_id(&row);
-                div { key: row_key(row, &places.get()), id: id,
-                    {row_node(__scope, state, row.clone(), composer, places)}
+                let mark = id.clone();
+                div { key: row_key(row, &places.get(), inline.get()), id: id,
+                    class: {move || if marked(state, &mark) { "sstream-row marked" } else { "sstream-row" }},
+                    {row_node(__scope, state, row.clone(), composer, places, inline.get())}
                 }
             }
         }
@@ -116,6 +131,10 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
                 state.social.pictures.look_soon();
                 reads_back(state, loaded, &on_scroll);
                 state.go_back_social(on_scroll.top() < NEAR_TOP);
+                // Back at the newest, a quote followed is over.
+                if on_scroll.at_end() && state.social.stream.jump.with(Option::is_some) {
+                    state.social.stream.jump.set(None);
+                }
             },
             {older_line(__scope, state, loaded)}
             {row_list.clone()}
@@ -127,7 +146,8 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
     };
     scrolled.list_is(&scroller);
     scrolled.hold(&row_list);
-    keep_place(state, loaded, load, scrolled);
+    let back = social_stream_back(__scope, state, loaded, scrolled.clone());
+    keep_place(state, loaded, scrolled);
     rsx! {
         div { class: "sstream",
             onfiledragenter: move || composer.dragging.set(mounted.get()),
@@ -138,7 +158,11 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
                     composer.attach(dropped);
                 }
             },
-            {scroller}
+            // Back floats over the stream's foot, above the composer.
+            div { class: "sstream-view",
+                {scroller}
+                {back}
+            }
             div { class: "sdrop",
                 style: {move || if composer.dragging.get() { "" } else { "display: none" }},
                 div { class: "sdrop-card",
@@ -166,6 +190,7 @@ fn row_node(
     row: Row,
     composer: Composer,
     places: Memo<Vec<SocialPlaceInfo>>,
+    inline: bool,
 ) -> NodeHandle {
     match row {
         Row::Day(day) => rsx! { div { class: "sday", {day} } },
@@ -176,6 +201,7 @@ fn row_node(
                 private: untracked(|| is_private(&places.get(), &shown)),
                 in_thread: false,
                 may_edit: true,
+                inline,
             };
             social_message(
                 __scope,
@@ -217,9 +243,10 @@ fn older_line(state: State, loaded: Memo<Option<Loaded>>) -> NodeHandle {
     }
 }
 
-/// A mark made anew for each load of the stream, so that its first layout
-/// is told even when nothing in it moved: then the stream is put where it
-/// belongs, and goes further back if what it shows is too little.
+/// A mark made anew for each load of the stream, and for a row to show
+/// ([`Scrolled::show`]), so that its first layout is told even when nothing
+/// in it moved: then the stream is put where it belongs, and goes further
+/// back if what it shows is too little.
 #[component]
 fn load_mark(state: State, scrolled: Scrolled) -> NodeHandle {
     let mark = rsx! { div { class: "sstream-mark" } };
@@ -237,13 +264,13 @@ fn load_mark(state: State, scrolled: Scrolled) -> NodeHandle {
     mark
 }
 
-/// Keep the stream scrolled to what it should show (social_scroll.rs), and
-/// count its loads in `load`.
-fn keep_place(state: State, loaded: Memo<Option<Loaded>>, load: Signal<u64>, scrolled: Scrolled) {
+/// Keep the stream scrolled to what it should show (social_scroll.rs), with
+/// a fresh mark for each load.
+fn keep_place(state: State, loaded: Memo<Option<Loaded>>, scrolled: Scrolled) {
     let last: RefCell<Option<Seen>> = RefCell::new(None);
     Effect::new(move || {
         let Some(l) = loaded.get() else { return };
-        untracked(|| load.update(|n| *n += 1));
+        untracked(|| scrolled.mark_anew());
         let now = seen(&l);
         let before = last.take();
         let goes = now
@@ -292,7 +319,42 @@ fn named(to: WriteTo, label: String) -> Target {
         placeholder: format!("Message {label}"),
         label,
         answering: None,
+        replying: None,
     }
+}
+
+/// The message `to` answers, as "Replying to" over the composer names
+/// it, when the stream shows it.
+fn replying(
+    state: State,
+    l: &Loaded,
+    places: &[SocialPlaceInfo],
+    to: &WriteTo,
+) -> Option<Replying> {
+    let id = to.reply_to.as_ref()?;
+    let shown = l.messages.iter().find(|s| {
+        let m = s.message();
+        (m.id == *id || lasting(&s.item).id == *id)
+            && m.place == to.place.id
+            && m.account.eq_ignore_ascii_case(&to.place.account)
+    });
+    let Some(shown) = shown else {
+        return Some(Replying {
+            author: String::new(),
+            text: "a message".into(),
+        });
+    };
+    let m = shown.message();
+    let private = is_private(places, shown);
+    let text = if m.deleted {
+        "Deleted".into()
+    } else {
+        crate::social_post_row::plain(&shown.html)
+    };
+    Some(Replying {
+        author: quoted_name(state, &m.account, &m.author, private),
+        text,
+    })
 }
 
 /// What the card shown while files are dragged over says.
@@ -307,11 +369,11 @@ fn drop_line(composer: Composer, target: Memo<Option<Target>>) -> String {
 }
 
 /// Changes whenever what a row shows or offers does.
-fn row_key(row: &Row, places: &[SocialPlaceInfo]) -> String {
+fn row_key(row: &Row, places: &[SocialPlaceInfo], inline: bool) -> String {
     match row {
         Row::Day(_) => row.key(),
         Row::Message { shown, .. } => format!(
-            "{}|{}|{}",
+            "{}|{}|{}|{inline}",
             row.key(),
             may_react(places, shown),
             may_moderate(places, shown)
@@ -355,7 +417,7 @@ pub(super) fn row_id(row: &Row) -> String {
 }
 
 /// An element id for a message, the same however it changes.
-fn anchor(at: &MessageAt) -> String {
+pub(super) fn anchor(at: &MessageAt) -> String {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     at.hash(&mut h);
     format!("smsg-{:x}", h.finish())
@@ -365,6 +427,10 @@ pub const CSS: &str = r#"
 .sstream { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .sstream-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 14px; }
 .sstream-end { height: 1px; }
+.sstream-row.marked .smsg { background: var(--mark); }
+.sstream-view { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.sstream-back { position: absolute; left: 0; right: 0; bottom: 10px; display: flex; justify-content: center; z-index: 3; }
+.sstream-back-pill { border: none; background: var(--accent); color: #fff; font-size: 12.5px; font-weight: 600; border-radius: 14px; padding: 4px 12px; box-shadow: 0 2px 6px rgba(0,0,0,.15); cursor: pointer; }
 .sstream-older { display: flex; align-items: center; justify-content: center; gap: 10px; height: 36px; font-size: 12px; color: var(--faint); }
 .sday { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--faint); margin: 10px 0 6px; }
 .sday::before, .sday::after { content: ""; flex: 1; height: 1px; background: var(--line-soft); }

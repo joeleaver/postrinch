@@ -25,6 +25,7 @@ fn view_of(name: &str, places: &[&str]) -> SocialView {
         groups: vec![],
         filters: SocialFilters::default(),
         read_as: ReadAs::Stream,
+        replies: Default::default(),
         count: SocialCount::Unread,
     }
 }

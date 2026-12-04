@@ -4,12 +4,16 @@
 //! none, and replies whose thread begins further back than what is kept
 //! ([`SocialItem::apart`]). Other replies are their thread's
 //! ([`super::threads`]), but for Mentions, which lists every message that
-//! mentions the person. Newest first, a page at a time, each page going on
+//! mentions the person. A view whose replies show in the stream lists
+//! every message at its own time, each reply quoting what it answers
+//! ([`super::quotes`]). Newest first, a page at a time, each page going on
 //! from the oldest message of the one before.
 
 use std::collections::{HashMap, HashSet};
 
-use postrinch_store::{PlaceKind, PlaceRef, SocialMessage, SocialPlace, social_account_key};
+use postrinch_store::{
+    PlaceKind, PlaceRef, SocialMessage, SocialPlace, SocialReplies, social_account_key,
+};
 use serde::{Deserialize, Serialize};
 
 use super::filters::Filter;
@@ -36,6 +40,9 @@ pub struct SocialListing {
     /// let through: a view read as a list with a reader lists its posts
     /// (docs/ofscp.md "Reading").
     pub posts: bool,
+    /// Where replies show: in their threads, or each at its own time with
+    /// what it answers quoted over it ([`SocialItem::quote`]).
+    pub replies: SocialReplies,
 }
 
 /// A message, by its account, place and id.
@@ -144,7 +151,7 @@ impl Commands {
             }
         }
         let items = if entry.built_in == Some(BuiltInView::Mentions) {
-            self.mentions(&places, before, &filter)?
+            self.mentions(&places, before, &filter, listing)?
         } else {
             let mut items = Vec::new();
             for place in &places {
@@ -210,10 +217,14 @@ impl Commands {
         let from = before.map(|c| (c.created.saturating_add(1), i64::MIN));
         let mut items = Vec::new();
         let mut kept = HashSet::new();
-        for message in self
-            .store
-            .newest_social_messages(&account, id, from, &apart)?
-        {
+        let stream = listing.replies == SocialReplies::Stream;
+        let messages = if stream {
+            self.store.newest_social_messages_all(&account, id, from)?
+        } else {
+            self.store
+                .newest_social_messages(&account, id, from, &apart)?
+        };
+        for message in messages {
             let message = message?;
             kept.extend(client_ids([&message]));
             if before.is_none_or(|c| older(&message, c)) {
@@ -226,9 +237,13 @@ impl Commands {
                 break;
             }
         }
+        let queued = if stream {
+            outbox.queued_all(&account, id, &kept)
+        } else {
+            outbox.queued(&account, id, None, &kept)
+        };
         items.extend(
-            outbox
-                .queued(&account, id, None, &kept)
+            queued
                 .into_iter()
                 .filter(|item| before.is_none_or(|c| older(&item.message, c)))
                 .filter(|item| filter.keeps(&item.message)),
@@ -236,9 +251,13 @@ impl Commands {
         newest_first(&mut items);
         items.truncate(limit + 1);
         for item in &mut items {
-            self.fill_thread(&outbox, item)?;
-            // Listed apart, it stays so once what it answers comes.
-            item.apart |= item.message.parent.is_some();
+            if stream {
+                self.fill_quote(&outbox, item, |m| filter.keeps(m))?;
+            } else {
+                self.fill_thread(&outbox, item)?;
+                // Listed apart, it stays so once what it answers comes.
+                item.apart |= item.message.parent.is_some();
+            }
         }
         Ok(items)
     }
@@ -250,6 +269,7 @@ impl Commands {
         places: &[SocialPlace],
         before: Option<&SocialCursor>,
         filter: &Filter,
+        listing: &SocialListing,
     ) -> CommandResult<Vec<SocialItem>> {
         let wanted: HashSet<(String, &str)> = places
             .iter()
@@ -274,7 +294,12 @@ impl Commands {
             };
             let mut item = outbox.lay_over(message);
             if filter.keeps(&item.message) {
-                self.fill_thread(outbox, &mut item)?;
+                if listing.replies == SocialReplies::Stream {
+                    // Mentions lists only those that mention the person.
+                    self.fill_quote(outbox, &mut item, |m| m.mentions_me && filter.keeps(m))?;
+                } else {
+                    self.fill_thread(outbox, &mut item)?;
+                }
                 items.push(item);
             }
         }

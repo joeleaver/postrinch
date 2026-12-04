@@ -260,6 +260,19 @@ pub enum ReadAs {
     List,
 }
 
+/// How a view read as a stream shows replies (docs/ofscp.md "Reading").
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SocialReplies {
+    /// In threads, as Slack shows them: the stream lists what answers
+    /// nothing, and a reply is under what it answers, as "N replies".
+    #[default]
+    Threads,
+    /// In the stream, as Forumall shows them: every message at its own
+    /// time, a reply quoting the message it answers.
+    Stream,
+}
+
 /// What the sidebar counts beside a social view.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -293,6 +306,10 @@ pub struct SocialView {
     pub groups: Vec<GroupRef>,
     pub filters: SocialFilters,
     pub read_as: ReadAs,
+    /// How its stream shows replies; a view kept before there was a
+    /// choice shows them in threads, as it did.
+    #[serde(default)]
+    pub replies: SocialReplies,
     pub count: SocialCount,
 }
 

@@ -2,12 +2,12 @@
 //! ✎ on a view's row (or "New view…"), in the right pane beside the view,
 //! which shows as changed. It is Mail's panel (panel.rs) with Social's
 //! fields: the view's name, its places (social_panel_places.rs), which kinds
-//! it shows, a filter, how it reads, and its count; notices are the places'
-//! own, changed on their chips. Its changes keep themselves
-//! (social_keep.rs).
+//! it shows, a filter, how it reads, where a stream's replies show, and
+//! its count; notices are the places' own, changed on their chips. Its
+//! changes keep themselves (social_keep.rs).
 
 use postrinch_commands::BuiltInView;
-use postrinch_store::{ContentKind, ReadAs, SocialCount};
+use postrinch_store::{ContentKind, ReadAs, SocialCount, SocialReplies};
 use rinch::prelude::*;
 
 use crate::social_edit::{KINDS, SocialEdit};
@@ -88,6 +88,18 @@ fn body(state: State) -> NodeHandle {
             move |value| state.change_social_edit(|e| e.draft.read_as = value),
         )
     });
+    // Where replies show is a stream's: a list reads each thread whole.
+    let replies = panel::choice(
+        __scope,
+        "Replies",
+        vec![
+            (SocialReplies::Threads, "In threads"),
+            (SocialReplies::Stream, "In the stream"),
+        ],
+        move || read(state, |e| Some(e.draft.replies)),
+        move |value| state.change_social_edit(|e| e.draft.replies = value),
+    );
+    let streams = move || read(state, |e| e.draft.read_as == ReadAs::Stream);
     let count = panel::choice(
         __scope,
         "Count",
@@ -123,6 +135,9 @@ fn body(state: State) -> NodeHandle {
                 }
                 p { class: "panel-group", "HOW IT SHOWS" }
                 {read_as}
+                div { style: {move || if streams() { "display: contents" } else { "display: none" }},
+                    {replies}
+                }
                 {count}
             }
             // A keyed loop, not `if let` (rinch#2105).
@@ -170,3 +185,7 @@ fn foot(__scope: &mut RenderScope, state: State) -> NodeHandle {
     };
     panel::foot(__scope, state, foot, done)
 }
+
+#[cfg(test)]
+#[path = "social_panel_tests.rs"]
+mod tests;

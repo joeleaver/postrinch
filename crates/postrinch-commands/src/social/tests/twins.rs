@@ -117,6 +117,7 @@ fn a_view_holding_both_copies_has_one_tab_for_them() {
             groups: vec![],
             filters: SocialFilters::default(),
             read_as: ReadAs::Stream,
+            replies: Default::default(),
             count: SocialCount::Unread,
         })
         .unwrap();

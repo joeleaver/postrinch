@@ -131,6 +131,8 @@ pub struct Composer {
     pub(crate) resumed: Signal<Vec<(String, WriteTo)>>,
     /// The next message's or tray item's number.
     next: Signal<u64>,
+    /// Asks the text box to take the keys, each time it changes.
+    pub focus: Signal<u64>,
 }
 
 impl Composer {
@@ -158,6 +160,7 @@ impl Composer {
             keys: Signal::new(0),
             resumed: Signal::new(Vec::new()),
             next: Signal::new(1),
+            focus: Signal::new(0),
         }
     }
 

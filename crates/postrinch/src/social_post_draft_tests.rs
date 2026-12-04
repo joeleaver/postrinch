@@ -144,6 +144,7 @@ fn a_post_being_sent_says_what_its_change_does() {
         pending: None,
         apart: false,
         newest_unread_reply: None,
+        quote: None,
     };
     // Its provider's, it is as it is.
     assert_eq!(as_sent(&item).0, item);

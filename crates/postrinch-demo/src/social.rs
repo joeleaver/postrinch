@@ -426,6 +426,7 @@ fn own_views() -> Vec<SocialView> {
         groups,
         filters: SocialFilters::default(),
         read_as: ReadAs::Stream,
+        replies: Default::default(),
         count: SocialCount::Unread,
     };
     let rust = view("Rust Audio", vec![], vec![whole(RUST)]);
