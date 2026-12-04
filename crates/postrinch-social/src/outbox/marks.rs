@@ -51,9 +51,10 @@ impl Sender<'_> {
             // A place or message gone is answered `200` (§7.7), so a `404`
             // says home keeps no markers (§7.7 lets it leave them out), and
             // read here is all there is; or that it failed for now. From a
-            // home known to keep them it is taken as failing, once: a
-            // second says it keeps them no longer, and the move is given
-            // up rather than holding back the place's later changes.
+            // home known to keep them it is taken as failing, if the move
+            // has not failed before; a `404` to a move that has failed
+            // already (for any reason) gives it up, rather than holding
+            // back the place's later changes for long.
             Err(error) if is_not_found(&error) => {
                 if going.attempts == 0 && self.keeps_read_markers(false).await? {
                     return Ok(Outcome::Again {
