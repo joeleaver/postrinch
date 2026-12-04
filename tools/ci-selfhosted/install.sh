@@ -17,7 +17,7 @@ REPO=joeleaver/postrinch
 VERSION=2.338.2
 SHA256=baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40 # from the release notes
 RUNNERS="${1:-3}"
-case "$RUNNERS" in ''|*[!0-9]*|0) echo "install: RUNNERS must be a positive number" >&2; exit 1 ;; esac
+case "$RUNNERS" in [1-9]|[1-9][0-9]) ;; *) echo "install: RUNNERS must be 1 to 99" >&2; exit 1 ;; esac
 TRIAL="$HOME/actions-runner/trial"
 UNITS="$HOME/.config/systemd/user"
 
@@ -32,6 +32,38 @@ fi
 command -v jq >/dev/null || { echo "install: needs jq" >&2; exit 1; }
 # The runners GitHub has registered for this repository, read once.
 registered=$(gh api "repos/$REPO/actions/runners" --paginate --jq '.runners[].name')
+
+# The first layout ran one runner from ~/actions-runner/postrinch, with the
+# unit postrinch-runner.service. That runner is stopped and deregistered, and
+# its folder and warm build dir become instance 1's (registered afresh
+# below). The trial's phase-1 data is set aside in data-phase1.
+migrate_single_runner() {
+    local old="$HOME/actions-runner/postrinch" new="$HOME/actions-runner/postrinch-1" token
+    if [ -f "$UNITS/postrinch-runner.service" ]; then
+        systemctl --user disable --now postrinch-runner.service postrinch-runner-logger.service
+        rm -f -- "$UNITS/postrinch-runner.service"
+    fi
+    [ -d "$old" ] || return 0
+    if [ -f "$old/.runner" ]; then
+        token=$(gh api -X POST "repos/$REPO/actions/runners/remove-token" --jq .token) \
+            || { echo "install: no remove token; $old is kept" >&2; return 1; }
+        (cd "$old" && ./config.sh remove --token "$token") \
+            || { echo "install: deregistering $old failed; it is kept" >&2; return 1; }
+    fi
+    if [ -e "$new" ]; then
+        echo "install: both $old and $new exist; remove one by hand" >&2
+        return 1
+    fi
+    mv -- "$old" "$new"
+    if [ -d "/mnt/data2/cargo-build$old" ]; then
+        mv -- "/mnt/data2/cargo-build$old" "/mnt/data2/cargo-build$new"
+    fi
+    if [ -d "$TRIAL/data" ] && [ ! -e "$TRIAL/data-phase1" ]; then
+        mv -- "$TRIAL/data" "$TRIAL/data-phase1"
+    fi
+    rm -f -- "$TRIAL/state/job" "$TRIAL/state/job-start"
+}
+if ! migrate_single_runner; then exit 1; fi
 
 # Instance i: its runner, registration, sandbox HOME and environment.
 install_runner() {
@@ -97,7 +129,7 @@ remove_runner() {
         (cd "$RUNNER" && ./config.sh remove --token "$token") \
             || { echo "install: deregistering $RUNNER failed; it is kept" >&2; return 1; }
     fi
-    rm -rf -- "$RUNNER" "/mnt/data2/cargo-build$RUNNER"
+    rm -rf -- "$RUNNER" "/mnt/data2/cargo-build$RUNNER" "$TRIAL/state/$i"
 }
 
 for i in $(seq 1 "$RUNNERS"); do install_runner "$i"; done
@@ -116,7 +148,9 @@ systemctl --user daemon-reload
 for dir in "$HOME"/actions-runner/postrinch-*; do
     i="${dir##*-}"
     case "$i" in ''|*[!0-9]*) continue ;; esac
-    if [ "$i" -gt "$RUNNERS" ]; then remove_runner "$i"; fi
+    if [ "$i" -gt "$RUNNERS" ]; then
+        remove_runner "$i" || { echo "install: stopped before (re)starting the runners" >&2; exit 1; }
+    fi
 done
 units=(postrinch-runners.target postrinch-runner-logger.service)
 for i in $(seq 1 "$RUNNERS"); do units+=("postrinch-runner@$i.service"); done

@@ -9,8 +9,9 @@ the trial at the moment its runner setup changed.
 For every shadow run (shadow-selfhosted.yml) it finds ci.yml's run for the same
 head commit and event, and writes one JSON line: the wall time of each side's Linux
 jobs (from the run's creation to its last Linux job's end, so queueing
-counts), each job's own time, how long each job waited for a runner (from
-the run's creation to the job's start), and both sides' conclusions per
+counts), each job's own time, how long each job took to start (from the
+run's creation to the job's start: the wait for a runner, plus the jobs it
+`needs:`, which no Linux job here has), and both sides' conclusions per
 check. Windows
 and macOS jobs are left out: the shadow has no counterpart for them.
 

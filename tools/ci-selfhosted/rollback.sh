@@ -15,15 +15,18 @@ REPO=joeleaver/postrinch
 UNITS="$HOME/.config/systemd/user"
 
 mapfile -t instances < <(systemctl --user list-units --all --plain --no-legend 'postrinch-runner@*.service' | awk '{print $1}')
-systemctl --user disable --now postrinch-runners.target postrinch-runner-logger.service "${instances[@]}"
+# postrinch-runner.service is the first layout's single runner, if still here.
+systemctl --user disable --now postrinch-runners.target postrinch-runner-logger.service \
+    postrinch-runner.service "${instances[@]}"
 systemctl --user stop postrinch-runners.slice
 rm -f "$UNITS/postrinch-runners.target" "$UNITS/postrinch-runners.slice" \
-    "$UNITS/postrinch-runner@.service" "$UNITS/postrinch-runner-logger.service"
+    "$UNITS/postrinch-runner@.service" "$UNITS/postrinch-runner-logger.service" \
+    "$UNITS/postrinch-runner.service"
 systemctl --user daemon-reload
 
 # Deregister before deleting anything: without a runner's folder there is
 # nothing left to deregister it with (it would stay listed on GitHub).
-for RUNNER in "$HOME"/actions-runner/postrinch-*; do
+for RUNNER in "$HOME"/actions-runner/postrinch "$HOME"/actions-runner/postrinch-*; do
     [ -d "$RUNNER" ] || continue
     if [ -f "$RUNNER/.runner" ]; then
         token=$(gh api -X POST "repos/$REPO/actions/runners/remove-token" --jq .token) \
