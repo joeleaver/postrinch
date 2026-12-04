@@ -301,3 +301,30 @@ fn a_post_whose_time_for_edits_ends_while_edited_keeps_what_was_typed_on_screen(
     assert_eq!(writer.ended.get(), None);
     assert!(w.drafts().is_empty(), "{:?}", w.drafts());
 }
+
+#[test]
+fn a_post_whose_time_for_edits_ends_stops_its_files_going_up() {
+    use postrinch_social::{DraftFileUpload, DraftUploadState};
+    let w = world();
+    let state = w.window();
+    state.edit_social(w.c, &article(&w));
+    let writer = state.social.writer;
+    writer.typed_title("Ladders, again".into());
+    writer.save();
+    let id = w.drafts()[0].id.clone();
+    let upload = |draft: &str| DraftFileUpload {
+        account: ADA.into(),
+        draft: draft.into(),
+        media: crate::social_test_world::file("a").media,
+        state: DraftUploadState::Uploading { sent: 0, total: 0 },
+    };
+    writer.uploads.set(vec![upload(&id), upload("another")]);
+    let mut m = w.store.social_message(ADA, GENERAL, "a1").unwrap().unwrap();
+    m.message["permissions"] = json!({ "editUntil": "2001-01-01T00:00:00Z" });
+    w.store.put_social_message(&m, "Ladders").unwrap();
+    writer.typed_body("Typed after.".into());
+    writer.save();
+    assert!(writer.ended.get().is_some());
+    let going: Vec<String> = writer.uploads.get().into_iter().map(|u| u.draft).collect();
+    assert_eq!(going, ["another"], "only the edited post's files stop");
+}
