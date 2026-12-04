@@ -149,6 +149,10 @@ impl Store {
             .bool("mentions_me", message.mentions_me)
             .bool("unread", message.unread);
         let id = self.social_put(MESSAGE, KEY, &key, scalars)?;
+        // The changes kept for one's own post deleted have nothing to edit.
+        if own && message.deleted && kept.as_ref().is_none_or(|k| !k.deleted) {
+            self.remove_social_edits_of(&message.account, &message.place, &message.id)?;
+        }
         // What its place's timeline holds of it (social/timeline.rs).
         let place = scoped(&message.account, &message.place);
         let unread = |m: &SocialMessage| m.unread.then_some(m.mentions_me);
@@ -251,10 +255,12 @@ impl Store {
         }
     }
 
-    /// Forget a message for good (its content goes with it). A message its
-    /// provider deleted is kept, marked [`SocialMessage::deleted`]. A place
-    /// left with none forgets how far back its history was read: it is
-    /// read again from the newest.
+    /// Forget a message for good (its content goes with it, and the
+    /// changes kept for it, if it is the account's own post: there is
+    /// nothing left for them to change). A message its provider deleted is
+    /// kept, marked [`SocialMessage::deleted`]. A place left with none
+    /// forgets how far back its history was read: it is read again from
+    /// the newest.
     pub fn remove_social_message(&self, account: &str, place: &str, id: &str) -> StoreResult<()> {
         self.social_locked(|| {
             let key = message_key(account, place, id);
@@ -266,6 +272,7 @@ impl Store {
                 self.forget_how_far_read(account, place)?;
             }
             self.social_remove(MESSAGE, KEY, &key)?;
+            self.remove_social_edits_of(account, place, id)?;
             self.timelines.forget(&scoped(account, place));
             Ok(())
         })

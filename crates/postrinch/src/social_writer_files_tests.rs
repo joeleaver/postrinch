@@ -14,7 +14,10 @@ fn picture(id: &str) -> TrayItem {
 }
 
 fn writing(w: &crate::social_test_world::World, kind: ContentKind) -> Writer {
-    let writer = Writer::new(rinch::prelude::Signal::new(Vec::new()));
+    let writer = Writer::new(
+        rinch::prelude::Signal::new(Vec::new()),
+        crate::notice_board::NoticeBoard::new(),
+    );
     let draft = w
         .commands
         .start_social_draft(ADA, Some(GENERAL), None, kind)

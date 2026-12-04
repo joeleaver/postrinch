@@ -106,6 +106,19 @@ impl World {
         view.id
     }
 
+    /// The window, with the view of both channels open, its places
+    /// loaded, and every place the editor may post to.
+    pub fn window(&self) -> crate::state::State {
+        let state = crate::state::State::new();
+        let view = self.view();
+        let places = self.commands.social_view_places(&view).unwrap();
+        state.social.open.set(view.clone());
+        state.social.places.set((view, places));
+        let all = self.commands.social_places().unwrap();
+        state.social.writer.places.set(all);
+        state
+    }
+
     /// Keep a message in #general, by `author`.
     pub fn put(&self, id: &str, author: &str, created: i64) -> MessageAt {
         self.put_in(GENERAL, id, author, created)

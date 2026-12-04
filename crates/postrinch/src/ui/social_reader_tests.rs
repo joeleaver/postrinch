@@ -12,8 +12,8 @@ use crate::social_stream_shown::Shown;
 use crate::social_test_world::{ADA, GENERAL, World, message, world};
 use crate::ui::social_test_window::stream;
 use crate::ui::{
-    social, social_media, social_message, social_post_card, social_reader_post, social_stream,
-    social_thread,
+    social, social_composer, social_media, social_message, social_post_card, social_reader_post,
+    social_stream, social_thread, social_tray,
 };
 
 const BOB: &str = "bob@a.example";
@@ -79,6 +79,7 @@ fn window() -> (World, State, TestApp, MessageAt) {
             div { style: "display: flex; height: 700px;",
                 style { {crate::ui::panel::CSS} {social::CSS} {social_stream::CSS} {social_message::CSS} {social_media::CSS} }
                 style { {CSS} {social_reader_post::CSS} {social_post_card::CSS} {social_thread::CSS} }
+                style { {social_composer::CSS} {social_tray::CSS} }
                 style { ".panes { flex: 1; display: flex; min-width: 0; } .sidebar { width: 200px; flex: none; }" }
                 {social::social(__scope, state)}
             }
@@ -168,4 +169,55 @@ fn marking_the_post_read_leaves_its_reaction_picker_open() {
     state.social.reader.loaded.set(Some(read));
     app.settle();
     assert!(shown(&app, ".spost-picks"), "still open");
+}
+
+#[test]
+fn a_post_in_the_reader_has_a_composer_at_its_foot_that_answers_it() {
+    let (w, state, mut app, at) = window();
+    state.open_social_post(at.clone());
+    let loaded = crate::social_reader_load::load(&w.commands, &at).unwrap();
+    state.social.reader.loaded.set(loaded);
+    app.settle();
+    assert!(shown(&app, ".spost-pane .scomp"));
+    let line = app.text(".spost-pane .scomp-answering");
+    let bob = postrinch_model::name_for_window("bob");
+    assert!(line.contains(&format!("Reply to {bob}")), "{line}");
+    assert!(line.contains("\u{2019}s article"), "{line}");
+    assert!(line.contains("as @ada@groups.example"), "{line}");
+    // At the foot, under the post and its replies.
+    let scroll = app.bounds(".spost-pane .spost-scroll");
+    let composer = app.bounds(".spost-pane .scomp");
+    assert!(composer.y >= scroll.y + scroll.height - 1.0);
+    // ✎ on one's own reply, which is written again in this composer.
+    assert!(app.query(".spost-pane .smsg-tool[title=Edit]").is_some());
+
+    // Files join its tray, and the reply goes to the post with them.
+    let composer = state.social.stream.thread_composer;
+    composer
+        .tray
+        .update(|t| t.push(composer.numbered(crate::social_test_world::file("f1"))));
+    app.settle();
+    assert_eq!(app.query_all(".spost-pane .satt").len(), 1);
+    composer.typed("And at eight".into());
+    app.click_on(".spost-pane .scomp-send");
+    app.settle();
+    assert_eq!(composer.error.get(), None);
+    let thread = w
+        .commands
+        .social_thread(ADA, GENERAL, "a1")
+        .unwrap()
+        .unwrap();
+    let reply = thread
+        .replies
+        .iter()
+        .find(|i| i.message.id != "r1")
+        .expect("the reply is queued");
+    assert_eq!(reply.message.parent.as_deref(), Some("a1"));
+    let content = reply
+        .pending
+        .as_ref()
+        .and_then(|p| p.content.clone())
+        .unwrap();
+    assert_eq!(content.body, "And at eight");
+    assert_eq!(content.attachments.len(), 1);
 }

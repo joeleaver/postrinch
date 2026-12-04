@@ -1,4 +1,5 @@
-//! Posting, editing, deleting and reacting (docs/ofscp.md "Writing", §7.1).
+//! Posting, deleting and reacting (docs/ofscp.md "Writing", §7.1); editing
+//! is [`super::editing`]'s.
 //! Each is checked here against what the place permits, queued in the
 //! outbox for the engine to send, and shown at once.
 //!
@@ -11,7 +12,7 @@ use postrinch_store::{
 };
 
 use super::overlay::SocialItem;
-use super::{kind_of, now, same_actor};
+use super::{now, same_actor};
 use crate::{CommandError, CommandResult, Commands};
 
 impl Commands {
@@ -25,6 +26,11 @@ impl Commands {
         }
         let draft = self.checked_draft(draft)?;
         self.check_speaks("send a message")?;
+        if draft.edits.is_some() {
+            return Err(CommandError::Invalid(
+                "Those are changes to a post published already: save them as its edit.".into(),
+            ));
+        }
         let Some(place) = &draft.place else {
             return Err(CommandError::Invalid("Choose where it goes first.".into()));
         };
@@ -61,50 +67,6 @@ impl Commands {
             now(),
         )?;
         self.message_item(&place, &entry.client_id)
-    }
-
-    /// Give a message of the account's own new content (§7.1 *Editing*:
-    /// until its `editUntil`, or always when it has none).
-    pub fn edit_social_message(
-        &self,
-        account: &str,
-        place: &str,
-        message: &str,
-        content: &SocialContent,
-    ) -> CommandResult<SocialItem> {
-        let place = self.check_place(account, place)?;
-        self.check_speaks("edit a message")?;
-        let kept = self.posted(&place, message)?;
-        if !same_actor(&kept.author, &place.account) {
-            return Err(CommandError::Invalid(
-                "You can edit only what you wrote.".into(),
-            ));
-        }
-        if let Some(until) = kept
-            .message
-            .pointer("/permissions/editUntil")
-            .and_then(serde_json::Value::as_str)
-            && until
-                .parse::<jiff::Timestamp>()
-                .is_ok_and(|until| until.as_millisecond() <= now())
-        {
-            return Err(CommandError::Invalid(
-                "It can't be edited any more: its time for edits is over.".into(),
-            ));
-        }
-        let Some(kind) = kind_of(&kept.kind) else {
-            return Err(CommandError::Invalid(format!(
-                "Postrinch can't edit a {:?} message.",
-                kept.kind
-            )));
-        };
-        let content = self.checked_content(&place.account, kind, content.clone())?;
-        let change = SocialChange::Edit {
-            message: kept.id.clone(),
-            content,
-        };
-        self.queue_change(&place.account, Some(&place.id), &change)?;
-        self.message_item(&place, &kept.id)
     }
 
     /// Delete a message, the account's own or (with `moderate`) another's,
@@ -246,7 +208,7 @@ impl Commands {
     }
 
     /// The message `id` its provider has, not deleted.
-    fn posted(&self, place: &SocialPlace, id: &str) -> CommandResult<SocialMessage> {
+    pub(super) fn posted(&self, place: &SocialPlace, id: &str) -> CommandResult<SocialMessage> {
         let item = self.message_item(place, id)?;
         if !item.posted {
             return Err(CommandError::Invalid(
@@ -262,7 +224,7 @@ impl Commands {
     /// `content` as it is sent for a `kind`: trimmed, its tags once each,
     /// something to say, the article fields on articles alone (§5.3
     /// *Article fields*), and its media ready to upload.
-    fn checked_content(
+    pub(super) fn checked_content(
         &self,
         actor: &str,
         kind: ContentKind,

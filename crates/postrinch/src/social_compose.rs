@@ -292,6 +292,7 @@ pub fn draft_of(
         tags: Vec::new(),
         cover: None,
         attachments,
+        edits: None,
     }
 }
 

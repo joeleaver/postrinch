@@ -65,6 +65,7 @@ impl World {
             tags: Vec::new(),
             cover: None,
             attachments,
+            edits: None,
         };
         self.social.store.put_social_draft(&draft).unwrap();
     }

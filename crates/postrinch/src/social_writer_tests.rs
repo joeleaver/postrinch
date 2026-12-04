@@ -30,7 +30,7 @@ fn after(id: &str) -> TrayItem {
 
 /// A writer with a new article for #general open.
 fn writing(w: &World) -> Writer {
-    let writer = Writer::new(Signal::new(Vec::new()));
+    let writer = Writer::new(Signal::new(Vec::new()), NoticeBoard::new());
     writer.places.set(w.commands.social_places().unwrap());
     let draft = w
         .commands
@@ -78,7 +78,7 @@ fn an_article_is_kept_with_all_it_has_and_opens_again_as_it_was() {
     assert!(!writer.dirty.get());
 
     // Opened again, as after a restart.
-    let again = Writer::new(Signal::new(Vec::new()));
+    let again = Writer::new(Signal::new(Vec::new()), NoticeBoard::new());
     again.open_draft(kept.clone(), true, "both");
     assert!(again.open.get());
     assert_eq!(again.kind.get(), ContentKind::Article);
@@ -208,7 +208,7 @@ fn a_pasted_picture_taken_out_of_a_reopened_article_stays_to_be_put_back() {
     // As after a restart: only the draft refers to the bytes.
     drop(kept);
 
-    let writer = Writer::new(Signal::new(Vec::new()));
+    let writer = Writer::new(Signal::new(Vec::new()), NoticeBoard::new());
     writer.open_draft(draft, true, "both");
     assert!(writer.pictures.get()[0].hold.is_some());
     // Taken out in the editor: the draft no longer has it.

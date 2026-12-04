@@ -64,6 +64,7 @@ fn draft() -> SocialDraft {
             up(attachment("att_2", "application/pdf", "notes.pdf")),
             up(attachment("att_3", "video/mp4", "sweep.mp4")),
         ],
+        edits: None,
     }
 }
 

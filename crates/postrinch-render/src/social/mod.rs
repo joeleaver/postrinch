@@ -26,6 +26,7 @@ mod markdown;
 mod mentions;
 mod post;
 mod refs;
+mod snippet;
 mod text;
 mod title;
 
@@ -36,6 +37,7 @@ use text::Marker;
 
 pub use post::{Post, minutes_to_read, render_post};
 pub use refs::{ATTACHMENT, Ref, RefChange, change_attachment_refs, draft_index, draft_ref};
+pub use snippet::markdown_snippet;
 pub use title::article_title;
 
 /// The class a marked mention carries: `<span class="ofscp-mention"

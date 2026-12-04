@@ -249,6 +249,11 @@ provider**, not by provider or group.
     read", tags, cover, body, the files the body doesn't place, its reactions and replies.
     Whatever lists posts opens one with `State::open_social_post`; in a stream an article is
     a card with its title and line, and a memo has an "Open" line.
+  - A composer at its foot answers the post ("Reply to Tomás's article · as @account"): the
+    thread's composer, writing for the post as its thread does, so a reply begun in either
+    is the same draft. Files join its tray as in a channel (pasted, dropped on the reader, or
+    ＋) and go up at once; the reply is a `message.create` with `reference` to the post
+    (§7.1), and ✎ on one's own reply writes it again there.
   - The body places its attachments as §5.3 says: a picture inline, a video as a player,
     anything else as a file card. One inside a list, quote, table or link stays a link there;
     an id the message hasn't is its caption only, and nothing is fetched. An article without
@@ -352,10 +357,33 @@ provider**, not by provider or group.
     spec question 14.
   - Memo: plain text, sent as `text/plain`, with pictures and files under it. A memo carries
     no title (spec §5.3, re-ofscp#68) and the editor gives it no tags.
-  - Drafts save as you type and are listed in Drafts. Preview shows the post exactly as a
-    reader will see it.
+  - Drafts save as you type and are listed in Drafts (`social_drafts.rs`,
+    `ui/social_drafts.rs`): articles and memos, and replies and messages left unsent in a
+    composer, newest first, each with its kind, where it goes (or "no place yet"), when it
+    was saved, its title and first words ("Reply · Rust Audio › # general · to Mira" for a
+    reply), and an article's cover drawn small (64×48) from the draft's kept bytes.
+    Choosing an article or memo opens it in the editor beside the list; one emptied is
+    deleted as it saves, and leaves the list. Choosing a reply or message opens its place
+    (and the thread or post a reply answers) with the composer there holding it
+    (`social_drafts_open.rs`); what was being written there is kept as a draft of its own.
+    ✕ on a row (shown while it is hovered or chosen, where its date is) asks in the row,
+    Discard rightmost with Keep to its left, then deletes the draft and its uploads, also
+    one that can no longer be opened (its place left, or the message it answers gone), and
+    empties the editor or composer holding it.
+    ✎ New post in Drafts starts one with where it goes still to choose. Preview shows the
+    post exactly as a reader will see it.
   - Publish is the rightmost button.
-- **Editing a published post** uses the same editor.
+- **Editing a published post** uses the same editor (`social_writer_edit.rs`): ✎ on one's
+  own article or memo opens it with its kind and place fixed ("Editing your article in
+  <place> as @account · published <when>"). Changes are kept in the store as they are
+  typed ("Changes kept HH:MM"), as a draft naming the post (`SocialDraft::edits`), so ✎ on
+  the post brings them back, also after the window was closed. Drafts does not list them:
+  they are the post's, not something new. Readers see them only once Save (rightmost, with
+  Discard changes to its left, which asks first) queues them as an edit through the outbox,
+  which takes the draft and its uploads; Discard changes deletes the draft, and so does the
+  post being deleted or its place going. Changes to a post that can no longer be edited are
+  not kept again (`CommandError::NotEditable`): the editor closes and the window says so. Its files already up are drawn from their provider
+  (`social_writer_posted.rs`); files added upload as they are added, as a new post's do.
 
 ### Crates
 

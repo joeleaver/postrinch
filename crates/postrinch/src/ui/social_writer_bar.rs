@@ -3,6 +3,12 @@
 //! Preview and Publish, Publish rightmost. ▾ lists only the places where
 //! their account may post what is being written. Discard asks first, in
 //! the bar as Mail's panels do; what went wrong is said there too.
+//!
+//! Editing a published post, its kind and place are fixed: the bar says
+//! "Editing your article in <place> as @account · published <when>", when
+//! the changes were last kept, and Discard changes, Preview and Save.
+//! Once its time for edits is over, the bar says so, and Save is not
+//! offered.
 
 use postrinch_commands::SocialPlaceInfo;
 use postrinch_store::ContentKind;
@@ -10,52 +16,134 @@ use rinch::prelude::*;
 
 use crate::social_shown::{as_account, several_accounts};
 use crate::social_stream_load::place_label;
-use crate::social_stream_shown::time_of;
+use crate::social_stream_shown::{time_of, when_of};
 use crate::social_ui::place_ref;
 use crate::social_writer::Writer;
 use crate::social_writer_places::{chat_only, info_of, places_for};
 use crate::state::State;
+use crate::ui::social_discard_ask::discard_ask;
 
 #[component]
 pub fn writer_bar(state: State) -> NodeHandle {
     let w = state.social.writer;
+    let editing = Memo::new(move || w.is_editing());
     let saved = Memo::new(move || {
+        let said = if editing.get() {
+            "Changes kept"
+        } else {
+            "Draft saved"
+        };
         w.saved
             .get()
-            .map(|at| {
-                format!(
-                    "Draft saved {}",
-                    time_of(at, crate::dates::now().time_zone())
-                )
-            })
+            .map(|at| format!("{said} {}", time_of(at, crate::dates::now().time_zone())))
             .unwrap_or_default()
     });
     let asking = Memo::new(move || w.discarding.get());
+    let ask = Memo::new(move || match (editing.get(), w.kind.get()) {
+        (false, _) => "Discard this draft? It can\u{2019}t be undone.".to_owned(),
+        (true, kind) => format!(
+            "Discard your changes? The {} stays as published.",
+            kind_word(kind)
+        ),
+    });
+    let keep = Memo::new(move || {
+        if editing.get() {
+            "Keep editing"
+        } else {
+            "Keep writing"
+        }
+    });
+    let discard = Memo::new(move || {
+        if editing.get() {
+            "Discard changes"
+        } else {
+            "Discard"
+        }
+    });
+    let choosing = Memo::new(move || !asking.get() && !editing.get());
+    let fixed = Memo::new(move || !asking.get() && editing.get());
+    let buttons = Memo::new(move || !asking.get());
     rsx! {
         div { class: "swr-bar",
-            div { class: "swr-seg", role: "radiogroup", aria-label: "Kind",
-                style: {move || if asking.get() { "display: none" } else { "" }},
-                {kind_button(__scope, w, ContentKind::Article, "Article")}
-                {kind_button(__scope, w, ContentKind::Memo, "Memo")}
-            }
-            div { style: {move || if asking.get() { "display: none" } else { "display: contents" }},
+            div { style: {move || shown(choosing.get())},
+                div { class: "swr-seg", role: "radiogroup", aria-label: "Kind",
+                    {kind_button(__scope, w, ContentKind::Article, "Article")}
+                    {kind_button(__scope, w, ContentKind::Memo, "Memo")}
+                }
                 {to_line(__scope, state)}
+            }
+            div { style: {move || shown(fixed.get())},
+                {edit_line(__scope, state)}
             }
             span { class: "swr-gap" }
             for error in w.error.get() {
                 span { key: error.clone(), class: "swr-error", role: "alert", {error.clone()} }
             }
+            for ended in w.ended.get() {
+                span { key: ended.clone(), class: "swr-ended", role: "status", {ended.clone()} }
+            }
             div { class: "swr-ask",
                 style: {move || if asking.get() { "" } else { "display: none" }},
-                span { "Discard this draft? It can\u{2019}t be undone." }
-                button { class: "social-btn", onclick: move || w.discarding.set(false), "Keep writing" }
-                button { class: "social-btn danger", onclick: move || w.discard(), "Discard" }
+                {discard_ask(__scope, ask, keep, discard, move || w.discarding.set(false), move || w.discard())}
             }
-            div { style: {move || if asking.get() { "display: none" } else { "display: contents" }},
+            div { style: {move || shown(buttons.get())},
                 span { class: "swr-saved", {move || saved.get()} }
-                button { class: "social-btn", onclick: move || w.discarding.set(true), "Discard" }
+                button { class: "social-btn", onclick: move || w.discarding.set(true),
+                    {move || discard.get()}
+                }
                 button { class: "social-btn", onclick: move || state.preview_post(), "Preview" }
-                button { class: "social-btn filled", onclick: move || state.publish_post(), "Publish" }
+                button { class: "social-btn filled", onclick: move || state.publish_post(),
+                    disabled: {move || w.ended.with(Option::is_some)},
+                    {move || if editing.get() { "Save" } else { "Publish" }}
+                }
+            }
+        }
+    }
+}
+
+/// The style of what the bar shows only while `on`.
+fn shown(on: bool) -> &'static str {
+    if on {
+        "display: contents"
+    } else {
+        "display: none"
+    }
+}
+
+/// What a post of `kind` is called in a sentence.
+pub fn kind_word(kind: ContentKind) -> &'static str {
+    match kind {
+        ContentKind::Article => "article",
+        _ => "memo",
+    }
+}
+
+/// "Editing your article in <place> as @account · published <when>": a
+/// post being edited stays the kind it is, where it is.
+#[component]
+fn edit_line(state: State) -> NodeHandle {
+    let w = state.social.writer;
+    let known = Memo::new(move || w.known_places(state));
+    let place = Memo::new(move || {
+        let to = w.to.get()?;
+        info_of(&known.get(), &to).map(place_label).or(Some(to.id))
+    });
+    let published = Memo::new(move || {
+        let created = w.editing.with(|e| e.as_ref().map(|e| e.message.created));
+        let when = created.map(|at| when_of(at, &crate::dates::now()));
+        format!(
+            "{} \u{b7} published {}",
+            as_account(&w.account.get()),
+            when.unwrap_or_default()
+        )
+    });
+    rsx! {
+        div { class: "swr-editing",
+            span { class: "swr-editing-kind", {move || format!("Editing your {}", kind_word(w.kind.get()))} }
+            span { class: "swr-editing-where",
+                "in "
+                b { {move || place.get().unwrap_or_default()} }
+                span { class: "swr-as", {move || published.get()} }
             }
         }
     }
@@ -181,5 +269,9 @@ pub const CSS: &str = r#"
 .swr-gap { flex: 1; }
 .swr-saved { color: var(--faint); font-size: 12px; white-space: nowrap; }
 .swr-error { color: var(--trouble); font-size: 12.5px; min-width: 0; }
-.swr-ask { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
+.swr-ended { color: var(--muted); font-size: 12.5px; min-width: 0; }
+.swr-editing { display: flex; align-items: baseline; gap: 10px; min-width: 0; white-space: nowrap; }
+.swr-editing-kind { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--faint); }
+.swr-editing-where { font-size: 13px; color: var(--muted); }
+.swr-editing-where b { color: var(--ink); }
 "#;

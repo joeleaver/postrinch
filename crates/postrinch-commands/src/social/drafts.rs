@@ -2,7 +2,9 @@
 //! types and listed in Drafts (docs/ofscp.md "Writing"). Sending one is
 //! [`super::posting`]'s.
 
-use postrinch_store::{ContentKind, SocialDraft, SocialMessage, SocialPlace, social_account_key};
+use postrinch_store::{
+    ContentKind, DraftPut, SocialDraft, SocialMessage, SocialPlace, social_account_key,
+};
 
 use super::{new_id, now};
 use crate::{CommandError, CommandResult, Commands};
@@ -30,12 +32,18 @@ impl Commands {
             tags: Vec::new(),
             cover: None,
             attachments: Vec::new(),
+            edits: None,
         };
         self.checked_draft(&draft)
     }
 
     /// Keep a draft as it is now, replacing the one with its id (a new id
-    /// when it has none). Returns it as kept.
+    /// when it has none). Returns it as kept. Changes to a post that can no
+    /// longer be edited are refused, and those kept for it go: nothing can
+    /// come of them. They are refused with [`CommandError::EditsOver`] when
+    /// its time for edits is over, and with [`CommandError::NotEditable`]
+    /// when it is deleted or gone, also when that happens while this runs
+    /// (the store judges it in one step with the write).
     pub fn save_social_draft(&self, draft: &SocialDraft) -> CommandResult<SocialDraft> {
         let mut draft = self.checked_draft(draft)?;
         if draft.id.is_empty() {
@@ -43,9 +51,22 @@ impl Commands {
         } else if let Some(kept) = self.store.social_draft(&draft.id)? {
             self.check_social(&kept.account)?;
         }
+        if let Err(error) = self.still_editable(&draft) {
+            if matches!(
+                error,
+                CommandError::NotEditable(_) | CommandError::EditsOver(_)
+            ) {
+                self.store.remove_social_draft(&draft.id)?;
+            }
+            return Err(error);
+        }
         draft.updated = now();
-        self.store.put_social_draft(&draft)?;
-        Ok(draft)
+        match self.store.put_social_draft(&draft)? {
+            DraftPut::Kept => Ok(draft),
+            DraftPut::NothingToEdit => Err(CommandError::NotEditable(
+                "It has been deleted, or is no longer on this computer.".into(),
+            )),
+        }
     }
 
     /// The drafts of every account this caller sees, the most recently
@@ -75,11 +96,22 @@ impl Commands {
     }
 
     /// `draft` as it is kept: its account by key, its place one the account
-    /// knows, and the message it answers one that answers none.
+    /// knows, and the message it answers one that answers none. Changes to
+    /// a post published already are an article's or a memo's, kept for its
+    /// place, answering nothing.
     pub(crate) fn checked_draft(&self, draft: &SocialDraft) -> CommandResult<SocialDraft> {
         let account = self.check_social(&draft.account)?;
         let mut draft = draft.clone();
         draft.account = social_account_key(&account.actor);
+        if draft.edits.is_some()
+            && (draft.place.is_none()
+                || draft.reply_to.is_some()
+                || !matches!(draft.kind, ContentKind::Article | ContentKind::Memo))
+        {
+            return Err(CommandError::Invalid(
+                "Changes to a post are an article's or a memo's, kept where it is.".into(),
+            ));
+        }
         match (&draft.place, &draft.reply_to) {
             (Some(place), reply_to) => {
                 let place = self.check_place(&draft.account, place)?;

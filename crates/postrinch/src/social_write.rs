@@ -22,11 +22,17 @@ impl State {
     /// "N replies" or ↩: open the thread `item` is in beside the stream,
     /// where an open panel stands, which closes, its changes kept.
     pub fn open_social_thread(self, item: &SocialItem) {
+        self.open_social_thread_at(MessageAt::of(item));
+    }
+
+    /// Open the thread the message `at` is in beside the stream, as
+    /// [`State::open_social_thread`] does.
+    pub fn open_social_thread_at(self, at: MessageAt) {
         self.close_social_panel();
         batch(|| {
             self.social.stream.menu.set(None);
             self.social.reader.open.set(None);
-            self.social.stream.thread.set(Some(MessageAt::of(item)));
+            self.social.stream.thread.set(Some(at));
         });
     }
 
@@ -254,8 +260,11 @@ impl State {
     }
 
     /// ✎ on the person's own message: write it again in the composer of
-    /// the pane it is in.
+    /// the pane it is in; an article or memo opens in the editor.
     pub fn edit_social(self, composer: Composer, item: &SocialItem) {
+        if crate::social_writer_edit::post_kind(&item.message.kind).is_some() {
+            return self.edit_social_post(item);
+        }
         self.social.stream.menu.set(None);
         composer.edit(item);
     }

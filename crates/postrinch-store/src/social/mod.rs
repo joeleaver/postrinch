@@ -14,6 +14,7 @@
 
 mod accounts;
 mod changes;
+mod draft_types;
 mod draft_uploads;
 mod drafts;
 mod groups;
@@ -41,7 +42,9 @@ use rhypedb_engine::CompareOp;
 use serde::de::DeserializeOwned;
 
 pub use changes::*;
+pub use draft_types::*;
 pub use draft_uploads::DraftUploadKept;
+pub use drafts::DraftPut;
 pub use history::{OlderKept, OlderMessage, OlderPut};
 pub use media_cache::Trimmed;
 pub use messages::MessagePut;

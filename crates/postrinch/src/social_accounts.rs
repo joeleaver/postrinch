@@ -233,11 +233,11 @@ where
     T: Send + 'static,
     F: Future<Output = T> + Send + 'static,
 {
-    let Some(sync) = crate::actions::sync() else {
+    let Some(engine) = crate::actions::engine() else {
         return false;
     };
-    let task = sync.runtime.spawn(work(sync.social.clone()));
-    sync.runtime.spawn(async move {
+    let task = engine.runtime.spawn(work(engine.social));
+    engine.runtime.spawn(async move {
         let answer = task.await.map_err(|e| {
             tracing::error!(error = %e, "engine work stopped without an answer");
             crate::social_said::STOPPED.to_owned()
