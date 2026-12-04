@@ -3,6 +3,7 @@
 //! them. The agents file is small and local, so it is read and written
 //! here, on the UI thread.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use postrinch_agents::connect::{self, Changes, Outcome};
@@ -10,6 +11,7 @@ use postrinch_agents::setup::{bridge_path, command_snippet, json_snippet, toml_s
 use postrinch_agents::{Agent, Agents, App, Changed, Chosen, Reach, Remote, serve, wire};
 use postrinch_commands::Commands;
 use postrinch_model::EmailAddress;
+use postrinch_store::social_account_key;
 
 use crate::notice_object::{Object, Thing};
 use crate::state::State;
@@ -198,17 +200,31 @@ impl State {
         self.load_agents();
     }
 
-    /// Change which accounts an agent sees.
-    /// A social account removed: no agent sees it any more, so one added
-    /// again later is not given to them again unasked.
+    /// A social account removed, or just added: no agent sees it, so one
+    /// added again is not given to an agent again unasked.
     pub fn forget_social_in_agents(self, actor: &str) {
-        let attempt = self.notice.start_unasked(
-            "take a removed account from agents",
-            Object::social_account(actor),
-        );
+        self.forget_social_where(Object::social_account(actor), &|a: &str| {
+            a.eq_ignore_ascii_case(actor)
+        });
+    }
+
+    /// At the start, the social accounts that are not here: one whose
+    /// removal could not reach the agents file (it could not be written,
+    /// or the app stopped first) goes from it now, before it can be added
+    /// again.
+    pub fn forget_absent_social_in_agents(self, here: &HashSet<String>) {
+        self.forget_social_where(Object::new("absent social accounts"), &|a: &str| {
+            !here.contains(&social_account_key(a))
+        });
+    }
+
+    fn forget_social_where(self, object: Object, gone: &dyn Fn(&str) -> bool) {
+        let attempt = self
+            .notice
+            .start_unasked("take a removed account from agents", object);
         let forgot = open().and_then(|mut agents| {
             agents
-                .forget_social_accounts(|a| a.eq_ignore_ascii_case(actor))
+                .forget_social_accounts(gone)
                 .map_err(|e| e.to_string())
         });
         if attempt.ended(forgot) == Some(true) {
@@ -216,6 +232,7 @@ impl State {
         }
     }
 
+    /// Change which accounts an agent sees.
     pub fn change_reach(self, agent: &Agent, reach: Reach) {
         let attempt = self
             .notice

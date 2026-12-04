@@ -4,11 +4,13 @@
 
 #[path = "../support/ink.rs"]
 mod ink;
+mod untrusted;
 mod world;
 
 use postrinch_agents::{Call, Chosen, Reach, SocialCall};
 use serde_json::Value;
 
+use postrinch_commands::HOME;
 use world::{ADA, CARL, CARL_CHANNEL, DM, GENERAL, World};
 
 fn social(world: &World, call: SocialCall) -> Result<Value, String> {
@@ -186,6 +188,42 @@ fn an_agent_sees_only_the_social_accounts_it_was_given() {
         .replace(account, "<account>")
     };
     assert_eq!(unknown(ADA), unknown("nobody@nowhere.example"));
+    let page = |account: &str| {
+        social(
+            &w,
+            SocialCall::Page {
+                view: None,
+                account: Some(account.into()),
+                place: Some(GENERAL.into()),
+                before: None,
+                limit: 10,
+            },
+        )
+        .unwrap_err()
+        .replace(account, "<account>")
+    };
+    assert_eq!(page(ADA), page("nobody@nowhere.example"));
+    let conversations = social(&w, SocialCall::Conversations).unwrap();
+    assert_eq!(conversations, serde_json::json!([]), "Ada's are hidden");
+
+    // The person's own view of Ada's channel is not there for it.
+    let mut adas = w.commands.social_view(HOME).unwrap().view;
+    adas.id = String::new();
+    adas.name = "Ada's".into();
+    adas.places = vec![postrinch_store::PlaceRef {
+        account: ADA.into(),
+        id: GENERAL.into(),
+    }];
+    let adas = w.commands.save_social_view(&adas).unwrap();
+    let views = social(&w, SocialCall::Views).unwrap();
+    assert!(
+        views
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|v| v["view"] != adas.id.as_str()),
+        "{views}"
+    );
     let found = social(
         &w,
         SocialCall::Search {

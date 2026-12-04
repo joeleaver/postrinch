@@ -9,6 +9,7 @@ use postrinch_agents::connect::{self, Changes, Outcome};
 use postrinch_agents::setup::{bridge_path, json_snippet};
 use postrinch_agents::{Agent, Agents, App, Chosen, Reach};
 use postrinch_model::{EmailAddress, Timestamp};
+use postrinch_ofscp::ofscp_core::Actor;
 
 use crate::{AgentApp, AgentCommand};
 
@@ -30,6 +31,15 @@ pub(crate) fn run(command: AgentCommand) -> Result<()> {
                 let mail = account
                     .iter()
                     .map(|a| EmailAddress::parse(a).map_err(|_| format!("not an address: {a}")))
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                // As the store keys them: canonical, the domain in lower case.
+                let social = social
+                    .iter()
+                    .map(|a| {
+                        Actor::canonicalize(a.trim())
+                            .map(|actor| actor.to_string())
+                            .map_err(|_| format!("not a social account (handle@provider): {a}"))
+                    })
                     .collect::<std::result::Result<Vec<_>, _>>()?;
                 Reach::Only(Chosen { mail, social })
             };

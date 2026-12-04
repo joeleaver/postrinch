@@ -29,7 +29,10 @@ pub const CARL_CHANNEL: &str = "https://other.example/api/groups/g3/channels/lob
 
 pub struct World {
     _dir: tempfile::TempDir,
-    store: Store,
+    pub store: Store,
+    /// The window's commands, which see every account.
+    pub commands: Commands,
+    /// The agent's connection.
     pub client: Client,
 }
 
@@ -55,9 +58,10 @@ impl World {
         let (_, key) = agents.create("Test agent", reach).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
+        let commands = Commands::new(store.clone());
         postrinch_agents::serve::start_on(
             listener,
-            Commands::new(store.clone()),
+            commands.clone(),
             agents_path,
             postrinch_agents::serve::Hooks {
                 on_change: Arc::new(|_| {}),
@@ -69,6 +73,7 @@ impl World {
         World {
             _dir: dir,
             store,
+            commands,
             client: Client::new(addr, Some(key)),
         }
     }
@@ -78,6 +83,11 @@ impl World {
         let mut message = message(place, id, created, "message", json!({ "text": text }));
         message.parent = reply_to.map(str::to_owned);
         self.store.put_social_message(&message, text).unwrap();
+    }
+
+    /// Keep `message` as sync would.
+    pub fn put(&self, message: &SocialMessage) {
+        self.store.put_social_message(message, "").unwrap();
     }
 
     /// An article of Bob's in one of Ada's places, unread.
@@ -165,7 +175,7 @@ fn conversation(account: &str, id: &str) -> SocialPlace {
 
 /// A message of Bob's to Ada, with `fields` (its title, its text) as the
 /// provider gave them.
-fn message(
+pub fn message(
     place: &str,
     id: &str,
     created: i64,

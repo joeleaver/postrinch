@@ -98,6 +98,9 @@ impl SocialAccountsUi {
 
     /// An account was just added: Settings shows it.
     pub fn added(self, state: State, actor: &str) {
+        // An agent kept it from before it was removed, if that removal
+        // could not change the agents file: the person gives it again.
+        state.forget_social_in_agents(actor);
         self.shown.set(Some(actor.to_owned()));
         self.changed(state);
     }

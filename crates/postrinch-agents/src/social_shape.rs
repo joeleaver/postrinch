@@ -18,6 +18,12 @@ use serde_json::{Value, json};
 
 /// The most body text one message carries, in chars.
 const BODY_CHARS: usize = 100_000;
+/// The most of a title or summary, in chars.
+const TITLE_CHARS: usize = 1_000;
+/// The most of a name, tag, type or reaction, in chars.
+const NAME_CHARS: usize = 200;
+/// The most tags or files one message lists.
+const MAX_LISTED: usize = 100;
 
 /// A social account, with the person's own profile.
 pub(crate) fn account(info: &SocialAccountInfo) -> Value {
@@ -87,41 +93,35 @@ pub(crate) fn conversation(c: &SocialConversation) -> Value {
     out
 }
 
-/// A message, its pending changes made.
+/// A message, its pending changes made. A deleted one keeps only who
+/// wrote it.
 pub(crate) fn item(item: &SocialItem) -> Value {
     let m = &item.message;
     let object = &m.message;
     let content = object.get("content").unwrap_or(&Value::Null);
-    let text = content.get("text").and_then(Value::as_str).unwrap_or("");
-    let mut body: String = text.chars().take(BODY_CHARS).collect();
-    if body.len() < text.len() {
-        body.push_str("\n[… the rest of this message is left out]");
-    }
-    let attachments: Vec<Value> = object
-        .get("attachments")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .map(|a| {
-            json!({
-                "size": a.get("size"),
-                "untrusted": {
-                    "name": a.get("filename").and_then(Value::as_str).map(plain_name),
-                    "type": a.get("mime"),
-                },
-            })
-        })
-        .collect();
-    let reactions: Vec<Value> = m
-        .reactions
-        .iter()
-        .map(|r| json!({ "count": r.count, "mine": r.mine, "untrusted": { "reaction": r.key } }))
-        .collect();
+    let text = |field: &str| object.get(field).and_then(Value::as_str);
+    let (title, summary, tags, body, attachments, reactions) = if m.deleted {
+        (None, None, Vec::new(), None, Vec::new(), Vec::new())
+    } else {
+        let body = content.get("text").and_then(Value::as_str).unwrap_or("");
+        (
+            text("title").map(|t| capped(t, TITLE_CHARS)),
+            text("summary").map(|t| capped(t, TITLE_CHARS)),
+            tags(object),
+            Some(capped(body, BODY_CHARS)),
+            attachments(object),
+            m.reactions
+                .iter()
+                .map(|r| json!({ "count": r.count, "mine": r.mine, "untrusted": { "reaction": capped(&r.key, NAME_CHARS) } }))
+                .collect(),
+        )
+    };
+    let (kind, type_name) = kind(&m.kind);
     json!({
         "account": m.account,
         "place": m.place,
         "message": m.id,
-        "kind": kind(&m.kind),
+        "kind": kind,
         "created": when(m.created),
         "reply_to": m.parent,
         "replies": item.replies,
@@ -136,25 +136,77 @@ pub(crate) fn item(item: &SocialItem) -> Value {
         "attachments": attachments,
         "untrusted": {
             "author": plain_name(&m.author),
-            "title": object.get("title").and_then(Value::as_str),
-            "tags": object.get("tags"),
-            "format": content.get("mime").and_then(Value::as_str).unwrap_or("text/plain"),
-            "body": if m.deleted { Value::Null } else { Value::String(body) },
+            "type": type_name,
+            "title": title,
+            "summary": summary,
+            "tags": tags,
+            "format": content.get("mime").and_then(Value::as_str).map(|f| capped(f, NAME_CHARS)),
+            "body": body,
         },
     })
 }
 
-/// A change of the person's still on its way.
+/// A message's files: their sizes, and what their senders called them.
+fn attachments(object: &Value) -> Vec<Value> {
+    object
+        .get("attachments")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .take(MAX_LISTED)
+        .map(|a| {
+            let said = |field: &str| a.get(field).and_then(Value::as_str);
+            json!({
+                "size": a.get("size").and_then(Value::as_u64),
+                "untrusted": {
+                    "name": said("filename").map(|n| plain_name(&capped(n, NAME_CHARS))),
+                    "type": said("mime").map(|t| capped(t, NAME_CHARS)),
+                },
+            })
+        })
+        .collect()
+}
+
+/// A message's tags, as text.
+fn tags(object: &Value) -> Vec<String> {
+    object
+        .get("tags")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .take(MAX_LISTED)
+        .map(|t| capped(t, NAME_CHARS))
+        .collect()
+}
+
+/// `text`, cut to `chars` and saying so.
+fn capped(text: &str, chars: usize) -> String {
+    let mut out: String = text.chars().take(chars).collect();
+    if out.len() < text.len() {
+        out.push_str(" [… the rest is left out]");
+    }
+    out
+}
+
+/// A change of the person's still on its way. Why it failed can quote a
+/// provider's own words.
 fn pending(p: &SocialPending) -> Value {
-    json!({ "attempts": p.attempts, "error": p.error, "refused": p.refused })
+    json!({
+        "attempts": p.attempts,
+        "failed": p.error.is_some(),
+        "refused": p.refused,
+        "untrusted": { "error": p.error },
+    })
 }
 
 /// A message's kind as drafts name them (`chat`, `memo`, `article`), or
-/// its type as its provider gave it, for one this version does not know.
-fn kind(type_name: &str) -> Value {
+/// `other` for a type this version does not know, with that type as its
+/// provider gave it.
+fn kind(type_name: &str) -> (Value, Option<String>) {
     match kind_of(type_name) {
-        Some(kind) => json!(kind),
-        None => Value::String(type_name.to_owned()),
+        Some(kind) => (json!(kind), None),
+        None => (json!("other"), Some(capped(type_name, NAME_CHARS))),
     }
 }
 

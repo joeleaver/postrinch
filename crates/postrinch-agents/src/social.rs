@@ -10,7 +10,8 @@ use crate::social_shape::{self as shape, cursor_of, cursor_text};
 use crate::social_wire::SocialCall;
 use crate::views::say;
 
-/// The most messages a page or search gives.
+/// The most messages a page or search gives. Fewer than one is the
+/// command layer's to refuse.
 const MAX_LIMIT: usize = 100;
 
 /// Run a Social call and shape its answer.
@@ -46,7 +47,7 @@ pub(crate) fn run(commands: &Commands, call: SocialCall) -> Result<Value, String
             limit,
         } => {
             let before = before.as_deref().map(cursor_of).transpose()?;
-            let limit = limit.clamp(1, MAX_LIMIT);
+            let limit = limit.min(MAX_LIMIT);
             let page = match (view, account, place) {
                 (None, Some(account), Some(place)) => commands
                     .social_place_page(&account, &place, before.as_ref(), limit)
@@ -86,7 +87,7 @@ pub(crate) fn run(commands: &Commands, call: SocialCall) -> Result<Value, String
         }
         SocialCall::Search { query, limit } => {
             let found = commands
-                .search_social(&query, limit.clamp(1, MAX_LIMIT))
+                .search_social(&query, limit.min(MAX_LIMIT))
                 .map_err(say)?;
             Ok(json!({
                 "query": query,
