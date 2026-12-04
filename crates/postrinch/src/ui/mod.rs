@@ -93,6 +93,7 @@ mod social_panel_places;
 mod social_person;
 mod social_post_card;
 mod social_profile;
+mod social_proposal_banner;
 mod social_quote;
 mod social_reader;
 mod social_reader_post;

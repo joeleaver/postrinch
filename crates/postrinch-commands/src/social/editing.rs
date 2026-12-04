@@ -98,6 +98,7 @@ impl Commands {
             cover: content.cover,
             attachments: content.attachments,
             edits: Some(kept.id),
+            proposal: None,
         };
         self.checked_draft(&draft)
     }

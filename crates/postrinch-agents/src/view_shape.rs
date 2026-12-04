@@ -105,7 +105,7 @@ impl ViewShape {
 }
 
 /// The value of `name` that `text` says, from `words`.
-fn word<T: Copy>(name: &str, text: &str, words: &[(&str, T)]) -> Result<T, String> {
+pub(crate) fn word<T: Copy>(name: &str, text: &str, words: &[(&str, T)]) -> Result<T, String> {
     let text = text.trim().to_lowercase();
     words
         .iter()

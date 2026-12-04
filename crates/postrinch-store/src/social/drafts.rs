@@ -33,6 +33,19 @@ impl Store {
     /// the changes kept for it (messages.rs, places.rs). So whichever
     /// comes first, no changes outlive their post.
     pub fn put_social_draft(&self, draft: &SocialDraft) -> StoreResult<DraftPut> {
+        let put = self.put_social_draft_if(draft, |_| Ok::<(), std::convert::Infallible>(()))?;
+        Ok(put.unwrap_or_else(|never| match never {}))
+    }
+
+    /// [`Store::put_social_draft`], if `may` allows it, judged by the draft
+    /// kept under its id in the same step as the write: what an agent may
+    /// change is not taken from it meanwhile. `may`'s refusal is returned,
+    /// and nothing is written.
+    pub fn put_social_draft_if<E>(
+        &self,
+        draft: &SocialDraft,
+        may: impl FnOnce(Option<&SocialDraft>) -> Result<(), E>,
+    ) -> StoreResult<Result<DraftPut, E>> {
         let place = draft.place.as_ref().map(|p| scoped(&draft.account, p));
         let fields = FieldsBuilder::new()
             .str("account", social_account_key(&draft.account))
@@ -40,16 +53,19 @@ impl Store {
             .datetime("updated", draft.updated)
             .json(RECORD, draft);
         self.social_locked(|| {
+            let kept = self.social_record::<SocialDraft>(DRAFT, KEY, &draft.id)?;
+            if let Err(refused) = may(kept.as_ref()) {
+                return Ok(Err(refused));
+            }
             if !self.has_post_to_edit(draft)? {
-                let kept = self.social_record::<SocialDraft>(DRAFT, KEY, &draft.id)?;
                 if kept.is_some_and(|k| k.edits.is_some()) {
                     self.remove_social_draft_locked(&draft.id)?;
                 }
-                return Ok(DraftPut::NothingToEdit);
+                return Ok(Ok(DraftPut::NothingToEdit));
             }
             self.social_put(DRAFT, KEY, &draft.id, fields)?;
             self.prune_social_draft_uploads(draft)?;
-            Ok(DraftPut::Kept)
+            Ok(Ok(DraftPut::Kept))
         })
     }
 
@@ -95,6 +111,26 @@ impl Store {
     /// was here.
     pub fn remove_social_draft(&self, id: &str) -> StoreResult<bool> {
         self.social_locked(|| self.remove_social_draft_locked(id))
+    }
+
+    /// Delete the draft `id`, and the uploads of its files, if `may` allows
+    /// it, judged in the same step. `None` when there is no such draft;
+    /// otherwise `may`'s answer, the draft deleted only when it is `Ok`.
+    pub fn remove_social_draft_if<E>(
+        &self,
+        id: &str,
+        may: impl FnOnce(&SocialDraft) -> Result<(), E>,
+    ) -> StoreResult<Option<Result<(), E>>> {
+        self.social_locked(|| {
+            let Some(kept) = self.social_record::<SocialDraft>(DRAFT, KEY, id)? else {
+                return Ok(None);
+            };
+            if let Err(refused) = may(&kept) {
+                return Ok(Some(Err(refused)));
+            }
+            self.remove_social_draft_locked(id)?;
+            Ok(Some(Ok(())))
+        })
     }
 
     /// [`Store::remove_social_draft`]; called with the social lock held.

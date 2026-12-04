@@ -2,6 +2,10 @@
 
 #[path = "format_last_posted_tests.rs"]
 mod last_posted;
+#[path = "format_runs_tests.rs"]
+mod runs;
+#[path = "format_runs_scale_tests.rs"]
+mod scale;
 #[path = "format_ties_tests.rs"]
 mod ties;
 #[path = "format_unread_tests.rs"]
@@ -84,17 +88,28 @@ fn released_store(root: &std::path::Path, (format, schema): (u32, &str)) {
         .bool("downloaded", true)
         .build();
     let message = db.create("Message", message).unwrap().id;
-    // Its content as releases before format 6 wrote it: the body in
-    // body_text, and again at the end of the search text.
     let headers = postrinch_model::MessageHeaders {
         subject: Some("Hello".into()),
         ..Default::default()
     };
     let content = FieldsBuilder::new()
         .str("key", "ada@example.org\u{1f}m1")
-        .relation("message", message)
-        .str("search_text", format!("Hello\n\n{RELEASED_BODY}"))
-        .str("body_text", RELEASED_BODY)
+        .relation("message", message);
+    let content = if format < 6 {
+        // As releases before format 6 wrote it: the body in body_text, and
+        // again at the end of the search text.
+        content
+            .str("search_text", format!("Hello\n\n{RELEASED_BODY}"))
+            .str("body_text", RELEASED_BODY)
+    } else {
+        // In the search text alone, from where it says.
+        let (search_text, start) = crate::messages::search_text(&headers, RELEASED_BODY);
+        content
+            .str("search_text", search_text)
+            .u64("body_start", start)
+            .null("body_text")
+    };
+    let content = content
         .json("headers", &headers)
         .json(
             "attachments",
@@ -140,8 +155,9 @@ fn a_release_is_upgraded_and_keeps_its_mail(released: (u32, &str)) {
     };
     let found = store.find_messages(&find).unwrap();
     assert_eq!(found.iter().map(|f| &f.id).collect::<Vec<_>>(), [&m1]);
-    // And so once it is kept once.
-    assert_eq!(store.keep_bodies_once().unwrap(), 1);
+    // And so once it is kept once, where it was not yet.
+    let kept_once = usize::from(released.0 < 6);
+    assert_eq!(store.keep_bodies_once().unwrap(), kept_once);
     let message = store.message(ada, &m1).unwrap().expect("the message reads");
     assert_eq!(message.body_text, RELEASED_BODY);
     assert_eq!(store.find_messages(&find).unwrap(), found);

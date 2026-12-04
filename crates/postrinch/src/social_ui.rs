@@ -87,6 +87,9 @@ pub struct SocialUi {
     pub reader: crate::social_reader::ReaderUi,
     /// The drafts Drafts lists (social_drafts.rs), once loaded for it.
     pub drafts: Signal<Option<Vec<crate::social_drafts::Listed>>>,
+    /// The drafts agents proposed, loaded with the lists Social shown or
+    /// not (social_proposals.rs).
+    pub proposals: Signal<Vec<postrinch_store::SocialDraft>>,
 }
 
 /// What the panel offers to put in a view.
@@ -131,6 +134,7 @@ impl SocialUi {
             writer: crate::social_writer::Writer::new(stream.uploads, notices),
             reader: crate::social_reader::ReaderUi::new(),
             drafts: Signal::new(None),
+            proposals: Signal::new(Vec::new()),
         }
     }
 

@@ -18,6 +18,7 @@ use crate::social_stream_load::place_label;
 use crate::social_ui::place_ref;
 use crate::state::State;
 use crate::ui::social_composer_reply::{Replying, replying_line};
+use crate::ui::social_proposal_banner::social_proposal_banner;
 use crate::ui::social_stop_edit::social_stop_edit;
 use crate::ui::social_tray::social_tray;
 
@@ -171,6 +172,7 @@ pub fn social_composer(
                 }
             }
             {social_stop_edit(__scope, composer)}
+            {social_proposal_banner(__scope, state, composer.draft, "Send")}
             div { class: "scomp-box",
                 {social_tray(__scope, composer, tray_text.clone())}
                 {field}

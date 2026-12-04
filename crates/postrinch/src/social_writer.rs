@@ -411,6 +411,7 @@ impl Writer {
             cover: self.cover.get().filter(|_| article).map(|c| c.media),
             attachments: kept.attachments,
             edits: editing,
+            proposal: None,
         })
     }
 

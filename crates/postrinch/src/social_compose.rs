@@ -301,6 +301,7 @@ pub fn draft_of(
         cover: None,
         attachments,
         edits: None,
+        proposal: None,
     }
 }
 

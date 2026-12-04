@@ -116,6 +116,7 @@ fn a_draft_is_its_message_unsent_with_its_files_still_here() {
         cover: c.cover.clone(),
         attachments: c.attachments.clone(),
         edits: None,
+        proposal: None,
     };
     let (item, files) = draft_item(&draft);
     let m = &item.message;
