@@ -19,8 +19,8 @@ use rinch::{Effect, untracked};
 
 use crate::state::State;
 use crate::ui::{
-    social_delete, social_directory, social_drafts, social_head, social_invites, social_list,
-    social_messages, social_new_message, social_panel, social_person, social_reader,
+    social_call, social_delete, social_directory, social_drafts, social_head, social_invites,
+    social_list, social_messages, social_new_message, social_panel, social_person, social_reader,
     social_sidebar, social_stream, social_thread, social_writer, splitter,
 };
 
@@ -170,6 +170,7 @@ fn pane(state: State, listing: Memo<bool>, class: Memo<&'static str>) -> NodeHan
     // Messages says so its own way.
     let no_account = Memo::new(move || !state.in_messages() && no_accounts(state));
     let placeless = Memo::new(move || placeless(state));
+    let calling = Memo::new(move || social_call::shows_call(state));
     let composer = state.social.stream.composer;
     let writing = Memo::new(move || state.social.writer.open.get());
     // Drafts lists them beside the editor.
@@ -195,6 +196,8 @@ fn pane(state: State, listing: Memo<bool>, class: Memo<&'static str>) -> NodeHan
                 {social_directory::social_directory(__scope, state)}
             } else if placeless.get() {
                 div { class: "social-unmade", {move || placeless_line(state)} }
+            } else if calling.get() {
+                {social_call::social_call(__scope, state)}
             } else if listing.get() {
                 {social_list::social_list(__scope, state)}
             } else if streams.get() {
@@ -215,10 +218,12 @@ fn no_accounts(state: State) -> bool {
 }
 
 /// Whether the open view shows its list of posts: one read so, with an
-/// account, places and nothing being written in its place.
+/// account, places and nothing being written in its place, and no call
+/// channel open, which shows its call instead.
 fn list_shown(state: State) -> bool {
     state.social_lists()
         && !state.social.writer.open.get()
+        && !social_call::shows_call(state)
         && !no_accounts(state)
         && !placeless(state)
 }

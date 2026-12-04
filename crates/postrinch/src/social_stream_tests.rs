@@ -207,3 +207,38 @@ fn a_reply_is_marked_read_only_while_its_thread_is_shown() {
     mark();
     assert!(!unread());
 }
+
+/// A call channel shows its call, not its messages: what it holds is not
+/// marked read for being loaded.
+#[test]
+fn a_call_channels_messages_are_not_marked_read() {
+    let (w, state, _root) = with_thread();
+    let general = to(GENERAL).place;
+    let open = state.social.open.get();
+    let as_kind = |kind: &str| {
+        let mut places = w.commands.social_view_places(&open).unwrap();
+        for p in &mut places {
+            if p.place.id == GENERAL {
+                p.place.object["type"] = serde_json::json!(kind);
+            }
+        }
+        state.social.places.set((open.clone(), places));
+    };
+    state.social.tab.set(Some(general.clone()));
+    state.social.stream.loaded.update(|l| {
+        if let Some(l) = l {
+            l.tab = Some(general.clone());
+        }
+    });
+    let unread = || {
+        let thread = w.commands.social_thread(ADA, GENERAL, "m1").unwrap();
+        thread.unwrap().replies[0].message.unread
+    };
+    let mark = || state.mark_shown_read(&state.social.stream.loaded.get().unwrap());
+    as_kind("call");
+    mark();
+    assert!(unread());
+    as_kind("text");
+    mark();
+    assert!(!unread(), "a text channel's are");
+}

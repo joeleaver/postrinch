@@ -57,6 +57,7 @@ pub(crate) fn window_css() -> String {
         super::social_post_card::CSS,
         super::social_reader::CSS,
         super::social_reader_post::CSS,
+        super::social_call::CSS,
         super::social_directory::CSS,
         super::social_ask::CSS,
         super::social_join::CSS,

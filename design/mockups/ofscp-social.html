@@ -129,6 +129,17 @@ body { margin: 0; background: var(--panel); color: var(--ink); font: 14px/1.45 "
 .newmsg .trouble { color: var(--trouble); font-size: 13px; }
 .empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--muted); text-align: center; padding: 24px; }
 .empty b { color: var(--ink); font-size: 15px; }
+.call { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; color: var(--muted); }
+.call .glyph-big { font-size: 30px; color: var(--faint); line-height: 1; }
+.call b { color: var(--ink); font-size: 15px; }
+.call .live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #2f8a55; text-transform: uppercase; letter-spacing: .04em; }
+.call .live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #2f8a55; }
+.call .who { display: flex; flex-direction: column; gap: 6px; min-width: 240px; text-align: left; }
+.call .who div { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink); }
+.call .who .av { width: 26px; height: 26px; font-size: 11px; }
+.call .who .h { color: var(--faint); font-size: 12px; }
+.call .cant { font-size: 12.5px; color: var(--muted); max-width: 320px; }
+.tabs span i.oncall { font-style: normal; font-size: 11px; color: #2f8a55; margin-left: 4px; }
 .notice { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: var(--warn-bg); border-bottom: 1px solid var(--warn-line); font-size: 13px; }
 .notice span { flex: 1; }
 .composer.off .box { opacity: .55; }
@@ -254,9 +265,9 @@ const sidebar = (chosen) => `<nav class="sidebar"><div class="side-head"><span>S
 const composer = (to, place) => `<div class="composer">${place ? `<div class="to">Posting to <b>${place}</b> ▾</div>` : ''}
   <div class="box"><span class="t" title="Attach">＋</span><span>Message ${to}</span><span class="t" title="Emoji" style="flex:0">☺</span><button class="send">Send</button></div></div>`;
 
-const rustHead = (tab) => `<div class="head"><div class="head-row"><h2>Rust Audio<span class="sub">forumall.app · 128 members</span></h2>
+const rustHead = (tab, live = false) => `<div class="head"><div class="head-row"><h2>Rust Audio<span class="sub">forumall.app · 128 members</span></h2>
   <input class="filter" placeholder="Filter Rust Audio"><button class="ghost">Following ✓</button></div>
-  <div class="tabs">${[['all', 'All'], ['general', '# general<b>3</b>'], ['ann', '▤ announcements'], ['standup', '◖ standup']].map(([k, n]) => `<span class="${k === tab ? 'on' : ''}" data-tab="${k}">${n}</span>`).join('')}</div></div>`;
+  <div class="tabs">${[['all', 'All'], ['general', '# general<b>3</b>'], ['ann', '▤ announcements'], ['standup', '◖ standup' + (live ? '<i class="oncall">● 3</i>' : '')]].map(([k, n]) => `<span class="${k === tab ? 'on' : ''}" data-tab="${k}">${n}</span>`).join('')}</div></div>`;
 
 const generalStream = `<div class="scroll">
   <div class="day">Yesterday</div>
@@ -268,6 +279,12 @@ const generalStream = `<div class="scroll">
   ${msg('joe', '09:41', 'And the setup:', { cont: true, x: '<div class="media"><div class="pic c" data-zoom></div></div>' })}
 </div>`;
 
+const inCall = (who, since) => { const [p, n, h] = people[who]; return `<div>${av(p)}<span>${n}</span><span class="h">${h}</span>${since ? `<span class="h" style="margin-left:auto">${since}</span>` : ''}</div>`; };
+const callPane = (live) => `${rail()}${sidebar('rust')}<div class="main"><div class="pane">${rustHead('standup', live)}
+  <div class="call">${live
+    ? `<span class="live">In a call · since 09:58</span><div class="who">${inCall('mira', 'started it')}${inCall('tomas')}${inCall('ada')}</div>`
+    : `<span class="glyph-big">◖</span><b>No call in standup right now</b>`}
+  <p class="cant">This is a call channel. Postrinch can't join calls yet.</p></div></div></div>`;
 const chat = (thread) => `${rail()}${sidebar('rust')}<div class="main ${thread ? 'thread' : ''}"><div class="pane">${rustHead('general')}${generalStream}${composer('#general')}</div>
 ${thread ? `<div class="pane"><div class="head" style="padding-bottom:10px"><div class="head-row"><h2>Thread<span class="sub"># general</span></h2><button class="ghost">✕</button></div></div>
   <div class="scroll">${msg('tomas', 'Yesterday 16:10', 'Latency test with the new <code>cpal</code> on PipeWire, 256 frames:', { x: '<div class="video" style="height:150px"><div class="play">▶</div></div>' })}
@@ -414,6 +431,8 @@ const states = {
   panelList: { label: 'In a list view', html: () => panelList, note: 'A list keeps its place and the panel stands where the reader does: exactly Mail.' },
   dmsPanel: { label: 'In Messages', html: () => dmsPanel, note: 'The people stay; the panel takes the conversation\'s place (and the profile\'s). Done brings the conversation back. Messages is built in: what it holds is fixed, and Back to the original shows when something was changed.' },
   panelNarrow: { label: 'Narrow window', html: () => panelNarrow, note: 'With no room for both (below 740 px beside the sidebar), the panel has the pane to itself. Done goes back to the stream.' },
+  call: { label: 'Call channel, a call on', html: () => callPane(true), note: 'A call channel (◖) holds calls, not messages. With a call on, its tab says how many are in it, and the channel shows who is, as the provider last told us, with who started it and since when. Postrinch can\'t join yet (calls come in a later wave), and says so.' },
+  callQuiet: { label: 'Call channel, quiet', html: () => callPane(false), note: 'With nobody in a call, the channel says so, and still says that Postrinch can\'t join.' },
   lightbox: { label: 'Picture, full size', html: () => lightbox, note: 'A picture opens over the window; arrows move through the message\'s pictures.' },
 };
 const strip = document.getElementById('states');

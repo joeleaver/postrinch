@@ -413,7 +413,10 @@ impl State {
                 &self.social.open.get(),
                 self.social.open_tab().as_ref(),
             );
-        if !shown || self.social_stream_hidden() {
+        // A call channel shows its call, not its messages.
+        let calls =
+            (self.social.shown_place()).is_some_and(|p| crate::social_call::is_call_channel(&p));
+        if !shown || calls || self.social_stream_hidden() {
             return;
         }
         // A panel takes the thread's place, and another thread may have

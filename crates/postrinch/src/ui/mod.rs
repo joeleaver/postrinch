@@ -71,6 +71,7 @@ mod social;
 mod social_account;
 mod social_add;
 mod social_ask;
+mod social_call;
 mod social_composer;
 mod social_composer_reply;
 mod social_controls;
