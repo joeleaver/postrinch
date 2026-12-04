@@ -52,10 +52,9 @@ impl Commands {
     /// marker there, at home too. Returns how many were unread.
     fn mark_read_to(&self, place: &SocialPlace, newest: &SocialMessage) -> CommandResult<usize> {
         let account = social_account_key(&place.account);
-        let up_to = (newest.created, newest.seq);
         let marked = self
             .store
-            .set_social_messages_read(&account, &place.id, up_to)?;
+            .set_social_messages_read_to(&account, &place.id, &newest.id)?;
         self.move_read_marker(place, newest)?;
         Ok(marked)
     }

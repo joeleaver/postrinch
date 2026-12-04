@@ -76,10 +76,12 @@ pub(super) fn keep(
             }
         })
         .collect();
+    let ours = message::of_holder(reader.host, &side.holder);
     let kept = store.keep_older_social_messages(
         &account,
         place,
         page,
+        &ours,
         |here, paged| {
             Some(OlderMessage {
                 message: apply::newer(here, paged.message)?,

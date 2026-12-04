@@ -5,7 +5,12 @@
 //! ([`SocialItem::apart`]). Other replies are their thread's
 //! ([`super::threads`]), but for Mentions, which lists every message that
 //! mentions the person. Newest first, a page at a time, each page going on
-//! from the oldest message of the one before.
+//! from the oldest instant of the one before. A page holds whole instants:
+//! where its count ends among messages made in one instant, it goes on to
+//! the last of them, as which of them comes first can change between pages
+//! (a page sync keeps puts them in its provider's order, social/ties.rs in
+//! postrinch-store), and a cursor among them would then skip or repeat
+//! some.
 
 use std::collections::{HashMap, HashSet};
 
@@ -46,17 +51,11 @@ pub struct SocialMessageRef {
     pub id: String,
 }
 
-/// Where a page starts: just older than this message.
+/// Where a page starts: with the messages made before this instant.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SocialCursor {
+    /// When the oldest messages of the page before were made.
     pub created: i64,
-    /// Its account, by key.
-    pub account: String,
-    pub place: String,
-    /// Its place among the place's messages made in the same instant
-    /// ([`SocialMessage::seq`]).
-    pub seq: i64,
-    pub id: String,
 }
 
 impl SocialCursor {
@@ -69,20 +68,6 @@ impl SocialCursor {
     pub fn through(created: i64) -> Self {
         Self {
             created: created.saturating_add(1),
-            account: String::new(),
-            place: String::new(),
-            seq: i64::MIN,
-            id: String::new(),
-        }
-    }
-
-    fn of(message: &SocialMessage) -> Self {
-        Self {
-            created: message.created,
-            account: social_account_key(&message.account),
-            place: message.place.clone(),
-            seq: message.seq,
-            id: message.id.clone(),
         }
     }
 }
@@ -205,9 +190,8 @@ impl Commands {
             .filter(|m| social_account_key(&m.account) == account && m.place == id)
             .map(|m| m.id.as_str())
             .collect();
-        // From the cursor's time on, those made at that very time sorted
-        // out below by the whole order.
-        let from = before.map(|c| (c.created.saturating_add(1), i64::MIN));
+        // Those made before the cursor's instant.
+        let from = before.map(|c| (c.created, i64::MIN));
         let mut items = Vec::new();
         let mut kept = HashSet::new();
         for message in self
@@ -222,7 +206,10 @@ impl Commands {
                     items.push(item);
                 }
             }
-            if items.len() > limit {
+            // One past the whole instant of the last that fits.
+            if items.len() > limit
+                && items[items.len() - 1].message.created < items[limit - 1].message.created
+            {
                 break;
             }
         }
@@ -234,7 +221,7 @@ impl Commands {
                 .filter(|item| filter.keeps(&item.message)),
         );
         newest_first(&mut items);
-        items.truncate(limit + 1);
+        items.truncate(whole_instants(&items, limit) + 1);
         for item in &mut items {
             self.fill_thread(&outbox, item)?;
             // Listed apart, it stays so once what it answers comes. The
@@ -285,16 +272,36 @@ impl Commands {
     }
 }
 
-/// The first `limit` of `items`, newest first, and where the next page
-/// starts when there are more.
+/// The first `limit` of `items` and the rest of the instant of the last
+/// of them, newest first, and where the next page starts when there are
+/// more.
 fn page(mut items: Vec<SocialItem>, limit: usize) -> SocialPage {
     newest_first(&mut items);
-    let more = items.len() > limit;
-    items.truncate(limit);
+    let end = whole_instants(&items, limit);
+    let more = items.len() > end;
+    items.truncate(end);
     let older = more
-        .then(|| items.last().map(|i| SocialCursor::of(&i.message)))
+        .then(|| {
+            items.last().map(|i| SocialCursor {
+                created: i.message.created,
+            })
+        })
         .flatten();
     SocialPage { items, older }
+}
+
+/// How many of `items`, newest first, a page of `limit` holds: `limit`,
+/// and those after them made in the same instant as the last of them.
+fn whole_instants(items: &[SocialItem], limit: usize) -> usize {
+    let Some(last) = limit.checked_sub(1).and_then(|at| items.get(at)) else {
+        return items.len().min(limit);
+    };
+    let created = last.message.created;
+    limit
+        + items[limit..]
+            .iter()
+            .take_while(|i| i.message.created == created)
+            .count()
 }
 
 /// A page of nothing, and nothing older.
@@ -324,9 +331,9 @@ pub(crate) fn order(m: &SocialMessage) -> (i64, String, &str, i64, &str) {
     )
 }
 
-/// Whether `message` comes before the cursor's, in that order.
+/// Whether `message` was made before the cursor's instant.
 fn older(message: &SocialMessage, c: &SocialCursor) -> bool {
-    order(message) < (c.created, c.account.clone(), &c.place, c.seq, &c.id)
+    message.created < c.created
 }
 
 /// An error for a page of no messages.

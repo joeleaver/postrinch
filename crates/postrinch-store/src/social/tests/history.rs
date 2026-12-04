@@ -58,6 +58,7 @@ fn a_page_is_kept_with_where_the_next_starts() {
             ADA,
             GENERAL,
             page(&[("m3", 3), ("m2", 2), ("m1", 1)]),
+            &|_| true,
             |here, _| {
                 assert_eq!(here.id, "m3");
                 None
@@ -87,6 +88,7 @@ fn a_page_for_a_place_changed_or_gone_is_not_kept() {
                 ADA,
                 GENERAL,
                 page(&[("m1", 1)]),
+                &|_| true,
                 |_, older| Some(older),
                 |place| {
                     let side = place.cursors.side_mut(false);

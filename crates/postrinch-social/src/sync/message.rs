@@ -11,6 +11,7 @@ use postrinch_ofscp::ofscp_core::{Actor, Authority};
 use postrinch_render::social::{Attachment, Body, Options, render};
 use postrinch_store::{Mark, ReactionSum, SocialMessage, social_account_key};
 
+use crate::live::held_at;
 use crate::uris::dm_message_url;
 
 /// Who reads a place, and where it is: what a message is kept against.
@@ -100,6 +101,33 @@ pub(crate) fn page_order(kept: &[Kept]) -> Vec<(i64, String)> {
     kept.iter()
         .map(|k| (k.message.created, k.message.id.clone()))
         .collect()
+}
+
+/// [`page_order`] of each provider's page among `held`, kept as `kept`
+/// (one for each), with the provider. A page gives the order of its own
+/// provider's messages alone: in a conversation held by two (§7.4), which
+/// of two messages of one instant held apart came first is what they were
+/// kept in, live, and not which provider holds each.
+pub(crate) fn page_orders(held: &[Held], kept: &[Kept]) -> Vec<(Authority, Vec<(i64, String)>)> {
+    let mut pages: Vec<(Authority, Vec<(i64, String)>)> = Vec::new();
+    for (h, k) in held.iter().zip(kept) {
+        let at = (k.message.created, k.message.id.clone());
+        match pages.iter_mut().find(|(holder, _)| *holder == h.holder) {
+            Some((_, page)) => page.push(at),
+            None => pages.push((h.holder.clone(), vec![at])),
+        }
+    }
+    pages
+}
+
+/// Whether the message kept as `id`, in a place kept against `host`, is
+/// `holder`'s: of the timeline a page of `holder`'s is of
+/// ([`Store::order_social_ties`](postrinch_store::Store::order_social_ties)).
+pub(crate) fn of_holder<'a>(
+    host: &'a Authority,
+    holder: &'a Authority,
+) -> impl Fn(&str) -> bool + 'a {
+    move |id| held_at(host, id) == *holder
 }
 
 /// The id `holder`'s message `id` is kept under in `reader`'s place. Ids

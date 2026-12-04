@@ -28,7 +28,7 @@ use super::{LiveEvent, MessageChange};
 use crate::mine::Mine;
 use crate::paging::{PAGE_LIMIT, Walked};
 use crate::refused;
-use crate::sync::message::{Held, Kept, Reader, held_by, keep, page_order};
+use crate::sync::message::{Held, Kept, Reader, held_by, keep, of_holder, page_order};
 use crate::sync::pages::newest_page;
 use crate::uris::parse_dm_message_url;
 use crate::{SocialError, SocialResult};
@@ -159,7 +159,7 @@ pub(crate) async fn backfill(cx: &Context, scope: &Scope) -> SocialResult<Filled
     }
     let mut new = 0;
     for page in pages.into_iter().rev() {
-        new += keep_page(cx, &had, page).await?;
+        new += keep_page(cx, &host, &had, page).await?;
     }
     let Some(walked) = walked else {
         return Ok(Filled::Whole(None));
@@ -309,8 +309,14 @@ pub(crate) fn held_at(host: &Authority, id: &str) -> Authority {
     parse_dm_message_url(id).map_or_else(|| host.clone(), |(holder, _)| holder)
 }
 
-/// Keep a page; how many of its messages were new. Each new one is told.
-async fn keep_page(cx: &Context, had: &HashSet<String>, page: Vec<Kept>) -> SocialResult<usize> {
+/// Keep a page of the session's provider, of a place kept against `host`;
+/// how many of its messages were new. Each new one is told.
+async fn keep_page(
+    cx: &Context,
+    host: &Authority,
+    had: &HashSet<String>,
+    page: Vec<Kept>,
+) -> SocialResult<usize> {
     let mut told: Vec<LiveEvent> = page
         .iter()
         .filter(|k| !had.contains(&k.message.id))
@@ -325,6 +331,7 @@ async fn keep_page(cx: &Context, had: &HashSet<String>, page: Vec<Kept>) -> Soci
         .collect();
     let (account, place) = (cx.actor(), page.first().map(|k| k.message.place.clone()));
     let history = Arc::clone(&cx.social.history);
+    let (host, holder) = (host.clone(), cx.authority.clone());
     let sent = cx
         .social
         .blocking(move |store| {
@@ -336,7 +343,8 @@ async fn keep_page(cx: &Context, had: &HashSet<String>, page: Vec<Kept>) -> Soci
                 newest = newest.max(Some(k.message.created));
             }
             if let Some(place) = place {
-                store.order_social_ties(&account, &place, &page_order(&page))?;
+                let ours = of_holder(&host, &holder);
+                store.order_social_ties(&account, &place, &page_order(&page), &ours)?;
                 store.change_social_place(&account, &place, |p| {
                     p.last_activity = p.last_activity.max(newest);
                 })?;
