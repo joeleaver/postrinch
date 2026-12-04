@@ -7,7 +7,7 @@
 //! scrolled to.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use postrinch_store::social_account_key;
@@ -56,6 +56,9 @@ struct Frame {
     media: Media,
     shape: Shape,
     node: NodeHandle,
+    /// Not near sight yet since it was made: what kept its picture from
+    /// it last time may have passed.
+    fresh: bool,
 }
 
 thread_local! {
@@ -68,6 +71,8 @@ thread_local! {
 /// A picture on its way. Dropped, it is given up.
 struct Load {
     id: u64,
+    /// [`Loader::came_back`] as it set out.
+    came_back: u64,
     _given_up: oneshot::Sender<()>,
 }
 
@@ -79,6 +84,8 @@ struct Loader {
     /// The bytes of pixels of each registered picture.
     held: HashMap<String, usize>,
     looking: bool,
+    /// How many times a provider has come back (`social_pictures_again.rs`).
+    came_back: u64,
 }
 
 /// The pictures' part of the window's state.
@@ -87,6 +94,9 @@ pub struct PicturesUi {
     /// How each picture stands, by [`pic_key`].
     pub pics: Signal<HashMap<String, Pic>>,
     loader: Signal<Loader>,
+    /// Whether any account is connected to a provider: this computer is
+    /// online (`social_pictures_again.rs`).
+    online: Signal<bool>,
 }
 
 /// The key of `media` drawn as `shape`.
@@ -99,6 +109,7 @@ impl PicturesUi {
         Self {
             pics: Signal::new(HashMap::new()),
             loader: Signal::new(Loader::default()),
+            online: Signal::new(false),
         }
     }
 
@@ -107,7 +118,12 @@ impl PicturesUi {
     pub fn shows(self, media: Media, shape: Shape, node: NodeHandle) {
         let bounds = node.bounds_signal();
         let id = NEXT.replace(NEXT.get() + 1);
-        let frame = Frame { media, shape, node };
+        let frame = Frame {
+            media,
+            shape,
+            node,
+            fresh: true,
+        };
         FRAMES.with_borrow_mut(|frames| frames.insert(id, frame));
         on_cleanup(move || {
             FRAMES.with_borrow_mut(|frames| frames.remove(&id));
@@ -134,43 +150,11 @@ impl PicturesUi {
         });
     }
 
-    /// Try `media` again, in every box showing it, if it could not be
-    /// shown.
-    pub fn again(self, media: &Media) {
-        self.forget_trouble(|key| of_media(key, media));
-    }
-
-    /// Try the pictures again that no provider could be reached for, as
-    /// `connected` (the providers each account is connected to) grows.
-    pub fn follow(self, connected: Signal<HashMap<String, BTreeSet<String>>>) {
-        let before = Cell::new(0);
-        Effect::new(move || {
-            let now = connected.with(|c| c.values().map(BTreeSet::len).sum());
-            if now > before.replace(now) {
-                untracked(|| self.back_online());
-            }
-        });
-    }
-
     /// Let go of every picture of the account `actor`, which is removed.
     pub fn forget(self, actor: &str) {
         let of = format!("{}|", social_account_key(actor));
         self.give_up(|key| key.starts_with(&of));
         self.drop_pics(|key| key.starts_with(&of));
-    }
-
-    fn back_online(self) {
-        self.pics.update(|pics| {
-            pics.retain(|_, pic| !matches!(pic, Pic::Not(Trouble::Unreachable)));
-        });
-        self.look_soon();
-    }
-
-    fn forget_trouble(self, which: impl Fn(&str) -> bool) {
-        self.pics.update(|pics| {
-            pics.retain(|key, pic| !(matches!(pic, Pic::Not(_)) && which(key)));
-        });
-        self.look_soon();
     }
 
     /// Drop the full-size pictures: they are shown one at a time.
@@ -181,14 +165,20 @@ impl PicturesUi {
     }
 
     fn look(self) {
-        let frames: Vec<Frame> = FRAMES.with_borrow(|frames| frames.values().cloned().collect());
+        let frames: Vec<(u64, Frame)> =
+            FRAMES.with_borrow(|frames| frames.iter().map(|(id, f)| (*id, f.clone())).collect());
         let mut near: Vec<(f32, Frame)> = Vec::new();
         let mut far: Vec<(f32, String)> = Vec::new();
         let mut kept: HashSet<String> = HashSet::new();
-        for frame in frames {
+        let mut come: Vec<u64> = Vec::new();
+        for (id, frame) in frames {
             let key = pic_key(&frame.media, frame.shape);
             match distance(&frame) {
                 Some(away) if away <= 1.0 => {
+                    if frame.fresh {
+                        come.push(id);
+                        self.forget_passing(&key);
+                    }
                     kept.insert(key);
                     near.push((away, frame));
                 }
@@ -196,6 +186,13 @@ impl PicturesUi {
                 None => {}
             }
         }
+        FRAMES.with_borrow_mut(|frames| {
+            for id in come {
+                if let Some(frame) = frames.get_mut(&id) {
+                    frame.fresh = false;
+                }
+            }
+        });
         self.make_room(&kept, far);
         // The one shown full size is over them all.
         let order = |f: &(f32, Frame)| (f.1.shape != Shape::Full, f.0);
@@ -295,19 +292,7 @@ impl PicturesUi {
         if !self.room(shape, near) {
             return false;
         }
-        let (given_up, mut wanted) = oneshot::channel();
-        let id = self.change(|l| {
-            l.loads += 1;
-            let load = Load {
-                id: l.loads,
-                _given_up: given_up,
-            };
-            l.loading.insert(key.clone(), load);
-            l.loads
-        });
-        self.pics.update(|pics| {
-            pics.insert(key.clone(), Pic::Loading);
-        });
+        let (id, mut wanted) = self.set_out(&key);
         let for_work = key.clone();
         let started = on_engine(
             move |social| async move {
@@ -348,9 +333,33 @@ impl PicturesUi {
         started
     }
 
+    /// Note that the picture `key` is on its way: its load's id, and what
+    /// says that it is given up.
+    fn set_out(self, key: &str) -> (u64, oneshot::Receiver<()>) {
+        let (given_up, wanted) = oneshot::channel();
+        let id = self.change(|l| {
+            l.loads += 1;
+            let load = Load {
+                id: l.loads,
+                came_back: l.came_back,
+                _given_up: given_up,
+            };
+            l.loading.insert(key.to_owned(), load);
+            l.loads
+        });
+        self.pics.update(|pics| {
+            pics.insert(key.to_owned(), Pic::Loading);
+        });
+        (id, wanted)
+    }
+
     fn loaded(self, key: String, id: u64, answer: Result<(Pic, usize), Trouble>) {
-        let current = self.change(|l| l.loading.get(&key).is_some_and(|load| load.id == id));
-        if !current && answer.is_err() {
+        // `None` when this load is no longer the one asked for.
+        let set_out = self.change(|l| {
+            let load = l.loading.get(&key).filter(|load| load.id == id);
+            load.map(|load| load.came_back)
+        });
+        if set_out.is_none() && answer.is_err() {
             return;
         }
         let wanted = untracked(|| self.pics.with(|pics| pics.contains_key(&key)));
@@ -359,7 +368,18 @@ impl PicturesUi {
                 self.change(|l| l.held.insert(key.clone(), held));
                 pic
             }
-            Err(trouble) => Pic::Not(trouble),
+            Err(trouble) => match self.after(trouble, set_out.unwrap_or_default()) {
+                Some(trouble) => Pic::Not(trouble),
+                None => {
+                    // Asked for again, as if never asked for.
+                    self.change(|l| l.loading.remove(&key));
+                    self.pics.update(|pics| {
+                        pics.remove(&key);
+                    });
+                    self.look_soon();
+                    return;
+                }
+            },
         };
         self.change(|l| l.loading.remove(&key));
         if wanted {
@@ -382,6 +402,13 @@ impl PicturesUi {
         })
     }
 }
+
+#[path = "social_pictures_again.rs"]
+mod again;
+
+#[cfg(test)]
+#[path = "social_pictures_tests.rs"]
+mod tests;
 
 /// Whether the [`pic_key`] `key` is of `media`, in whatever shape.
 fn of_media(key: &str, media: &Media) -> bool {

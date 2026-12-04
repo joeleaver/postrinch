@@ -8,6 +8,9 @@ use crate::ui::social_test_window::{Window, at, row_at};
 
 const BOB: &str = "bob@far.example";
 
+/// Past when the boxes are looked at after a change.
+const LOOKED: std::time::Duration = std::time::Duration::from_millis(200);
+
 /// Message `n`, saying `html` and carrying `files` (type and name).
 fn carrying(n: i64, html: &str, files: &[(&str, &str)]) -> Shown {
     let mut shown = at(n, BOB);
@@ -179,4 +182,31 @@ fn one_that_cannot_be_drawn_is_a_file_to_save() {
     let card = texts(&w.app, ".spic .sfile");
     assert!(card.contains("Save") && !card.contains("Open"), "{card}");
     assert_eq!(w.app.bounds(".spic"), before);
+}
+
+#[test]
+fn a_box_made_anew_asks_again_for_what_may_have_passed() {
+    // Its box made again (the conversation opened anew, the message
+    // changed) is no reason to keep saying what was so before.
+    let shown = carrying(0, "", &[("image/png", "a.png"), ("image/png", "b.png")]);
+    let (a, b) = (shown.media[0].clone(), shown.media[1].clone());
+    let mut w = Window::open(Vec::new());
+    // What was so when another box showed them.
+    pic(&w, &a, Shape::Pair, Pic::Not(Trouble::Unreachable));
+    pic(&w, &b, Shape::Pair, Pic::Not(Trouble::Gone));
+    w.show(vec![shown]);
+    w.app.advance_time(LOOKED);
+    let stands = |media: &Media| {
+        let key = pic_key(media, Shape::Pair);
+        w.state.social.pictures.pics.with(|p| p.get(&key).cloned())
+    };
+    // No engine here to load it with: asked for, it is nothing yet.
+    assert_eq!(stands(&a), None);
+    assert_eq!(stands(&b), Some(Pic::Not(Trouble::Gone)));
+
+    // Near sight already, the box keeps what it is told.
+    pic(&w, &a, Shape::Pair, Pic::Not(Trouble::Unreachable));
+    w.state.social.pictures.look_soon();
+    w.app.advance_time(LOOKED);
+    assert_eq!(stands(&a), Some(Pic::Not(Trouble::Unreachable)));
 }
