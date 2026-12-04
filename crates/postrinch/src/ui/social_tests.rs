@@ -139,7 +139,9 @@ fn escape_cancels_the_picker_with_the_focus_in_to() {
 }
 
 /// With a panel over the picker in a narrow window, Escape is not the
-/// picker's: the panel closes, and the picker stays.
+/// picker's: the panel closes, and the picker stays. This window has no
+/// key listener of the app's (ui/keys.rs), so the panel's part of Escape
+/// is called as that listener calls it (keys_tests.rs covers the wiring).
 #[test]
 fn escape_with_a_panel_over_the_picker_closes_the_panel() {
     let (_w, state, mut app) = picking();
