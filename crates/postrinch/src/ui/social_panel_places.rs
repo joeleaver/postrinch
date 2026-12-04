@@ -219,7 +219,6 @@ pub fn places_field(__scope: &mut RenderScope, state: State) -> NodeHandle {
                         }
                     }
                 }
-                p { class: "splace-hint", "\u{1f514} \u{25be} is the place\u{2019}s own, the same in every view. It changes at once, and Undo changes leaves it." }
             }
         }
     }
@@ -377,7 +376,6 @@ pub const CSS: &str = r#"
 .social-notices:hover { background: var(--hover); color: var(--ink-2); }
 .splace-offer { cursor: pointer; padding-right: 8px; }
 .splace-offer small { flex-shrink: 0; font-size: 11.5px; }
-.splace-hint { margin: 0; color: var(--muted); font-size: 12.5px; }
 "#;
 
 #[cfg(test)]
