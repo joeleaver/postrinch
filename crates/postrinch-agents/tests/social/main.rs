@@ -6,6 +6,7 @@
 mod ink;
 mod untrusted;
 mod world;
+mod writes;
 
 use postrinch_agents::{Call, Chosen, Reach, SocialCall};
 use serde_json::Value;

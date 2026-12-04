@@ -213,6 +213,18 @@ impl Side {
         self.state = State::Unknown;
     }
 
+    /// Its run, if it has one, is not to be trusted (store format 9): what
+    /// is known of it goes, and reading it begins again from its newest
+    /// page. What it knows without a run (that it is empty, or not there)
+    /// stays, as does a side with no run, stamp and all. Whether it had one.
+    pub fn run_forgotten(&mut self, fresh: Stamp) -> bool {
+        let had = self.run().is_some();
+        if had {
+            self.forgotten(fresh);
+        }
+        had
+    }
+
     /// The provider answered that it knows no such conversation, asked when
     /// this was `asked`. Whether that counts: not when a message of it is
     /// `here`, or it was read before, as it says where events resume from.

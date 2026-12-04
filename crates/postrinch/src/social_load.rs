@@ -109,6 +109,8 @@ pub fn answer(commands: &Commands, state: State, ask: Ask) {
             state.social.choices.send(choices);
         }
     }
+    // Proposals are published or discarded here: Social's changes reload them.
+    crate::social_proposals::load(commands, state);
     if drafts {
         let loading = load("list your drafts", DRAFTS);
         if let Some(drafts) = loading.ended(commands.social_drafts()) {

@@ -61,6 +61,7 @@ fn draft(
         cover: None,
         attachments: Vec::new(),
         edits: None,
+        proposal: None,
     }
 }
 

@@ -1,7 +1,8 @@
 //! `postrinch-cli agent`: make, list and remove the agents that may connect
 //! through `postrinch-mcp`, as Settings › Agents does. Works while the
-//! window is open: it touches only the agents file and the apps' settings,
-//! never the store.
+//! window is open: it changes only the agents file and the apps' settings,
+//! never the store. Adding a social account (`add-ofscp`) reads the store
+//! first, to clear an account no longer here from its agents.
 
 use std::path::{Path, PathBuf};
 

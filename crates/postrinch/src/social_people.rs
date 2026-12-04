@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use postrinch_model::name_for_window;
+use postrinch_model::{name_for_window, names_look_alike};
 use postrinch_ofscp::ofscp_core::wire::Availability;
 use postrinch_social::{LiveEvent, Social};
 use postrinch_store::social_account_key;
@@ -43,6 +43,15 @@ pub fn name_of(people: &People, account: &str, user: &str) -> String {
         .get(&key(account, user))
         .and_then(|known| known.name.clone())
         .unwrap_or_else(|| author_names(user).0)
+}
+
+/// Whether someone other than `user` that `account` knows has a name that
+/// looks like `name`.
+fn shares_name(people: &People, account: &str, user: &str, name: &str) -> bool {
+    let (of, me) = key(account, user);
+    people.keys().any(|(a, other)| {
+        *a == of && *other != me && names_look_alike(&name_of(people, account, other), name)
+    })
 }
 
 /// What the engine knows of `user` now.
@@ -96,6 +105,23 @@ impl State {
         self.social
             .people
             .with(|people| name_for_window(&name_of(people, account, user)))
+    }
+
+    /// What to call `user` where their name stands alone, as a composer's
+    /// "Posting to" and a thread's subtitle do: their name, and their
+    /// address after it while someone else `account` knows has a name that
+    /// looks alike.
+    pub fn person_label(self, account: &str, user: &str) -> String {
+        self.social.people.with(|people| {
+            let name = name_of(people, account, user);
+            let shown = name_for_window(&name);
+            if shares_name(people, account, user, &name) {
+                let address = name_for_window(&author_names(user).1);
+                format!("{shown} ({address})")
+            } else {
+                shown
+            }
+        })
     }
 
     /// `user`'s about line, as `account` read it.

@@ -11,6 +11,7 @@ use crate::social_writer::Writer;
 use crate::social_writer_body::reading;
 use crate::social_writer_files::{Goes, files_status};
 use crate::state::State;
+use crate::ui::social_proposal_banner::social_proposal_banner;
 use crate::ui::social_writer_article::writer_article;
 use crate::ui::social_writer_bar::writer_bar;
 use crate::ui::social_writer_memo::writer_memo;
@@ -35,6 +36,7 @@ pub fn social_writer(state: State) -> NodeHandle {
             // undo kept.
             div { style: {move || if previewing.get() { "display: none" } else { "display: contents" }},
                 {writer_bar(__scope, state)}
+                {social_proposal_banner(__scope, state, w.draft, "Publish")}
                 if article.get() {
                     div { class: "swr-main",
                         // A file dropped beside the body, not on it, goes after the text.
