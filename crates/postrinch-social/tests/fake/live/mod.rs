@@ -86,8 +86,9 @@ impl Told {
                     }
                 }
                 Ok(Err(ended)) => panic!(
-                    "waiting for {what} at {at}: the engine's events ended ({ended}); \
-                     told {:#?}",
+                    "waiting for {what} at {at}: no more events to read ({ended}: \
+                     closed means the engine stopped, lagged that events were \
+                     dropped unread); told {:#?}",
                     self.seen
                 ),
                 Err(_) => {}
