@@ -102,9 +102,10 @@ Rust provider, on rhypedb, still being built. In both cases the spec decides beh
   `..` path segment such as a reaction key, any other target parsing would change (a `^`
   goes as `%5E`, a `'` in a query as `%27`), and a query parameter the spec defines for the
   endpoint given twice, which providers also answer `400` (§2.5; a parameter a provider
-  defines itself may repeat, `Query::repeatable`)). Since re-ofscp v30 providers also refuse, with `400`, a C0,
-  DEL or C1 control character in a name a local user sets (§5.1.1) and adding a reaction
-  whose key is `.` or `..` (§7.1); the commands refuse both up front, with the reason.
+  defines itself may repeat, `Query::repeatable`)). Since re-ofscp v30 providers also
+  refuse, with `400`, a C0, DEL or C1 control character in a name a local user sets
+  (§5.1.1) and adding a reaction whose key is `.` or `..` (§7.1); the commands refuse both
+  up front, with the reason.
   Every refusal by a provider's federation policy is `403 federation_denied`
   (`ErrorCode::FederationDenied`). Code cites the spec section it implements.
 - **Where each question stands** is at the end of the questions file, "Oracle answers".

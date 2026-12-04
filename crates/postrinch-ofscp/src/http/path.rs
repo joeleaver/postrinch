@@ -229,7 +229,9 @@ mod tests {
             q.pairs().collect::<Vec<_>>(),
             [("cursor", "abc"), ("direction", "forward"), ("limit", "20")]
         );
-        assert!(["cursor", "direction", "limit"].map(|n| q.is_defined(n)) == [true; 3]);
+        for name in ["cursor", "direction", "limit"] {
+            assert!(q.is_defined(name), "{name}");
+        }
         assert_eq!(PageRequest::newest().query().pairs().count(), 0);
     }
 
