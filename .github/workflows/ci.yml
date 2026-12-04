@@ -145,9 +145,10 @@ jobs:
   # providers: two Forumall instances, for federation, and re-ofscp, at the
   # revs tools/ofscp-interop.pin names. The script builds them from source;
   # the cache, keyed on the pin, keeps Bun, the sources and the built
-  # binaries. About 6 minutes warm, most of it Forumall's replay-store
-  # warm-up (§4.5); a cold re-ofscp build adds about 10. Linux only: it checks
-  # the protocol, not the platform.
+  # binaries. About 6 to 7 minutes either way: warm, most of it is Forumall's
+  # replay-store warm-up (§4.5, 300 s from its start); cold, the re-ofscp and
+  # rhypedb builds (about 4 minutes) fill that wait. Linux only: it checks the
+  # protocol, not the platform.
   ofscp-interop:
     name: ofscp interop
     timeout-minutes: 45
