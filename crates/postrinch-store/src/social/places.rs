@@ -190,14 +190,30 @@ impl Store {
         key: &str,
         record: Option<u64>,
     ) -> StoreResult<()> {
-        if let Some(id) = key.strip_prefix(&scoped(account, "")) {
+        let id = key.strip_prefix(&scoped(account, ""));
+        if let Some(id) = id {
             self.forget_how_far_read(account, id)?;
         }
         self.remove_social_outbox_of_place(key)?;
         self.unplace_social_drafts(key)?;
         self.remove_social_messages_of_place(key)?;
+        if let Some(id) = id {
+            self.forget_read_guess(account, id)?;
+        }
         if let Some(record) = record {
             self.db_delete(PLACE, record)?;
+        }
+        Ok(())
+    }
+
+    /// The place's read state is no longer a guess home's markers are to
+    /// correct ([`super::SocialAccount::read_guessed`]): it is going. The
+    /// social lock is the caller's to hold.
+    fn forget_read_guess(&self, account: &str, id: &str) -> StoreResult<()> {
+        if let Some(mut kept) = self.social_account(account)?
+            && kept.read_guessed.remove(id)
+        {
+            self.write_social_account(&kept)?;
         }
         Ok(())
     }
