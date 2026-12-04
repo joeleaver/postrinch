@@ -3,13 +3,14 @@
 //! decoded, and only what is shown of it is kept.
 
 use std::io::Cursor;
-use std::sync::{Condvar, Mutex, PoisonError};
 
 use image::imageops::{FilterType, crop_imm, resize, thumbnail};
 use image::metadata::Orientation;
 use image::{
     DynamicImage, GenericImageView, ImageDecoder, ImageFormat, ImageReader, Limits, Rgba, RgbaImage,
 };
+
+use crate::social_media_turn::Turn;
 
 /// The longest side a picture may have, and the most pixels.
 const MAX_SIDE: u32 = 20_000;
@@ -58,7 +59,12 @@ pub struct Drawn {
 /// draws, or one too large to. It is made small before anything else is
 /// done with it, so that no second copy of the whole of it is made.
 pub fn drawn(bytes: &[u8], shape: Shape) -> Option<Drawn> {
-    let _turn = turn();
+    drawn_in(Turn::wait(), bytes, shape)
+}
+
+/// [`drawn`], in the `turn` to decode had already.
+pub fn drawn_in(turn: Turn, bytes: &[u8], shape: Shape) -> Option<Drawn> {
+    let _turn = turn;
     let (picture, orientation) = decoded(bytes)?;
     let mut made = match shape.covers() {
         None => Drawn {
@@ -79,30 +85,10 @@ pub fn drawn(bytes: &[u8], shape: Shape) -> Option<Drawn> {
 
 /// The whole of a picture, turned the way up it says it goes.
 pub fn decode(bytes: &[u8]) -> Option<DynamicImage> {
-    let _turn = turn();
+    let _turn = Turn::wait();
     let (mut picture, orientation) = decoded(bytes)?;
     picture.apply_orientation(orientation);
     Some(picture)
-}
-
-/// A turn to decode: what takes the memory. Two at a time, whatever asks,
-/// on a thread that may wait.
-fn turn() -> impl Drop {
-    struct Turn;
-    impl Drop for Turn {
-        fn drop(&mut self) {
-            *TAKEN.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
-            FREED.notify_one();
-        }
-    }
-    static TAKEN: Mutex<usize> = Mutex::new(0);
-    static FREED: Condvar = Condvar::new();
-    let taken = TAKEN.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut taken = FREED
-        .wait_while(taken, |taken| *taken >= 2)
-        .unwrap_or_else(PoisonError::into_inner);
-    *taken += 1;
-    Turn
 }
 
 /// A picture as it is in `bytes`, and how it is to be turned.

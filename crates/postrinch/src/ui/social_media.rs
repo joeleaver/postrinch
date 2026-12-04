@@ -84,12 +84,22 @@ pub fn picture(
         _ => None,
     });
     let loading = Memo::new(move || pic.get() == Some(Pic::Loading));
-    // What loads at once does not say that it loads.
+    // What loads at once does not say that it loads. Each time it starts
+    // loading is timed apart: a timer of a load that ended says nothing of
+    // the next.
     let slow = Signal::new(false);
+    let started = std::rc::Rc::new(std::cell::Cell::new(0u64));
     Effect::new(move || {
         slow.set(false);
+        let this = started.get() + 1;
+        started.set(this);
         if loading.get() {
-            set_timeout(SLOW, move || slow.set(true));
+            let started = started.clone();
+            set_timeout(SLOW, move || {
+                if started.get() == this {
+                    slow.set(true);
+                }
+            });
         }
     });
     let (label, name, line) = (media.line(), media.name.clone(), media.line());

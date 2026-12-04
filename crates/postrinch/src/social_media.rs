@@ -139,8 +139,6 @@ pub(crate) fn posted(m: &SocialMessage, a: &Attachment) -> Option<Media> {
     let author = Actor::canonicalize(&m.author).ok()?;
     let issuer = author.domain().to_string();
     let account = social_account_key(&m.account);
-    // Its provider's word alone is not what says it is the same file.
-    let hash = a.hash.as_deref().unwrap_or_default();
     let kind = kind(&a.mime, a.filename.as_deref());
     let poster = a
         .thumbnail
@@ -149,7 +147,7 @@ pub(crate) fn posted(m: &SocialMessage, a: &Attachment) -> Option<Media> {
         .and_then(|t| poster(m, &author, &account, t))
         .map(Box::new);
     Some(Media {
-        key: format!("{account}|{issuer}|{}|{hash}", a.id),
+        key: posted_key(&account, m, &issuer, a.id.as_str(), a.hash.as_deref()),
         kind,
         name: name(a.filename.as_deref(), &a.mime),
         size: Some(a.size),
@@ -168,7 +166,6 @@ pub(crate) fn posted(m: &SocialMessage, a: &Attachment) -> Option<Media> {
 /// A video's thumbnail `t`, as the picture shown until it plays; `None`
 /// when it is not a picture the window draws.
 fn poster(m: &SocialMessage, author: &Actor, account: &str, t: &Thumbnail) -> Option<Media> {
-    let hash = t.hash.as_deref().unwrap_or_default();
     let mime = t.mime.split(';').next().unwrap_or_default().trim();
     let mime = mime.to_ascii_lowercase();
     if !PICTURES.contains(&mime.as_str()) {
@@ -176,7 +173,13 @@ fn poster(m: &SocialMessage, author: &Actor, account: &str, t: &Thumbnail) -> Op
     }
     Some(Media {
         account: account.to_owned(),
-        key: format!("{account}|{}|{}|{hash}", author.domain(), t.id),
+        key: posted_key(
+            account,
+            m,
+            &author.domain().to_string(),
+            t.id.as_str(),
+            t.hash.as_deref(),
+        ),
         name: name(None, &mime),
         size: Some(t.size),
         kind: Kind::Picture,
@@ -189,6 +192,23 @@ fn poster(m: &SocialMessage, author: &Actor, account: &str, t: &Thumbnail) -> Op
         })),
         poster: None,
     })
+}
+
+/// The [`Media::key`] of the file `issuer` knows as `id`, which message
+/// `m` carries. Its provider's word alone is not what says it is the same
+/// file as another: its `hash` is, and without one it is only the same as
+/// what the same message carries under that id.
+fn posted_key(
+    account: &str,
+    m: &SocialMessage,
+    issuer: &str,
+    id: &str,
+    hash: Option<&str>,
+) -> String {
+    match hash {
+        Some(hash) => format!("{account}|{issuer}|{id}|{hash}"),
+        None => format!("{account}|{issuer}|{id}|@{}\u{1f}{}", m.place, m.id),
+    }
 }
 
 pub(crate) fn draft(account: &str, client_id: &str, media: &DraftMedia) -> Option<Media> {
