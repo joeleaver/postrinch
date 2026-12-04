@@ -118,3 +118,28 @@ async fn a_member_walk_that_failed_is_not_walked_again_for_a_while() {
     in_time(now.sync(&a.h.account())).await.expect("syncs");
     assert!(member_pages(&a) > walked);
 }
+
+#[tokio::test]
+async fn every_way_a_walk_fails_is_backed_off() {
+    // The cursor it was asked with given back, and cursors going round.
+    for cursors in [1, 3] {
+        let a = Away::new().await;
+        a.away.faults().omit_membership(true);
+        a.away.faults().endless_members(Some(cursors));
+        a.unpoint().await;
+        let few = LiveOptions {
+            walk_pages: 5,
+            ..LiveOptions::default()
+        };
+        let social = a.h.social.clone().with_live_options(few);
+        in_time(social.sync(&a.h.account())).await.expect("syncs");
+        let walked = member_pages(&a);
+        in_time(social.sync(&a.h.account())).await.expect("syncs");
+        a.assert_here(&format!("{cursors} cursors"));
+        assert_eq!(
+            member_pages(&a),
+            walked,
+            "{cursors} cursors: not walked again"
+        );
+    }
+}
