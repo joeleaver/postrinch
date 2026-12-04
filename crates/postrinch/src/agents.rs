@@ -60,11 +60,12 @@ pub fn start(commands: Commands, state: State, sync: Option<SyncHandle>) {
         .map(|sync| Arc::new(crate::remote_mail::RemoteMail::of(&sync)) as Arc<dyn Remote>);
     let wakes = sync.map(|s| (s.send, s.wake));
     let on_change: serve::OnChange = Arc::new(move |changed: &Changed| {
-        // Views stay here: nothing for sync to send.
+        // Views stay here: nothing for sync to send. Social's changes go
+        // by its engine.
         if let Some((send, wake)) = &wakes
             && !matches!(
                 changed,
-                Changed::Views | Changed::Answers | Changed::Calendar
+                Changed::Views | Changed::Answers | Changed::Calendar | Changed::Social(_)
             )
         {
             send.notify_one();
@@ -74,6 +75,9 @@ pub fn start(commands: Commands, state: State, sync: Option<SyncHandle>) {
         }
         if let Changed::Rules(account) = changed {
             crate::rules::due_now(account.clone());
+        }
+        if let Changed::Social(account) = changed {
+            social_changed(state, account.clone());
         }
         state.revision.update_send(|n| *n += 1);
     });
@@ -91,6 +95,18 @@ pub fn start(commands: Commands, state: State, sync: Option<SyncHandle>) {
             "Agents cannot connect: another program is using Postrinch\u{2019}s port ({port}). Close it, or the other Postrinch, and reopen."
         )));
     }
+}
+
+/// An agent changed Social: what it shows loads again, and the engine
+/// sends at once what the change left to send (read markers), as when the
+/// person makes it. On the window's thread, where the engine is.
+fn social_changed(state: State, account: Option<String>) {
+    rinch::run_on_main_thread(move || {
+        if let Some(account) = &account {
+            crate::social_engine::nudge_outbox(account);
+        }
+        state.social.changed.update(|n| *n += 1);
+    });
 }
 
 /// How an agent's reach reads.

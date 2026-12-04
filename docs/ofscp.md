@@ -819,6 +819,28 @@ published messages, joining, and follows. Each opens in Postrinch with the agent
 and goes out only when the person presses its button. Local changes apply at once: drafts,
 read markers, and the person's views.
 
+**What is built (step 23).** In `postrinch-agents` (`social*.rs`) and `postrinch-mcp`
+(`social_tools.rs`, `social_write_tools.rs`):
+- **Reads:** `list_social_accounts`, `list_social_views`, `list_social_places`,
+  `list_social_conversations`, `list_social_messages` (a page of a view or a place, with an
+  `older` cursor), `read_social_thread`, `search_social` and `list_social_drafts`.
+- **Proposals:** `save_social_draft` writes a post, reply or private message as a social
+  draft carrying `proposal {agent, reason}`. It waits in Drafts, a notice says "<agent>
+  proposed a post", and it opens in the editor or composer under a banner naming the
+  agent, with its reason (`ui/social_proposal_banner.rs`). Nothing goes until the person
+  presses Publish or Send. An agent changes or discards (`discard_social_draft`) only its
+  own proposals, and only until the person saves one: the person's save marks it taken over,
+  and from then its words are theirs (judged in the store in one step with each write). The
+  proposal still names the agent, so the banner stays.
+- **Local changes:** `mark_social_read` (with the channel's twins), `save_social_view` and
+  `delete_social_view`.
+- **Scoping:** an agent sees the social accounts Settings › Agents gives it ("Only these
+  accounts" lists social accounts apart from mail ones). Another account, and its places,
+  views and drafts, answers exactly as one that does not exist. A removed social account
+  is taken from every agent: when it is removed, when it is added again, and at start.
+- **Not yet:** reactions, edits and deletes of published messages, follows and joining.
+  Each needs a Confirm surface of its own, as they are not drafts (Overboard, backlog).
+
 ## Build order: one PR each
 
 Each PR is a reviewable unit with its tests, and merges after an independent review and green
