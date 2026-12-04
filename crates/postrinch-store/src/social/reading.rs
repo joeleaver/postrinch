@@ -69,9 +69,13 @@ impl Store {
             Some(scalars) => {
                 let fields = FieldsBuilder::new().bool("unread", unread).build();
                 self.db_update(MESSAGE, scalars.id(), fields)?;
-                let mentions = unread.then_some(scalars.bool("mentions_me")?);
+                let kept = if unread {
+                    Some(self.unread_of(&scalars)?)
+                } else {
+                    None
+                };
                 self.timelines
-                    .unread(&scoped(account, place), &scalars.str(KEY)?, mentions);
+                    .unread(&scoped(account, place), &scalars.str(KEY)?, kept);
                 Ok(true)
             }
             None => Ok(false),
@@ -132,8 +136,12 @@ impl Store {
                     if scalars.bool("unread")? != unread {
                         let fields = FieldsBuilder::new().bool("unread", unread).build();
                         self.db_update(MESSAGE, scalars.id(), fields)?;
-                        let mentions = unread.then_some(scalars.bool("mentions_me")?);
-                        self.timelines.unread(&scope, &key, mentions);
+                        let kept = if unread {
+                            Some(self.unread_of(&scalars)?)
+                        } else {
+                            None
+                        };
+                        self.timelines.unread(&scope, &key, kept);
                         changed += 1;
                     }
                 }
