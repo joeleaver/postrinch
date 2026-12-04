@@ -35,7 +35,7 @@
 mod account;
 pub(crate) mod apply;
 mod backfill;
-mod calls;
+pub(crate) mod calls;
 mod events;
 mod following;
 pub(crate) mod markers;
