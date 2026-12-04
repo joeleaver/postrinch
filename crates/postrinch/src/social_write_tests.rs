@@ -30,6 +30,7 @@ fn loaded(state: State, ask: Option<&str>) -> Loaded {
         at: stream.older.get().wants().at,
         places: Vec::new(),
         thread: None,
+        list: false,
     }
 }
 

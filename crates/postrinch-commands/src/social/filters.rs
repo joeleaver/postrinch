@@ -6,6 +6,7 @@
 use postrinch_store::{ContentKind, SocialFilters, SocialMessage};
 use serde_json::Value;
 
+use super::pages::SocialListing;
 use super::{kind_of, str_at};
 use crate::{CommandError, CommandResult};
 
@@ -29,6 +30,24 @@ impl Filter {
             kinds: filters.kinds.clone(),
             ..Self::of_search(&filters.search)?
         })
+    }
+
+    /// Narrowed as `listing` asks: to posts alone, for a list. `None` when
+    /// nothing could be kept then (a view of chat alone).
+    pub fn listed(mut self, listing: &SocialListing) -> Option<Self> {
+        if !listing.posts {
+            return Some(self);
+        }
+        const POSTS: [ContentKind; 2] = [ContentKind::Memo, ContentKind::Article];
+        if self.kinds.is_empty() {
+            self.kinds = POSTS.to_vec();
+        } else {
+            self.kinds.retain(|k| POSTS.contains(k));
+            if self.kinds.is_empty() {
+                return None;
+            }
+        }
+        Some(self)
     }
 
     /// A search, as the person wrote it.

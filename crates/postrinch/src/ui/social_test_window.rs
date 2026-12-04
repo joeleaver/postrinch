@@ -60,6 +60,7 @@ pub fn stream(state: State, messages: Vec<Shown>) -> Loaded {
         at: stream.older.get().wants().at,
         places: Vec::new(),
         thread: None,
+        list: false,
     }
 }
 

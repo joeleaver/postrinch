@@ -32,6 +32,10 @@ pub struct SocialListing {
     /// a list showed so, which stay where they are while it is read once
     /// what they answer comes.
     pub apart: Vec<SocialMessageRef>,
+    /// Only posts, articles and memos, whatever else the view's filters
+    /// let through: a view read as a list with a reader lists its posts
+    /// (docs/ofscp.md "Reading").
+    pub posts: bool,
 }
 
 /// A message, by its account, place and id.
@@ -120,7 +124,9 @@ impl Commands {
                 }
             )));
         }
-        let filter = Filter::of_view(&entry.view.filters)?;
+        let Some(filter) = Filter::of_view(&entry.view.filters)?.listed(listing) else {
+            return Ok(nothing());
+        };
         let mut places = self.view_places(&entry)?;
         if let Some(tab) = tab {
             // A channel is in a view once, under one of the accounts it
@@ -173,7 +179,10 @@ impl Commands {
     ) -> CommandResult<SocialPage> {
         check_limit(limit)?;
         let place = self.check_place(account, place)?;
-        let items = self.place_items(&place, before, limit, &Filter::default(), listing)?;
+        let Some(filter) = Filter::default().listed(listing) else {
+            return Ok(nothing());
+        };
+        let items = self.place_items(&place, before, limit, &filter, listing)?;
         Ok(page(items, limit))
     }
 
@@ -283,6 +292,14 @@ fn page(mut items: Vec<SocialItem>, limit: usize) -> SocialPage {
         .then(|| items.last().map(|i| SocialCursor::of(&i.message)))
         .flatten();
     SocialPage { items, older }
+}
+
+/// A page of nothing, and nothing older.
+fn nothing() -> SocialPage {
+    SocialPage {
+        items: Vec::new(),
+        older: None,
+    }
 }
 
 /// Sort newest first, in the whole order pages go by.
