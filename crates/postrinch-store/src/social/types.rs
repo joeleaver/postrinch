@@ -40,6 +40,13 @@ pub struct SocialAccount {
     /// ([`crate::Store::correct_social_read_guess`]).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub read_guessed: BTreeSet<String>,
+    /// That home has been seen to keep read markers (§7.7): it gave them
+    /// to a sync, or took one moved. Never taken back: a `404` does not
+    /// tell a home that keeps none from a fault of the moment. From such
+    /// a home, a `404` to moving a marker is taken as a fault, and the
+    /// move is tried again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keeps_read_markers: bool,
 }
 
 /// Whether a social account can talk to its provider.

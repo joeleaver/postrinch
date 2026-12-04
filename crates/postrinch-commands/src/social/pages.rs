@@ -255,8 +255,12 @@ impl Commands {
                 self.fill_quote(&outbox, item, |m| filter.keeps(m))?;
             } else {
                 self.fill_thread(&outbox, item)?;
-                // Listed apart, it stays so once what it answers comes.
-                item.apart |= item.message.parent.is_some();
+                // Listed apart, it stays so once what it answers comes. The
+                // oldest of a circle of answers is listed with what it
+                // answers here, so it is not apart (postrinch-store's
+                // social/cycles.rs).
+                let id = item.message.id.as_str();
+                item.apart |= item.message.parent.is_some() && apart.contains(&id);
             }
         }
         Ok(items)

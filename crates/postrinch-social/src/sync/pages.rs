@@ -8,13 +8,14 @@ use std::sync::Arc;
 use postrinch_ofscp::http::PageRequest;
 use postrinch_ofscp::ofscp_core::Authority;
 use postrinch_ofscp::ofscp_core::wire::MessagesPage;
-use postrinch_store::{NewestPage, PlaceCursors, Stamp, social_account_key};
+use postrinch_store::{NewestPage, PlaceCursors, Stamp};
 
 use super::Run;
 use super::message::{Held, Reader, held_by, in_order, keep, marks, page_order};
 use super::places::{Marker, Source, Target};
 use crate::SocialResult;
-use crate::live::apply;
+use crate::live::{apply, markers, twin_marks};
+use crate::mine::Mine;
 
 impl Run<'_> {
     /// Fetch and keep `target`'s newest page. Returns whether it was
@@ -54,8 +55,7 @@ impl Run<'_> {
             (marker, None) => marker.clone(),
             (marker @ Marker::Provider(_), Some(_)) => marker.clone(),
         };
-        let me = social_account_key(&self.actor());
-        let unread = unread(&held, &target.host, &marker, &me);
+        let unread = unread(&held, &target.host, &marker, self.mine().await?);
         let reader = Reader {
             account: self.identity.actor(),
             place: &target.place,
@@ -100,8 +100,8 @@ impl Run<'_> {
                 store.change_social_place_by_messages(&account, &place, |p, now| {
                     p.last_activity = p.last_activity.max(last_activity);
                     match marker {
-                        Marker::Provider(read) => p.read_marker = read.or(p.read_marker.take()),
-                        Marker::Own => {}
+                        // Moved below, forward only.
+                        Marker::Provider(_) | Marker::Own => {}
                         Marker::FirstSight | Marker::Guess => {
                             if newest_here.is_some() {
                                 p.read_marker = newest_here;
@@ -111,14 +111,38 @@ impl Run<'_> {
                     let pages = [(false, Some(page)), (true, sent_page)];
                     newest_kept(&mut p.cursors, &asked, pages, now, &here);
                 })?;
-                Ok(sent)
+                // Home's marker, once the page is kept: what was kept
+                // before, up to it, is read too (it may have moved on
+                // another device since), and so is the channel's twins.
+                let moved = match &marker {
+                    Marker::Provider(Some(read)) => {
+                        twin_marks::move_with_twins(store, &account, &place, read)?
+                    }
+                    _ => Vec::new(),
+                };
+                Ok((sent, moved))
             })
             .await?;
+        let (sent, moved) = sent;
         for event in sent {
             self.social.live.tell(event);
         }
+        markers::tell_moved(self.social, moved);
         self.synced.messages += count;
         Ok(true)
+    }
+
+    /// The person's accounts, read once per sync.
+    async fn mine(&mut self) -> SocialResult<&Mine> {
+        if self.mine.is_none() {
+            let account = self.actor();
+            let mine = self
+                .social
+                .blocking(move |store| Mine::of(store, &account))
+                .await?;
+            self.mine = Some(mine);
+        }
+        Ok(self.mine.get_or_insert_default())
     }
 
     /// The newest page of `target`, or `None` when it is out of reach.
@@ -203,13 +227,12 @@ pub(crate) fn newest_page(reader: &Reader, holder: &Authority, page: &MessagesPa
 
 /// Which of a page's messages (oldest first) are unread by `marker`, a
 /// marker of `host`'s: those it holds after the newest one read, but for
-/// those `me` (an account key) wrote. A marker not on the page is older
+/// those the person wrote (`mine`). A marker not on the page is older
 /// than all of it, as markers only move forward and this is the newest
 /// page. The messages of a conversation held elsewhere are the person's
 /// own, sent from here.
-pub(crate) fn unread(held: &[Held], host: &Authority, marker: &Marker, me: &str) -> Vec<bool> {
-    let here =
-        |h: &Held| h.holder == *host && social_account_key(&h.message.author.to_string()) != me;
+pub(crate) fn unread(held: &[Held], host: &Authority, marker: &Marker, mine: &Mine) -> Vec<bool> {
+    let here = |h: &Held| h.holder == *host && !mine.wrote(&h.message.author);
     match marker {
         Marker::FirstSight | Marker::Guess => vec![false; held.len()],
         Marker::Own | Marker::Provider(None) => held.iter().map(here).collect(),
@@ -292,22 +315,35 @@ mod tests {
             ("a.example", "m3"),
         ]);
         assert_eq!(
-            unread(&p, &a, &Marker::Provider(Some("m2".into())), ME),
+            unread(
+                &p,
+                &a,
+                &Marker::Provider(Some("m2".into())),
+                &Mine::only([ME])
+            ),
             [false, false, true]
         );
         assert_eq!(
-            unread(&p, &a, &Marker::Provider(None), ME),
+            unread(&p, &a, &Marker::Provider(None), &Mine::only([ME])),
             [true, true, true]
         );
         assert_eq!(
-            unread(&p, &a, &Marker::Provider(Some("m0".into())), ME),
+            unread(
+                &p,
+                &a,
+                &Marker::Provider(Some("m0".into())),
+                &Mine::only([ME])
+            ),
             [true, true, true]
         );
         assert_eq!(
-            unread(&p, &a, &Marker::FirstSight, ME),
+            unread(&p, &a, &Marker::FirstSight, &Mine::only([ME])),
             [false, false, false]
         );
-        assert_eq!(unread(&p, &a, &Marker::Own, ME), [true, true, true]);
+        assert_eq!(
+            unread(&p, &a, &Marker::Own, &Mine::only([ME])),
+            [true, true, true]
+        );
     }
 
     /// What the person wrote is never unread, whatever the marker says.
@@ -316,12 +352,23 @@ mod tests {
         let a = host("a.example");
         let p = page(&[("a.example", "m1"), ("a.example", "m2")]);
         let bob = "bob@a.example";
-        assert_eq!(unread(&p, &a, &Marker::Provider(None), bob), [false, false]);
         assert_eq!(
-            unread(&p, &a, &Marker::Provider(Some("m0".into())), bob),
+            unread(&p, &a, &Marker::Provider(None), &Mine::only([bob])),
             [false, false]
         );
-        assert_eq!(unread(&p, &a, &Marker::Own, bob), [false, false]);
+        assert_eq!(
+            unread(
+                &p,
+                &a,
+                &Marker::Provider(Some("m0".into())),
+                &Mine::only([bob])
+            ),
+            [false, false]
+        );
+        assert_eq!(
+            unread(&p, &a, &Marker::Own, &Mine::only([bob])),
+            [false, false]
+        );
     }
 
     #[test]
@@ -334,11 +381,16 @@ mod tests {
             ("a.example", "m3"),
         ]);
         assert_eq!(
-            unread(&p, &a, &Marker::Provider(Some("m2".into())), ME),
+            unread(
+                &p,
+                &a,
+                &Marker::Provider(Some("m2".into())),
+                &Mine::only([ME])
+            ),
             [true, false, true]
         );
         assert_eq!(
-            unread(&p, &a, &Marker::Provider(None), ME),
+            unread(&p, &a, &Marker::Provider(None), &Mine::only([ME])),
             [true, false, true]
         );
     }

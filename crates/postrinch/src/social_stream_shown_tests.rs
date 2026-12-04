@@ -417,3 +417,25 @@ fn a_message_is_the_same_before_and_after_its_provider_has_it() {
     confirmed.author = "bob@far.example".into();
     assert_eq!(lasting(&item(confirmed)).id, "m1", "not ours to know");
 }
+
+#[test]
+fn the_edit_window_ends_by_the_providers_clock() {
+    let w = crate::social_test_world::world();
+    let place = crate::social_test_world::GENERAL;
+    let mut m = message("a", "Sam@forumall.example", 0);
+    m.account = crate::social_test_world::ADA.into();
+    m.place = place.into();
+    m.message["permissions"] = json!({ "editUntil": "2026-11-27T11:00:00Z" });
+    let until = providers_edit_until(&m).unwrap();
+    assert_eq!(edit_until(&m), Some(until), "no offset known");
+    // The provider's clock is ten minutes behind this one: it takes edits
+    // until ten minutes later here.
+    let provider = postrinch_store::SocialProvider {
+        domain: "groups.example".into(),
+        discovery: serde_json::Value::Null,
+        capabilities: serde_json::Value::Null,
+        clock_offset_ms: -10 * MIN,
+    };
+    w.store.put_social_provider(&provider).unwrap();
+    assert_eq!(edit_until(&m), Some(until + 10 * MIN));
+}

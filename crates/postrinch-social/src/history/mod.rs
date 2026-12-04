@@ -56,7 +56,8 @@ pub struct OlderPage {
     /// How many messages were kept that were not here.
     pub kept: usize,
     /// How many of them begin what is kept of a thread (they answer none,
-    /// or one older still), and so are in the place's list. A
+    /// or one older still, or are the oldest of a circle of answers), and
+    /// so are in the place's list. A
     /// page may hold replies alone: then, while there is
     /// [`more`](Self::more), the next is asked for.
     pub shown: usize,

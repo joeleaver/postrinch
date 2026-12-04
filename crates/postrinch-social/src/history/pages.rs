@@ -10,7 +10,7 @@ use postrinch_store::Mark;
 use super::Tried;
 use super::sides::{At, Side, Target};
 use crate::outbox::outcome::is_not_found;
-use crate::paging::{CAME_BACK, MAX_WALK_PAGES, Walked, endless};
+use crate::paging::{CAME_BACK, MAX_WALK_PAGES, PAGE_LIMIT, Walked, endless};
 use crate::sync::message::{self, Held, held_by};
 use crate::{Social, SocialError, SocialResult};
 
@@ -163,7 +163,7 @@ impl Asking<'_> {
         let mut below: Vec<(Mark, Held)> = Vec::new();
         let holder = self.side.holder.to_string();
         let mut walked = Walked::new(&holder, &self.at.place.id, MAX_WALK_PAGES);
-        let mut request = PageRequest::newest().limit(100);
+        let mut request = PageRequest::newest().limit(PAGE_LIMIT);
         loop {
             let MessagesPage { items, page } = self.fetch(&request).await?;
             let mut passed = false;
@@ -186,7 +186,7 @@ impl Asking<'_> {
                 Some(next) if !passed => {
                     // One that goes round, or on for ever, is no end of it.
                     walked.follow(&next)?;
-                    request = PageRequest::after(next, Direction::Backward).limit(100);
+                    request = PageRequest::after(next, Direction::Backward).limit(PAGE_LIMIT);
                 }
                 // Where the walk stops, a cursor given before says nothing
                 // of what is below.

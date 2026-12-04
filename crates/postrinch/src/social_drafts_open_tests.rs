@@ -208,3 +208,39 @@ fn a_reply_discarded_in_drafts_goes_from_the_composer_holding_it() {
     assert_eq!(composer.text.get(), "");
     assert_eq!(composer.draft.get(), None);
 }
+
+#[test]
+fn what_was_parked_comes_back_once_the_draft_that_took_its_place_goes() {
+    let w = world();
+    let at = w.put("m1", "bob", 1_000);
+    let state = drafts_open(&w);
+    let composer = state.social.stream.thread_composer;
+    let key = thread_key(&at);
+    composer.writes(&key, Some(reply_to("m1")));
+    composer.typed("Written meanwhile".into());
+    let first = kept(&w, Some("m1"), "The first chosen");
+    let second = kept(&w, Some("m1"), "The second chosen");
+    state.open_listed_draft(&first.id);
+    let parked = w
+        .drafts()
+        .into_iter()
+        .find(|d| d.body == "Written meanwhile")
+        .unwrap();
+
+    // Discarded in Drafts: what was parked comes back, not another draft
+    // for the same post.
+    state.social.open.set(DRAFTS.to_owned());
+    state.discard_listed_draft(&first.id);
+    assert!(state.error.shown().is_none(), "{}", said(state));
+    composer.writes(&key, Some(reply_to("m1")));
+    assert_eq!(composer.text.get(), "Written meanwhile");
+    assert_eq!(composer.draft.get(), Some(parked.id.clone()));
+
+    // Sent: the same.
+    state.open_listed_draft(&second.id);
+    composer.writes(&key, Some(reply_to("m1")));
+    assert_eq!(composer.text.get(), "The second chosen");
+    composer.done(composer.message.get());
+    assert_eq!(composer.text.get(), "Written meanwhile");
+    assert_eq!(composer.draft.get(), Some(parked.id));
+}

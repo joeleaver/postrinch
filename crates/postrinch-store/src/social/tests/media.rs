@@ -200,3 +200,33 @@ fn fetched_bytes_are_kept_with_their_record_and_a_hit_loses_to_an_eviction() {
         .unwrap();
     assert_eq!(forgotten.blob, None);
 }
+
+#[test]
+fn garbage_collection_keeps_bytes_held_while_it_reads_the_drafts() {
+    // The draft refers to the picture when the collection first looks at
+    // what is held; then the draft is opened (the picture held) and the
+    // picture taken out of it, before the collection reads the drafts.
+    let (_dir, store) = store();
+    let pasted = store.put_social_kept_bytes(b"pasted").unwrap();
+    let mut writing = draft(ADA, "d1", None);
+    writing.attachments = vec![DraftMedia::Kept {
+        blob: pasted.clone(),
+        name: "paste.png".into(),
+        mime: Some("image/png".into()),
+    }];
+    store.put_social_draft(&writing).unwrap();
+    let opened = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let (during, holds) = (store.clone(), opened.clone());
+    let (blob, mut taken_out) = (pasted.clone(), writing.clone());
+    store.while_collecting(move || {
+        *holds.lock().unwrap() = Some(during.hold_social_kept(&blob));
+        taken_out.attachments.clear();
+        during.put_social_draft(&taken_out).unwrap();
+    });
+
+    assert_eq!(store.collect_garbage(Duration::ZERO).unwrap(), 0);
+    assert!(store.social_kept_bytes(&pasted).unwrap().is_some());
+    assert!(opened.lock().unwrap().is_some(), "the hold was taken");
+    drop(opened);
+    assert_eq!(store.collect_garbage(Duration::ZERO).unwrap(), 1);
+}

@@ -10,6 +10,7 @@ use super::sides::At;
 use crate::Social;
 use crate::live::apply;
 use crate::live::{LiveEvent, Walk};
+use crate::mine::Mine;
 use crate::sync::message;
 
 /// What keeping a page came to.
@@ -51,7 +52,7 @@ pub(super) fn keep(
                 marker: at.place.read_marker.clone(),
                 passed_marker: false,
             };
-            walk.unread(&held, &social_account_key(&account))
+            walk.unread(&held, &Mine::of(store, &account)?)
         }
         None => vec![false; held.len()],
     };
@@ -115,14 +116,12 @@ pub(super) fn keep(
 
     let new = || kept.put.iter().filter(|p| p.new).map(|p| &p.message);
     // Listed are those that begin what is kept of a thread: a reply whose
-    // parent is older still is listed too.
+    // parent is older still is listed too, and the oldest of a circle of
+    // answers.
     let (key, mut shown) = (social_account_key(&account), 0);
     for m in new() {
-        let begins = match &m.parent {
-            None => true,
-            Some(parent) => store.social_message(&key, place, parent)?.is_none(),
-        };
-        shown += usize::from(begins);
+        let root = store.social_thread_root(&key, place, &m.id)?;
+        shown += usize::from(root.is_some_and(|root| root.id == m.id));
     }
     let page = OlderPage {
         kept: new().count(),

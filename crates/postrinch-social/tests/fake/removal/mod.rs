@@ -14,6 +14,7 @@ use postrinch_ofscp_fake::FakeProvider;
 use postrinch_store::GroupFound;
 
 use crate::common::{Home, PASSWORD, channel_uri, group_uri, home};
+use crate::waiting::{Signs, until_with};
 
 /// Answers that are not, or may not be, a removal, from a provider not
 /// known to send `federation_denied`. The last is of no registry code.
@@ -438,17 +439,6 @@ async fn a_group_at_home_left_goes_though_its_member_list_is_closed() {
     assert!(h.messages(&place).is_empty());
 }
 
-/// Wait for `done`, which follows from what a live session hears.
-async fn until(mut done: impl AsyncFnMut() -> bool) {
-    for _ in 0..200 {
-        if done().await {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-    }
-    panic!("it never came about");
-}
-
 #[tokio::test]
 async fn a_refused_authenticate_teaches_it_too() {
     let a = Away::new().await;
@@ -457,8 +447,10 @@ async fn a_refused_authenticate_teaches_it_too() {
     a.away.faults().deny_federation(true);
     a.h.social.go_live(&a.h.account()).await.expect("live");
     let domain = a.away.authority().to_string();
-    let store = a.h.social.store().clone();
-    until(async || store.sends_federation_denied(&domain).unwrap()).await;
+    let store = a.h.social.store();
+    let denied = || store.sends_federation_denied(&domain).unwrap();
+    let signs = Signs::of(&a.h).and(&a.away);
+    until_with(signs, "federation known denied", denied, String::new).await;
     a.h.social.go_offline(&a.h.account()).await.unwrap();
     a.assert_kept("denied").await;
 }

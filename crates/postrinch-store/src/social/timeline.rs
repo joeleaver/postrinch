@@ -1,10 +1,11 @@
 //! What a stream needs of a place, held in memory beside the database for
 //! the places whose streams are read: the messages that begin what it
-//! keeps of its threads in order (those that answer none, and those that
-//! answer one not here: social/threads.rs) in order, and all of its
-//! messages in order for a stream that shows replies at their own time, so
-//! that a page of a long place reads that page and not the whole place;
-//! and which of its messages are unread, so that its counts read none.
+//! keeps of its threads in order (those that answer none, those that
+//! answer one not here: social/threads.rs, and the oldest of each circle
+//! of replies: social/cycles.rs), and all of its messages in order for a
+//! stream that shows replies at their own time, so that a page of a long
+//! place reads that page and not the whole place; and which of its
+//! messages are unread, so that its counts read none.
 //!
 //! The database can find a place's messages, but not in order, nor count
 //! them: each read decodes every one, which for a place of thousands is
@@ -20,9 +21,10 @@
 //! A read and a write may cross: each change of a place is counted, and an
 //! order read while one was made is used for that read but not kept.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use super::cycles::circle_heads;
 use super::messages::{MESSAGE, message_key};
 use super::{KEY, SocialMessage, scoped};
 use crate::codec::Fields;
@@ -325,23 +327,24 @@ impl Store {
             Err(epoch) => epoch,
         };
         let mut timeline = Timeline::default();
-        let all = self.social_where(MESSAGE, "place", place)?;
-        let keys: HashSet<String> = all.iter().map(|s| s.str(KEY)).collect::<StoreResult<_>>()?;
-        for scalars in all {
-            let begins = match scalars.opt_str("parent")? {
-                None => true,
-                Some(parent) => !keys.contains(&parent),
-            };
-            let at = at_of(&scalars)?;
-            if begins {
-                timeline.order.push(at.clone());
-            }
-            timeline.every.push(at);
+        // By key: where each comes, and what it answers.
+        let mut parents = HashMap::new();
+        for scalars in self.social_where(MESSAGE, "place", place)? {
+            let key = scalars.str(KEY)?;
             if scalars.bool("unread")? {
                 let mentions = scalars.bool("mentions_me")?;
-                timeline.unread.insert(scalars.str(KEY)?, mentions);
+                timeline.unread.insert(key.clone(), mentions);
+            }
+            parents.insert(key, (at_of(&scalars)?, scalars.opt_str("parent")?));
+        }
+        for (at, parent) in parents.values() {
+            timeline.every.push(at.clone());
+            if parent.as_ref().is_none_or(|p| !parents.contains_key(p)) {
+                timeline.order.push(at.clone());
             }
         }
+        // And the oldest of each circle of replies (social/cycles.rs).
+        timeline.order.extend(circle_heads(&parents));
         timeline.order.sort_unstable();
         timeline.every.sort_unstable();
         Ok(self.timelines.keep(place, epoch, timeline))

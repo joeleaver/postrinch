@@ -41,6 +41,7 @@ pub fn world() -> World {
             key_id: Some("dk_1".into()),
             added: None,
             read_guessed: Default::default(),
+            keeps_read_markers: false,
         })
         .unwrap();
     store

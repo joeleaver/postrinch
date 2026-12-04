@@ -238,3 +238,47 @@ fn changes_to_a_post_whose_time_for_edits_is_over_go_and_are_not_kept_again() {
         Err(CommandError::EditsOver(_))
     ));
 }
+
+/// The provider of #general, its clock `ahead_ms` ahead of this one's.
+fn provider_ahead(world: &World, ahead_ms: i64) {
+    let provider = postrinch_store::SocialProvider {
+        domain: "groups.example".into(),
+        discovery: serde_json::Value::Null,
+        capabilities: serde_json::Value::Null,
+        clock_offset_ms: ahead_ms,
+    };
+    world.store.put_social_provider(&provider).unwrap();
+}
+
+#[test]
+fn the_time_for_edits_is_judged_by_the_providers_clock() {
+    const MINUTE: i64 = 60_000;
+    let world = world();
+    let mut post = article(&world);
+    let stamp = |ms: i64| jiff::Timestamp::from_millisecond(ms).unwrap().to_string();
+    let now = jiff::Timestamp::now().as_millisecond();
+    // Over five minutes ago here, but this computer's clock is ten minutes
+    // fast: the provider still takes edits.
+    post.message["permissions"] = json!({ "editUntil": stamp(now - 5 * MINUTE) });
+    world.put(&post);
+    provider_ahead(&world, -10 * MINUTE);
+    assert_eq!(
+        world.commands.social_clock_offset_ms(ADA, GENERAL),
+        -10 * MINUTE
+    );
+    world
+        .commands
+        .start_social_edit(ADA, GENERAL, "a1", content("Intro."))
+        .unwrap();
+    // Five minutes ahead here, but the provider's clock is ten minutes
+    // ahead of this one: its time for edits is over.
+    post.message["permissions"] = json!({ "editUntil": stamp(now + 5 * MINUTE) });
+    world.put(&post);
+    provider_ahead(&world, 10 * MINUTE);
+    assert!(matches!(
+        world
+            .commands
+            .start_social_edit(ADA, GENERAL, "a1", content("Intro.")),
+        Err(CommandError::EditsOver(_))
+    ));
+}

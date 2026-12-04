@@ -209,6 +209,20 @@ fn a_message_seen_through_two_accounts_is_told_of_once() {
 }
 
 #[test]
+fn a_post_as_another_of_the_persons_accounts_is_not_told_of() {
+    let world = twinned();
+    world
+        .store
+        .change_social_place(ADA, GENERAL, |p| p.notices = Some(Notices::Everything))
+        .unwrap();
+    // Carl's post, kept unread in Ada's copy (as before posts by any of
+    // the person's accounts came read).
+    world.put(&memo(ADA, "c1", 20, CARL));
+    let told = world.commands.social_notices(0, 10).unwrap();
+    assert_eq!(told.noticed, 1);
+}
+
+#[test]
 fn reading_reads_the_twins_replies_up_to_then_too() {
     let world = twinned();
     world.put(&memo(ADA, "m2", 20, BOB));

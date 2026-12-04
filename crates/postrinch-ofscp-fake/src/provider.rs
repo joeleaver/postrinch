@@ -83,6 +83,13 @@ impl FakeProvider {
         self.inner.log.lock().unwrap().clone()
     }
 
+    /// How many HTTP requests were received so far: the length of
+    /// [`FakeProvider::requests`], without copying them, for a test that
+    /// checks often whether the provider is still being asked things.
+    pub fn request_count(&self) -> usize {
+        self.inner.log.lock().unwrap().len()
+    }
+
     /// The actor `handle@authority` of this provider.
     ///
     /// # Panics
@@ -357,6 +364,20 @@ impl FakeProvider {
         });
         let to = To::Actors(std::slice::from_ref(to), None);
         self.inner.hub.publish(to, &event, None, 1);
+    }
+
+    /// Write the cursors of what is held here of `dm` with `tag` from now
+    /// on, as `"{tag}.{seq}"`, so that they read the same as another
+    /// provider's that does the same: cursors are each provider's own
+    /// (§7.2), and nothing keeps two from writing one alike. Cursors given
+    /// before are refused (`400`) from then on.
+    ///
+    /// # Panics
+    /// If nothing is held here of it.
+    pub fn set_dm_cursor_tag(&self, dm: &DmId, tag: &str) {
+        let mut state = self.inner.state.lock().unwrap();
+        let rec = state.dms.get_mut(dm).expect("a conversation held here");
+        rec.timeline.set_tag(tag);
     }
 
     /// The messages a channel holds, oldest first, tombstones included.

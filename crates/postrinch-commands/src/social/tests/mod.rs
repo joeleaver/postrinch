@@ -142,6 +142,7 @@ fn account(actor: &str, name: &str) -> SocialAccount {
         key_id: Some("dk_1".into()),
         added: None,
         read_guessed: Default::default(),
+        keeps_read_markers: false,
     }
 }
 

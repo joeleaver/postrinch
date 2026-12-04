@@ -100,10 +100,12 @@ Rust provider, on rhypedb, still being built. In both cases the spec decides beh
   `400 bad_request` before checking the signature. `Endpoint::https` checks every target
   with ofscp-core's `signing::target::is_conforming` and refuses, before sending, a `.` or
   `..` path segment such as a reaction key, any other target parsing would change (a `^`
-  goes as `%5E`, a `'` in a query as `%27`), and a query parameter given twice, which
-  providers also answer `400`). Since re-ofscp v30 providers also refuse, with `400`, a C0,
-  DEL or C1 control character in a name a local user sets (§5.1.1) and adding a reaction
-  whose key is `.` or `..` (§7.1); the commands refuse both up front, with the reason.
+  goes as `%5E`, a `'` in a query as `%27`), and a query parameter the spec defines for the
+  endpoint given twice, which providers also answer `400` (§2.5; a parameter a provider
+  defines itself may repeat, `Query::repeatable`)). Since re-ofscp v30 providers also
+  refuse, with `400`, a C0, DEL or C1 control character in a name a local user sets
+  (§5.1.1) and adding a reaction whose key is `.` or `..` (§7.1); the commands refuse both
+  up front, with the reason.
   Every refusal by a provider's federation policy is `403 federation_denied`
   (`ErrorCode::FederationDenied`). Code cites the spec section it implements.
 - **Where each question stands** is at the end of the questions file, "Oracle answers".
@@ -194,7 +196,12 @@ provider**, not by provider or group.
   and its messages (`postrinch-commands`, `social/twins.rs`). A view shows one copy, and one tab
   for it: the copy of the account the person last posted as there, else of the account added
   first, else the first by name. Reading or unreading a message there does the same to the
-  other copies, and a notice tells of the message once.
+  other copies, and a notice tells of the message once. So does a read marker that moves by
+  sync or a live event (read on another device): the other copies read up to the same message,
+  and where their account's home holds the channel, their marker there moves too
+  (`postrinch-social`, `live/twin_marks.rs`). A post as any of the person's accounts is their
+  own in every place they are seen, a DM between two of them included: it comes read, and
+  raises no notice.
 - **One view type for both modes?** Not yet. Mail's `SavedView` is a query over mail; a social
   view is a selection of places plus filters. They share the panel's design and the sidebar
   behaviour, not the type. Merging them is a later question, once both are used.
@@ -668,6 +675,12 @@ when an account is deleted.
   - Read markers and notification settings are optional (§7.7, §10.2, §12). A home without
     them answers `404`, and the account is added and synced all the same: places read by their
     own markers, a marker moved here is done once kept here, and settings kept before stay.
+  - Once home has given markers to a sync, or taken one moved, the account remembers that it
+    keeps them (`SocialAccount::keeps_read_markers`, never taken back). A place or message
+    gone is answered `200` (§7.7), so from such a home a `404` to moving a marker is a fault
+    of the moment: a move that has not failed before is tried again, holding back the place's
+    later changes. A `404` to a move that has failed before (for any reason) gives it up as
+    done, so a home that stopped keeping markers holds nothing back for long.
   - A `404` can also be a fault of the moment. So the places where adding the account took
     what was there as read are kept as guesses (`SocialAccount::read_guessed`). Once home gives
     markers, each guessed place reads as its marker says, whatever was read here meanwhile, and
@@ -692,8 +705,12 @@ when an account is deleted.
     That it was received is kept with the provider in the store (`sends_federation_denied`);
   - the person missing from the complete member list, read for a group home doesn't list
     whose provider sends no `membership`. A list without an end (a cursor that comes back,
-    or pages past the most a walk follows, `LiveOptions::walk_pages`) isn't complete, and
-    leaves the group as it is;
+    pages past the most a walk follows, `LiveOptions::walk_pages`, or a walk longer than
+    `LiveOptions::member_walk_time`) isn't complete, and leaves the group as it is. The walk
+    holds the account's sync, so that group's list isn't walked again for
+    `LiveOptions::walk_backoff` (remembered while the app runs), a sync the person starts
+    included. So a list too long to walk in that time never shows the person gone from it:
+    the group stays, unconfirmed, until its provider sends `membership` or home lists it;
   - for a group at home that home's list leaves out: `forbidden` or `not_found` from the
     group or its member list. Home lists every member it has, and its policy isn't for its
     own users, so the answer only agrees with the list.
@@ -860,8 +877,12 @@ CI. Rows marked *spec* depend on the spec changes above, all merged on 2026-11-2
   --example serve -- <dir>` runs a fake provider with Ada and a group, writes its certificate
   to `<dir>/root.pem` and prints Ada's actor; a window started with `SSL_CERT_FILE` naming the
   system's roots plus that certificate adds Ada as any account is added.
-- **Interop:** `#[ignore]`d tests run by a CI job, like the GreenMail job, against Forumall (two
-  instances, for federation), and against re-ofscp once it serves the protocol.
+- **Interop:** `#[ignore]`d tests (`crates/postrinch-ofscp/tests/interop`) against real
+  providers, run by `tools/ofscp-interop.sh` in the landing tier (docs/merging.md): Forumall,
+  two instances, for one provider and for federation between them (joining, the socket,
+  posting and a private message at the other provider), and re-ofscp, for one provider, with
+  an account invite made for the run. The providers' revs are pinned in
+  `tools/ofscp-interop.pin`.
 
 ## Decisions (Joe, 2026-11-26)
 

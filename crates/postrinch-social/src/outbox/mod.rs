@@ -215,6 +215,7 @@ impl Social {
         }
         let going = Going {
             client_id: &entry.client_id,
+            attempts: entry.attempts,
             place: &place,
             target: &target,
         };

@@ -3,20 +3,16 @@
 //! when its place is written for again after the app was closed.
 
 use std::sync::Arc;
-use std::thread;
-use std::time::Duration;
 
 use postrinch_commands::Commands;
 use postrinch_store::{ContentKind, DraftMedia, PlaceRef, SocialDraft};
 use rinch::prelude::*;
 
 use crate::off_window::off_window;
+use crate::save_soon::save_soon;
 use crate::social_compose::{Composer, TrayItem, TrayKind, WriteTo, draft_of, uploaded_item};
 use crate::social_compose_held::Held;
 use crate::social_compose_join::{drawn, look};
-
-/// How long after the last key the draft's text is saved.
-const SAVE_AFTER: Duration = Duration::from_millis(500);
 
 /// Said before the window has its services.
 const NOT_READY: &str = "Postrinch isn\u{2019}t ready to open drafts yet.";
@@ -159,7 +155,11 @@ impl Composer {
             return Ok(());
         }
         if let Some(held) = there.filter(|h| !h.is_empty()) {
-            self.park(&commands, held)?;
+            let parked = self.park(&commands, held)?;
+            self.parked.update(|p| {
+                p.retain(|(k, _)| k != key);
+                p.push((key.to_owned(), parked));
+            });
         }
         let mut draft = draft;
         if let Some(message) = self.message_writing(&draft.id) {
@@ -205,17 +205,45 @@ impl Composer {
     }
 
     /// Keep `held`, being written where a draft is to come back, as a
-    /// draft of its own, so the draft can take its place.
-    fn park(self, commands: &Commands, held: Held) -> Result<(), String> {
+    /// draft of its own, so the draft can take its place. Returns its id.
+    fn park(self, commands: &Commands, held: Held) -> Result<String, String> {
         if held.editing.is_some() {
             return Err("A sent message is being edited there: save or cancel that first.".into());
         }
         if held.joining > 0 {
             return Err("Files are still being added there: try again once they are in.".into());
         }
-        self.start_draft(commands, held.message)?;
+        let id = self.start_draft(commands, held.message)?;
         self.keep_draft(held.message);
-        Ok(())
+        Ok(id)
+    }
+
+    /// Nothing is left being written for `key`: what was parked there
+    /// when a draft from Drafts took its place comes back, if it is still
+    /// kept and not being written elsewhere here.
+    pub(crate) fn unpark(self, key: &str) {
+        if self.held_for(key).is_some_and(|h| !h.is_empty()) {
+            return;
+        }
+        let Some(at) = self.parked.with(|p| p.iter().position(|(k, _)| k == key)) else {
+            return;
+        };
+        let mut id = String::new();
+        self.parked.update(|p| id = p.remove(at).1);
+        let Some(commands) = crate::actions::commands() else {
+            return;
+        };
+        let draft = match commands.social_draft(&id) {
+            Ok(Some(draft)) if !self.writing(&draft.id) => draft,
+            Ok(_) => return,
+            Err(e) => {
+                tracing::warn!(error = %e, "a parked draft could not be read");
+                return;
+            }
+        };
+        if let Err(error) = self.hold_draft(key, draft) {
+            tracing::warn!(error, "a parked draft could not come back");
+        }
     }
 
     /// A draft's files as its tray shows them, each with a number of its
@@ -269,28 +297,6 @@ impl Composer {
                 }
             }
         });
-    }
-}
-
-/// Save soon: `save` runs on the window's thread once [`SAVE_AFTER`] has
-/// passed with no later change counted in `keys`, which counts this one,
-/// while what owns `keys` is still there.
-pub(crate) fn save_soon(keys: Signal<u64>, save: impl FnOnce() + Send + 'static) {
-    let n = keys.get() + 1;
-    keys.set(n);
-    let timer = thread::Builder::new()
-        .name("social-draft-save".into())
-        .spawn(move || {
-            thread::sleep(SAVE_AFTER);
-            rinch::run_on_main_thread(move || {
-                if keys.is_alive() && keys.get() == n {
-                    save();
-                }
-            });
-        });
-    if let Err(e) = timer {
-        // Saved when what is written is left or its files change instead.
-        tracing::warn!("cannot time saving a draft: {e}");
     }
 }
 
