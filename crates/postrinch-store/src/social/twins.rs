@@ -60,11 +60,12 @@ impl Store {
                 held.into_iter().next()
             }
         };
-        let up_to = match &same {
-            Some(message) if message.id == newest.id => (message.created, message.seq),
-            _ => (newest.created, i64::MAX),
+        match &same {
+            Some(message) if message.id == newest.id => {
+                self.set_social_messages_read_to(&key, &twin.id, &message.id)?
+            }
+            _ => self.set_social_messages_read(&key, &twin.id, (newest.created, i64::MAX))?,
         };
-        self.set_social_messages_read(&key, &twin.id, up_to)?;
         Ok(same)
     }
 

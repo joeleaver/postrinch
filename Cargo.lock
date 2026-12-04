@@ -4790,6 +4790,7 @@ dependencies = [
  "png 0.18.1",
  "postrinch-agents",
  "postrinch-commands",
+ "postrinch-demo",
  "postrinch-discover",
  "postrinch-log",
  "postrinch-mailtest",

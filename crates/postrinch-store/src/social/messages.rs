@@ -93,7 +93,22 @@ impl Store {
 
     /// Keep `message`; one not here yet comes, among its place's messages
     /// made in the same instant, where `arrival` says (social/ties.rs).
+    /// When its account last posted in its place is kept right with it,
+    /// even when it changed nothing: a write interrupted before that left
+    /// it as it was (social/last_posted.rs).
     pub(super) fn write_social_message(
+        &self,
+        message: &SocialMessage,
+        search_text: &str,
+        arrival: Arrival,
+    ) -> StoreResult<bool> {
+        let changed = self.write_social_message_row(message, search_text, arrival)?;
+        self.note_social_post(message)?;
+        Ok(changed)
+    }
+
+    /// [`Store::write_social_message`]'s message and content.
+    fn write_social_message_row(
         &self,
         message: &SocialMessage,
         search_text: &str,
@@ -215,34 +230,6 @@ impl Store {
         self.social_message_at(&message_key(account, place, id))
     }
 
-    /// When the account last posted in a place, replies included: when
-    /// the newest message it wrote there was made. `None` if it wrote
-    /// none that is kept. Read through the author index, so it costs what
-    /// the account has written, not what the place holds.
-    pub fn social_last_posted(&self, account: &str, place: &str) -> StoreResult<Option<i64>> {
-        let key = social_account_key(account);
-        let in_place = scoped(account, place);
-        // The author is kept as the provider spelled it, which is how the
-        // account was signed in as (its record's actor), the spelling asked
-        // with, or its key.
-        let mut spellings = vec![account.to_owned(), key];
-        if let Some(kept) = self.social_account(account)? {
-            spellings.push(kept.actor);
-        }
-        spellings.sort();
-        spellings.dedup();
-        let mut last = None;
-        for author in &spellings {
-            for scalars in self.social_where(MESSAGE, "author", author)? {
-                if scalars.str("place")? == in_place {
-                    let created = scalars.datetime("created")?;
-                    last = last.max(Some(created));
-                }
-            }
-        }
-        Ok(last)
-    }
-
     fn social_message_at(&self, key: &str) -> StoreResult<Option<SocialMessage>> {
         match self.find(MESSAGE, KEY, key)? {
             Some(scalars) => self.decode_social_message(&scalars),
@@ -274,6 +261,7 @@ impl Store {
                 self.forget_how_far_read(account, place)?;
             }
             self.social_remove(MESSAGE, KEY, &key)?;
+            self.unnote_social_post(account, place, id)?;
             self.remove_social_edits_of(account, place, id)?;
             self.timelines.forget(&scoped(account, place));
             Ok(())
@@ -300,6 +288,7 @@ impl Store {
             for &id in &ids {
                 self.db_delete(MESSAGE, id)?;
             }
+            self.forget_last_posts_of(account)?;
             self.timelines.forget_all();
             Ok(ids.len())
         })
@@ -308,6 +297,7 @@ impl Store {
     /// Forget every message of the place whose key is `place`.
     pub(super) fn remove_social_messages_of_place(&self, place: &str) -> StoreResult<usize> {
         let removed = self.social_remove_where(MESSAGE, "place", place)?;
+        self.forget_last_post(place)?;
         self.timelines.forget(place);
         Ok(removed)
     }

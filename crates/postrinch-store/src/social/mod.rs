@@ -20,6 +20,7 @@ mod draft_uploads;
 mod drafts;
 mod groups;
 mod history;
+mod last_posted;
 mod media;
 mod media_cache;
 mod message_reads;

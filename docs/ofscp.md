@@ -456,6 +456,7 @@ when an account is deleted.
 | `SocialView` | view id | order | name, places and groups, filters, read as, count |
 | `SocialMessage` | acct + place + message id | place, author, type, created, parent, deleted, `mentions_me`, unread | — (small scalars only) |
 | `SocialMessageContent` | as message | `search_text @fulltext` | the message whole, reactions summed |
+| `SocialLastPosted` | as place | — (scalars: when the account last posted there, and that message's key) | — |
 | `SocialMedia` | acct + provider + attachment id | URL, blob hash, fetched | mime, size, width, height, duration, poster |
 | `SocialDraft` | draft id | account, place, updated | kind, title, Markdown body, tags, cover, attachments (local files and uploaded ones) |
 | `SocialDraftUpload` | draft id + file | account, draft | the file, the place it was uploaded for, when, and the Attachment or why it failed |
@@ -900,9 +901,13 @@ CI. Rows marked *spec* depend on the spec changes above, all merged on 2026-11-2
   - an upload interrupted part-way; media fetched once and then served from the cache.
 - **Store and commands:** like the mail tests, including the guard that keeps messages small,
   cascades, and drafts surviving a restart.
-- **Window:** social accounts in the demo seed, and rinch visual tests for the rail, streams,
-  the editor and media. To try the window by hand, `cargo run -p postrinch-ofscp-fake
-  --example serve -- <dir>` runs a fake provider with Ada and a group, writes its certificate
+- **Window:** social accounts in the demo seed, and visual tests for the rail, streams, the
+  editor and media (`ui/social_visual_tests.rs`, `ui/social_visual_media_tests.rs`, in the
+  per-PR tier). rinch's headless harness keeps no pixels (rinch#3200), so they check what is
+  laid out and drawn: each part inside the window at a size, not hidden by its style or an
+  ancestor's, apart from its neighbours, and its text in a visible colour with ink in its
+  face (`ui/social_visual_checks.rs`). To try the window by hand,
+  `cargo run -p postrinch-ofscp-fake --example serve -- <dir>` runs a fake provider with Ada and a group, writes its certificate
   to `<dir>/root.pem` and prints Ada's actor; a window started with `SSL_CERT_FILE` naming the
   system's roots plus that certificate adds Ada as any account is added.
 - **Interop:** `#[ignore]`d tests (`crates/postrinch-ofscp/tests/interop`) against real
