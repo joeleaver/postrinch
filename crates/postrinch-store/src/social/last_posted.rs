@@ -13,7 +13,10 @@
 //! What is kept names the message it was taken from. Whenever that message
 //! is kept again, edited or removed, it is checked, and the newest found
 //! again from the place's messages if that message no longer is it. So a
-//! repeat of a write an interruption cut short also puts it right.
+//! repeat of a write an interruption cut short also puts it right, even
+//! when the message itself is already as the repeat has it: the store
+//! checks it on every put, and a caller that skips the put of a message
+//! kept as it is checks it with [`Store::check_social_last_post`].
 
 use std::collections::HashMap;
 
@@ -37,6 +40,14 @@ impl Store {
         Ok(self
             .last_post(&scoped(account, place))?
             .map(|(posted, _)| posted))
+    }
+
+    /// Put right when the account of `message`, kept as it is, last posted
+    /// in its place: for a caller that leaves the message unwritten,
+    /// being what is kept already, where a write interrupted after it may
+    /// have left this wrong. One lookup when it is right.
+    pub fn check_social_last_post(&self, message: &SocialMessage) -> StoreResult<()> {
+        self.social_locked(|| self.note_social_post(message))
     }
 
     /// Keep when the account of `message` last posted in its place right,

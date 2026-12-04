@@ -148,9 +148,18 @@ fn removing_an_account_forgets_its_last_posts_alone() {
         ..message(BOB, GENERAL, "b1", 20)
     };
     store.put_social_message(&bobs, "").unwrap();
+    // One of hers in a place she does not keep: removing her places does
+    // not reach it, removing her messages does.
+    store.put_social_message(&hers(HELP, "a2", 40), "").unwrap();
     store.remove_social_account(ADA).unwrap();
     assert_eq!(posted(&store, GENERAL), None);
+    assert_eq!(posted(&store, HELP), None);
     assert_eq!(store.social_last_posted(BOB, GENERAL).unwrap(), Some(20));
+    // Added again, with an older message of hers there: that one is the
+    // last, not what was kept before she went.
+    store.put_social_account(&account(ADA)).unwrap();
+    store.put_social_message(&hers(HELP, "a1", 5), "").unwrap();
+    assert_eq!(posted(&store, HELP), Some(5));
 }
 
 /// How long finding when an account last posted takes, against what it
