@@ -4,9 +4,9 @@
 //! visual tests (social_visual_tests.rs), which look at what is laid out
 //! and drawn, as a person would see it.
 //!
-//! The style sheets are the ones `ui::app` puts in the window. `ui::app`
-//! itself also starts sync, the tray and the update check, which a test must
-//! not, so it is not mounted: a sheet added there is added here too.
+//! The style sheets are the window's own (`ui::sheets`). `ui::app` itself is
+//! not mounted: it also starts sync, the tray and the update check, which a
+//! test must not.
 
 use std::time::{Duration, Instant};
 
@@ -110,15 +110,7 @@ fn body(state: State) -> NodeHandle {
     rsx! {
         div { class: "app", style: "height: 100%;",
             style { {palette::LIGHT} }
-            style { {style::CSS} }
-            style { {postrinch_render::HOST_CSS} }
-            style { {rail::CSS} {status_line::CSS} {panel::CSS} {chooser::CSS} }
-            style { {social::CSS} {social_sidebar::CSS} {social_head::CSS} {social_panel_places::CSS} {social_controls::CSS} }
-            style { {social_messages::CSS} {social_new_message::CSS} {social_person::CSS} {social_stream::CSS} {social_message::CSS} {social_media::CSS} {social_video::CSS} {social_lightbox::CSS} {social_thread::CSS} {social_composer::CSS} {social_tray::CSS} {social_delete::CSS} }
-            style { {social_list::CSS} {social_post_card::CSS} {social_reader::CSS} {social_reader_post::CSS} }
-            style { {social_directory::CSS} {social_ask::CSS} {social_join::CSS} {social_invites::CSS} {social_leave::CSS} }
-            style { {social_add::CSS} {social_account::CSS} {social_profile::CSS} }
-            style { {social_writer::CSS} {social_drafts::CSS} {social_discard_ask::CSS} {social_writer_bar::CSS} {social_writer_article::CSS} {social_writer_memo::CSS} {social_writer_preview::CSS} }
+            style { {crate::ui::sheets::window_css()} }
             {social_lightbox::social_lightbox(__scope, state)}
             div { class: "window-body",
                 {rail::rail(__scope, state)}
