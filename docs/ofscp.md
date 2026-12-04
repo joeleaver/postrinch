@@ -855,8 +855,12 @@ CI. Rows marked *spec* depend on the spec changes above, all merged on 2026-11-2
   --example serve -- <dir>` runs a fake provider with Ada and a group, writes its certificate
   to `<dir>/root.pem` and prints Ada's actor; a window started with `SSL_CERT_FILE` naming the
   system's roots plus that certificate adds Ada as any account is added.
-- **Interop:** `#[ignore]`d tests run by a CI job, like the GreenMail job, against Forumall (two
-  instances, for federation), and against re-ofscp once it serves the protocol.
+- **Interop:** `#[ignore]`d tests (`crates/postrinch-ofscp/tests/interop`) against real
+  providers, run by `tools/ofscp-interop.sh` in the landing tier (docs/merging.md): Forumall,
+  two instances, for one provider and for federation between them (joining, the socket,
+  posting and a private message at the other provider), and re-ofscp, for one provider, with
+  an account invite made for the run. The providers' revs are pinned in
+  `tools/ofscp-interop.pin`.
 
 ## Decisions (Joe, 2026-11-26)
 
