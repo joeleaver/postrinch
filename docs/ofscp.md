@@ -225,6 +225,17 @@ provider**, not by provider or group.
     fetches older pages of that place, at most 20 a press, until the start is here. Once
     it is, the reply goes under it the next time the view or tab is opened, never while it
     is read (`SocialListing::apart`);
+  - **where replies show is the view's** ("Replies" under HOW IT SHOWS, offered while it reads
+    as a stream; design/mockups/ofscp-reply-style.html). "In threads", what a new view
+    starts with, is the above. "In the stream" lists every message at its own time
+    (`SocialListing::replies`, the store's `newest_social_messages_all`). A reply carries
+    one quoted line, the author and first line of the message it answers
+    (`SocialItem::quote`); clicking it goes there, loading back to it if need be, and marks
+    it, and "↓ Back to 10:15" returns (`social_stream_jump.rs`). A quoted message the
+    view doesn't list opens in its thread instead, and one older than what is kept reads
+    "↩ to a message further back", which opens what is held of its thread. ↩ replies in
+    the stream's own composer under "Replying to …" (✕ stops), and ☰ opens the thread. No
+    "N replies" shows, and showing a reply marks it read like any message;
   - your own message shows faded until the provider confirms it.
   - scrolled near its top, a stream shows more of what the store holds. Once that runs out
     it asks the provider for the next older page (*Scrolling back*, below). So does one too
@@ -453,7 +464,7 @@ when an account is deleted.
 | `SocialProvider` | domain | — | discovery document, capabilities, clock offset, whether it has sent `federation_denied` |
 | `SocialGroup` | acct + group URI | account, provider | group, my role, how it was found, notices |
 | `SocialPlace` | acct + channel URI or dmId | account, group (optional), kind, followed, last activity | channel or conversation, resume cursors, read marker, notices (channels) |
-| `SocialView` | view id | order | name, places and groups, filters, read as, count |
+| `SocialView` | view id | order | name, places and groups, filters, read as, where replies show, count |
 | `SocialMessage` | acct + place + message id | place, author, type, created, parent, deleted, `mentions_me`, unread | — (small scalars only) |
 | `SocialMessageContent` | as message | `search_text @fulltext` | the message whole, reactions summed |
 | `SocialLastPosted` | as place | — (scalars: when the account last posted there, and that message's key) | — |
@@ -498,23 +509,26 @@ when an account is deleted.
     subscribed or not, so one from before its place's `subscribed` doesn't: the replay may have
     yet to close a gap before it). Pages scrolled back to lower the bottom; a newest page or a
     backfill that meets the run joins it. Any other message is a stray: shown, and passed over.
-    A side of which nothing is known begins again from its newest page; what was here is
-    fetched again on scrolling. (Store format 5. From format 4 no run is kept: 0.1.39 could begin one
-    above messages it was missing, which nothing kept tells from a whole run, so every side
-    with one begins again, as does one that may have missed messages since, one that says it
-    is empty or not there while a message of the place is here, and a place whose cursors
-    don't read. Only a side found empty, or not there, with none of the place's messages here
-    is kept. A place whose whole record
-    doesn't read is left untouched with its messages: passed over by lists, search, syncs and
-    events, and never written over by a sync. Its scalar fields still say its kind, group and
-    whether it is followed, so it goes by its id wherever one that reads would: leaving its
-    group, unfollowing it, removing it or its account; one listed is not taken for gone.
-    Starting the conversation again, or a private message or `dm.conversation` coming to it,
-    repairs it: the provider's record is written in its place, both sides begin again, and it
-    is read up to the newest of its messages read (with none read, the oldest), so nothing
-    counts as read that wasn't.) Removing messages
-    forgets how far the place was read before the first of them goes, and the place's record
-    goes last, so an interrupted removal leaves nothing that claims what is gone.
+    A side of which nothing is known begins again from its newest page; what was here is fetched
+    again on scrolling. (Store format 5. From format 4 no run is kept: 0.1.39 could begin one
+    above messages it was missing, which nothing kept tells from a whole run, so every side with
+    one begins again, as does one that may have missed messages since, one that says it is empty
+    or not there while a message of the place is here, and a place whose cursors don't read.
+    Only a side found empty, or not there, with none of the place's messages here is kept. A
+    place whose whole record doesn't read is left untouched with its messages: passed over by
+    lists, search, syncs and events, and never written over by a sync. Its scalar fields still
+    say its kind, group and whether it is followed, so it goes by its id wherever one that reads
+    would: leaving its group, unfollowing it, removing it or its account; one listed is not
+    taken for gone. Starting the conversation again, or a private message or `dm.conversation`
+    coming to it, repairs it: the provider's record is written in its place, both sides begin
+    again, and it is read up to the newest of its messages read (with none read, the oldest), so
+    nothing counts as read that wasn't. Format 9 forgets every run once more, as 0.1.40 to
+    0.1.42 kept those of 0.1.39 when they upgraded its stores: each side with one begins again
+    from its newest page, and all else stays. A view showing several places then shows nothing
+    older than the most recent of their newest pages until scrolling back fetches it again, as
+    after a first sync.) Removing messages forgets how far the place was
+    read before the first of them goes, and the place's record goes last, so an interrupted
+    removal leaves nothing that claims what is gone.
     A page read before events came to a side with no run begins none, and a newest page or a
     walk has to have a message in common with the run to join it (but for a walk to the run it
     started from): the run may have been begun meanwhile, or the place left and joined again. A
@@ -537,10 +551,14 @@ when an account is deleted.
   `call` of the channel's kept record, `{active, participants}` (§5.2, §9.1), and tell
   `LiveEvent::Place`, which the window reloads on. Whoever starts a call is its first
   participant, also when the record still says a call is going; a join makes the call active
-  even when its start was missed; `call.ended` empties it. ofscp-core decodes these events as
-  `Event::Other`, so their data is read by the spec's `ws/call-*.json`. A call event is kept
-  holding the account, as a sync is, so a sync running meanwhile cannot write the channel as it
-  was over it. Call events have no cursor, so what a socket misses is never replayed: home's
+  even when its start was missed; `call.ended` empties it. `call.started` also keeps who began
+  the call and when, as `startedBy` and `startedAt` in that `call` (no call summary a provider
+  gives says either), until `call.ended` takes them away. A channel read again while its call
+  is going keeps them while its starter is still in it: a summary does not say which call it
+  is of, so a call that ended unheard and another begun read as one. ofscp-core
+  decodes these events as `Event::Other`, so their data is read by the spec's
+  `ws/call-*.json`. A call event is kept holding the account, as a sync is, so a sync running
+  meanwhile cannot write the channel as it was over it. Call events have no cursor, so what a socket misses is never replayed: home's
   session reads every place again when it reconnects (its refresh), and any other provider's
   session `GET`s that provider's call channels kept here once it has subscribed them.
 - **Duplicates:** delivery is at least once (§7.1). An event that changes nothing that is kept
@@ -815,6 +833,28 @@ agent reads it as data and does not lay it out.
 published messages, joining, and follows. Each opens in Postrinch with the agent's reason
 and goes out only when the person presses its button. Local changes apply at once: drafts,
 read markers, and the person's views.
+
+**What is built (step 23).** In `postrinch-agents` (`social*.rs`) and `postrinch-mcp`
+(`social_tools.rs`, `social_write_tools.rs`):
+- **Reads:** `list_social_accounts`, `list_social_views`, `list_social_places`,
+  `list_social_conversations`, `list_social_messages` (a page of a view or a place, with an
+  `older` cursor), `read_social_thread`, `search_social` and `list_social_drafts`.
+- **Proposals:** `save_social_draft` writes a post, reply or private message as a social
+  draft carrying `proposal {agent, reason}`. It waits in Drafts, a notice says "<agent>
+  proposed a post", and it opens in the editor or composer under a banner naming the
+  agent, with its reason (`ui/social_proposal_banner.rs`). Nothing goes until the person
+  presses Publish or Send. An agent changes or discards (`discard_social_draft`) only its
+  own proposals, and only until the person saves one: the person's save marks it taken over,
+  and from then its words are theirs (judged in the store in one step with each write). The
+  proposal still names the agent, so the banner stays.
+- **Local changes:** `mark_social_read` (with the channel's twins), `save_social_view` and
+  `delete_social_view`.
+- **Scoping:** an agent sees the social accounts Settings › Agents gives it ("Only these
+  accounts" lists social accounts apart from mail ones). Another account, and its places,
+  views and drafts, answers exactly as one that does not exist. A removed social account
+  is taken from every agent: when it is removed, when it is added again, and at start.
+- **Not yet:** reactions, edits and deletes of published messages, follows and joining.
+  Each needs a Confirm surface of its own, as they are not drafts (Overboard, backlog).
 
 ## Build order: one PR each
 

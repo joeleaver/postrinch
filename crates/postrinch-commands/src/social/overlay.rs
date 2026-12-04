@@ -65,6 +65,31 @@ pub struct SocialItem {
     /// shows it, with how many are under it, marks that one read.
     #[serde(default)]
     pub newest_unread_reply: Option<SocialReplyAt>,
+    /// The message it answers, as a stream that shows replies at their
+    /// own time quotes it; `None` elsewhere, and for a message that answers
+    /// none or whose parent isn't kept ([`SocialItem::apart`]).
+    #[serde(default)]
+    pub quote: Option<SocialQuote>,
+}
+
+/// The message a reply answers, as a stream that shows replies at their
+/// own time quotes it over the reply: its author and how it begins.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SocialQuote {
+    pub id: String,
+    /// Its author's actor.
+    pub author: String,
+    /// How it begins, as plain text on one line; empty when it was deleted
+    /// or carries only files.
+    pub text: String,
+    pub deleted: bool,
+    /// When it was made, and of one instant its `seq`: where it comes in
+    /// the stream.
+    pub created: i64,
+    pub seq: i64,
+    /// Whether the stream that quotes it lists it too: its view's filters
+    /// keep it. One that isn't listed is read in its thread.
+    pub listed: bool,
 }
 
 /// A reply, by its id and where it comes in its place: when it was made,
@@ -136,6 +161,7 @@ impl PlaceOutbox {
             pending,
             apart: false,
             newest_unread_reply: None,
+            quote: None,
         }
     }
 
@@ -179,6 +205,12 @@ impl PlaceOutbox {
                 _ => None,
             })
             .collect()
+    }
+
+    /// The post being sent whose client id is `id`, as a message.
+    pub fn queued_one(&self, account: &str, place: &str, id: &str) -> Option<SocialItem> {
+        self.queued_post(id)
+            .map(|(entry, post)| queued_item(entry, post, account, place))
     }
 
     /// The client ids of the posts being sent that answer `parent`.
@@ -280,6 +312,7 @@ fn queued_item(
         pending: Some(SocialPending::of(entry, Some(post.content.clone()))),
         apart: false,
         newest_unread_reply: None,
+        quote: None,
     }
 }
 

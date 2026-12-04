@@ -82,6 +82,7 @@ impl BuiltInView {
                 search: String::new(),
             },
             read_as,
+            replies: Default::default(),
             count,
         }
     }

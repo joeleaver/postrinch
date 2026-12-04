@@ -27,6 +27,7 @@ fn article(fields: Value) -> SocialItem {
         pending: None,
         apart: false,
         newest_unread_reply: None,
+        quote: None,
     }
 }
 

@@ -14,7 +14,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use postrinch_commands::{
     SocialAccountInfo, SocialConversation, SocialCursor, SocialItem, SocialPending,
-    SocialPlaceInfo, SocialViewEntry, SocialViewTally, kind_of,
+    SocialPlaceInfo, kind_of,
 };
 use postrinch_model::plain_name;
 use serde_json::{Value, json};
@@ -36,24 +36,6 @@ pub(crate) fn account(info: &SocialAccountInfo) -> Value {
         "display_name": info.display_name,
         "bio": info.bio,
         "pending": info.pending.as_ref().map(pending),
-    })
-}
-
-/// A view, as Social's sidebar lists it, with its counts.
-pub(crate) fn view(entry: &SocialViewEntry, tally: &SocialViewTally) -> Value {
-    let v = &entry.view;
-    json!({
-        "view": v.id,
-        "name": v.name,
-        "built_in": entry.built_in,
-        "places": v.places,
-        "groups": v.groups,
-        "kinds": v.filters.kinds,
-        "search": v.filters.search,
-        "read_as": v.read_as,
-        "count": v.count,
-        "unread": tally.unread,
-        "mentions": tally.mentions,
     })
 }
 

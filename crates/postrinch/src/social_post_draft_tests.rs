@@ -116,6 +116,7 @@ fn a_draft_is_its_message_unsent_with_its_files_still_here() {
         cover: c.cover.clone(),
         attachments: c.attachments.clone(),
         edits: None,
+        proposal: None,
     };
     let (item, files) = draft_item(&draft);
     let m = &item.message;
@@ -144,6 +145,7 @@ fn a_post_being_sent_says_what_its_change_does() {
         pending: None,
         apart: false,
         newest_unread_reply: None,
+        quote: None,
     };
     // Its provider's, it is as it is.
     assert_eq!(as_sent(&item).0, item);

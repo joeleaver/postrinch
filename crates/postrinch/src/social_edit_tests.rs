@@ -243,3 +243,27 @@ fn another_order_is_followed_with_what_the_panel_added_and_took_out() {
     edit.undo();
     assert_eq!(edit.draft.places, theirs.places);
 }
+
+#[test]
+fn a_new_view_shows_replies_in_threads_and_where_they_show_is_edited_as_the_rest() {
+    use postrinch_store::SocialReplies;
+    assert_eq!(SocialEdit::new_view().draft.replies, SocialReplies::Threads);
+    let entry = own("Rust Audio");
+    let mut edit = SocialEdit::of(&entry);
+    let mut stored = entry.view.clone();
+    stored.replies = SocialReplies::Stream;
+    edit.adopt(&stored);
+    assert_eq!(edit.draft.replies, SocialReplies::Stream, "followed");
+    assert!(!edit.changed());
+    edit.draft.replies = SocialReplies::Threads;
+    assert!(edit.changed());
+    stored.name = "Renamed".into();
+    edit.adopt(&stored);
+    assert_eq!(
+        edit.draft.replies,
+        SocialReplies::Threads,
+        "the panel's stays"
+    );
+    edit.undo();
+    assert_eq!(edit.draft.replies, SocialReplies::Stream);
+}

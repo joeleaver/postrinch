@@ -24,6 +24,7 @@ fn both() -> SocialView {
         filters: SocialFilters::default(),
         read_as: ReadAs::Stream,
         count: SocialCount::Unread,
+        replies: SocialReplies::Threads,
     }
 }
 

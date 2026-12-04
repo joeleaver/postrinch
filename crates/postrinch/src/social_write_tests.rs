@@ -31,6 +31,8 @@ fn loaded(state: State, ask: Option<&str>) -> Loaded {
         places: Vec::new(),
         thread: None,
         list: false,
+        replies: Default::default(),
+        kept: None,
     }
 }
 
@@ -245,6 +247,7 @@ fn a_messages_error_goes_once_the_message_no_longer_shows() {
             pending: None,
             apart: false,
             newest_unread_reply: None,
+            quote: None,
         };
         show_items(state, std::slice::from_ref(&post));
         // There is no such message: it fails.
@@ -269,6 +272,7 @@ fn a_messages_error_goes_with_its_stream() {
         pending: None,
         apart: false,
         newest_unread_reply: None,
+        quote: None,
     };
     show_items(state, std::slice::from_ref(&post));
     state.react_social(&post, "heart");

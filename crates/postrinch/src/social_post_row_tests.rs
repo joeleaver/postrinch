@@ -17,6 +17,7 @@ fn shown(kind: &str, fields: serde_json::Value, html: &str) -> Shown {
         pending: None,
         apart: false,
         newest_unread_reply: None,
+        quote: None,
     };
     let media = crate::social_media::media_of(&item);
     Shown {

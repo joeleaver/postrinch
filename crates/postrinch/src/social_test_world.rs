@@ -101,6 +101,7 @@ impl World {
             groups: Vec::new(),
             filters: SocialFilters::default(),
             read_as: ReadAs::Stream,
+            replies: Default::default(),
             count: SocialCount::default(),
         };
         self.store.put_social_view(&view).unwrap();

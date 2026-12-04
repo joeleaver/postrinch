@@ -34,6 +34,12 @@ pub struct Scrolled {
     /// The messages in sight, by their rows' element ids, and how far down
     /// the list each is. None while the list is on its way to its end.
     in_sight: Rc<RefCell<Vec<(String, f64)>>>,
+    /// The message to bring into sight, by its row's element id, once it
+    /// is laid out ([`Scrolled::show`]).
+    wanted: Rc<RefCell<Option<String>>>,
+    /// Counts the marks laid out after the rows: each new one is laid out
+    /// once, and the list settles then ([`Scrolled::marks`]).
+    marks: Signal<u64>,
 }
 
 impl Scrolled {
@@ -45,6 +51,8 @@ impl Scrolled {
             end,
             at_end: Rc::new(Cell::new(true)),
             in_sight: Rc::default(),
+            wanted: Rc::default(),
+            marks: Signal::new(0),
         }
     }
 
@@ -93,6 +101,12 @@ impl Scrolled {
         self.at_end.get()
     }
 
+    /// Whether the row with element id `id` was in sight when the list
+    /// last moved or settled.
+    pub fn sees(&self, id: &str) -> bool {
+        self.in_sight.borrow().iter().any(|(seen, _)| seen == id)
+    }
+
     /// How far down the list is scrolled.
     pub fn top(&self) -> f64 {
         self.list.get().map_or(0.0, NodeHandle::scroll_top)
@@ -105,8 +119,34 @@ impl Scrolled {
         }
     }
 
+    /// Bring the message whose row's element id is `id` into sight, a third
+    /// of the way down: now if it is laid out, else once it is (a load
+    /// that brings it calls [`Scrolled::settle`]).
+    pub fn show(&self, id: &str) {
+        *self.wanted.borrow_mut() = Some(id.to_owned());
+        self.settle();
+        // Not laid out yet, and what changes may move nothing (a row
+        // marked): a fresh mark is laid out, and settles the list then.
+        if self.wanted.borrow().is_some() {
+            self.mark_anew();
+        }
+    }
+
+    /// The marks a list lays out after its rows, a fresh one each time it
+    /// should settle once laid out (a load, a row to show): it renders one
+    /// per number, which calls [`Scrolled::settle`] on its first layout.
+    pub fn marks(&self) -> Signal<u64> {
+        self.marks
+    }
+
+    /// Lay out a fresh mark, which settles the list once laid out.
+    pub fn mark_anew(&self) {
+        self.marks.update(|n| *n += 1);
+    }
+
     /// To the newest, after the next layout.
     pub fn to_end(&self) {
+        self.wanted.borrow_mut().take();
         self.at_end.set(true);
         self.in_sight.borrow_mut().clear();
         self.end.scroll_into_view();
@@ -129,6 +169,15 @@ impl Scrolled {
         }
         let most = (list.scroll_height() - list.client_height()).max(0.0);
         let top = list.scroll_top();
+        if let Some(at) = self.wanted_top() {
+            let wanted = (at - list.client_height() / 3.0).clamp(0.0, most);
+            self.at_end.set(most - wanted <= NEAR_END);
+            if wanted != top {
+                list.set_scroll_top(wanted);
+            }
+            self.note_in_sight();
+            return;
+        }
         let wanted = match self.shift() {
             Some(shift) => (top + shift).clamp(0.0, most),
             None if self.at_end.get() => most,
@@ -138,6 +187,19 @@ impl Scrolled {
             list.set_scroll_top(wanted);
         }
         self.note_in_sight();
+    }
+
+    /// How far down the list the row [`Scrolled::show`] asked for is, once
+    /// it is laid out; it is asked for no more then.
+    fn wanted_top(&self) -> Option<f64> {
+        let id = self.wanted.borrow().clone()?;
+        let top = self
+            .placed_rows()
+            .iter()
+            .find(|row| row.id().as_ref() == Some(&id))?
+            .top;
+        self.wanted.borrow_mut().take();
+        Some(top)
     }
 
     /// How much further down the list the first still there of the

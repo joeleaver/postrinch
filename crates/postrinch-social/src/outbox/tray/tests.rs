@@ -66,6 +66,7 @@ impl World {
             cover: None,
             attachments,
             edits: None,
+            proposal: None,
         };
         self.social.store.put_social_draft(&draft).unwrap();
     }

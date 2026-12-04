@@ -1,6 +1,9 @@
 //! An agent limited to some social accounts sees and changes only theirs.
 
-use postrinch_store::{ContentKind, PlaceRef, ReadAs, SocialCount, SocialFilters, SocialView};
+use postrinch_store::{
+    ContentKind, PlaceRef, ReadAs, SocialCount, SocialFilters, SocialProposal, SocialReplies,
+    SocialView,
+};
 
 use super::*;
 use crate::{CommandError, HOME};
@@ -75,6 +78,7 @@ fn an_agent_changes_only_views_of_its_accounts_alone() {
         groups: vec![],
         filters: SocialFilters::default(),
         read_as: ReadAs::Stream,
+        replies: Default::default(),
         count: SocialCount::Unread,
     };
     assert!(matches!(
@@ -120,6 +124,7 @@ fn a_view_hidden_from_an_agent_answers_as_a_missing_one_does() {
         filters: SocialFilters::default(),
         read_as: ReadAs::Stream,
         count: SocialCount::Unread,
+        replies: SocialReplies::Threads,
     };
     let adas = world
         .commands
@@ -149,6 +154,7 @@ fn an_agent_orders_its_views_among_their_places_only() {
         groups: vec![],
         filters: SocialFilters::default(),
         read_as: ReadAs::Stream,
+        replies: Default::default(),
         count: SocialCount::Unread,
     };
     let c1 = world
@@ -190,12 +196,25 @@ fn an_agent_proposes_what_speaks_for_the_person_and_changes_the_rest() {
     world.bob(GENERAL, "m1", 1, "hello");
     world.put(&message(ADA, GENERAL, "mine", 2, ADA, "mine"));
 
-    // Drafts are local: an agent writes them.
+    // Drafts are local: an agent writes them, as proposals the person
+    // publishes or not.
     let mut draft = agent
         .start_social_draft(ADA, Some(GENERAL), None, ContentKind::Chat)
         .unwrap();
     draft.body = "hi".into();
-    let draft = agent.save_social_draft(&draft).unwrap();
+    assert!(refused(agent.save_social_draft(&draft)).contains("proposes drafts"));
+    let helper = SocialProposal::new("Helper", Some("You asked me to say hi.".into()));
+    let draft = agent.propose_social_draft(&draft, helper.clone()).unwrap();
+    assert_eq!(draft.proposal.as_ref(), Some(&helper));
+
+    // The person changes it: the proposal stays with it until it goes,
+    // taken over.
+    let mut theirs = world.commands.social_draft(&draft.id).unwrap().unwrap();
+    (theirs.body, theirs.proposal) = ("hello".into(), None);
+    let kept = world.commands.save_social_draft(&theirs).unwrap();
+    let taken = kept.proposal.clone().unwrap();
+    assert_eq!((taken.agent.as_str(), taken.taken_over), ("Helper", true));
+    assert_eq!(kept.body, "hello");
     assert!(says(agent.send_social(&draft)));
     assert!(says(agent.edit_social_message(
         ADA,

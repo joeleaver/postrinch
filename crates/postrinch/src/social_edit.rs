@@ -77,6 +77,7 @@ impl SocialEdit {
             groups: Vec::new(),
             filters: Default::default(),
             read_as: Default::default(),
+            replies: Default::default(),
             count: Default::default(),
         };
         Self::on(view, None, None)
@@ -176,6 +177,12 @@ impl SocialEdit {
             &kept.read_as,
             &mut draft.read_as,
             &stored.read_as,
+        );
+        one(
+            &mut before.replies,
+            &kept.replies,
+            &mut draft.replies,
+            &stored.replies,
         );
         one(
             &mut before.count,

@@ -110,6 +110,8 @@ fn load(
         places,
         thread,
         list: ask.list,
+        replies: ask.replies,
+        kept: ask.keep.clone(),
     }))
 }
 
@@ -169,6 +171,7 @@ fn listing(ask: &StreamAsk) -> SocialListing {
             })
             .collect(),
         posts: ask.list,
+        replies: ask.replies,
     }
 }
 

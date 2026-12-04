@@ -49,7 +49,8 @@ fn an_account_still_here_keeps_its_agents() {
         .unwrap();
     let path = dir.path().join("agents.json");
     given(&path, "ada@groups.example");
-    // Adding it again is refused after this: its agents keep it.
-    forget_social_at(&path, &store, "ada@groups.example").unwrap();
+    // Adding it again, however it is spelled, is refused after this: its
+    // agents keep it.
+    forget_social_at(&path, &store, "Ada@GROUPS.example").unwrap();
     assert_eq!(social(&path), ["ada@groups.example"]);
 }

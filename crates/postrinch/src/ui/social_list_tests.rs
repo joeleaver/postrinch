@@ -37,6 +37,7 @@ fn article(n: i64, place: &str) -> Shown {
             pending: None,
             apart: false,
             newest_unread_reply: None,
+            quote: None,
         },
         html: String::new(),
         place: None,
@@ -105,6 +106,8 @@ impl Window {
             places,
             thread: None,
             list: true,
+            replies: Default::default(),
+            kept: None,
         };
         stream.loaded.set(Some(loaded));
         self.app.settle();

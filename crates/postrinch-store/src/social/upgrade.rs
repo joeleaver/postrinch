@@ -8,7 +8,7 @@ use super::places::PLACE;
 use super::side::FlatCursors;
 use super::{PlaceCursors, RECORD, SocialPlace, scoped};
 use crate::codec::{Fields, FieldsBuilder};
-use crate::{Store, StoreResult};
+use crate::{Store, StoreError, StoreResult};
 
 const CURSORS: &str = "cursors";
 
@@ -49,6 +49,52 @@ impl Store {
                 ),
             }
         }
+        Ok(())
+    }
+
+    /// From format 8: every side's run is forgotten, and all else stays.
+    /// 0.1.39 could begin a run above messages it had missed, 0.1.40 to
+    /// 0.1.42 kept those runs when they upgraded its format 4, and such a
+    /// run reads as a whole one does. So each side with one is read
+    /// again from its newest page, what is here of it stays,
+    /// and what is below is fetched again on scrolling back
+    /// ([`PlaceCursors::runs_forgotten`]).
+    ///
+    /// Safe to run again, or after it stopped part-way: a side with no run
+    /// is left as it is, so a place done already is not written again. A
+    /// place whose record, or whose cursors, do not read is left as it is,
+    /// as it is passed over until it is repaired, when both sides begin
+    /// again (unreadable.rs).
+    pub(crate) fn forget_runs(&self) -> StoreResult<()> {
+        let mut forgotten = 0_usize;
+        for object in self.db.scan_type_projected(PLACE, &[RECORD])? {
+            let kept = Fields::new(PLACE, object);
+            let read = kept.json::<Value>(RECORD).and_then(|record| {
+                let cursors = record.get(CURSORS).cloned().unwrap_or_default();
+                let cursors = serde_json::from_value::<PlaceCursors>(cursors)
+                    .map_err(|e| StoreError::corrupt(PLACE, kept.id(), e.to_string()))?;
+                Ok((record, cursors))
+            });
+            let (mut record, mut cursors) = match read {
+                Ok(read) => read,
+                Err(error) => {
+                    tracing::warn!(
+                        place = kept.id(),
+                        %error,
+                        "a place's record does not read; it is left as it is"
+                    );
+                    continue;
+                }
+            };
+            if !cursors.runs_forgotten() {
+                continue;
+            }
+            record[CURSORS] = cursors_json(&cursors);
+            let fields = FieldsBuilder::new().json(RECORD, &record).build();
+            self.db_update(PLACE, kept.id(), fields)?;
+            forgotten += 1;
+        }
+        tracing::info!("forgot the runs of {forgotten} places; they are read again");
         Ok(())
     }
 }

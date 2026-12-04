@@ -28,6 +28,7 @@ pub(super) fn keep_draft(h: &Home, place: &str, body: &str, files: Vec<DraftMedi
         cover: None,
         attachments: files,
         edits: None,
+        proposal: None,
     };
     h.social.store().put_social_draft(&draft).unwrap();
     draft

@@ -7,9 +7,12 @@
 //! by name alone, it adds their address when another person it knows has a
 //! name that looks alike, so the two can be told apart.
 //!
-//! Two names look alike when their UTS #39 confusable skeletons are equal,
-//! once characters that draw nothing are taken out, letter case is set
-//! aside and runs of spaces count as one.
+//! Two names look alike once characters that draw nothing are taken out
+//! and runs of spaces count as one, when their UTS #39 confusable
+//! skeletons are equal with letter case set aside. Case is set aside both
+//! before the skeleton and after it: the skeleton maps a capital I to the
+//! small l it looks like, and "rn" stands for "m", so "KIM" and "Kim" only
+//! meet with case set aside first, and "AIice" and "Alice" only after.
 
 use unicode_security::confusable_detection::skeleton;
 
@@ -17,25 +20,30 @@ use crate::safe_name::plain_name;
 
 /// Whether `a` and `b` would look the same, or nearly so, as names.
 pub fn names_look_alike(a: &str, b: &str) -> bool {
-    seen(a) == seen(b)
+    let (a, b) = (seen(a), seen(b));
+    let folded_first = |name: &str| skeleton(&name.to_lowercase()).collect::<String>();
+    let folded_after = |name: &str| {
+        skeleton(name)
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
+    folded_first(&a) == folded_first(&b) || folded_after(&a) == folded_after(&b)
 }
 
-/// What can be seen of `name`, in a form where names that look alike are
-/// equal.
+/// What can be seen of `name`: without what draws nothing, its spaces
+/// one at a time.
 fn seen(name: &str) -> String {
     let visible: String = plain_name(name)
         .chars()
         .filter(|&c| !draws_nothing(c))
         .collect();
-    let spaced = visible.split_whitespace().collect::<Vec<_>>().join(" ");
-    // The skeleton first, so that a capital I still meets the small l it
-    // looks like; then case is set aside.
-    skeleton(&spaced).flat_map(char::to_lowercase).collect()
+    visible.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Unicode's default-ignorable code points: characters that draw nothing
 /// where a font has no glyph for them (zero-width spaces and joiners, the
-/// soft hyphen, variation selectors, tags and the like).
+/// soft hyphen, variation selectors, tags and the like), and the Braille
+/// blank, which is no space but draws as one.
 fn draws_nothing(c: char) -> bool {
     matches!(
         c,
@@ -48,6 +56,7 @@ fn draws_nothing(c: char) -> bool {
             | '\u{200B}'..='\u{200F}'
             | '\u{202A}'..='\u{202E}'
             | '\u{2060}'..='\u{206F}'
+            | '\u{2800}'
             | '\u{3164}'
             | '\u{FE00}'..='\u{FE0F}'
             | '\u{FEFF}'
@@ -72,6 +81,16 @@ mod tests {
     fn case_and_spacing_do_not_tell_names_apart() {
         assert!(names_look_alike("Bob Tanaka", "bob  TANAKA"));
         assert!(names_look_alike(" Bob Tanaka", "Bob Tanaka "));
+        // Letters the skeleton maps to others: I to l, m to rn.
+        for (name, hostile) in [
+            ("Alice", "ALICE"),
+            ("Bill", "BILL"),
+            ("Ivan", "ivan"),
+            ("Kim", "KIM"),
+        ] {
+            assert!(names_look_alike(name, hostile), "{name} {hostile}");
+        }
+        assert!(names_look_alike("Alice", "AIice"), "a capital I for an l");
     }
 
     #[test]
@@ -79,6 +98,7 @@ mod tests {
         assert!(names_look_alike("Bob Tanaka", "Bo\u{200B}b Tana\u{00AD}ka"));
         assert!(names_look_alike("Bob", "\u{2068}Bob\u{2069}"));
         assert!(names_look_alike("Bob", "Bob\u{FE0F}\u{E0041}"));
+        assert!(names_look_alike("Bob", "\u{2800}Bob"), "a Braille blank");
     }
 
     #[test]
