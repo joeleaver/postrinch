@@ -167,7 +167,9 @@ impl Store {
                 if kept.is_none() {
                     // It begins what is kept of its thread when what it
                     // answers isn't here; and the replies that answer it
-                    // no longer do.
+                    // no longer do, or it closes a circle of them, itself
+                    // among them if it answers itself (social/cycles.rs):
+                    // the order is read again.
                     let begins = match &parent {
                         None => true,
                         Some(parent) => self.find(MESSAGE, KEY, parent)?.is_none(),
