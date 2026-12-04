@@ -15,6 +15,7 @@ use postrinch_model::{EmailAddress, Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::reach::{Chosen, Reach};
 use crate::setup::App;
 
 const KEY_PREFIX: &str = "postrinch_agent_";
@@ -37,15 +38,6 @@ pub enum RegistryError {
     NameTaken(String),
     #[error("an agent needs a name")]
     NoName,
-}
-
-/// Which accounts an agent sees.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Reach {
-    /// Every account, those added later included.
-    Every,
-    Only(Vec<EmailAddress>),
 }
 
 /// An agent, as the file keeps it.
@@ -267,18 +259,40 @@ impl Agents {
         Ok(())
     }
 
-    /// Take accounts that were removed from what agents see: an agent that
-    /// saw only those then sees none. Returns whether any agent saw one.
+    /// Take mail accounts that were removed from what agents see: an agent
+    /// that saw only those then sees none. Returns whether any agent saw
+    /// one.
     pub fn forget_accounts(
         &mut self,
         gone: impl Fn(&EmailAddress) -> bool,
     ) -> Result<bool, RegistryError> {
+        self.forget(|chosen| {
+            let before = chosen.mail.len();
+            chosen.mail.retain(|a| !gone(a));
+            chosen.mail.len() != before
+        })
+    }
+
+    /// Take social accounts that were removed, by actor, from what agents
+    /// see, as [`Self::forget_accounts`] does mail accounts.
+    pub fn forget_social_accounts(
+        &mut self,
+        gone: impl Fn(&str) -> bool,
+    ) -> Result<bool, RegistryError> {
+        self.forget(|chosen| {
+            let before = chosen.social.len();
+            chosen.social.retain(|a| !gone(a));
+            chosen.social.len() != before
+        })
+    }
+
+    /// Change each limited agent's accounts by `take`, which says whether
+    /// it took any, and save if one did.
+    fn forget(&mut self, mut take: impl FnMut(&mut Chosen) -> bool) -> Result<bool, RegistryError> {
         let mut changed = false;
         for agent in &mut self.agents {
-            if let Reach::Only(accounts) = &mut agent.reach {
-                let before = accounts.len();
-                accounts.retain(|a| !gone(a));
-                changed |= accounts.len() != before;
+            if let Reach::Only(chosen) = &mut agent.reach {
+                changed |= take(chosen);
             }
         }
         if changed {
@@ -376,85 +390,5 @@ fn now() -> Timestamp {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_key_finds_its_agent_until_it_is_removed() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("agents.json");
-        let mut agents = Agents::load(&path).unwrap();
-        let work = EmailAddress::parse("work@example.org").unwrap();
-        let (agent, key) = agents
-            .create("Claude Desktop", Reach::Only(vec![work]))
-            .unwrap();
-        assert!(key.starts_with("postrinch_agent_"));
-        assert!(matches!(
-            agents.create("claude desktop", Reach::Every),
-            Err(RegistryError::NameTaken(_))
-        ));
-
-        let again = Agents::load(&path).unwrap();
-        assert_eq!(again.find_by_key(&key).map(|a| &a.id), Some(&agent.id));
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(
-            !text.contains(&key[key.len() - 20..]),
-            "the key is not kept"
-        );
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-            assert_eq!(mode & 0o777, 0o600);
-        }
-
-        let mut wrong = key.clone();
-        wrong.pop();
-        wrong.push(if key.ends_with('A') { 'B' } else { 'A' });
-        assert!(again.find_by_key(&wrong).is_none());
-        assert!(again.find_by_key("postrinch_agent_nope_x").is_none());
-
-        assert_eq!(agents.free_name("claude desktop"), "claude desktop 2");
-        assert_eq!(agents.free_name("Cursor"), "Cursor");
-        agents.set_reach(&agent.id, Reach::Every).unwrap();
-        let setup = Setup {
-            app: App::Claude,
-            entry: "postrinch-claude-desktop".into(),
-        };
-        agents.set_setup(&agent.id, Some(setup.clone())).unwrap();
-        let again = Agents::load(&path).unwrap();
-        assert_eq!(again.list()[0].reach, Reach::Every);
-        assert_eq!(again.list()[0].setup, Some(setup));
-
-        agents.remove("Claude Desktop").unwrap().unwrap();
-        assert!(Agents::load(&path).unwrap().find_by_key(&key).is_none());
-    }
-
-    #[test]
-    fn a_removed_account_goes_from_what_agents_see() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("agents.json");
-        let mut agents = Agents::load(&path).unwrap();
-        let [gone, here] =
-            ["gone@example.org", "here@example.org"].map(|a| EmailAddress::parse(a).unwrap());
-        let both = Reach::Only(vec![gone.clone(), here.clone()]);
-        agents.create("Both", both).unwrap();
-        agents
-            .create("One", Reach::Only(vec![gone.clone()]))
-            .unwrap();
-        agents.create("All", Reach::Every).unwrap();
-        assert!(agents.forget_accounts(|a| *a == gone).unwrap());
-        assert!(!agents.forget_accounts(|a| *a == gone).unwrap());
-
-        let again = Agents::load(&path).unwrap();
-        let reach: Vec<_> = again.list().iter().map(|a| a.reach.clone()).collect();
-        // Never every account, which an agent that saw one was not given.
-        let expected = [
-            Reach::Only(vec![here]),
-            Reach::Only(Vec::new()),
-            Reach::Every,
-        ];
-        assert_eq!(reach, expected);
-        assert!(!std::fs::read_to_string(&path).unwrap().contains("gone@"));
-    }
-}
+#[path = "registry_tests.rs"]
+mod tests;

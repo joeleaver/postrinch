@@ -18,6 +18,7 @@ pub mod client;
 pub mod connect;
 mod invitations;
 mod later;
+mod reach;
 pub mod registry;
 mod remote;
 pub mod rule_shape;
@@ -30,7 +31,8 @@ mod views_rules;
 mod views_saved;
 pub mod wire;
 
-pub use registry::{Agent, Agents, Reach, Setup};
+pub use reach::{Chosen, Reach};
+pub use registry::{Agent, Agents, Setup};
 pub use remote::Remote;
 pub use setup::App;
 pub use wire::{Call, Changed, KEY_ENV, ProposedFile};

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use postrinch_agents::connect::{self, Changes, Outcome};
 use postrinch_agents::setup::{bridge_path, json_snippet};
-use postrinch_agents::{Agent, Agents, App, Reach};
+use postrinch_agents::{Agent, Agents, App, Chosen, Reach};
 use postrinch_model::{EmailAddress, Timestamp};
 
 use crate::{AgentApp, AgentCommand};
@@ -18,15 +18,20 @@ pub(crate) fn run(command: AgentCommand) -> Result<()> {
     let path = Agents::default_path().ok_or("this system has no config directory")?;
     let mut agents = Agents::load(&path)?;
     match command {
-        AgentCommand::Add { name, account, app } => {
-            let reach = if account.is_empty() {
+        AgentCommand::Add {
+            name,
+            account,
+            social,
+            app,
+        } => {
+            let reach = if account.is_empty() && social.is_empty() {
                 Reach::Every
             } else {
-                let accounts = account
+                let mail = account
                     .iter()
                     .map(|a| EmailAddress::parse(a).map_err(|_| format!("not an address: {a}")))
                     .collect::<std::result::Result<Vec<_>, _>>()?;
-                Reach::Only(accounts)
+                Reach::Only(Chosen { mail, social })
             };
             let app = app.map(|a| match a {
                 AgentApp::Claude => App::Claude,
@@ -77,9 +82,11 @@ pub(crate) fn run(command: AgentCommand) -> Result<()> {
             for agent in agents.list() {
                 let reach = match &agent.reach {
                     Reach::Every => "every account".to_owned(),
-                    Reach::Only(accounts) => accounts
+                    Reach::Only(chosen) => chosen
+                        .mail
                         .iter()
                         .map(ToString::to_string)
+                        .chain(chosen.social.iter().map(|a| format!("{a} (social)")))
                         .collect::<Vec<_>>()
                         .join(", "),
                 };

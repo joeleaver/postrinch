@@ -144,6 +144,7 @@ impl SocialAccountsUi {
                     let stream = &state.social.stream;
                     stream.composer.forget_account(&actor);
                     stream.thread_composer.forget_account(&actor);
+                    state.forget_social_in_agents(&actor);
                 }
                 match removed_notice(&actor, answer, gone) {
                     Err(why) => attempt.failed(why),

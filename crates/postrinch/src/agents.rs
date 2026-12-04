@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use postrinch_agents::connect::{self, Changes, Outcome};
 use postrinch_agents::setup::{bridge_path, command_snippet, json_snippet, toml_snippet};
-use postrinch_agents::{Agent, Agents, App, Changed, Reach, Remote, serve, wire};
+use postrinch_agents::{Agent, Agents, App, Changed, Chosen, Reach, Remote, serve, wire};
 use postrinch_commands::Commands;
 use postrinch_model::EmailAddress;
 
@@ -95,10 +95,12 @@ pub fn start(commands: Commands, state: State, sync: Option<SyncHandle>) {
 pub fn reach_line(reach: &Reach) -> String {
     match reach {
         Reach::Every => "Every account, and any you add".to_owned(),
-        Reach::Only(accounts) if accounts.is_empty() => "No accounts".to_owned(),
-        Reach::Only(accounts) => accounts
+        Reach::Only(chosen) if chosen.is_empty() => "No accounts".to_owned(),
+        Reach::Only(chosen) => chosen
+            .mail
             .iter()
             .map(ToString::to_string)
+            .chain(chosen.social.iter().map(|actor| social_choice(actor)))
             .collect::<Vec<_>>()
             .join(", "),
     }
@@ -197,6 +199,23 @@ impl State {
     }
 
     /// Change which accounts an agent sees.
+    /// A social account removed: no agent sees it any more, so one added
+    /// again later is not given to them again unasked.
+    pub fn forget_social_in_agents(self, actor: &str) {
+        let attempt = self.notice.start_unasked(
+            "take a removed account from agents",
+            Object::social_account(actor),
+        );
+        let forgot = open().and_then(|mut agents| {
+            agents
+                .forget_social_accounts(|a| a.eq_ignore_ascii_case(actor))
+                .map_err(|e| e.to_string())
+        });
+        if attempt.ended(forgot) == Some(true) {
+            self.load_agents();
+        }
+    }
+
     pub fn change_reach(self, agent: &Agent, reach: Reach) {
         let attempt = self
             .notice
@@ -254,13 +273,23 @@ fn agent_object(agent: &Agent) -> Object {
     Object::new(agent.id.clone()).of(Thing::Agent(agent.id.clone()))
 }
 
-/// The reach a Connect dialog's choices make.
-pub fn reach_of(every: bool, chosen: &[EmailAddress]) -> Reach {
+/// The reach a Connect dialog's choices make: its mail accounts and its
+/// social accounts, by actor.
+pub fn reach_of(every: bool, mail: &[EmailAddress], social: &[String]) -> Reach {
     if every {
         Reach::Every
     } else {
-        Reach::Only(chosen.to_vec())
+        Reach::Only(Chosen {
+            mail: mail.to_vec(),
+            social: social.to_vec(),
+        })
     }
+}
+
+/// A social account as the choice of accounts names it: apart from the
+/// mail account of the same address, which is given apart.
+pub fn social_choice(actor: &str) -> String {
+    format!("{actor} (Social)")
 }
 
 /// What the notice says once `app` is set up.
