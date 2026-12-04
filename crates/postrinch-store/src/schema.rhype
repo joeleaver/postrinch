@@ -418,6 +418,20 @@ type SocialMessageContent {
     record: Json
 }
 
+// When an account last posted in a place it keeps: the newest of the
+// messages it wrote there, replies and deleted ones included
+// (social/last_posted.rs). Kept as messages are kept, edited and removed,
+// so that it is one lookup, not a walk of what the account wrote.
+type SocialLastPosted {
+    // The place's key, "<account>\u001f<place id>".
+    key: String @unique
+    // When that message was made.
+    posted: DateTime
+    // Its key, as its SocialMessage's: when it goes, or no longer is the
+    // newest, the newest is found again.
+    message: String
+}
+
 // A picture, video or file a message carries (SocialMedia); its bytes, once
 // fetched, are in the blob store.
 type SocialMedia {
