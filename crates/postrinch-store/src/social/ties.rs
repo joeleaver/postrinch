@@ -13,8 +13,9 @@
 //! happened. So a message that arrives alone comes after those of its
 //! instant ([`Arrival::Newest`]); one of an older page, scrolling back,
 //! before them ([`Arrival::Oldest`]); and once a page is kept, its own
-//! messages of one instant are put in the page's order
-//! ([`Store::order_ties`]).
+//! messages of one instant are put in the page's order, and beside the
+//! others of that instant where the page says which side of it they are
+//! on ([`Store::order_ties`]).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -62,50 +63,66 @@ impl Store {
         account: &str,
         place: &str,
         page: &[(i64, String)],
+        ours: &dyn Fn(&str) -> bool,
     ) -> StoreResult<()> {
-        self.social_locked(|| self.order_ties(account, place, page).map(drop))
+        self.social_locked(|| self.order_ties(account, place, page, ours).map(drop))
     }
 
     /// Put the messages of a page of a place made in one instant in the
-    /// page's order among themselves: `page` is the page's messages oldest
-    /// first, as their provider gave them, by when each was made and its
-    /// id. Others of that instant keep their places; a message of the page
-    /// that is not here is passed over. Returns the messages whose `seq`
-    /// changed, by id, with the new one. The social lock must be held.
+    /// page's order: `page` is the page's messages oldest first, as their
+    /// provider gave them, by when each was made and its id. `ours` says
+    /// which of the messages kept here, by id, are of the timeline the page
+    /// is of: in a conversation each provider holds its own half (§7.4),
+    /// and a page says nothing of where the other's come. A message of the
+    /// page that is not here is passed over. Returns the messages whose
+    /// `seq` changed, by id, with the new one. The social lock must be
+    /// held.
+    ///
+    /// A page is a stretch of its provider's timeline, which runs in the
+    /// order its messages were made, so a message of one of the page's
+    /// instants that it does not have is beyond one of its ends. Where the
+    /// page goes past that instant at one end alone, it says which: those
+    /// of its timeline kept here are newer than the page's own where the
+    /// page goes back past the instant, and older where it goes on past it.
+    /// The page's own go just below or above them: one that came live, and
+    /// that a page fetched before it does not reach, stays above the
+    /// page's. Where the page says nothing (it goes past the instant at
+    /// both ends, or at neither), the page's own keep the places they hold
+    /// among the instant's, in the page's order.
     pub(crate) fn order_ties(
         &self,
         account: &str,
         place: &str,
         page: &[(i64, String)],
+        ours: &dyn Fn(&str) -> bool,
     ) -> StoreResult<HashMap<String, i64>> {
+        let made = || page.iter().map(|&(created, _)| created);
+        let (Some(oldest), Some(newest)) = (made().min(), made().max()) else {
+            return Ok(HashMap::new());
+        };
         let mut instants: BTreeMap<i64, Vec<&str>> = BTreeMap::new();
         for (created, id) in page {
             instants.entry(*created).or_default().push(id);
         }
         let place = scoped(account, place);
-        let prefix = format!("{place}{SEP}");
         let mut moved = HashMap::new();
-        for (created, ids) in instants.into_iter().filter(|(_, ids)| ids.len() > 1) {
-            // What is here of the page's messages of this instant, by id.
-            let mut here: HashMap<String, (u64, i64)> = HashMap::new();
-            for scalars in self.same_instant(&place, created)? {
-                let key = scalars.str(KEY)?;
-                if let Some(id) = key.strip_prefix(&prefix) {
-                    here.insert(id.to_owned(), (scalars.id(), scalars.i64("seq")?));
-                }
-            }
-            let members: Vec<(&str, u64, i64)> = ids
-                .into_iter()
-                .filter_map(|id| here.get(id).map(|&(object, seq)| (id, object, seq)))
-                .collect();
-            // The places they hold, handed out again in the page's order.
-            let mut slots: Vec<i64> = members.iter().map(|&(_, _, seq)| seq).collect();
-            slots.sort_unstable();
-            for ((id, object, seq), slot) in members.into_iter().zip(slots) {
-                if seq != slot {
+        for (created, ids) in instants {
+            let others = match (oldest < created, created < newest) {
+                (true, false) => Others::Newer,
+                (false, true) => Others::Older,
+                (true, true) | (false, false) => Others::Unknown,
+            };
+            let instant = self.instant_in_order(&place, created)?;
+            let Some(order) = in_page_order(&instant, &ids, others, ours) else {
+                continue;
+            };
+            // The places the instant's messages hold, handed out again in
+            // the new order.
+            for (tie, slot) in order.into_iter().zip(instant.iter().map(|t| t.seq)) {
+                if tie.seq != slot {
                     let fields = FieldsBuilder::new().i64("seq", slot).build();
-                    self.db_update(MESSAGE, object, fields)?;
-                    moved.insert(id.to_owned(), slot);
+                    self.db_update(MESSAGE, tie.object, fields)?;
+                    moved.insert(tie.id.clone(), slot);
                 }
             }
         }
@@ -113,6 +130,25 @@ impl Store {
             self.timelines.forget(&place);
         }
         Ok(moved)
+    }
+
+    /// The messages of the place whose key is `place` made at `created`,
+    /// least `seq` first.
+    fn instant_in_order(&self, place: &str, created: i64) -> StoreResult<Vec<Tie>> {
+        let prefix = format!("{place}{SEP}");
+        let mut instant = Vec::new();
+        for scalars in self.same_instant(place, created)? {
+            let key = scalars.str(KEY)?;
+            if let Some(id) = key.strip_prefix(&prefix) {
+                instant.push(Tie {
+                    id: id.to_owned(),
+                    object: scalars.id(),
+                    seq: scalars.i64("seq")?,
+                });
+            }
+        }
+        instant.sort_unstable_by_key(|tie| tie.seq);
+        Ok(instant)
     }
 
     /// The messages of the place whose key is `place` made at `created`.
@@ -159,4 +195,66 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// A message of a place among those of its instant.
+struct Tie {
+    id: String,
+    object: u64,
+    seq: i64,
+}
+
+/// Where the messages of an instant that a page does not have, and that
+/// are of its timeline, are beside those it has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Others {
+    Older,
+    Newer,
+    Unknown,
+}
+
+/// `instant`, least first, with the page's messages of it (`ids`, in the
+/// page's order) put in that order, and beside the others of the page's
+/// timeline as `others` says. `None` when it says nothing to change.
+fn in_page_order<'t>(
+    instant: &'t [Tie],
+    ids: &[&str],
+    others: Others,
+    ours: &dyn Fn(&str) -> bool,
+) -> Option<Vec<&'t Tie>> {
+    let members: Vec<&Tie> = ids
+        .iter()
+        .filter_map(|id| instant.iter().find(|tie| tie.id == *id))
+        .collect();
+    if members.is_empty() {
+        return None;
+    }
+    let is_member = |tie: &Tie| ids.contains(&tie.id.as_str());
+    let rest: Vec<&Tie> = instant.iter().filter(|tie| !is_member(tie)).collect();
+    let of_timeline = |tie: &&Tie| ours(&tie.id);
+    let at = match others {
+        // Just below the oldest of them.
+        Others::Newer => rest.iter().position(of_timeline),
+        // Just above the newest of them.
+        Others::Older => rest.iter().rposition(of_timeline).map(|at| at + 1),
+        Others::Unknown => None,
+    };
+    if let Some(at) = at {
+        let mut order = rest;
+        order.splice(at..at, members);
+        return Some(order);
+    }
+    // Each in a place one of them held, in the page's order.
+    if members.len() < 2 {
+        return None;
+    }
+    let mut members = members.into_iter();
+    let order = instant
+        .iter()
+        .map(|tie| match is_member(tie) {
+            true => members.next(),
+            false => Some(tie),
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(order)
 }

@@ -39,7 +39,7 @@ fn keep_older(store: &Store, ids: &[&str]) {
         })
         .collect();
     store
-        .keep_older_social_messages(ADA, GENERAL, page, |_, o| Some(o), |_| true)
+        .keep_older_social_messages(ADA, GENERAL, page, &|_| true, |_, o| Some(o), |_| true)
         .unwrap()
         .unwrap();
 }
@@ -77,7 +77,7 @@ fn a_page_puts_those_it_has_in_its_order() {
     assert_eq!(newest(&store), ["9", "1", "10"]);
     // The provider's timeline, oldest first, says "9" came before "10".
     store
-        .order_social_ties(ADA, GENERAL, &ids(&["9", "10"]))
+        .order_social_ties(ADA, GENERAL, &ids(&["9", "10"]), &|_| true)
         .unwrap();
     // "1" keeps its place; "9" and "10" swap theirs.
     assert_eq!(newest(&store), ["10", "1", "9"]);
@@ -92,10 +92,12 @@ fn a_page_of_messages_not_here_or_of_one_instant_each_changes_nothing() {
     put(&store, "9");
     put(&store, "10");
     store
-        .order_social_ties(ADA, GENERAL, &ids(&["10", "gone"]))
+        .order_social_ties(ADA, GENERAL, &ids(&["10", "gone"]), &|_| true)
         .unwrap();
     store
-        .order_social_ties(ADA, GENERAL, &[(1, "10".into()), (AT, "9".into())])
+        .order_social_ties(ADA, GENERAL, &[(1, "10".into()), (AT, "9".into())], &|_| {
+            true
+        })
         .unwrap();
     assert_eq!(newest(&store), ["10", "9"]);
 }
@@ -127,4 +129,91 @@ fn one_kept_again_as_made_at_another_instant_comes_last_of_that_one() {
     early.created = AT;
     store.put_social_message(&early, "1").unwrap();
     assert_eq!(newest(&store), ["1", "10", "9"]);
+}
+
+fn put_at(store: &Store, id: &str, at: i64) {
+    let message = message(ADA, GENERAL, id, at);
+    store.put_social_message(&message, id).unwrap();
+}
+
+/// A page, oldest first.
+fn page_of(page: &[(&str, i64)]) -> Vec<(i64, String)> {
+    page.iter()
+        .map(|(id, at)| (*at, (*id).to_owned()))
+        .collect()
+}
+
+#[test]
+fn a_page_that_does_not_reach_one_that_came_live_comes_below_it() {
+    let (_dir, store) = ada_with_general();
+    // "l" came live; then the newest page, fetched before it, is kept.
+    put(&store, "l");
+    let page = [("x", AT - 1), ("a", AT), ("b", AT)];
+    for (id, at) in page {
+        put_at(&store, id, at);
+    }
+    assert_eq!(newest(&store), ["b", "a", "l", "x"]);
+    // It goes back past the instant, so what of the instant it does not
+    // have is past its newest end.
+    store
+        .order_social_ties(ADA, GENERAL, &page_of(&page), &|_| true)
+        .unwrap();
+    assert_eq!(newest(&store), ["l", "b", "a", "x"]);
+}
+
+#[test]
+fn a_page_that_goes_on_past_an_instant_puts_its_own_above_the_others() {
+    let (_dir, store) = ada_with_general();
+    // "k" was kept after "a", but a page going on from "a" to "y" does
+    // not have it: it is older, beyond the page's oldest end.
+    put(&store, "a");
+    put(&store, "k");
+    put_at(&store, "y", AT + 1);
+    assert_eq!(newest(&store), ["y", "k", "a"]);
+    let page = [("a", AT), ("y", AT + 1)];
+    store
+        .order_social_ties(ADA, GENERAL, &page_of(&page), &|_| true)
+        .unwrap();
+    assert_eq!(newest(&store), ["y", "a", "k"]);
+}
+
+#[test]
+fn a_page_says_nothing_of_another_timelines_messages() {
+    let (_dir, store) = ada_with_general();
+    // "o", of the other provider's half of a conversation, came first.
+    put(&store, "o");
+    let page = [("x", AT - 1), ("a", AT)];
+    for (id, at) in page {
+        put_at(&store, id, at);
+    }
+    store
+        .order_social_ties(ADA, GENERAL, &page_of(&page), &|id| id != "o")
+        .unwrap();
+    assert_eq!(newest(&store), ["a", "o", "x"]);
+}
+
+#[test]
+fn reading_up_to_a_message_reads_up_to_where_it_is_now() {
+    let (_dir, store) = ada_with_general();
+    put(&store, "9");
+    put(&store, "10");
+    // A page puts "10" first, after "9" was read where it was.
+    store
+        .order_social_ties(ADA, GENERAL, &ids(&["10", "9"]), &|_| true)
+        .unwrap();
+    assert_eq!(
+        store
+            .set_social_messages_read_to(ADA, GENERAL, "10")
+            .unwrap(),
+        1
+    );
+    let unread = store.social_unread_messages(ADA, GENERAL).unwrap();
+    let unread: Vec<_> = unread.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(unread, ["9"]);
+    assert_eq!(
+        store
+            .set_social_messages_read_to(ADA, GENERAL, "gone")
+            .unwrap(),
+        0
+    );
 }

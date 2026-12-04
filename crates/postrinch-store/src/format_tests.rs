@@ -1,5 +1,7 @@
 //! Opening a store written by a release of an older format.
 
+#[path = "format_last_posted_tests.rs"]
+mod last_posted;
 #[path = "format_ties_tests.rs"]
 mod ties;
 #[path = "format_unread_tests.rs"]
@@ -17,12 +19,13 @@ use crate::{
 };
 
 /// The releases an upgrade starts from: their formats, and the schemas they
-/// wrote, kept as they were. Postrinch 0.1.38's, 0.1.39's, and 0.1.40's
-/// (0.1.41 wrote the same).
-const RELEASED: [(u32, &str); 3] = [
+/// wrote, kept as they were. Postrinch 0.1.38's, 0.1.39's, 0.1.40's (0.1.41
+/// wrote the same) and 0.1.42's.
+const RELEASED: [(u32, &str); 4] = [
     (3, include_str!("format_fixtures/schema-format-3.rhype")),
     (4, include_str!("format_fixtures/schema-format-4.rhype")),
     (5, include_str!("format_fixtures/schema-format-5.rhype")),
+    (7, include_str!("format_fixtures/schema-format-7.rhype")),
 ];
 
 /// A database of `schema` and `format`, with nothing else in it.

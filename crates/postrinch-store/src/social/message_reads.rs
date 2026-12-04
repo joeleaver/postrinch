@@ -1,6 +1,7 @@
-//! Reading a place's messages: its newest, what is unread, mentions of the
-//! person. Pages and replies are in `threads.rs`, search in `search.rs`, the
-//! writes in `messages.rs`.
+//! Reading a place's messages: what is unread, mentions of the person.
+//! Its newest is read through its timeline (`timeline_reads.rs`), pages
+//! and replies in `threads.rs`, search in `search.rs`, the writes in
+//! `messages.rs`.
 
 use std::cmp::Reverse;
 
@@ -12,23 +13,6 @@ use crate::codec::Fields;
 use crate::{Store, StoreResult};
 
 impl Store {
-    /// A place's newest message, replies among them.
-    pub fn social_last_message(
-        &self,
-        account: &str,
-        place: &str,
-    ) -> StoreResult<Option<SocialMessage>> {
-        let mut last = None;
-        for scalars in self.social_where(MESSAGE, "place", &scoped(account, place))? {
-            let at = order_of(&scalars)?;
-            if last.as_ref().is_none_or(|(newest, _)| *newest < at) {
-                last = Some((at, scalars));
-            }
-        }
-        let found = self.decode_social_messages(last.into_iter().map(|(_, s)| s), 1)?;
-        Ok(found.into_iter().next())
-    }
-
     /// How many of a place's messages are unread.
     pub fn social_unread_count(&self, account: &str, place: &str) -> StoreResult<usize> {
         Ok(self.social_unread(account, place)?.unread)

@@ -5,11 +5,10 @@
 
 use std::collections::HashSet;
 
-use postrinch_store::{PlaceKind, PlaceRef, SocialMessage, social_account_key};
+use postrinch_store::{PlaceKind, PlaceRef, SocialMessage, SocialUnreadFacts, social_account_key};
 use serde::{Deserialize, Serialize};
 
 use super::notices::{Heard, Hearer, Hearing, Notice};
-use super::pages::order;
 use super::places::place_name;
 use super::str_at;
 use super::views_built_in::{ALL_CHANNELS, HOME, MENTIONS, MESSAGES};
@@ -64,8 +63,12 @@ impl Commands {
     /// day away tells nothing of the day, as Mail does not.
     pub fn social_notices(&self, since: i64, limit: usize) -> CommandResult<SocialNotices> {
         let mut noticed = 0;
-        let mut found: Vec<(Hearing, SocialMessage, Notice)> = Vec::new();
+        // Each place heard, and what is to be told of its unread messages:
+        // only the newest `limit` of those are read.
+        let mut hearings: Vec<Hearing> = Vec::new();
+        let mut found: Vec<(usize, SocialUnreadFacts, Notice)> = Vec::new();
         let mut hearer = Hearer::new(self);
+        let mine = self.store.social_account_keys()?;
         // A channel's message heard through several accounts is told of
         // once (`super::twins`).
         let mut told = HashSet::new();
@@ -78,37 +81,50 @@ impl Commands {
                 if hearing.heard == Heard::Nothing {
                     continue;
                 }
-                let unread = self
-                    .store
-                    .social_unread_messages(&hearing.place.account, &hearing.place.id)?;
-                for message in unread {
-                    let notice = self.notice_of(&hearing, &message)?;
+                let (account, place) = (&hearing.place.account, &hearing.place.id);
+                for unread in self.store.social_unread_facts(account, place)? {
+                    let notice = self.notice_of(&hearing, &unread, &mine)?;
                     if !notice.told() {
                         continue;
                     }
                     if hearing.place.kind == PlaceKind::Channel
-                        && !told.insert((hearing.place.id.clone(), message.id.clone()))
+                        && !told.insert((place.clone(), unread.id.clone()))
                     {
                         continue;
                     }
                     noticed += 1;
-                    if limit > 0 && message.created >= since {
-                        found.push((hearing.clone(), message, notice));
+                    if limit > 0 && unread.created >= since {
+                        found.push((hearings.len(), unread, notice));
                     }
                 }
+                hearings.push(hearing);
             }
         }
-        found.sort_by(|a, b| order(&b.1).cmp(&order(&a.1)));
-        found.truncate(limit);
-        let views = if found.is_empty() {
-            Vec::new()
-        } else {
-            self.own_view_places()?
+        // Newest first, as `super::pages::order` sorts messages.
+        let order = |(heard, unread, _): &(usize, SocialUnreadFacts, Notice)| {
+            let place = &hearings[*heard].place;
+            let (account, id) = (place.account.as_str(), place.id.as_str());
+            (unread.created, account, id, unread.seq, unread.id.clone())
         };
-        let arrived = found
-            .into_iter()
-            .map(|(hearing, message, notice)| self.told_of(&hearing, message, notice, &views))
-            .collect::<CommandResult<_>>()?;
+        found.sort_by_cached_key(|f| std::cmp::Reverse(order(f)));
+        let mut arrived = Vec::new();
+        let mut views = None;
+        for (heard, unread, notice) in found {
+            if arrived.len() == limit {
+                break;
+            }
+            let hearing = &hearings[heard];
+            let (account, place) = (&hearing.place.account, &hearing.place.id);
+            // One gone since it was counted is passed over.
+            let Some(message) = self.store.social_message(account, place, &unread.id)? else {
+                continue;
+            };
+            let views = match &mut views {
+                Some(views) => views,
+                None => views.insert(self.own_view_places()?),
+            };
+            arrived.push(self.told_of(hearing, message, notice, views)?);
+        }
         Ok(SocialNotices { noticed, arrived })
     }
 

@@ -12,7 +12,8 @@
 use std::collections::HashMap;
 
 use super::messages::{MESSAGE, message_key};
-use super::timeline::{At, at_of};
+use super::timeline::At;
+use super::timeline_reads::at_of;
 use super::{KEY, SocialMessage};
 use crate::{Store, StoreResult};
 
