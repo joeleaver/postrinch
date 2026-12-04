@@ -11,8 +11,10 @@
 //! neither (`gone`) leaves the group as it is kept, its channels and
 //! messages with it, and so does a member list without an end: one whose
 //! cursors come back round, or that goes on past the most pages a walk
-//! follows (`LiveOptions::walk_pages`), as the walk holds the account's
-//! sync. An asked group is dropped only when it is not there (`404`
+//! follows (`LiveOptions::walk_pages`) or for longer than it may take
+//! (`LiveOptions::member_walk_time`), as the walk holds the account's
+//! sync. Such a group is not walked again for a while ([`super::walks`]).
+//! An asked group is dropped only when it is not there (`404`
 //! `not_found`), and the channels of it followed are kept apart from it.
 //!
 //! A request can wait for long, on a group whose list is long, so a sync
@@ -147,9 +149,16 @@ impl Run<'_> {
             Some(cursor) if by_page => PageRequest::after(cursor.clone(), Direction::Backward),
             _ => PageRequest::newest(),
         };
+        let account = self.actor();
+        let options = &self.social.live.options;
+        let (backoff, time) = (options.walk_backoff, options.member_walk_time);
+        if !by_page && self.social.walks.lately(&account, &kept.uri, backoff) {
+            tracing::info!(actor = %account, group = %kept.uri, "member list not walked again yet");
+            return Ok(Reach::Refused);
+        }
         let provider = client.provider().endpoint().authority().to_string();
-        let most = self.social.live.options.walk_pages;
-        let mut walk = Walked::new(&provider, &kept.uri, most);
+        let most = options.walk_pages;
+        let mut walk = Walked::new(&provider, &kept.uri, most).within(time);
         loop {
             let listed = match client.members(id, &page).await {
                 // A list closed to the person does not say they are not in
@@ -178,6 +187,7 @@ impl Run<'_> {
                 Reach::Refused => return Ok(Reach::Refused),
             };
             if let Some(member) = listed.items.iter().find(|m| m.user == me) {
+                self.social.walks.ended(&account, &kept.uri);
                 return Ok(Reach::Got(Some(Membership {
                     role: member.role.clone(),
                     joined_at: member.joined_at,
@@ -185,26 +195,30 @@ impl Run<'_> {
                 })));
             }
             match next_page(&listed, &page) {
-                Some(after) if by_page => {
-                    self.ask_from(kept, after.cursor).await?;
+                Some((cursor, _)) if by_page => {
+                    self.ask_from(kept, Some(cursor)).await?;
                     return Ok(Reach::Got(None));
                 }
-                // Back where it was, or on past the most pages a walk
-                // follows: the list has no end that could say the person
-                // is not in it. The walk holds the account's sync, so it
-                // stops there.
-                Some(after) => {
-                    let cursor = after.cursor.as_deref().expect("a next page has a cursor");
-                    if let Err(error) = walk.follow(cursor) {
-                        tracing::info!(actor = %self.actor(), %error, "member list left as kept");
+                // Back where it was, or on past the most pages or the
+                // longest time a walk takes: the list has no end that could
+                // say the person is not in it. The walk holds the account's
+                // sync, so it stops there, and is not tried again for a
+                // while.
+                Some((cursor, after)) => {
+                    if let Err(error) = walk.follow(&cursor) {
+                        tracing::info!(actor = %account, %error, "member list left as kept");
+                        self.social.walks.failed(&account, &kept.uri);
                         return Ok(Reach::Refused);
                     }
                     page = after;
                 }
                 None if !by_page && listed.page.next_cursor.is_some() => {
+                    tracing::info!(actor = %account, group = %kept.uri, "member list gives its cursor back; left as kept");
+                    self.social.walks.failed(&account, &kept.uri);
                     return Ok(Reach::Refused);
                 }
                 None => {
+                    self.social.walks.ended(&account, &kept.uri);
                     self.ask_from(kept, None).await?;
                     return Ok(Reach::Got(None));
                 }
