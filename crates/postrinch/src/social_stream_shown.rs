@@ -224,8 +224,20 @@ pub fn may_ever_edit(item: &SocialItem) -> bool {
 }
 
 /// When the message's provider stops taking edits to it, in milliseconds
-/// since the epoch; `None` when it never does.
+/// since the epoch by this computer's clock; `None` when it never does.
+/// Its `editUntil` is the provider's time, so it is moved by how far that
+/// provider's clock is from this one's (the commands'
+/// `social_clock_offset_ms`): a computer whose clock is fast doesn't take
+/// ✎ away before the provider stops taking edits.
 pub fn edit_until(m: &SocialMessage) -> Option<i64> {
+    let until = providers_edit_until(m)?;
+    let offset =
+        crate::actions::commands().map_or(0, |c| c.social_clock_offset_ms(&m.account, &m.place));
+    Some(until.saturating_sub(offset))
+}
+
+/// The message's `editUntil`, on its provider's clock.
+pub fn providers_edit_until(m: &SocialMessage) -> Option<i64> {
     m.message
         .pointer("/permissions/editUntil")
         .and_then(serde_json::Value::as_str)

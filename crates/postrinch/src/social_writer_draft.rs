@@ -168,9 +168,9 @@ impl Writer {
 impl State {
     /// ✎ New post in a view's header: the article or memo left being
     /// written for one of the view's places, or for no place from one of
-    /// their accounts, comes back; otherwise a new one starts, where the
-    /// header is when that takes a post. Drafts lists those left, so its
-    /// ✎ always starts one (social_drafts.rs).
+    /// their accounts, comes back ([`come_back_to`]); otherwise a new one
+    /// starts, where the header is when that takes a post. Drafts lists
+    /// those left, so its ✎ always starts one (social_drafts.rs).
     pub fn new_post(self) {
         if self.in_drafts() {
             return self.new_draft_post();
@@ -184,13 +184,13 @@ impl State {
         let attempt = self
             .error
             .start("find a post being written", Object::new(""));
+        let tab = social.shown_place().map(|p| place_ref(&p));
         if let Some(drafts) = attempt.ended(commands.social_drafts())
-            && let Some(draft) = drafts.into_iter().find(|d| written_for(d, &places))
+            && let Some(draft) = come_back_to(drafts, &places, tab.as_ref())
         {
             social.writer.open_draft(draft, true, &view);
             return;
         }
-        let tab = social.shown_place().map(|p| place_ref(&p));
         let Some((kind, place)) = first_choice(&places, tab.as_ref()) else {
             return;
         };
@@ -267,6 +267,31 @@ impl State {
             }
         });
     }
+}
+
+/// Which of `drafts`, the most recently changed first, New post in a view
+/// of `places` comes back to, with `tab` the place its header is about:
+/// one written for that place, else for another of the view's places, else
+/// for no place; the most recent of them.
+fn come_back_to(
+    drafts: Vec<SocialDraft>,
+    places: &[SocialPlaceInfo],
+    tab: Option<&PlaceRef>,
+) -> Option<SocialDraft> {
+    let rank = |d: &SocialDraft| match &d.place {
+        Some(id)
+            if tab.is_some_and(|t| t.id == *id && t.account.eq_ignore_ascii_case(&d.account)) =>
+        {
+            0
+        }
+        Some(_) => 1,
+        None => 2,
+    };
+    // The first of the best, so the most recent of them.
+    drafts
+        .into_iter()
+        .filter(|d| written_for(d, places))
+        .min_by_key(rank)
 }
 
 /// Whether `draft` is an article or memo to come back to in a view of

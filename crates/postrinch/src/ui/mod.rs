@@ -191,6 +191,7 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
     state.mark_read_when_opened();
     state.look_up_invitations();
     state.save_edits_as_they_come();
+    crate::save_soon::save_waiting_on_close();
     state.open_by_setting();
     crate::pictures::fetch_web_pictures();
     appearance::watch_system(state.system_dark);

@@ -150,6 +150,8 @@ impl Store {
         // Held before what refers to them is read, for a hold let go once
         // something refers to it (a post sent from a tray)...
         let mut held = self.held_now(grace.is_none());
+        #[cfg(test)]
+        self.faults.collecting();
         let mut referenced: HashSet<String> = self
             .db
             .scan_type_projected(messages::TYPE, &["raw_sha256"])?
