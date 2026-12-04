@@ -157,6 +157,25 @@ fn a_click_shows_a_messages_pictures_full_size() {
 }
 
 #[test]
+fn full_size_closes_once_its_message_is_deleted() {
+    use crate::social_lightbox::MessageOf;
+    let shown = carrying(0, "", &[("image/png", "a.png")]);
+    let media = shown.media.clone();
+    let w = Window::open(vec![shown]);
+    let lightbox = Lightbox::at(&media, &media[0].key, String::new()).unwrap();
+    let of = lightbox.message().expect("a posted message's");
+    w.state.show_full(lightbox);
+    // Another message's going changes nothing.
+    w.state.full_gone(&MessageOf {
+        message: "another".into(),
+        ..of.clone()
+    });
+    assert!(w.state.social.full.get().is_some());
+    w.state.full_gone(&of);
+    assert_eq!(w.state.social.full.get(), None);
+}
+
+#[test]
 fn from_the_fifth_on_the_fourth_box_counts_the_rest() {
     let shown = carrying(0, "", &[("image/png", "a.png"); 6]);
     let mut w = Window::open(vec![shown]);
@@ -209,4 +228,28 @@ fn a_box_made_anew_asks_again_for_what_may_have_passed() {
     w.state.social.pictures.look_soon();
     w.app.advance_time(LOOKED);
     assert_eq!(stands(&a), Some(Pic::Not(Trouble::Unreachable)));
+}
+
+#[test]
+fn loading_again_is_said_only_once_it_is_slow_again() {
+    let shown = carrying(0, "", &[("image/png", "stage.png")]);
+    let media = shown.media[0].clone();
+    let mut w = Window::open(vec![shown]);
+    w.app.settle();
+    let ms = std::time::Duration::from_millis;
+    let says_loading = |w: &Window| {
+        let said = w.app.query(&format!("{} .spic-not", row_at(0)));
+        said.is_some() && texts(&w.app, &format!("{} .spic-not", row_at(0))).contains("Loading")
+    };
+    pic(&w, &media, Shape::Single, Pic::Loading);
+    w.app.advance_time(ms(300));
+    pic(&w, &media, Shape::Single, ready("test-again"));
+    w.app.settle();
+    pic(&w, &media, Shape::Single, Pic::Loading);
+    w.app.settle();
+    // The first load's moment to say so passes: the second is not slow.
+    w.app.advance_time(ms(200));
+    assert!(!says_loading(&w));
+    w.app.advance_time(ms(300));
+    assert!(says_loading(&w));
 }
