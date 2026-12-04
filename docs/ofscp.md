@@ -520,6 +520,14 @@ when an account is deleted.
   - Pages are read again only for places with no cursor. The rest resume from it.
   - A 4003 from a provider other than home is checked with home, the only judge of the key.
     While home still accepts the key, the session retries.
+- **Calls:** joining one is a later wave, but a call channel's call is kept live
+  (`live/calls.rs`). `call.started`, `call.participant` and `call.ended` (§9.3) change the
+  `call` of the channel's kept record, `{active, participants}` (§5.2, §9.1), and tell
+  `LiveEvent::Place`, which the window reloads on. Whoever starts a call is its first
+  participant; a join makes the call active even when its start was missed; `call.ended` empties
+  it. ofscp-core decodes these events as `Event::Other`, so their data is read by the spec's
+  `ws/call-*.json`. What a session misses while away comes with the channel when the groups are
+  read again after it reconnects.
 - **Duplicates:** delivery is at least once (§7.1). An event that changes nothing that is kept
   is neither written nor reported. A reaction event refetches the message's reactions in
   full, so a repeated one changes nothing.

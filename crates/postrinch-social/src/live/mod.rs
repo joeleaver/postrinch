@@ -18,8 +18,8 @@
 //!   answers `truncated` for, or that has no cursor yet ([`backfill`]);
 //! - keeps what arrives ([`events`], [`apply`]): messages, edits,
 //!   deletes, reactions, private messages, the home provider's read
-//!   markers ([`markers`]), notifications ([`notices`]), group changes and
-//!   presence ([`presence`]). Delivery is at least once (§7.1), so what is
+//!   markers ([`markers`]), notifications ([`notices`]), group changes,
+//!   presence ([`presence`]) and a call channel's call ([`calls`]). Delivery is at least once (§7.1), so what is
 //!   already kept as it arrives is a duplicate, and dropped.
 //!
 //! Unread follows the home provider's read markers for places it holds,
@@ -34,6 +34,7 @@
 mod account;
 pub(crate) mod apply;
 mod backfill;
+mod calls;
 mod events;
 mod following;
 pub(crate) mod markers;
@@ -145,7 +146,8 @@ pub enum LiveEvent {
     },
     /// A new entry in the notification feed (§10.1).
     Notification { account: String, id: String },
-    /// A place was kept or changed (a private conversation).
+    /// A place was kept or changed: a private conversation, or a call
+    /// channel's call.
     Place { account: String, place: String },
     /// The groups and places were read again (§5.7 `groups.updated`, or
     /// a reconnect).
