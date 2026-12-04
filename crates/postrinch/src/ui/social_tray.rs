@@ -44,7 +44,9 @@ fn tile(
 
 /// The tile `item` is in `items` as it is now: what is looked at after it
 /// is shown (a reopened draft's sizes and pictures) shows in the tile its
-/// key keeps.
+/// key keeps. `item` stands in for it once it is taken out, until its
+/// tile, keyed, goes with it, and what `item` holds with it
+/// (`a_tile_taken_out_lets_go_of_its_picture`).
 pub fn row(items: Signal<Vec<TrayItem>>, item: TrayItem) -> Memo<TrayItem> {
     let n = item.n;
     Memo::new(move || {

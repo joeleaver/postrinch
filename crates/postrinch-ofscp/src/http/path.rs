@@ -100,13 +100,28 @@ impl PageRequest {
     }
 }
 
-/// A query string, as `name=value` pairs in the order given. A name given
-/// twice is refused when the request's URL is made
-/// ([`EndpointError::RepeatedParameter`], §2.5), before anything is sent.
+/// A query string, as `name=value` pairs in the order given.
+///
+/// Each parameter is one of two kinds (§2.5 *Repeated query parameters*).
+/// One the specification defines for the endpoint ([`Query::with`],
+/// [`Query::opt`]) may be given only once: a provider answers a repeat
+/// `400`, so a request giving one twice is refused when its URL is made
+/// ([`EndpointError::RepeatedParameter`]), before anything is sent. One a
+/// provider defines itself ([`Query::repeatable`]) may be given any
+/// number of times.
 ///
 /// [`EndpointError::RepeatedParameter`]: crate::EndpointError::RepeatedParameter
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Query(Vec<(&'static str, String)>);
+pub struct Query(Vec<Param>);
+
+/// One `name=value` pair of a [`Query`], and whether the specification
+/// defines it for the endpoint.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Param {
+    name: &'static str,
+    value: String,
+    defined: bool,
+}
 
 impl Query {
     /// No parameters.
@@ -114,17 +129,30 @@ impl Query {
         Self::default()
     }
 
-    /// With `name=value`.
+    /// With `name=value`, a parameter the specification defines for the
+    /// endpoint: it may be given only once.
     pub fn with(mut self, name: &'static str, value: impl Into<String>) -> Self {
-        self.0.push((name, value.into()));
+        self.push(name, value.into(), true);
         self
     }
 
-    /// Add `name=value` when there is a value.
+    /// Add `name=value` when there is a value: a parameter the
+    /// specification defines for the endpoint, as [`Query::with`].
     pub fn opt(&mut self, name: &'static str, value: Option<&str>) {
         if let Some(value) = value {
-            self.0.push((name, value.to_owned()));
+            self.push(name, value.to_owned(), true);
         }
+    }
+
+    /// With `name=value`, a parameter the provider defines itself, which
+    /// may be given more than once (§2.5). The provider must give its
+    /// occurrences a meaning that does not depend on their order, since
+    /// the signature sorts the query's pairs. A name also given with
+    /// [`Query::with`] or [`Query::opt`] is one the specification
+    /// defines, and may still be given only once.
+    pub fn repeatable(mut self, name: &'static str, value: impl Into<String>) -> Self {
+        self.push(name, value.into(), false);
+        self
     }
 
     /// Add all of `other`.
@@ -133,8 +161,24 @@ impl Query {
         self
     }
 
-    pub(crate) fn pairs(&self) -> &[(&'static str, String)] {
-        &self.0
+    fn push(&mut self, name: &'static str, value: String, defined: bool) {
+        self.0.push(Param {
+            name,
+            value,
+            defined,
+        });
+    }
+
+    /// The pairs, in the order given.
+    pub(crate) fn pairs(&self) -> impl Iterator<Item = (&'static str, &str)> {
+        self.0.iter().map(|p| (p.name, p.value.as_str()))
+    }
+
+    /// Whether `name` was given as a parameter the specification defines
+    /// for the endpoint. Names are compared as given: the form-urlencoded
+    /// parser decodes each name the URL carries back to the one given.
+    pub(crate) fn is_defined(&self, name: &str) -> bool {
+        self.0.iter().any(|p| p.defined && p.name == name)
     }
 }
 
@@ -182,13 +226,23 @@ mod tests {
             .limit(20)
             .query();
         assert_eq!(
-            q.pairs(),
-            &[
-                ("cursor", "abc".to_owned()),
-                ("direction", "forward".into()),
-                ("limit", "20".into())
-            ]
+            q.pairs().collect::<Vec<_>>(),
+            [("cursor", "abc"), ("direction", "forward"), ("limit", "20")]
         );
-        assert!(PageRequest::newest().query().pairs().is_empty());
+        for name in ["cursor", "direction", "limit"] {
+            assert!(q.is_defined(name), "{name}");
+        }
+        assert_eq!(PageRequest::newest().query().pairs().count(), 0);
+    }
+
+    #[test]
+    fn only_a_parameter_given_with_or_opt_is_defined() {
+        let mut q = Query::new().with("limit", "5").repeatable("tag", "a");
+        q.opt("cursor", Some("c"));
+        q.opt("type", None);
+        assert!(q.is_defined("limit") && q.is_defined("cursor"));
+        assert!(!q.is_defined("tag") && !q.is_defined("type"));
+        // Given both ways, it is still the specification's parameter.
+        assert!(q.repeatable("limit", "9").is_defined("limit"));
     }
 }

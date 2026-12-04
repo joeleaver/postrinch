@@ -15,8 +15,9 @@ use postrinch_store::{ContentKind, DraftMedia, PlaceRef, SocialDraft, social_acc
 use rinch::prelude::*;
 
 use crate::notice_board::NoticeBoard;
+use crate::save_soon::save_soon;
 use crate::social_compose::TrayItem;
-use crate::social_compose_draft::{item_of, save_soon};
+use crate::social_compose_draft::item_of;
 use crate::social_writer_body::{Numbered, as_memo, editing, stored};
 use crate::social_writer_edit::PostEdit;
 use crate::social_writer_places::kept_place;
@@ -261,14 +262,17 @@ impl Writer {
 
     /// Article or Memo. A memo takes the pictures an article's body placed
     /// under its text; the place stays when it takes the other kind, and
-    /// is otherwise asked for again, the draft keeping it meanwhile.
+    /// is otherwise asked for again, the draft keeping it meanwhile, and
+    /// comes back with a kind it takes.
     pub fn set_kind(self, kind: ContentKind) {
         let was = self.kind.get();
         if was == kind || self.is_editing() {
             return;
         }
         let places = self.places.get();
-        let to = kept_place(&places, self.to.get().as_ref(), kind);
+        // Where it last went, also while it was asked for again.
+        let at = self.to.get().or_else(|| self.went.get());
+        let to = kept_place(&places, at.as_ref(), kind);
         batch(|| {
             if was == ContentKind::Article {
                 let numbered = |items: Vec<TrayItem>| -> Vec<Numbered> {

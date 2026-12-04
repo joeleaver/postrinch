@@ -80,6 +80,7 @@ mod keys;
 mod live;
 mod locks;
 mod media;
+mod mine;
 mod outbox;
 mod paging;
 mod people;
@@ -133,6 +134,8 @@ pub struct Social {
     history: Arc<history::History>,
     /// Other people's profiles, as last read.
     people: Arc<people::People>,
+    /// Groups whose member walk failed lately.
+    walks: Arc<sync::walks::FailedWalks>,
 }
 
 impl Social {
@@ -158,6 +161,7 @@ impl Social {
             media: Arc::default(),
             history: Arc::default(),
             people: Arc::default(),
+            walks: Arc::default(),
         }
     }
 

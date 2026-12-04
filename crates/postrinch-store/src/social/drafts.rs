@@ -15,8 +15,9 @@ pub enum DraftPut {
     Kept,
     /// It holds changes to a post ([`SocialDraft::edits`]) that is not
     /// here as the account's own and undeleted, so there is nothing for
-    /// them to change: they were not kept, and any kept before under the
-    /// draft's id are gone, with the uploads of their files.
+    /// them to change: they were not kept, and any changes kept before
+    /// under the draft's id are gone, with the uploads of their files. A
+    /// draft of something new under that id is left as it is.
     NothingToEdit,
 }
 
@@ -40,7 +41,10 @@ impl Store {
             .json(RECORD, draft);
         self.social_locked(|| {
             if !self.has_post_to_edit(draft)? {
-                self.remove_social_draft_locked(&draft.id)?;
+                let kept = self.social_record::<SocialDraft>(DRAFT, KEY, &draft.id)?;
+                if kept.is_some_and(|k| k.edits.is_some()) {
+                    self.remove_social_draft_locked(&draft.id)?;
+                }
                 return Ok(DraftPut::NothingToEdit);
             }
             self.social_put(DRAFT, KEY, &draft.id, fields)?;

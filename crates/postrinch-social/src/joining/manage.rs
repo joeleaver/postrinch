@@ -92,7 +92,7 @@ impl Social {
             let found = self.checked(&at.identity, &at.client, found).await?;
             invites.extend(found.items.iter().map(|i| group_invite(&at.authority, i)));
             match next_page(&found, &page) {
-                Some(after) => page = after,
+                Some((_, after)) => page = after,
                 None => return Ok(invites),
             }
         }
@@ -181,7 +181,7 @@ impl Social {
                 requested_at: r.requested_at.as_millisecond(),
             }));
             match next_page(&found, &page) {
-                Some(after) => page = after,
+                Some((_, after)) => page = after,
                 None => return Ok(requests),
             }
         }

@@ -4,7 +4,8 @@
 //! or the process dying there, would fail them. Never built into the app.
 //!
 //! The store's own tests can also hold a write where it is, to read while
-//! it waits ([`Store::hold_create`]).
+//! it waits ([`Store::hold_create`]), or do something in the middle of a
+//! garbage collection ([`Store::while_collecting`]).
 
 use std::sync::Mutex;
 #[cfg(test)]
@@ -24,6 +25,10 @@ pub(crate) struct Faults {
     /// Creates to hold, each once, by type.
     #[cfg(test)]
     holds: Mutex<Vec<Arc<Hold>>>,
+    /// Done once by the next garbage collection, between its first look
+    /// at the files held and what refers to them.
+    #[cfg(test)]
+    collecting: Mutex<Option<Then>>,
     /// How many writes are still made before all fail.
     left: Mutex<Option<usize>>,
 }
@@ -62,6 +67,32 @@ impl Faults {
             }
         }
         take_one(&self.pending_creates, type_name)
+    }
+}
+
+/// Something a test does in the middle of a collection.
+#[cfg(test)]
+pub(crate) struct Then(Box<dyn FnOnce() + Send>);
+
+#[cfg(test)]
+impl std::fmt::Debug for Then {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Then")
+    }
+}
+
+#[cfg(test)]
+impl Faults {
+    /// What a test asked the collection under way to do, done now.
+    pub(crate) fn collecting(&self) {
+        let then = self
+            .collecting
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(Then(then)) = then {
+            then();
+        }
     }
 }
 
@@ -185,6 +216,19 @@ impl Store {
         let mut holds = self.faults.holds.lock().unwrap_or_else(|e| e.into_inner());
         holds.push(hold.clone());
         Held(hold)
+    }
+}
+
+#[cfg(test)]
+impl Store {
+    /// Do `then` in the middle of the next garbage collection: after it
+    /// first looks at the files held, before it reads what refers to them.
+    pub(crate) fn while_collecting(&self, then: impl FnOnce() + Send + 'static) {
+        *self
+            .faults
+            .collecting
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(Then(Box::new(then)));
     }
 }
 

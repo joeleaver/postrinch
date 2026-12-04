@@ -129,6 +129,10 @@ pub struct Composer {
     pub(crate) keys: Signal<u64>,
     /// The places whose draft has been looked for, by what was written for.
     pub(crate) resumed: Signal<Vec<(String, WriteTo)>>,
+    /// What was being written for a thread or view's tab when a draft from
+    /// Drafts took its place, kept as its own draft: by what it was
+    /// written for, its draft's id. It comes back once that draft goes.
+    pub(crate) parked: Signal<Vec<(String, String)>>,
     /// The next message's or tray item's number.
     next: Signal<u64>,
 }
@@ -157,6 +161,7 @@ impl Composer {
             uploads,
             keys: Signal::new(0),
             resumed: Signal::new(Vec::new()),
+            parked: Signal::new(Vec::new()),
             next: Signal::new(1),
         }
     }

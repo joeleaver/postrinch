@@ -42,6 +42,7 @@ mod presence;
 mod sent;
 mod session;
 mod subscribe;
+pub(crate) mod twin_marks;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -77,6 +78,14 @@ pub struct LiveOptions {
     /// pages have no end: a backfill's back through a place, and a sync's
     /// through a group's member list.
     pub walk_pages: usize,
+    /// The longest a sync's walk through a group's member list goes on,
+    /// as it holds the account's sync meanwhile; a walk past it has no end
+    /// in sight. A request already sent is waited for. A list too long to
+    /// walk in this time never shows the person gone from it.
+    pub member_walk_time: Duration,
+    /// How long a group whose member walk failed is not walked again
+    /// (`sync::walks`).
+    pub walk_backoff: Duration,
 }
 
 impl Default for LiveOptions {
@@ -87,6 +96,8 @@ impl Default for LiveOptions {
             ws: WsOptions::default(),
             subscribe_batch: 100,
             walk_pages: crate::paging::MAX_WALK_PAGES,
+            member_walk_time: Duration::from_secs(60),
+            walk_backoff: Duration::from_secs(6 * 60 * 60),
         }
     }
 }

@@ -84,7 +84,7 @@ impl Social {
                     .map(|m| (m.user.to_string(), m.display_name_override.clone())),
             );
             match next_page(&found, &page) {
-                Some(after) => page = after,
+                Some((_, after)) => page = after,
                 None => break,
             }
         }
