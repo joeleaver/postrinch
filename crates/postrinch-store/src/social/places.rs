@@ -108,6 +108,27 @@ impl Store {
         })
     }
 
+    /// [`Store::change_social_place`] where `change` says whether it
+    /// changed anything: the place is written only if it did. Whether it
+    /// was written; `false` also when the place is not here.
+    pub fn change_social_place_if(
+        &self,
+        account: &str,
+        id: &str,
+        change: impl FnOnce(&mut SocialPlace) -> bool,
+    ) -> StoreResult<bool> {
+        self.social_locked(|| {
+            let Some(mut place) = self.social_place(account, id)? else {
+                return Ok(false);
+            };
+            if !change(&mut place) {
+                return Ok(false);
+            }
+            self.write_social_place(&place)?;
+            Ok(true)
+        })
+    }
+
     /// The places `account` knows, by id.
     pub fn social_places(&self, account: &str) -> StoreResult<Vec<SocialPlace>> {
         let kept = self.social_where(PLACE, "account", &social_account_key(account))?;

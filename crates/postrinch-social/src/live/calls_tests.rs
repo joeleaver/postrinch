@@ -126,3 +126,17 @@ fn a_channel_that_is_not_a_call_channel_is_left_alone() {
     ));
     assert_eq!(channel, before);
 }
+
+#[test]
+fn a_start_while_a_call_is_kept_going_takes_the_new_starter_alone() {
+    let mut channel = call_channel();
+    channel["call"] = json!({"active": true, "participants": ["old@a.com", "jane@a.com"]});
+    assert!(apply(
+        &mut channel,
+        &CallChange::Started(actor("jane@a.com"))
+    ));
+    assert_eq!(
+        channel["call"],
+        json!({"active": true, "participants": ["jane@a.com"]})
+    );
+}

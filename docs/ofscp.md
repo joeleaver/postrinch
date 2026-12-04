@@ -524,10 +524,13 @@ when an account is deleted.
   (`live/calls.rs`). `call.started`, `call.participant` and `call.ended` (§9.3) change the
   `call` of the channel's kept record, `{active, participants}` (§5.2, §9.1), and tell
   `LiveEvent::Place`, which the window reloads on. Whoever starts a call is its first
-  participant; a join makes the call active even when its start was missed; `call.ended` empties
-  it. ofscp-core decodes these events as `Event::Other`, so their data is read by the spec's
-  `ws/call-*.json`. What a session misses while away comes with the channel when the groups are
-  read again after it reconnects.
+  participant, also when the record still says a call is going; a join makes the call active
+  even when its start was missed; `call.ended` empties it. ofscp-core decodes these events as
+  `Event::Other`, so their data is read by the spec's `ws/call-*.json`. A call event is kept
+  holding the account, as a sync is, so a sync running meanwhile cannot write the channel as it
+  was over it. Call events have no cursor, so what a socket misses is never replayed: home's
+  session reads every place again when it reconnects (its refresh), and any other provider's
+  session `GET`s that provider's call channels kept here once it has subscribed them.
 - **Duplicates:** delivery is at least once (§7.1). An event that changes nothing that is kept
   is neither written nor reported. A reaction event refetches the message's reactions in
   full, so a repeated one changes nothing.

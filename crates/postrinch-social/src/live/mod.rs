@@ -19,8 +19,9 @@
 //! - keeps what arrives ([`events`], [`apply`]): messages, edits,
 //!   deletes, reactions, private messages, the home provider's read
 //!   markers ([`markers`]), notifications ([`notices`]), group changes,
-//!   presence ([`presence`]) and a call channel's call ([`calls`]). Delivery is at least once (§7.1), so what is
-//!   already kept as it arrives is a duplicate, and dropped.
+//!   presence ([`presence`]) and a call channel's call ([`calls`]).
+//!   Delivery is at least once (§7.1), so what is already kept as it
+//!   arrives is a duplicate, and dropped.
 //!
 //! Unread follows the home provider's read markers for places it holds,
 //! and the place's own marker elsewhere (§7.7). Whether a message mentions

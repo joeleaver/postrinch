@@ -3,11 +3,15 @@
 
 use std::time::Duration;
 
+use postrinch_ofscp::ofscp_core::ObjectUri;
+use postrinch_ofscp::ofscp_core::wire::GroupPointerRequest;
+use postrinch_ofscp_fake::FakeProvider;
 use postrinch_social::LiveEvent;
 use serde_json::{Value, json};
 
-use super::live;
-use crate::common::{Home, channel_uri, home};
+use super::dms::caught_up_at;
+use super::{Told, is_new, live};
+use crate::common::{Home, PASSWORD, channel_uri, group_uri, home};
 
 /// Whether `event` says `place` changed.
 fn is_place(event: &LiveEvent, place: &str) -> bool {
@@ -113,5 +117,113 @@ async fn a_repeated_call_event_is_told_once() {
     assert_eq!(
         call(&h, &place),
         json!({"active": true, "participants": [bob.to_string(), h.ada.to_string()]})
+    );
+}
+
+/// Wait for `place` to be told changed, unless it was told since `from`.
+async fn place_told_since(told: &mut Told, from: usize, what: &str, place: &str) {
+    if !told.seen[from..].iter().any(|e| is_place(e, place)) {
+        told.until(what, |e| is_place(e, place)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_call_starting_while_a_sync_runs_is_not_written_over() {
+    let h = home().await;
+    let (bob, group, _) = h.bob_with_group();
+    let voice = h.provider.create_call_channel(&group, "voice");
+    let place = channel_uri(&h.provider, &group, &voice);
+    let (social, mut told) = live(&h, 1).await;
+
+    // A sync reads the group's channels while no call is going, and its
+    // answer is held back while the call starts.
+    let hold = h.provider.faults().hold_answers_ending("/channels");
+    let sync = tokio::spawn({
+        let (social, account) = (social.clone(), h.account());
+        async move { social.sync(&account).await }
+    });
+    hold.caught(1).await;
+    let from = told.seen.len();
+    h.provider.start_call(&bob, &group, &voice);
+    // Long enough for the event to be kept, were it not to wait for the
+    // sync: the sync would then write the channel as it read it over it.
+    told.settle(Duration::from_millis(500)).await;
+    drop(hold);
+    sync.await.unwrap().expect("the sync");
+    place_told_since(&mut told, from, "the call starting", &place).await;
+    assert_eq!(
+        call(&h, &place),
+        json!({"active": true, "participants": [bob.to_string()]})
+    );
+}
+
+#[tokio::test]
+async fn a_call_event_for_a_channel_not_kept_here_keeps_nothing() {
+    let h = home().await;
+    let (bob, group, general) = h.bob_with_group();
+    let voice = h.provider.create_call_channel(&group, "voice");
+    let place = channel_uri(&h.provider, &group, &voice);
+    let (_social, mut told) = live(&h, 1).await;
+    // Still subscribed, but no longer kept.
+    h.social
+        .store()
+        .remove_social_place(&h.account(), &place)
+        .unwrap();
+
+    h.provider.start_call(&bob, &group, &voice);
+    // Events come in order: once this one is kept, the call's was read.
+    let after = h.provider.post_as(&bob, &group, &general, "after").id;
+    let after = after.to_string();
+    told.until("the message after", |e| is_new(e, &after)).await;
+    assert_eq!(places_told(&told.seen, &place), 0);
+    assert!(
+        h.social
+            .store()
+            .social_place(&h.account(), &place)
+            .unwrap()
+            .is_none(),
+        "the channel is not kept again"
+    );
+}
+
+#[tokio::test]
+async fn a_call_ended_while_another_providers_socket_was_down_is_read_again() {
+    let h = home().await;
+    let away = FakeProvider::start().await.unwrap();
+    let dan = away.add_user("dan", PASSWORD);
+    let group = away.create_group(&dan, "Away");
+    let voice = away.create_call_channel(&group, "voice");
+    away.add_member(&group, &h.ada, "member");
+    let uri = ObjectUri::canonicalize(&group_uri(&away, &group)).unwrap();
+    h.phone
+        .put_group_pointer(&uri, &GroupPointerRequest { role: None })
+        .await
+        .expect("the pointer");
+    let place = channel_uri(&away, &group, &voice);
+    let (_social, mut told) = live(&h, 2).await;
+    away.start_call(&dan, &group, &voice);
+    told.until("the call starting", |e| is_place(e, &place))
+        .await;
+
+    away.faults().refuse_ws_auth(true);
+    away.faults().drop_sockets();
+    let authority = away.authority().to_string();
+    told.until("the session at Dan's ending", |e| {
+        matches!(e, LiveEvent::Disconnected { provider, retry_in: Some(_), .. } if *provider == authority)
+    })
+    .await;
+    // Ended while no socket is there to be told.
+    away.end_call(&group, &voice);
+    let from = told.seen.len();
+    away.faults().refuse_ws_auth(false);
+    told.until("catching up at Dan's", |e| caught_up_at(e, &away))
+        .await;
+    assert!(
+        told.seen[from..].iter().any(|e| is_place(e, &place)),
+        "the call is told changed"
+    );
+    assert_eq!(
+        call(&h, &place),
+        json!({"active": false, "participants": []})
     );
 }
