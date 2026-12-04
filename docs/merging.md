@@ -16,7 +16,7 @@ or once per release (`.github/workflows/ci.yml`).
 |---|---|---|
 | **Per PR** | a pull request into `develop` | one job on Linux: `cargo fmt --check`, `clippy -D warnings`, `cargo test --workspace` |
 | **Per landing** | every push to `develop`; a pull request into `main` | the above, plus the GreenMail smoke test (`tools/greenmail-smoke.sh`), the OFSCP interop test against Forumall and re-ofscp (`tools/ofscp-interop.sh`), the Linux video test and the ink sweep (every character the rule editor shows is drawn with ink, `rule_field_ink_tests.rs`) |
-| **Per release** | every push to `main` (a promotion); tags; nightly on `develop`; on demand (`gh workflow run ci.yml --ref <branch>`) | everything on Linux and Windows: tests, the Windows version check, video on both, and the ink sweep on Linux. macOS too on a major release tag (`v1.0.0`…) |
+| **Per release** | every push to `main` (a promotion); tags; nightly on `develop`; on demand (`gh workflow run ci.yml --ref <branch>`) | everything on Linux and Windows: tests, the Windows version check, video on both, the OFSCP interop test and the ink sweep on Linux. macOS too on a major release tag (`v1.0.0`…) |
 
 A newer push to `develop` (or to a PR) cancels the run it supersedes, so
 while merges come in quickly each landing run covers several of them. Runs

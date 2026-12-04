@@ -84,7 +84,7 @@ fetch() {
 await() {
   local url="$1" pid="$2" name="$3"
   for _ in $(seq 120); do
-    if curl --silent --fail --output /dev/null "$url"; then return 0; fi
+    if curl --silent --fail --max-time 5 --output /dev/null "$url"; then return 0; fi
     if ! kill -0 "$pid" 2>/dev/null; then
       echo "$name exited before it answered" >&2
       return 1
@@ -177,6 +177,8 @@ if wants re-ofscp; then
     RHYPEDB_ROOT="$re_src/rhypedb" scripts/install-rhypedb.sh)"
 
   mkdir -p "$work/re-ofscp"
+  # re-ofscp needn't wait for rhypedb here: it keeps retrying the connection
+  # in the background until rhypedb answers, and await() below waits for it.
   "$rhypedb_bin" --schema "$re_src/src/schema.rhype" --data-dir "$work/re-ofscp/rhypedb" \
     --listen "127.0.0.1:$rhypedb_http" --tcp-listen "127.0.0.1:$rhypedb_tcp" \
     >"$work/rhypedb.log" 2>&1 &

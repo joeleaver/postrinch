@@ -161,11 +161,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/') }}
+      # The cached binaries link the image's glibc, so the key names the image
+      # (ubuntu24...): a new runner image builds them afresh.
+      - id: image
+        run: echo "os=$ImageOS" >> "$GITHUB_OUTPUT"
       - name: Cache the providers
         uses: actions/cache@v4
         with:
           path: ~/.cache/postrinch/ofscp-interop
-          key: ofscp-interop-${{ runner.os }}-${{ hashFiles('tools/ofscp-interop.pin') }}
+          key: ofscp-interop-${{ steps.image.outputs.os }}-${{ hashFiles('tools/ofscp-interop.pin') }}
       - run: tools/ofscp-interop.sh
 
   # Every character of the BMP and the symbol blocks past it that the rule
