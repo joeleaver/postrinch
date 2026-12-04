@@ -86,6 +86,9 @@ struct Loader {
     looking: bool,
     /// How many times a provider has come back (`social_pictures_again.rs`).
     came_back: u64,
+    /// Whether any account is connected to a provider: this computer is
+    /// online (`social_pictures_again.rs`).
+    online: bool,
 }
 
 /// The pictures' part of the window's state.
@@ -94,9 +97,6 @@ pub struct PicturesUi {
     /// How each picture stands, by [`pic_key`].
     pub pics: Signal<HashMap<String, Pic>>,
     loader: Signal<Loader>,
-    /// Whether any account is connected to a provider: this computer is
-    /// online (`social_pictures_again.rs`).
-    online: Signal<bool>,
 }
 
 /// The key of `media` drawn as `shape`.
@@ -109,7 +109,6 @@ impl PicturesUi {
         Self {
             pics: Signal::new(HashMap::new()),
             loader: Signal::new(Loader::default()),
-            online: Signal::new(false),
         }
     }
 
@@ -368,7 +367,8 @@ impl PicturesUi {
                 self.change(|l| l.held.insert(key.clone(), held));
                 pic
             }
-            Err(trouble) => match self.after(trouble, set_out.unwrap_or_default()) {
+            // An error comes only from the load still asked for (above).
+            Err(trouble) => match set_out.and_then(|set_out| self.after(trouble, set_out)) {
                 Some(trouble) => Pic::Not(trouble),
                 None => {
                     // Asked for again, as if never asked for.

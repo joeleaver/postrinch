@@ -39,9 +39,7 @@ impl PicturesUi {
             let online = !now.is_empty();
             before.replace(now);
             untracked(|| {
-                if self.online.get() != online {
-                    self.online.set(online);
-                }
+                self.change(|l| l.online = online);
                 if came {
                     self.back_online();
                 }
@@ -79,8 +77,7 @@ impl PicturesUi {
     /// `set_out` comes to, as it ended with `trouble`: `None` to ask for it
     /// again at once.
     pub(super) fn after(self, trouble: Trouble, set_out: u64) -> Option<Trouble> {
-        let now = self.change(|l| l.came_back);
-        let online = untracked(|| self.online.get());
+        let (now, online) = self.change(|l| (l.came_back, l.online));
         said_after(trouble, now != set_out, online)
     }
 }
