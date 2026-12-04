@@ -227,7 +227,8 @@ impl<'a> Run<'a> {
         let read = match &target.marker {
             places::Marker::Provider(read) => read.clone(),
             places::Marker::Own => None,
-            // Seen for the first time again: not the place guessed.
+            // A channel elsewhere, never guessed; or a place seen for the
+            // first time again: not the place guessed.
             places::Marker::FirstSight | places::Marker::Guess => return Ok(()),
         };
         let (account, place) = (self.actor(), target.place.clone());

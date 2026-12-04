@@ -660,7 +660,9 @@ when an account is deleted.
     scrolling to its newest page, is unread, but for the person's own messages.
   - What a place has when first seen counts as read only for a channel elsewhere, which has no
     read state but the one kept here (§7.7), and, when the account is added, for a place at a
-    home provider that keeps no markers.
+    home provider that keeps no markers. A channel elsewhere is first seen when its newest page
+    is first reached, not when it is kept: one kept while its provider was out of reach has
+    its history read once reached. One reached empty, or with a message of it here, was seen.
   - Read markers and notification settings are optional (§7.7, §10.2, §12). A home without
     them answers `404`, and the account is added and synced all the same: places read by their
     own markers, a marker moved here is done once kept here, and settings kept before stay.

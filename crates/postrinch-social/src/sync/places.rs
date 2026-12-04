@@ -58,9 +58,11 @@ pub(crate) enum Marker {
     /// none, nothing of it was read. So a place known to be empty, or kept
     /// before its messages could be read, shows what comes as unread.
     Own,
-    /// None from the provider, for a channel elsewhere seen for the first
-    /// time: it has no read state but what is kept here (§7.7), and its
-    /// messages there now count as read. It then keeps its own.
+    /// None from the provider, for a channel elsewhere: it has no read
+    /// state but what is kept here (§7.7). Where nothing of it was seen
+    /// yet, its messages there when its newest page is first reached
+    /// count as read, whenever it was kept; it then keeps its own. One
+    /// seen before reads as [`Self::Own`] (`Run::page`).
     FirstSight,
     /// As [`Self::FirstSight`], for a place of a home provider that gave
     /// no markers in the account's first sync: a guess, which home's
@@ -268,10 +270,12 @@ impl Run<'_> {
         let Some(new) = self.keep_place(fresh, IfUnreadable::Leave).await? else {
             return Ok(None);
         };
-        let marker = match (at_home, new) {
-            (true, _) => self.marker(channel.id.as_str(), new),
-            (false, true) => Marker::FirstSight,
-            (false, false) => Marker::Own,
+        // Elsewhere, whether this is first sight is known only once the
+        // page is reached: a place kept while out of reach is not yet seen.
+        let marker = if at_home {
+            self.marker(channel.id.as_str(), new)
+        } else {
+            Marker::FirstSight
         };
         Ok(Some(Target {
             place,
