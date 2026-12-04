@@ -34,6 +34,14 @@ impl PlaceCursors {
         }
     }
 
+    /// Each side's run, where it has one, is not to be trusted (store
+    /// format 8): [`Side::run_forgotten`]. Whether either had one.
+    pub fn runs_forgotten(&mut self) -> bool {
+        let host = self.host.run_forgotten(Stamp::fresh());
+        let sent = self.sent.run_forgotten(Stamp::fresh());
+        host || sent
+    }
+
     /// Nothing is known of either side, though messages may be here.
     pub(crate) fn unread() -> Self {
         let mut cursors = Self::default();
@@ -43,5 +51,62 @@ impl PlaceCursors {
 
     pub(super) fn of(host: Side, sent: Side) -> Self {
         Self { host, sent }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Mark, NewestPage, State};
+    use super::*;
+
+    fn read(marks: &[Mark], next: Option<&str>) -> Side {
+        let mut side = Side::default();
+        let asked = side.clone();
+        let page = NewestPage {
+            marks: marks.to_vec(),
+            resume: Some("live".into()),
+            next: next.map(str::to_owned),
+        };
+        assert!(side.begin(&asked, page, Stamp::fresh()));
+        side
+    }
+
+    #[test]
+    fn runs_forgotten_take_only_runs() {
+        let mark = Mark {
+            at: 10,
+            id: "m1".into(),
+        };
+        let mut not_there = Side::default();
+        let asked = not_there.clone();
+        assert!(not_there.not_there(&asked, false));
+        let mut named = Side::default();
+        named.named(Stamp::fresh());
+        let sides = [
+            (read(std::slice::from_ref(&mark), Some("o1")), true),
+            (read(std::slice::from_ref(&mark), None), true),
+            (read(&[], Some("o1")), false),
+            (read(&[], None), false),
+            (not_there, false),
+            (named, false),
+            (Side::default(), false),
+        ];
+        for (side, had) in sides {
+            let mut cursors = PlaceCursors::of(side.clone(), side.clone());
+            assert_eq!(cursors.runs_forgotten(), had, "{side:?}");
+            for sent in [false, true] {
+                let now = cursors.side(sent);
+                if had {
+                    assert_eq!(now.state, State::Unknown);
+                    assert_ne!(now.stamp, side.stamp);
+                } else {
+                    assert_eq!(now, &side);
+                }
+            }
+            // Again, it changes nothing.
+            let was = cursors.clone();
+            assert!(!cursors.runs_forgotten());
+            assert_eq!(cursors, was);
+        }
     }
 }
