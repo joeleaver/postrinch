@@ -189,6 +189,7 @@ mod tests {
         "SocialView",
         "SocialMessage",
         "SocialMessageContent",
+        "SocialLastPosted",
         "SocialMedia",
         "SocialDraft",
         "SocialDraftUpload",

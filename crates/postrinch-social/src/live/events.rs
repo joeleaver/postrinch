@@ -6,6 +6,7 @@ use postrinch_ofscp::ofscp_core::ws::{Event, TypingState, Unsubscribed};
 use postrinch_ofscp::ofscp_core::{Actor, DmId, LocalId};
 
 use super::apply::{self, Arrival, Came, collect};
+use super::calls::CallEvent;
 use super::session::{End, Live, ends_session};
 use super::{LiveEvent, markers, notices};
 use crate::sync::{IfUnreadable, Run};
@@ -102,12 +103,16 @@ impl Live<'_> {
             Event::ReadUpdated(r) if home => markers::read_updated(self.cx, r.markers).await?,
             Event::Subscribed(ack) => self.following.reached(&ack),
             Event::Unsubscribed(u) => self.unsubscribed(u),
+            Event::Other { kind, data } => {
+                if let Some(call) = CallEvent::of(&kind, data) {
+                    self.call(call?).await?;
+                }
+            }
             Event::Error(error) => {
                 tracing::warn!(provider = %self.cx.authority, code = %error.code, %error.message, "the provider reported an error");
             }
             // Pings are answered by the transport; replies to commands go to
-            // their commands; calls are a later wave (docs/ofscp.md,
-            // Decisions 2); and events for the home provider alone are not
+            // their commands; and events for the home provider alone are not
             // taken from another.
             _ => {}
         }
@@ -115,7 +120,7 @@ impl Live<'_> {
     }
 
     /// The place of a channel of this session's provider.
-    fn channel(&self, group: &LocalId, channel: &LocalId) -> String {
+    pub(super) fn channel(&self, group: &LocalId, channel: &LocalId) -> String {
         channel_uri(&self.cx.authority, group, channel)
     }
 
