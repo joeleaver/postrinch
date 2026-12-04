@@ -217,6 +217,41 @@ fn search_leaves_out_the_messages_of_a_place_that_does_not_read() {
     assert_eq!(ids(&found), ["m1", "m2", "r1"]);
 }
 
+/// Matches passed over do not count toward the limit: the best that are
+/// shown are found below them.
+#[test]
+fn search_finds_as_many_as_asked_below_matches_passed_over() {
+    let (_dir, store) = spoilt_general();
+    let random = "https://groups.example/api/groups/g1/channels/random";
+    store.put_social_place(&channel(ADA, random, None)).unwrap();
+    // Better matches, all of places not here: short, and kept first.
+    for (n, at) in ["n1", "n2", "n3", "n4", "n5"].into_iter().zip(10..) {
+        store
+            .put_social_message(&message(ADA, "nowhere", n, at), "rocket")
+            .unwrap();
+    }
+    store
+        .put_social_message(
+            &message(ADA, random, "r1", 3),
+            "a rocket here, and a long way from the others",
+        )
+        .unwrap();
+    assert_eq!(
+        ids(&store.search_social_messages("rocket", 1).unwrap()),
+        ["r1"]
+    );
+    assert_eq!(
+        ids(&store.search_social_messages("rocket", 10).unwrap()),
+        ["r1"]
+    );
+    assert!(
+        store
+            .search_social_messages("rocket", 0)
+            .unwrap()
+            .is_empty()
+    );
+}
+
 /// A place whose very key does not read names nothing to keep or remove:
 /// the account's other places are listed all the same.
 #[test]
@@ -279,4 +314,12 @@ fn a_place_whose_key_does_not_read_goes_with_its_account() {
             .is_empty()
     );
     assert_eq!(store.social_account(ADA).unwrap(), None);
+}
+
+#[test]
+fn a_place_record_removed_meanwhile_is_left_gone() {
+    let (_dir, store) = ada_with_general();
+    let record = store.social_place_records(ADA).unwrap()[0].id();
+    store.remove_social_place(ADA, GENERAL).unwrap();
+    store.remove_kept_social_place(record).unwrap();
 }

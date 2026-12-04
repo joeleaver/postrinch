@@ -20,6 +20,28 @@ const MEMBER: &str = "member";
 /// guest is no member (§5.6 `grantsGuest`).
 const NOT_GIVEN: [&str; 2] = ["owner", "guest"];
 
+/// What the group panel is built from, as its key: what it shows, the
+/// choices its form offers, and which channels are followed, as its way
+/// out counts those that stay (`social_leave::question`). A reload that
+/// changes none of these keeps the panel, and a form being filled in it.
+pub fn panel_key(group: &SocialDirectoryGroup) -> String {
+    let followed: Vec<&str> = group
+        .channels
+        .iter()
+        .filter(|c| c.place.followed)
+        .map(|c| c.place.id.as_str())
+        .collect();
+    format!(
+        "{}|{}|{}|{:?}|{:?}|{:?}|{followed:?}",
+        group.account,
+        group.uri,
+        group.name,
+        group.standing,
+        channel_choices(group),
+        role_choices(group)
+    )
+}
+
 /// The channels an invite may land in, as the form offers them: what it
 /// keeps (the place id), and what it says.
 pub fn channel_choices(group: &SocialDirectoryGroup) -> Vec<(String, String)> {

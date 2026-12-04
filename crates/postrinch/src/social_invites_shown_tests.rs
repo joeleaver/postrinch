@@ -184,3 +184,15 @@ fn an_invites_end_is_rounded_to_what_it_was_made_for() {
     assert_eq!(left(10 * MIN), "expires in 10 min");
     assert_eq!(left(-HOUR), "expired");
 }
+
+/// Following or unfollowing a channel changes what the way out says goes,
+/// so the panel is built again; nothing else that changes nothing shown
+/// does.
+#[test]
+fn the_panel_key_follows_which_channels_are_followed() {
+    let shown = group(json!({}));
+    assert_eq!(panel_key(&shown), panel_key(&shown.clone()));
+    let mut unfollowed = shown.clone();
+    unfollowed.channels[0].place.followed = false;
+    assert_ne!(panel_key(&shown), panel_key(&unfollowed));
+}

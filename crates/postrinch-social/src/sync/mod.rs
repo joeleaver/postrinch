@@ -138,6 +138,11 @@ pub(crate) struct Run<'a> {
     /// Places listed whose record here does not read: left as they are,
     /// with their messages, and not taken for gone.
     unreadable: HashSet<String>,
+    /// Providers other than home that refused this account's signature in
+    /// this sync: a key or clock trouble that may clear up, and says
+    /// nothing of whether the person is in their groups
+    /// ([`Run::unconfirmed`]).
+    unsigned: HashSet<Authority>,
     synced: Synced,
 }
 
@@ -177,6 +182,7 @@ impl<'a> Run<'a> {
             mine: None,
             spared: HashSet::new(),
             unreadable: HashSet::new(),
+            unsigned: HashSet::new(),
             synced: Synced::default(),
         }
     }
@@ -313,13 +319,16 @@ impl<'a> Run<'a> {
         result: postrinch_ofscp::Result<T>,
         gone: bool,
     ) -> SocialResult<Reach<T>> {
-        let refused = |error| {
-            refused::is_out_of_reach(error)
-                || (!self.is_home(client) && refused::account_state(client, error).is_some())
-        };
+        let unsigned =
+            |error| !self.is_home(client) && refused::account_state(client, error).is_some();
         let reach = match &result {
             Err(_) if gone => Reach::Gone,
-            Err(error) if refused(error) => Reach::Refused,
+            Err(error) if unsigned(error) => {
+                let provider = client.provider().endpoint().authority().clone();
+                self.unsigned.insert(provider);
+                Reach::Refused
+            }
+            Err(error) if refused::is_out_of_reach(error) => Reach::Refused,
             _ => return self.checked(client, result).await.map(Reach::Got),
         };
         if let Err(error) = result {

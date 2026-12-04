@@ -158,22 +158,43 @@ impl Store {
     }
 
     /// Keep the channel `id` apart from its group, as one followed without
-    /// joining is. Of one whose record does not read, only the field it is
+    /// joining is ([`Store::group_social_place`] with no group).
+    pub fn ungroup_social_place(&self, account: &str, id: &str) -> StoreResult<()> {
+        self.group_social_place(account, id, None)
+    }
+
+    /// Keep the channel `id` under the group at `group`, or apart from any
+    /// (`None`). Of one whose record does not read, only the field it is
     /// found by its group with changes: the record is rewritten whole when
     /// the place is repaired ([`Store::keep_or_repair_social_place`]).
-    /// Nothing happens when it is not here.
-    pub fn ungroup_social_place(&self, account: &str, id: &str) -> StoreResult<()> {
+    /// Nothing happens when it is not here, or is kept so already.
+    pub fn group_social_place(
+        &self,
+        account: &str,
+        id: &str,
+        group: Option<&str>,
+    ) -> StoreResult<()> {
         self.social_locked(|| {
             let Some(kept) = self.find(PLACE, KEY, &scoped(account, id))? else {
                 return Ok(());
             };
             match kept_place(&kept)? {
                 KeptPlace::Reads(mut place) => {
-                    place.group = None;
+                    if place.group.as_deref() == group {
+                        return Ok(());
+                    }
+                    place.group = group.map(str::to_owned);
                     self.write_social_place(&place)
                 }
-                KeptPlace::Unreadable(_) => {
-                    self.db_update(PLACE, kept.id(), FieldsBuilder::new().null("group").build())
+                KeptPlace::Unreadable(place) => {
+                    if place.group.as_deref() == group {
+                        return Ok(());
+                    }
+                    let field = match group {
+                        Some(group) => FieldsBuilder::new().str("group", group),
+                        None => FieldsBuilder::new().null("group"),
+                    };
+                    self.db_update(PLACE, kept.id(), field.build())
                 }
             }
         })

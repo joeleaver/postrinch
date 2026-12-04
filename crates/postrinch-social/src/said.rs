@@ -91,10 +91,13 @@ fn said_as(error: &SocialError, retry: Retry) -> String {
             provider, detail, ..
         } => owner_cannot_leave("this group", provider, detail.as_deref()),
         SocialError::LeftButListed { home, source, .. } => format!(
-            "You have left this group, but {home} still lists it among yours. {} Leave it \
-             again to finish.",
+            "You have left this group, but {home} still lists it among yours. {} To finish, \
+             leave it again, or remove it from your list.",
             said_as(source, retry)
         ),
+        SocialError::LeftButKept { .. } => "You have left this group, but Postrinch could not \
+             forget it on this computer. It goes with the next sync."
+            .into(),
         SocialError::NotAGroup(_) => "That is not the address of a group.".into(),
         SocialError::NotAChannel(_) => "That is not the address of a channel.".into(),
         SocialError::NotAnId(_) | SocialError::NotATime(_) => {
