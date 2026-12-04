@@ -48,6 +48,8 @@ on 2026-12-04: its build dir was phase 1's, moved from
 `~/actions-runner/postrinch`, and every test reading a fixture failed with
 `NotFound` (the `postrinch-render`, `postrinch-thunderbird` and import tests).
 `install.sh` now deletes the old build dir instead of moving it.
+Build dirs made before the stamp existed have none, so each runner empties
+its own once, on its first job after this change, and rebuilds from kache.
 
 Deliberate differences from `ci.yml`, each a possible cause of disagreement:
 

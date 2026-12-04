@@ -30,6 +30,8 @@ command -v mold >/dev/null || fail "mold is not on PATH"
 # ~/actions-runner/postrinch, failed every test that reads a fixture with
 # NotFound. The stamp names the path the dir was built for; a dir without
 # it, or with another, is emptied once and rebuilt (kache keeps that cheap).
+# The path follows ~/.cargo/config.toml's build-dir template; if that ever
+# changes, the build-dir assertion at the end of this script fails the job.
 checkout="${GITHUB_WORKSPACE:?}"
 own="/mnt/data2/cargo-build$checkout/target"
 stamp="$own/.built-for-checkout"
