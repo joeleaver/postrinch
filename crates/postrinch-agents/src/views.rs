@@ -65,6 +65,7 @@ pub(crate) fn run(commands: &Commands, call: Call, asker: &Asker) -> Result<Valu
             crate::calendar::check_accounts(commands, &call)?;
             crate::calendar_share::run(commands, call, asker.remote)
         }
+        Call::Social(call) => crate::social::run(commands, call),
         Call::CreateLabel { .. } | Call::RenameLabel { .. } | Call::DeleteLabel { .. } => {
             remote::run(commands, call, asker.remote, asker.ink)
         }

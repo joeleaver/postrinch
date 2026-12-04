@@ -2,6 +2,8 @@
 
 use std::collections::HashMap;
 
+use rhypedb_engine::fulltext::FulltextHit;
+
 use super::messages::{CONTENT, MESSAGE};
 use super::{SocialMessage, scoped};
 use crate::{Store, StoreResult};
@@ -12,18 +14,42 @@ impl Store {
     ///
     /// Only messages of a place that is here and reads are found: one of a
     /// place whose record does not read is passed over with it, as one
-    /// whose place is not here yet (or no longer) is.
+    /// whose place is not here yet (or no longer) is. Matches passed over
+    /// do not count toward `limit`: more are asked for until `limit` are
+    /// found or there are no more.
     pub fn search_social_messages(
         &self,
         text: &str,
         limit: usize,
     ) -> StoreResult<Vec<SocialMessage>> {
-        let result = self
-            .db
-            .fulltext_search(CONTENT, "search_text", text, limit, None, None)?;
-        let mut found = Vec::with_capacity(result.hits.len());
         let mut places: HashMap<String, bool> = HashMap::new();
-        for hit in &result.hits {
+        let mut asked = limit;
+        loop {
+            let result =
+                self.db
+                    .fulltext_search(CONTENT, "search_text", text, asked, None, None)?;
+            let found = self.shown_hits(&result.hits, limit, &mut places)?;
+            if found.len() >= limit || result.hits.len() < asked {
+                return Ok(found);
+            }
+            asked = asked.saturating_mul(2);
+        }
+    }
+
+    /// The messages of `hits`, best first, but for those of a place not
+    /// shown, up to `limit` of them. `places` remembers, by place key,
+    /// whether each place asked about is shown.
+    fn shown_hits(
+        &self,
+        hits: &[FulltextHit],
+        limit: usize,
+        places: &mut HashMap<String, bool>,
+    ) -> StoreResult<Vec<SocialMessage>> {
+        let mut found = Vec::with_capacity(hits.len().min(limit));
+        for hit in hits {
+            if found.len() == limit {
+                break;
+            }
             let Some(id) = self.link(CONTENT, hit.object_id, "message")? else {
                 continue;
             };

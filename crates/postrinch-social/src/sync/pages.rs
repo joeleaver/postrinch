@@ -39,19 +39,33 @@ impl Run<'_> {
         };
         in_order(&mut held);
         let (account, place) = (self.actor(), target.place.clone());
-        let kept_place = self
+        let first_sight = target.marker == Marker::FirstSight;
+        let (own, any_here) = self
             .social
-            .blocking(move |store| store.social_place(&account, &place))
+            .blocking(move |store| {
+                let own = store
+                    .social_place(&account, &place)?
+                    .and_then(|p| p.read_marker);
+                // Only asked where it decides anything.
+                let any_here = first_sight
+                    && own.is_none()
+                    && !store.social_place_message_ids(&account, &place)?.is_empty();
+                Ok((own, any_here))
+            })
             .await?;
+        // Seen before: a page of it was reached (were it empty), or a
+        // message of it is here. A place only kept, out of reach, is not.
+        let seen = any_here || asked.side(false).is_known();
         // A place with no provider marker reads by its own: nothing of it
         // is read where it has none, unless it is seen for the first time
         // now and that counts (`Marker::FirstSight`, `Marker::Guess`), or it
         // has one since.
-        let marker = match (&target.marker, kept_place.and_then(|p| p.read_marker)) {
+        let marker = match (&target.marker, own) {
             (Marker::Own | Marker::FirstSight | Marker::Guess, Some(own)) => {
                 Marker::Provider(Some(own))
             }
             (Marker::Own, None) => Marker::Provider(None),
+            (Marker::FirstSight, None) if seen => Marker::Provider(None),
             (marker, None) => marker.clone(),
             (marker @ Marker::Provider(_), Some(_)) => marker.clone(),
         };

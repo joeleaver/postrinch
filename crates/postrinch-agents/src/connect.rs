@@ -16,7 +16,8 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::registry::{Agent, Agents, Reach, RegistryError, Setup};
+use crate::reach::Reach;
+use crate::registry::{Agent, Agents, RegistryError, Setup};
 use crate::setup::{App, Kind, Place, SetupError, entry_name, is_bridge};
 use crate::setup_file::{Server, SettingsFile, put_back};
 

@@ -2,11 +2,11 @@
 //! changing an agent's accounts), an agent's key shown once with the entry
 //! to paste, and removing an agent.
 
-use postrinch_agents::{Agent, App, Reach};
+use postrinch_agents::{Agent, App, Chosen, Reach};
 use postrinch_model::EmailAddress;
 use rinch::prelude::*;
 
-use crate::agents::{AgentDialog, Ready, and_list, files_line, reach_of};
+use crate::agents::{AgentDialog, Ready, and_list, files_line, reach_of, social_choice};
 use crate::state::State;
 
 /// Whichever agent dialog is open.
@@ -53,11 +53,12 @@ fn dialog_body(state: State, dialog: AgentDialog) -> NodeHandle {
 #[component]
 fn connect(state: State, app: Option<App>, editing: Option<Agent>) -> NodeHandle {
     let (every0, chosen0) = match editing.as_ref().map(|a| &a.reach) {
-        Some(Reach::Only(accounts)) => (false, accounts.clone()),
-        _ => (true, Vec::new()),
+        Some(Reach::Only(chosen)) => (false, chosen.clone()),
+        _ => (true, Chosen::default()),
     };
     let every = Signal::new(every0);
-    let chosen: Signal<Vec<EmailAddress>> = Signal::new(chosen0);
+    let chosen: Signal<Vec<EmailAddress>> = Signal::new(chosen0.mail);
+    let chosen_social: Signal<Vec<String>> = Signal::new(chosen0.social);
     let name = Signal::new(match &editing {
         Some(agent) => agent.name.clone(),
         None => state.agent_name_for(app),
@@ -115,9 +116,36 @@ fn connect(state: State, app: Option<App>, editing: Option<Agent>) -> NodeHandle
             }
         })
         .collect();
+    let social_accounts: Vec<NodeHandle> = state
+        .social
+        .accounts
+        .list
+        .get()
+        .into_iter()
+        .map(|row| {
+            let actor = row.info.actor;
+            let has = actor.clone();
+            rsx! {
+                Checkbox {
+                    label: social_choice(&actor),
+                    checked_fn: move || chosen_social.with(|c| c.iter().any(|a| a.eq_ignore_ascii_case(&has))),
+                    onchange: move || {
+                        every.set(false);
+                        chosen_social.update(|c| {
+                            if let Some(at) = c.iter().position(|a| a.eq_ignore_ascii_case(&actor)) {
+                                c.remove(at);
+                            } else {
+                                c.push(actor.clone());
+                            }
+                        });
+                    },
+                }
+            }
+        })
+        .collect();
     let editing_now = editing.clone();
     let go = move || {
-        let reach = reach_of(every.get(), &chosen.get());
+        let reach = reach_of(every.get(), &chosen.get(), &chosen_social.get());
         if matches!(&reach, Reach::Only(a) if a.is_empty()) {
             return;
         }
@@ -162,7 +190,7 @@ fn connect(state: State, app: Option<App>, editing: Option<Agent>) -> NodeHandle
                         onclick: move || every.set(false),
                         span { class: "choice-name", "Only these accounts" }
                         span { class: "choice-about", "To this agent, the other accounts do not exist." }
-                        div { class: "agent-accounts", {accounts} }
+                        div { class: "agent-accounts", {accounts} {social_accounts} }
                     }
                 }
             }
@@ -275,7 +303,7 @@ fn ready_dialog(state: State, ready: Ready) -> NodeHandle {
                 }
             }
             p { class: "agent-warn",
-                "Anyone with this key can read the mail it reaches while Postrinch is open. Keep it in the app\u{2019}s settings, not in a shared file or a command line."
+                "Anyone with this key can read the mail and Social accounts it reaches while Postrinch is open. Keep it in the app\u{2019}s settings, not in a shared file or a command line."
             }
             div { class: "dialog-actions",
                 Button { variant: "filled", size: "sm", onclick: move || state.agent_dialog.set(None), "Done" }

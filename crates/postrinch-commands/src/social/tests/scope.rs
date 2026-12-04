@@ -105,6 +105,37 @@ fn an_agent_changes_only_views_of_its_accounts_alone() {
 }
 
 #[test]
+fn a_view_hidden_from_an_agent_answers_as_a_missing_one_does() {
+    let world = world();
+    let agent = world.commands.limited(&[], &[CARL]);
+    let view = |id: &str, account: &str, place: &str| SocialView {
+        id: id.into(),
+        order: 0,
+        name: "Mine".into(),
+        places: vec![PlaceRef {
+            account: account.into(),
+            id: place.into(),
+        }],
+        groups: vec![],
+        filters: SocialFilters::default(),
+        read_as: ReadAs::Stream,
+        count: SocialCount::Unread,
+    };
+    let adas = world
+        .commands
+        .save_social_view(&view("", ADA, GENERAL))
+        .unwrap();
+
+    // Saving Carl's places over Ada's view, by its id, is refused as
+    // saving over an id no view has: the agent learns nothing of it.
+    let answer = |id: &str| {
+        refused(agent.save_social_view(&view(id, CARL, CARL_CHANNEL))).replace(id, "<id>")
+    };
+    assert_eq!(answer(&adas.id), answer("v_no_such_view"));
+    assert_eq!(world.commands.social_view(&adas.id).unwrap().view, adas);
+}
+
+#[test]
 fn an_agent_orders_its_views_among_their_places_only() {
     let world = world();
     let view = |account: &str, id: &str, name: &str| SocialView {

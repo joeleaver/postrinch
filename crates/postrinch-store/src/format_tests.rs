@@ -272,15 +272,15 @@ fn put_message(db: &Database, place: &str) {
 }
 
 /// What a side's cursors said in format 4, as its JSON has the host's
-/// `live`, `older`, `complete` and `reach`; and what that is kept as: its
-/// run, where events resume from, where the page below starts, and whether
-/// all of it is here.
+/// `live`, `older`, `complete` and `reach`; whether a message of the place
+/// is `here`; and what that is kept as, where nothing says where events
+/// resume from and no run is kept: where the page below starts, whether all
+/// of it is here, and whether anything is known of it.
 struct Said {
     id: &'static str,
     kind: PlaceKind,
     parts: &'static str,
-    run: Option<(&'static str, &'static str)>,
-    resume: Option<&'static str>,
+    here: bool,
     older: Option<&'static str>,
     complete: bool,
     known: bool,
@@ -289,63 +289,80 @@ struct Said {
 const A_RUN: &str = r#"{"top":{"at":20,"id":"m2"},"bottom":{"at":10,"id":"m1"}}"#;
 const NO_RUN: &str = r#"{"top":null,"bottom":null}"#;
 
+/// What is said of a place nothing of which is here, and is kept as
+/// nothing known.
 fn said(id: &'static str, kind: PlaceKind, parts: &'static str) -> Said {
     Said {
         id,
         kind,
         parts,
-        run: None,
-        resume: None,
+        here: false,
         older: None,
         complete: false,
-        known: true,
+        known: false,
     }
 }
 
 /// What 0.1.39 kept, in each way it did.
 fn all_said() -> Vec<Said> {
     use PlaceKind::{Channel, Conversation};
-    let run = Some(("m1", "m2"));
     vec![
+        // A run may hold what was missed, as one taken for whole does: none
+        // is kept, whatever went with it, and the side is read again.
         Said {
-            run,
-            resume: Some("c9"),
-            older: Some("o1"),
+            here: true,
             ..said("a run", Channel, r#"["c9","o1",false,RUN]"#)
         },
         Said {
-            run,
-            resume: Some("c9"),
-            complete: true,
+            here: true,
             ..said("a whole run", Conversation, r#"["c9",null,true,RUN]"#)
         },
         Said {
-            run,
+            here: true,
             ..said("a run to be found", Channel, "[null,null,false,RUN]")
         },
+        said("a run of none here", Channel, r#"["c9",null,true,RUN]"#),
+        // Read and found empty, or not there, with nothing here.
         Said {
             complete: true,
+            known: true,
             ..said("empty", Channel, "[null,null,true,NONE]")
         },
         Said {
             complete: true,
+            known: true,
             ..said("not there", Conversation, "[null,null,true,NONE]")
         },
         Said {
             older: Some("o1"),
+            known: true,
             ..said("an empty page", Channel, r#"[null,"o1",false,NONE]"#)
         },
-        // An event may have moved these past what was missed.
+        // A message here says otherwise.
         Said {
-            known: false,
-            ..said("empty, moved", Conversation, r#"["c9",null,true,NONE]"#)
+            here: true,
+            ..said("empty, one here", Channel, "[null,null,true,NONE]")
         },
         Said {
-            known: false,
+            here: true,
+            ..said("not there, one here", Conversation, "[null,null,true,NONE]")
+        },
+        Said {
+            here: true,
+            ..said(
+                "an empty page, one here",
+                Channel,
+                r#"[null,"o1",false,NONE]"#,
+            )
+        },
+        // An event may have moved these past what was missed.
+        said("empty, moved", Conversation, r#"["c9",null,true,NONE]"#),
+        Said {
+            here: true,
             ..said("no run", Channel, r#"["c9","o1",false,null]"#)
         },
         Said {
-            known: false,
+            here: true,
             ..said("unread", Channel, "[null,null,false,null]")
         },
     ]
@@ -367,14 +384,16 @@ fn cursors_json(said: &Said, sent: bool) -> String {
 }
 
 #[test]
-fn the_places_of_the_last_release_keep_how_far_they_were_read() {
+fn the_places_of_the_last_release_keep_what_is_certain_of_how_far_they_were_read() {
     for sent in [false, true] {
         let dir = tempfile::tempdir().unwrap();
         let db = database(dir.path(), RELEASED[1].0, RELEASED[1].1);
         for said in all_said() {
             let record = format_4_place(said.id, said.kind, &cursors_json(&said, sent));
             put_record(&db, said.kind, said.id, &record);
-            put_message(&db, said.id);
+            if said.here {
+                put_message(&db, said.id);
+            }
         }
         drop(db);
 
@@ -386,11 +405,8 @@ fn the_places_of_the_last_release_keep_how_far_they_were_read() {
                 let other = place.cursors.side(!sent);
                 assert!(!other.is_known(), "{}", said.id);
                 let side = place.cursors.side(sent);
-                let run = side
-                    .run()
-                    .map(|r| (r.bottom().id.as_str(), r.top().id.as_str()));
-                assert_eq!(run, said.run, "{}", said.id);
-                assert_eq!(side.resume(), said.resume, "{}", said.id);
+                assert_eq!(side.run(), None, "{}", said.id);
+                assert_eq!(side.resume(), None, "{}", said.id);
                 assert_eq!(side.older(), said.older, "{}", said.id);
                 assert_eq!(side.is_complete(), said.complete, "{}", said.id);
                 assert_eq!(side.is_known(), said.known, "{}", said.id);
@@ -401,7 +417,8 @@ fn the_places_of_the_last_release_keep_how_far_they_were_read() {
                 record["cursors"] = was["cursors"].clone();
                 assert_eq!(record, was);
                 let ids = store.social_place_message_ids(ADA, said.id).unwrap();
-                assert_eq!(ids, [(20_000, "m2".to_owned())], "{}", said.id);
+                let here = [(20_000, "m2".to_owned())];
+                assert_eq!(ids, &here[..usize::from(said.here)], "{}", said.id);
                 place
             });
             places.collect()

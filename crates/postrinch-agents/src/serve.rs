@@ -14,7 +14,8 @@ use std::thread;
 use postrinch_commands::Commands;
 use serde::Serialize;
 
-use crate::registry::{Agent, Agents, Reach};
+use crate::reach::Reach;
+use crate::registry::{Agent, Agents};
 use crate::remote::Remote;
 use crate::views;
 use crate::wire::{Changed, Greeting, Hello, MAX_LINE, Outcome, Request, Response};
@@ -166,7 +167,10 @@ impl Link {
     fn run(&self, agent: &Agent, agents: &Agents, call: crate::wire::Call) -> Outcome {
         let commands = match &agent.reach {
             Reach::Every => self.commands.clone(),
-            Reach::Only(accounts) => self.commands.limited_to(accounts),
+            Reach::Only(chosen) => {
+                let actors: Vec<&str> = chosen.social.iter().map(String::as_str).collect();
+                self.commands.limited(&chosen.mail, &actors)
+            }
         };
         let changes = call.changes();
         let asker = views::Asker {

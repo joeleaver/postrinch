@@ -265,9 +265,16 @@ fn name_for(text: &str) -> String {
     hash.iter().take(16).map(|b| format!("{b:02x}")).collect()
 }
 
-/// The folder of a social account's copies.
+/// The folder of a social account's copies: another one once it is removed
+/// and added again (by when it was added), so what was in use at the
+/// removal still goes, as of a mail account ([`Opened::account_folder`]).
 fn social_folder(account: &SocialAccount) -> String {
-    format!("o-{}", name_for(&social_account_key(&account.actor)))
+    let name = name_for(&social_account_key(&account.actor));
+    // One added before that was kept has always had the one folder.
+    match account.added {
+        Some(added) => format!("o-{name}-{added:016x}"),
+        None => format!("o-{name}"),
+    }
 }
 
 /// A folder name for a message's id: its letters and digits.

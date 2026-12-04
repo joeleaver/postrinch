@@ -88,7 +88,7 @@ fn an_agent_sees_and_changes_views_of_its_own_accounts() {
     let agents_path = dir.path().join("agents.json");
     let mut agents = Agents::load(&agents_path).unwrap();
     let (_, key) = agents
-        .create("Test agent", Reach::Only(vec![work.clone()]))
+        .create("Test agent", Reach::mail(vec![work.clone()]))
         .unwrap();
     let changes = Arc::new(Mutex::new(Vec::new()));
     let seen = changes.clone();
