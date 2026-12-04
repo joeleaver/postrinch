@@ -110,3 +110,64 @@ fn with_no_account_each_view_says_how_to_add_one() {
             .contains("No groups and messages account yet")
     );
 }
+
+/// A narrow window on Messages, picking whom to write to.
+fn picking() -> (World, State, TestApp) {
+    use crate::social_messages::tests::ADA;
+    use crate::social_new_message::tests::account;
+    use postrinch_store::SocialAccountState::Active;
+    let (w, state, mut app) = window(800);
+    state.social.messages.narrow.set(true);
+    state
+        .social
+        .messages
+        .accounts
+        .set(vec![account(ADA, Active)]);
+    state.social.open.set(MESSAGES.into());
+    state.start_message();
+    app.settle();
+    assert!(shown(&app, ".snew"));
+    (w, state, app)
+}
+
+#[test]
+fn escape_cancels_the_picker_with_the_focus_in_to() {
+    let (_w, state, mut app) = picking();
+    app.press_key("Escape");
+    app.settle();
+    assert!(!state.social.messages.picking.get(), "cancelled");
+}
+
+/// With a panel over the picker in a narrow window, Escape is not the
+/// picker's: the panel closes, and the picker stays.
+#[test]
+fn escape_with_a_panel_over_the_picker_closes_the_panel() {
+    let (_w, state, mut app) = picking();
+    state.toggle_social_edit(MESSAGES);
+    app.settle();
+    assert!(shown(&app, ".view-panel") && !shown(&app, ".snew"));
+    app.press_key("Escape");
+    app.settle();
+    assert!(state.social.messages.picking.get(), "still picking");
+    // The window's Escape (`ui/keys.rs`) closes the panel.
+    assert!(state.escape_social_panel());
+    app.settle();
+    assert!(shown(&app, ".snew") && state.social.messages.picking.get());
+}
+
+/// Once a panel over it closes, the focus is back in To, so Escape
+/// cancels the picker.
+#[test]
+fn a_picker_shown_again_takes_the_focus_back() {
+    let (_w, state, mut app) = picking();
+    state.toggle_social_edit(MESSAGES);
+    app.settle();
+    app.click_on(".view-panel input");
+    app.settle();
+    state.finish_social_edit();
+    app.settle();
+    assert!(shown(&app, ".snew"));
+    app.press_key("Escape");
+    app.settle();
+    assert!(!state.social.messages.picking.get(), "cancelled");
+}

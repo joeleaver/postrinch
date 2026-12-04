@@ -191,13 +191,20 @@ fn a_filtered_view_shows_its_own_ask_and_not_one_from_before() {
         w.app.text(".sstream-older").trim(),
         "Getting older messages\u{2026}"
     );
-    // Another view is opened: what was asked for the last is not its own.
-    w.state.social.stream.older.update(|o| o.reset());
+    // The view is opened again, as from the sidebar: what was asked for
+    // the last showing is not this one's.
+    w.state.open_social_view("v");
     let mut l = stream(w.state, range(100, 140));
     l.whole = false;
-    w.load(l);
+    w.load(l.clone());
     w.app.settle();
     assert_eq!(w.app.text(".sstream-older").trim(), "");
+    // Filtered again, it offers its own "Look further back", not the ask
+    // still out for the last.
+    l.ask = Some(to(GENERAL).place);
+    w.load(l);
+    w.app.settle();
+    assert_eq!(w.app.text(".sstream-older").trim(), "Look further back");
 }
 
 /// Whether the stream asked: no engine runs, so an ask fails at once.

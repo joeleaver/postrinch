@@ -18,7 +18,7 @@ use crate::social_compose::{Composer, WriteTo};
 use crate::social_stream::{Loaded, MessageAt};
 use crate::social_stream_older::Line;
 use crate::social_stream_post::{post_choices, posts_to};
-use crate::social_stream_shown::{Row, Shown, lasting, rows};
+use crate::social_stream_shown::{Row, Shown, lasting, read_aside, rows};
 use crate::social_ui::{is_place, place_ref};
 use crate::state::State;
 use crate::ui::social_composer::{Target, Targets, social_composer};
@@ -81,10 +81,13 @@ pub fn social_stream(state: State, composer: Composer) -> NodeHandle {
     });
     let mounted = Memo::new(move || targets.mounted.get() && off.get().is_none());
     let choices = Memo::new(move || post_choices(&places.get(), tab.get().as_ref()));
+    // Nothing in a row says whether it is read, so its data leaves that
+    // out: the keyed list below draws a row again when its data changes,
+    // which would lose a menu open on it as it is marked read.
     let rows = Memo::new(move || {
         loaded
             .get()
-            .map(|l| rows(&l.messages, &crate::dates::now()))
+            .map(|l| rows(&read_aside_all(l.messages), &crate::dates::now()))
             .unwrap_or_default()
     });
     Effect::new(move || {
@@ -304,6 +307,17 @@ fn drop_line(composer: Composer, target: Memo<Option<Target>>) -> String {
         .get()
         .map(|t| format!("Drop to attach to {}", t.label))
         .unwrap_or_default()
+}
+
+/// `shown`, each without whether it is read ([`read_aside`]).
+fn read_aside_all(shown: Vec<Shown>) -> Vec<Shown> {
+    shown
+        .into_iter()
+        .map(|mut s| {
+            s.item = read_aside(s.item);
+            s
+        })
+        .collect()
 }
 
 /// Changes whenever what a row shows or offers does.

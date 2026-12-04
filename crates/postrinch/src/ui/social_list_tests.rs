@@ -196,12 +196,21 @@ fn unread_posts_have_a_dot_and_the_post_open_is_chosen() {
 fn a_list_that_fails_to_load_says_so_and_tries_again() {
     let mut win = Window::open();
     let stream = win.state.social.stream;
-    // Its first failure is tried again once by itself, when the list is
-    // first laid out, as a stream's is (`State::go_back_social`)...
     let first = stream.again.get();
+    win.app.settle();
+    assert_eq!(
+        stream.again.get(),
+        first,
+        "nothing tries again while all is well"
+    );
+    // Its first failure is tried again once by itself. What does it is
+    // the list's load mark: the failure's line goes in above it, and its
+    // layout, told to the list (`load_mark` → `moved` →
+    // `State::go_back_social`), tries again, as a stream's top does.
     stream.failed.set(true);
     win.app.settle();
     assert_eq!(stream.again.get(), first + 1);
+    assert!(!stream.failed.get(), "tried again");
     // ...and when that fails too, it says so.
     stream.failed.set(true);
     win.app.settle();
@@ -257,4 +266,53 @@ fn a_list_too_short_to_scroll_shows_more_at_once() {
     let mut win = Window::open();
     win.load(articles(2), true);
     assert_eq!(win.state.social.stream.limit.get(), 2 * PAGE);
+}
+
+/// Article `n` with a cover picture, the picture loaded.
+fn with_cover(win: &Window, n: i64) -> Shown {
+    let mut shown = article(n, GENERAL);
+    let id = format!("cover_{n}");
+    shown.item.message.message["cover"] = json!(id);
+    shown.item.message.message["attachments"] = json!([{
+        "id": id, "mime": "image/png", "size": 2048, "filename": "cover.png",
+        "url": format!("https://cdn.example/{n}/cover"),
+    }]);
+    shown.media = crate::social_media::media_of(&shown.item);
+    let key = crate::social_pictures::pic_key(&shown.media[0], Shape::Pair);
+    let src = rinch::image::register_rgba("list-cover", 2, 2, vec![255u8; 16]).unwrap();
+    let ready = crate::social_pictures::Pic::Ready {
+        src,
+        small: false,
+        width: 2,
+        height: 2,
+    };
+    win.state.social.pictures.pics.update(|p| {
+        p.insert(key, ready);
+    });
+    shown
+}
+
+#[test]
+fn a_click_on_a_cover_opens_the_post_once() {
+    let mut win = Window::open();
+    let shown = with_cover(&win, 1);
+    let at = MessageAt::of(&shown.item);
+    win.load(vec![shown], false);
+    assert!(win.shown(".slist-thumb .spic-open"), "the cover shows");
+    let opened = Rc::new(Cell::new(0));
+    let counted = opened.clone();
+    let reader = win.state.social.reader;
+    Effect::new(move || {
+        if reader.open.get().is_some() {
+            counted.set(counted.get() + 1);
+        }
+    });
+    win.app.click_on(".slist-thumb .spic-open");
+    win.app.settle();
+    assert_eq!(reader.open.get(), Some(at));
+    assert_eq!(
+        opened.get(),
+        1,
+        "opened by the cover alone, not the row too"
+    );
 }
