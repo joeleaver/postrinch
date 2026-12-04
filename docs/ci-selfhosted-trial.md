@@ -10,7 +10,7 @@ no real check runs on the runners. Whether to move any check onto them is
 decided after the trial. Two phases (see "Results"):
 
 1. **One runner** (2026-12-02 to 2026-12-03), 12 cores at most.
-2. **Three runners** side by side, sharing 16 cores (from PHASE2_START).
+2. **Three runners** side by side, sharing 16 cores (from 2026-12-04 01:06 UTC; pair with `compare.py --since 2026-12-04T01:06:00Z`).
 
 **Pass bar.** Clearly faster, zero unexplained disagreements with
 GitHub-hosted CI, and no noticeable slowdown of the desktop. And every timed
