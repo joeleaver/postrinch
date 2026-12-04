@@ -1,7 +1,9 @@
 //! A call channel's call, kept live (§9.3): `call.started`,
 //! `call.participant` and `call.ended` change the `call` of the channel's
 //! kept record, `{active, participants}` (§5.2, §9.1), which the window
-//! reads.
+//! reads. A call begun while a session listens also keeps who began it and
+//! when, `startedBy` and `startedAt` (from `call.started`; a channel's own
+//! call summary has neither), until it ends.
 //!
 //! The protocol core decodes these events as `Event::Other`: calls are not
 //! among its kinds yet (re-ofscp `ws/mod.rs`). Their data is read here, by
@@ -29,8 +31,9 @@ use crate::{SocialError, SocialResult};
 /// What a call event says happened to a channel's call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum CallChange {
-    /// A call began; whoever began it is in it.
-    Started(Actor),
+    /// A call began, at `at` (as the event gives it, when it does);
+    /// whoever began it is in it.
+    Started { by: Actor, at: Option<String> },
     /// Someone joined the call.
     Joined(Actor),
     /// Someone left it.
@@ -47,13 +50,15 @@ pub(crate) struct CallEvent {
     pub change: CallChange,
 }
 
-/// `call.started`'s data: who began it. Its `startedAt` is not kept.
+/// `call.started`'s data: who began it, and when.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Started {
     group_id: LocalId,
     channel_id: LocalId,
     started_by: Actor,
+    /// Required by the schema; a start without it is still a start.
+    started_at: Option<String>,
 }
 
 /// `call.participant`'s data.
@@ -89,7 +94,10 @@ impl CallEvent {
             "call.started" => read(kind, data).map(|s: Started| Self {
                 group: s.group_id,
                 channel: s.channel_id,
-                change: CallChange::Started(s.started_by),
+                change: CallChange::Started {
+                    by: s.started_by,
+                    at: s.started_at,
+                },
             }),
             "call.participant" => read(kind, data).map(|p: Participant| Self {
                 group: p.group_id,
@@ -118,7 +126,8 @@ fn read<T: DeserializeOwned>(kind: &str, data: Value) -> SocialResult<T> {
 /// Apply `change` to a channel's record, the Channel object as kept.
 /// Whether it changed: a record that is not a call channel's is left as it
 /// is, and so is one that already says what `change` does (delivery is at
-/// least once, §7.1). Anything else in its `call` is kept.
+/// least once, §7.1). Anything else in its `call` is kept, but for who
+/// began a call that ended, and when.
 pub(crate) fn apply(object: &mut Value, change: &CallChange) -> bool {
     if !is_call_channel(object) {
         return false;
@@ -127,10 +136,7 @@ pub(crate) fn apply(object: &mut Value, change: &CallChange) -> bool {
         return false;
     };
     let kept = channel.get("call").and_then(Value::as_object);
-    let was_active = kept
-        .and_then(|c| c.get("active"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let was_active = kept.is_some_and(is_going);
     let was_in: Vec<String> = kept
         .and_then(|c| c.get("participants"))
         .and_then(Value::as_array)
@@ -140,21 +146,87 @@ pub(crate) fn apply(object: &mut Value, change: &CallChange) -> bool {
                 .collect()
         })
         .unwrap_or_default();
-    let (active, participants) = after(was_active, was_in.clone(), change);
-    if kept.is_some() && (active, &participants) == (was_active, &was_in) {
-        return false;
-    }
-    let mut call = match channel.remove("call") {
-        Some(Value::Object(call)) => call,
-        _ => Map::new(),
-    };
+    let (active, participants) = after(was_active, was_in, change);
+    let mut call = kept.cloned().unwrap_or_default();
     call.insert("active".to_owned(), Value::Bool(active));
     call.insert(
         "participants".to_owned(),
         Value::Array(participants.into_iter().map(Value::String).collect()),
     );
+    match change {
+        CallChange::Started { by, at } => {
+            call.insert(STARTED_BY.to_owned(), Value::String(by.to_string()));
+            match at {
+                Some(at) => call.insert(STARTED_AT.to_owned(), Value::String(at.clone())),
+                None => call.remove(STARTED_AT),
+            };
+        }
+        CallChange::Ended => {
+            call.remove(STARTED_BY);
+            call.remove(STARTED_AT);
+        }
+        CallChange::Joined(_) | CallChange::Left(_) => {}
+    }
+    if kept == Some(&call) {
+        return false;
+    }
     channel.insert("call".to_owned(), Value::Object(call));
     true
+}
+
+/// Who began a call, and when: kept from `call.started`, as no call
+/// summary a provider gives says (§5.2).
+const STARTED_BY: &str = "startedBy";
+const STARTED_AT: &str = "startedAt";
+
+/// Whether a kept call says one is going.
+fn is_going(call: &Map<String, Value>) -> bool {
+    call.get("active").and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// `fresh`, a channel as its provider gives it now, with who began its call
+/// and when, as `kept` keeps them, where both say a call is going and its
+/// starter is still in it. A call summary says neither (§5.2), nor which
+/// call it is of: one that ended while no socket listened, and another
+/// begun, reads as the same call going on, so a starter no longer in it
+/// is taken for one of another call, and not kept. A `fresh` with no call
+/// summary says nothing of a call, and is kept as it is.
+pub(crate) fn carried(kept: &Value, mut fresh: Value) -> Value {
+    if !is_call_channel(&fresh) {
+        return fresh;
+    }
+    let Some(kept_call) = kept.get("call").and_then(Value::as_object) else {
+        return fresh;
+    };
+    let Some(channel) = fresh.as_object_mut() else {
+        return fresh;
+    };
+    let Some(Value::Object(call)) = channel.get_mut("call") else {
+        return fresh;
+    };
+    let starter = kept_call
+        .get(STARTED_BY)
+        .and_then(Value::as_str)
+        .and_then(|by| Actor::parse_canonical(by).ok());
+    let still_in = starter.is_some_and(|by| {
+        call.get("participants")
+            .and_then(Value::as_array)
+            .is_some_and(|all| all.iter().filter_map(participant).any(|p| same(p, &by)))
+    });
+    if is_going(call) && is_going(kept_call) && still_in {
+        for key in [STARTED_BY, STARTED_AT] {
+            if let (false, Some(was)) = (call.contains_key(key), kept_call.get(key)) {
+                call.insert(key.to_owned(), was.clone());
+            }
+        }
+    }
+    fresh
+}
+
+/// A participant as a call summary gives one: an address, or a UserRef
+/// object's `user`.
+fn participant(p: &Value) -> Option<&str> {
+    p.as_str().or_else(|| p.get("user").and_then(Value::as_str))
 }
 
 /// Whether a call is going, and who is in it, after `change`.
@@ -167,7 +239,7 @@ fn after(
         // A call that begins has no one in it yet but whoever began it,
         // whatever an earlier one left behind: also where the record still
         // says one is going, its end having been missed.
-        CallChange::Started(by) => {
+        CallChange::Started { by, .. } => {
             participants.clear();
             join(&mut participants, by);
             true
@@ -289,13 +361,16 @@ impl Live<'_> {
             .social
             .blocking(move |store| {
                 store.change_social_place_if(&account, &place, |p| {
-                    let Some(object) = p.object.as_object_mut() else {
+                    let mut fresh = p.object.clone();
+                    let Some(object) = fresh.as_object_mut() else {
                         return false;
                     };
-                    if object.get("call") == Some(&call) {
+                    object.insert("call".to_owned(), call);
+                    let fresh = carried(&p.object, fresh);
+                    if fresh == p.object {
                         return false;
                     }
-                    object.insert("call".to_owned(), call);
+                    p.object = fresh;
                     true
                 })
             })

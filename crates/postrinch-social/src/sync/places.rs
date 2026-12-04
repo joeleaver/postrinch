@@ -370,6 +370,7 @@ impl Run<'_> {
             .social
             .blocking(move |store| {
                 let keep = |kept: SocialPlace, fresh: SocialPlace| SocialPlace {
+                    object: crate::live::calls::carried(&kept.object, fresh.object),
                     last_activity: kept.last_activity.max(fresh.last_activity),
                     cursors: kept.cursors,
                     read_marker: kept.read_marker,

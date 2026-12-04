@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::dms::caught_up_at;
 use super::{Told, is_new, live};
-use crate::common::{Home, PASSWORD, channel_uri, group_uri, home};
+use crate::common::{Home, PASSWORD, channel_uri, group_uri, home, in_time};
 
 /// Whether `event` says `place` changed.
 fn is_place(event: &LiveEvent, place: &str) -> bool {
@@ -27,6 +27,14 @@ fn call(h: &Home, place: &str) -> Value {
         .unwrap()
         .expect("the call channel is kept");
     kept.object["call"].clone()
+}
+
+/// When the call going in `place` began, as its record keeps it.
+fn started_at(h: &Home, place: &str) -> String {
+    call(h, place)["startedAt"]
+        .as_str()
+        .expect("a call begun while live keeps when")
+        .to_owned()
 }
 
 /// How many times `place` was told changed.
@@ -50,23 +58,27 @@ async fn a_call_is_kept_as_it_starts_is_joined_and_left_and_ends() {
     h.provider.start_call(&bob, &group, &voice);
     told.until("the call starting", |e| is_place(e, &place))
         .await;
+    let at = started_at(&h, &place);
     assert_eq!(
         call(&h, &place),
-        json!({"active": true, "participants": [bob_s]})
+        json!({"active": true, "participants": [bob_s],
+               "startedBy": bob_s, "startedAt": at})
     );
 
     h.provider.join_call(&h.ada, &group, &voice);
     told.until("Ada joining", |e| is_place(e, &place)).await;
     assert_eq!(
         call(&h, &place),
-        json!({"active": true, "participants": [bob_s, ada_s]})
+        json!({"active": true, "participants": [bob_s, ada_s],
+               "startedBy": bob_s, "startedAt": at})
     );
 
     h.provider.leave_call(&bob, &group, &voice);
     told.until("Bob leaving", |e| is_place(e, &place)).await;
     assert_eq!(
         call(&h, &place),
-        json!({"active": true, "participants": [ada_s]})
+        json!({"active": true, "participants": [ada_s],
+               "startedBy": bob_s, "startedAt": at})
     );
 
     h.provider.end_call(&group, &voice);
@@ -116,7 +128,8 @@ async fn a_repeated_call_event_is_told_once() {
     assert_eq!(places_told(&told.seen, &place), 2);
     assert_eq!(
         call(&h, &place),
-        json!({"active": true, "participants": [bob.to_string(), h.ada.to_string()]})
+        json!({"active": true, "participants": [bob.to_string(), h.ada.to_string()],
+               "startedBy": bob.to_string(), "startedAt": started_at(&h, &place)})
     );
 }
 
@@ -153,7 +166,8 @@ async fn a_call_starting_while_a_sync_runs_is_not_written_over() {
     place_told_since(&mut told, from, "the call starting", &place).await;
     assert_eq!(
         call(&h, &place),
-        json!({"active": true, "participants": [bob.to_string()]})
+        json!({"active": true, "participants": [bob.to_string()],
+               "startedBy": bob.to_string(), "startedAt": started_at(&h, &place)})
     );
 }
 
@@ -225,5 +239,29 @@ async fn a_call_ended_while_another_providers_socket_was_down_is_read_again() {
     assert_eq!(
         call(&h, &place),
         json!({"active": false, "participants": []})
+    );
+}
+
+#[tokio::test]
+async fn a_sync_while_a_call_is_going_keeps_who_began_it() {
+    let h = home().await;
+    let (bob, group, _) = h.bob_with_group();
+    let voice = h.provider.create_call_channel(&group, "voice");
+    let place = channel_uri(&h.provider, &group, &voice);
+    let (social, mut told) = live(&h, 1).await;
+    h.provider.start_call(&bob, &group, &voice);
+    told.until("the call starting", |e| is_place(e, &place))
+        .await;
+    let at = started_at(&h, &place);
+    h.provider.join_call(&h.ada, &group, &voice);
+    told.until("Ada joining", |e| is_place(e, &place)).await;
+
+    // The channel read again says who is in the call, but not who began it.
+    in_time(social.sync(&h.account())).await.expect("syncs");
+    let (bob_s, ada_s) = (bob.to_string(), h.ada.to_string());
+    assert_eq!(
+        call(&h, &place),
+        json!({"active": true, "participants": [bob_s, ada_s],
+               "startedBy": bob_s, "startedAt": at})
     );
 }
