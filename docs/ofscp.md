@@ -456,6 +456,7 @@ when an account is deleted.
 | `SocialView` | view id | order | name, places and groups, filters, read as, count |
 | `SocialMessage` | acct + place + message id | place, author, type, created, parent, deleted, `mentions_me`, unread | — (small scalars only) |
 | `SocialMessageContent` | as message | `search_text @fulltext` | the message whole, reactions summed |
+| `SocialLastPosted` | as place | — (scalars: when the account last posted there, and that message's key) | — |
 | `SocialMedia` | acct + provider + attachment id | URL, blob hash, fetched | mime, size, width, height, duration, poster |
 | `SocialDraft` | draft id | account, place, updated | kind, title, Markdown body, tags, cover, attachments (local files and uploaded ones) |
 | `SocialDraftUpload` | draft id + file | account, draft | the file, the place it was uploaded for, when, and the Attachment or why it failed |
