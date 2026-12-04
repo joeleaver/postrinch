@@ -68,3 +68,38 @@ fn a_message_begins_the_run_only_of_the_side_it_is_held_at() {
         }
     }
 }
+
+#[test]
+fn a_repeated_event_puts_right_what_an_interrupted_write_left_of_the_last_post() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path().join("store")).unwrap();
+    store.put_social_place(&empty()).unwrap();
+    let host = Authority::canonicalize("a.example").unwrap();
+    let ada = Actor::new("ada", host.clone()).unwrap();
+    let reader = Reader {
+        account: &ada,
+        place: DM,
+        host: &host,
+    };
+    let hers: Message = serde_json::from_value(json!({
+        "id": "m1", "author": ADA, "type": "message",
+        "content": { "text": "Hi", "mime": "text/plain" },
+        "attachments": [], "createdAt": "2026-01-01T12:00:00Z",
+    }))
+    .unwrap();
+    let history = crate::history::History::default();
+    let keep = || {
+        let keeping = history.keeping();
+        keep_message(&store, &reader, hers.clone(), None, Arrival::Any, &keeping)
+    };
+    // The message is written, when she last posted is not.
+    store.fail_creates("SocialLastPosted", 1);
+    assert!(keep().is_err());
+    assert!(store.social_message(ADA, DM, "m1").unwrap().is_some());
+    assert_eq!(store.social_last_posted(ADA, DM).unwrap(), None);
+    // The event again: the message is as it says, and is left; when she
+    // last posted is kept.
+    assert!(keep().unwrap().is_empty());
+    let posted = store.social_last_posted(ADA, DM).unwrap();
+    assert_eq!(posted, Some(1_767_268_800_000));
+}

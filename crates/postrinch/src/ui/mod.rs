@@ -64,6 +64,7 @@ mod rules_page;
 mod search;
 mod settings;
 mod share_card;
+mod sheets;
 mod sidebar;
 mod sign_in_again;
 mod social;
@@ -105,6 +106,14 @@ pub(crate) mod social_test_window;
 mod social_thread;
 mod social_tray;
 mod social_video;
+#[cfg(test)]
+mod social_visual_checks;
+#[cfg(test)]
+mod social_visual_media_tests;
+#[cfg(test)]
+mod social_visual_tests;
+#[cfg(test)]
+mod social_visual_window;
 mod social_writer;
 mod social_writer_article;
 mod social_writer_bar;
@@ -225,25 +234,7 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
                 if state.dark() {
                     style { {palette::DARK} }
                 }
-                style { {style::CSS} }
-                style { {postrinch_render::HOST_CSS} }
-                style { {agents_settings::CSS} }
-                style { {compose::CSS} }
-                style { {search::CSS} }
-                style { {outgoing::CSS} }
-                style { {about::CSS} {add_account::CSS} {add_account_import::CSS} {add_account_servers::CSS} {imap_account::CSS} }
-                style { {thread_actions::CSS} {label_menu::CSS} {row_menu::CSS} {reader_batch::CSS} }
-                style { {rules_page::CSS} {rule_editor::CSS} {rule_from_message::CSS} {rule_run_dialog::CSS} }
-                style { {list_head::CSS} {attachment_cards::CSS} {invitation_card::CSS} {share_card::CSS} {compose_files::CSS} {label_new::CSS} }
-                style { {rail::CSS} {status_line::CSS} }
-                style { {social::CSS} {social_sidebar::CSS} {social_head::CSS} {social_panel_places::CSS} {social_controls::CSS} }
-                style { {social_messages::CSS} {social_new_message::CSS} {social_person::CSS} {social_stream::CSS} {social_message::CSS} {social_media::CSS} {social_video::CSS} {social_lightbox::CSS} {social_thread::CSS} {social_composer::CSS} {social_composer_reply::CSS} {social_tray::CSS} {social_delete::CSS} }
-                style { {social_list::CSS} {social_post_card::CSS} {social_reader::CSS} {social_reader_post::CSS} }
-                style { {social_directory::CSS} {social_ask::CSS} {social_join::CSS} {social_invites::CSS} {social_leave::CSS} }
-                style { {social_add::CSS} {social_account::CSS} {social_profile::CSS} }
-                style { {social_writer::CSS} {social_drafts::CSS} {social_discard_ask::CSS} {social_writer_bar::CSS} {social_writer_article::CSS} {social_writer_memo::CSS} {social_writer_preview::CSS} }
-                style { {list_bar::CSS} {list_order::CSS} {panel::CSS} {chooser::CSS} {category_picker::CSS} }
-                style { {calendar_side::CSS} {calendar_view::CSS} {calendar_month::CSS} {event_pane::CSS} {event_notes::CSS} {calendar_pane::CSS} {event_editor::CSS} {notices_settings::CSS} {general_settings::CSS} }
+                style { {sheets::window_css()} }
                 {label_edit::label_dialog(__scope, state)}
                 {label_new::new_label_dialog(__scope, state)}
                 {trash_ask::trash_ask(__scope, state)}

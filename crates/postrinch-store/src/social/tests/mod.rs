@@ -3,6 +3,7 @@
 mod accounts;
 mod draft_uploads;
 mod history;
+mod last_posted;
 mod media;
 mod messages;
 mod outbox;

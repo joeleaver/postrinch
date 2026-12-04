@@ -94,6 +94,35 @@ fn messages_made_at_one_time_page_in_the_order_they_came() {
 }
 
 #[test]
+fn a_page_holds_whole_instants_so_none_is_lost_when_one_is_put_in_order() {
+    let world = world();
+    for id in ["a", "b", "c"] {
+        world.bob(GENERAL, id, 10, id);
+    }
+    world.bob(GENERAL, "z", 9, "z");
+    let first = world
+        .commands
+        .social_place_page(ADA, GENERAL, None, 2)
+        .unwrap();
+    // Sync keeps a page that puts those of 10 in its provider's order
+    // before the next page is read.
+    let provider = [(10, "b".into()), (10, "c".into()), (10, "a".into())];
+    world
+        .store
+        .order_social_ties(ADA, GENERAL, &provider, &|_| true)
+        .unwrap();
+    let rest = world
+        .commands
+        .social_place_page(ADA, GENERAL, first.older.as_ref(), 2)
+        .unwrap();
+    // Each is seen once: none skipped, none repeated.
+    let mut seen = ids(&first.items);
+    seen.extend(ids(&rest.items));
+    assert_eq!(seen, ["c", "b", "a", "z"]);
+    assert_eq!(rest.older, None);
+}
+
+#[test]
 fn older_messages_fetched_are_read_from_the_newest_of_them() {
     let world = world();
     // Shown to its end: c, made at 10. Then b, a and one made at 10 too,
