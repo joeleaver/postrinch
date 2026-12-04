@@ -36,7 +36,7 @@ impl Refusal {
 }
 
 impl Commands {
-    /// Keep `draft` as `proposal`'s agent's proposal: a new one (no id), or
+    /// Keep `draft` as `proposal`'s agent's proposal: a new one, or
     /// one the same agent proposed that the person has not saved since.
     /// Returns it as kept.
     pub fn propose_social_draft(
@@ -52,8 +52,7 @@ impl Commands {
                     .into(),
             ));
         }
-        let new = draft.id.is_empty();
-        if new {
+        if draft.id.is_empty() {
             draft.id = new_id();
         }
         let agent = proposal.agent.clone();
@@ -62,9 +61,10 @@ impl Commands {
             ..proposal
         });
         draft.updated = super::now();
+        // Nothing kept under its id: a new draft, as start_social_draft
+        // gives one.
         let put = self.store.put_social_draft_if(&draft, |kept| match kept {
-            None if new => Ok(()),
-            None => Err(Refusal::Missing),
+            None => Ok(()),
             Some(kept) => self.may_change(kept, &agent),
         })?;
         match put {

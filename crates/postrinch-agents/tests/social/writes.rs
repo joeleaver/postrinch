@@ -281,6 +281,14 @@ fn an_agent_changes_nothing_of_an_account_it_was_not_given() {
             .replace(id, "<id>")
     };
     assert_eq!(gone(&adas.id), gone("no-such-draft"));
+    // Nor there to rewrite, and a made-up id is no new draft.
+    let unwritten = |id: &str| {
+        rewrite(&w, id, "Carl's agent's")
+            .unwrap_err()
+            .replace(id, "<id>")
+    };
+    assert_eq!(unwritten(&adas.id), unwritten("no-such-draft"));
+    assert!(w.commands.social_draft("no-such-draft").unwrap().is_none());
     assert!(w.commands.social_draft(&adas.id).unwrap().is_some());
 }
 
