@@ -8,6 +8,8 @@
 #     and kache recorded the compile;
 #   - the binary was linked by mold;
 #   - the build dir is the shared one on /mnt/data2.
+# Before that, it empties this checkout's build dir if the dir was built for
+# a checkout at another path (see below).
 set -euo pipefail
 fail() { echo "warm setup check: $*" >&2; exit 1; }
 
@@ -19,6 +21,24 @@ done
 KACHE="${CI_KACHE:?set in the runner .env by install.sh}"
 [ -x "$KACHE" ] || fail "kache is not installed at $KACHE"
 command -v mold >/dev/null || fail "mold is not on PATH"
+
+# The checkout's build dir must have been built at this checkout's path.
+# Cargo doesn't rebuild when only the path changes, yet `env!` bakes
+# CARGO_MANIFEST_DIR into every test binary, so a build dir moved from
+# another path runs tests that read their fixtures from the old one: on
+# 2026-12-04 runner 1, whose build dir came from phase 1's runner at
+# ~/actions-runner/postrinch, failed every test that reads a fixture with
+# NotFound. The stamp names the path the dir was built for; a dir without
+# it, or with another, is emptied once and rebuilt (kache keeps that cheap).
+checkout="${GITHUB_WORKSPACE:?}"
+own="/mnt/data2/cargo-build$checkout/target"
+stamp="$own/.built-for-checkout"
+if [ -d "$own" ] && [ "$(cat -- "$stamp" 2>/dev/null)" != "$checkout" ]; then
+    echo "build dir $own was not built for $checkout (stamp: '$(cat -- "$stamp" 2>/dev/null)'); emptying it"
+    rm -rf -- "$own"
+fi
+mkdir -p -- "$own"
+printf '%s\n' "$checkout" >"$stamp"
 
 dir="${RUNNER_TEMP:?}/warm-check"
 mkdir -p "$dir/src"

@@ -35,8 +35,8 @@ registered=$(gh api "repos/$REPO/actions/runners" --paginate --jq '.runners[].na
 
 # The first layout ran one runner from ~/actions-runner/postrinch, with the
 # unit postrinch-runner.service. That runner is stopped and deregistered, and
-# its folder and warm build dir become instance 1's (registered afresh
-# below). The trial's phase-1 data is set aside in data-phase1.
+# its folder becomes instance 1's (registered afresh below); its build dir is
+# deleted. The trial's phase-1 data is set aside in data-phase1.
 migrate_single_runner() {
     local old="$HOME/actions-runner/postrinch" new="$HOME/actions-runner/postrinch-1" token
     if [ -f "$UNITS/postrinch-runner.service" ]; then
@@ -57,9 +57,11 @@ migrate_single_runner() {
     fi
     # Run under `if !`, so set -e is off here: every step checks itself.
     mv -- "$old" "$new" || return 1
-    if [ -d "/mnt/data2/cargo-build$old" ]; then
-        mv -- "/mnt/data2/cargo-build$old" "/mnt/data2/cargo-build$new" || return 1
-    fi
+    # The old build dir is deleted, not moved: cargo doesn't rebuild when only
+    # the path changes, so a moved one runs test binaries that look for their
+    # fixtures under the old path (assert-warm-setup.sh). kache keeps the
+    # rebuild cheap.
+    rm -rf -- "/mnt/data2/cargo-build$old" || return 1
     if [ -d "$TRIAL/data" ] && [ ! -e "$TRIAL/data-phase1" ]; then
         mv -- "$TRIAL/data" "$TRIAL/data-phase1" || return 1
     fi
