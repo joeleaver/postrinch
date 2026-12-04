@@ -657,6 +657,12 @@ when an account is deleted.
   - Read markers and notification settings are optional (§7.7, §10.2, §12). A home without
     them answers `404`, and the account is added and synced all the same: places read by their
     own markers, a marker moved here is done once kept here, and settings kept before stay.
+  - Once home has given markers to a sync, or taken one moved, the account remembers that it
+    keeps them (`SocialAccount::keeps_read_markers`, never taken back). A place or message
+    gone is answered `200` (§7.7), so from such a home a `404` to moving a marker is a fault
+    of the moment: a move that has not failed before is tried again, holding back the place's
+    later changes. A `404` to a move that has failed before (for any reason) gives it up as
+    done, so a home that stopped keeping markers holds nothing back for long.
   - A `404` can also be a fault of the moment. So the places where adding the account took
     what was there as read are kept as guesses (`SocialAccount::read_guessed`). Once home gives
     markers, each guessed place reads as its marker says, whatever was read here meanwhile, and
@@ -853,8 +859,12 @@ CI. Rows marked *spec* depend on the spec changes above, all merged on 2026-11-2
   --example serve -- <dir>` runs a fake provider with Ada and a group, writes its certificate
   to `<dir>/root.pem` and prints Ada's actor; a window started with `SSL_CERT_FILE` naming the
   system's roots plus that certificate adds Ada as any account is added.
-- **Interop:** `#[ignore]`d tests run by a CI job, like the GreenMail job, against Forumall (two
-  instances, for federation), and against re-ofscp once it serves the protocol.
+- **Interop:** `#[ignore]`d tests (`crates/postrinch-ofscp/tests/interop`) against real
+  providers, run by `tools/ofscp-interop.sh` in the landing tier (docs/merging.md): Forumall,
+  two instances, for one provider and for federation between them (joining, the socket,
+  posting and a private message at the other provider), and re-ofscp, for one provider, with
+  an account invite made for the run. The providers' revs are pinned in
+  `tools/ofscp-interop.pin`.
 
 ## Decisions (Joe, 2026-11-26)
 

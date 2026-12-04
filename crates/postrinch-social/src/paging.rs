@@ -24,10 +24,18 @@ pub(crate) fn next_page<T>(found: &Paged<T>, page: &PageRequest) -> Option<(Stri
     Some((cursor.clone(), after))
 }
 
+/// The most messages a walk through a place's messages asks a page for:
+/// the most §7.2 lets a provider cap a page at. Asked for, a page holds as
+/// many as the provider gives, not its default (which may be far fewer),
+/// so [`MAX_WALK_PAGES`] of them go as far back as they say.
+pub(crate) const PAGE_LIMIT: u32 = 100;
+
 /// The most pages one walk through a place's messages, or a group's
 /// member list, follows: far more than any history or group fills at the
 /// page sizes providers give (§7.2 lets them cap a page at 100), so a walk
-/// past it has no end in sight.
+/// past it has no end in sight. A walk through messages asks for
+/// [`PAGE_LIMIT`] a page, so this is of pages that size, not of a
+/// provider's default.
 pub(crate) const MAX_WALK_PAGES: usize = 2_000;
 
 /// The cursors a walk through a paged list (a place's messages, or a

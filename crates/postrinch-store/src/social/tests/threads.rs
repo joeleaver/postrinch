@@ -77,3 +77,72 @@ fn a_reply_listed_apart_stays_listed_once_its_parent_comes() {
         .unwrap();
     assert_eq!(ids(&before), ["m0"], "it pages like any other");
 }
+
+/// What `store` lists of Ada's channel, newest first.
+fn listed(store: &Store) -> Vec<String> {
+    let listed = store.social_messages(ADA, GENERAL, None, 10, &[]).unwrap();
+    listed.into_iter().map(|m| m.id).collect()
+}
+
+#[test]
+fn replies_whose_parents_go_round_are_listed_once_by_their_oldest() {
+    let (dir, store) = ada_with_general();
+    // One that answers itself.
+    put(&store, &reply("self", "self", 1));
+    // Two that answer each other, the newer first; and two more, the older
+    // first, with a reply into their circle.
+    put(&store, &reply("b2", "a2", 3));
+    // Held before the circle closes, the order is let go when it does.
+    assert_eq!(listed(&store), ["b2", "self"]);
+    put(&store, &reply("a2", "b2", 2));
+    put(&store, &reply("a4", "b4", 4));
+    put(&store, &reply("b4", "a4", 5));
+    put(&store, &reply("c6", "b4", 6));
+    let expected = ["a4", "a2", "self"];
+    assert_eq!(listed(&store), expected);
+    // An edit of one changes nothing of that.
+    let mut edited = reply("a2", "b2", 2);
+    edited.message = serde_json::json!({ "id": "a2", "content": { "text": "edited" } });
+    put(&store, &edited);
+    assert_eq!(listed(&store), expected);
+    assert_eq!(store.social_unread_count(ADA, GENERAL).unwrap(), 6);
+
+    drop(store);
+    let store = Store::open(dir.path()).unwrap();
+    assert_eq!(listed(&store), expected, "the same once opened again");
+    // Walked up from any of them, a thread begins where it is listed.
+    let root = |id: &str| {
+        let root = store.social_thread_root(ADA, GENERAL, id).unwrap();
+        root.map(|m| m.id)
+    };
+    for (from, begins) in [
+        ("self", "self"),
+        ("a2", "a2"),
+        ("b2", "a2"),
+        ("a4", "a4"),
+        ("b4", "a4"),
+        ("c6", "a4"),
+    ] {
+        assert_eq!(root(from).as_deref(), Some(begins), "from {from}");
+    }
+    assert_eq!(root("nowhere"), None);
+    assert_eq!(store.social_unread_count(ADA, GENERAL).unwrap(), 6);
+    // They can be read, one by one or up to the newest.
+    assert!(
+        store
+            .set_social_message_unread(ADA, GENERAL, "self", false)
+            .unwrap()
+    );
+    assert_eq!(store.social_unread_count(ADA, GENERAL).unwrap(), 5);
+    let marked = store
+        .set_social_messages_read(ADA, GENERAL, (6, 0))
+        .unwrap();
+    assert_eq!(marked, 5);
+    assert_eq!(store.social_unread_count(ADA, GENERAL).unwrap(), 0);
+    assert!(
+        store
+            .social_unread_messages(ADA, GENERAL)
+            .unwrap()
+            .is_empty()
+    );
+}
