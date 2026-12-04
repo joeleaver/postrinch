@@ -4,11 +4,13 @@
 build caches kept warm between runs, make postrinch's Linux checks much
 faster, without changing their results and without slowing the desktop?
 
-**Status.** Set up on 2026-12-02; the runner is offline until Joe decides
-on the fork guard (see "Forks" below). Shadow only: nothing waits on it. The
-shadow workflow is not a required check, merges and promotion read
-`ci.yml`'s runs only, and no real check runs on the runner. Whether to move
-any check onto it is decided after the trial.
+**Status.** Running, shadow only: nothing waits on it. The shadow workflow
+is not a required check, merges and promotion read `ci.yml`'s runs only, and
+no real check runs on the runners. Whether to move any check onto them is
+decided after the trial. Two phases (see "Results"):
+
+1. **One runner** (2026-12-02 to 2026-12-03), 12 cores at most.
+2. **Three runners** side by side, sharing 16 cores (from 2026-12-04 01:06 UTC; pair with `compare.py --since 2026-12-04T01:06:00Z`).
 
 **Pass bar.** Clearly faster, zero unexplained disagreements with
 GitHub-hosted CI, and no noticeable slowdown of the desktop. And every timed
@@ -52,23 +54,34 @@ Deliberate differences from `ci.yml`, each a possible cause of disagreement:
   priority limits.
 - **GreenMail's jar** stays in the runner's own cache folder instead of
   `actions/cache`; the script still checks it against `tools/greenmail.pin`.
-- **One job at a time.** GitHub runs a run's jobs side by side; the one
-  runner runs them in turn, and a run waits behind earlier shadow runs. Wall
-  times include that wait, as they would if the runner did the real checks.
+- **Three jobs at a time.** GitHub runs up to 20 of a public repository's
+  jobs side by side; the runners here run three, and further jobs wait for
+  one to come free. Wall times include that wait, as they would if the
+  runners did the real checks, and `compare.py` records each job's wait on
+  both sides.
+- **A shared, loaded machine.** The runners share Joe's desktop with his own
+  work and the agents' builds, at low priority. Their times depend on that
+  load, so the results give the test job's time by load as well.
 
-## The runner
+## The runners
 
-Installed by `tools/ci-selfhosted/install.sh` (idempotent), in user space:
+Installed by `tools/ci-selfhosted/install.sh [RUNNERS]` (idempotent, default
+three), in user space:
 
 - `actions/runner` v2.338.2 from its GitHub release, sha256 checked against
-  the release notes, in `~/actions-runner/postrinch`, registered to
-  `joeleaver/postrinch` only, labels `self-hosted, Linux, X64, warm`.
-- Systemd **user** unit `postrinch-runner.service`
-  (`tools/ci-selfhosted/units/`). One runner, so one job at a time.
-- **Priority:** `Nice=10`, `CPUWeight=20` (default 100), `IOSchedulingClass=idle`,
-  `CPUQuota=1200%` (12 of 24 cores), `MemoryHigh=20G`, `MemoryMax=28G`,
-  `CARGO_BUILD_JOBS=12`.
-- **Isolation:** jobs get a HOME of their own (`~/actions-runner/postrinch/home`),
+  the release notes, once per instance in `~/actions-runner/postrinch-N`,
+  each registered to `joeleaver/postrinch` only as `<host>-warm-N`, labels
+  `self-hosted, Linux, X64, warm`. Each runs one job at a time, in its own
+  work dir and so its own warm build dir (about 24 GiB each); all share
+  kache's store.
+- Systemd **user** units (`tools/ci-selfhosted/units/`): the template
+  `postrinch-runner@.service`, one instance per runner, all in
+  `postrinch-runners.slice`, started together by `postrinch-runners.target`.
+- **Priority, shared by all the runners** (the slice): `CPUWeight=20`
+  (default 100), `CPUQuota=1600%` (16 of 24 cores), `MemoryHigh=24G`,
+  `MemoryMax=32G`. Each instance also runs at `Nice=10`,
+  `IOSchedulingClass=idle`, `CARGO_BUILD_JOBS=8`.
+- **Isolation:** jobs get a HOME of their own (`~/actions-runner/postrinch-N/home`),
   emptied before every job as a hosted runner's is (keeping only the link to
   kache's config and GreenMail's checked jar), and no `DISPLAY`, Wayland or
   session D-Bus, so tests can't touch Joe's real Postrinch data, config,
@@ -108,22 +121,60 @@ push a branch to this repository and have it run here.
   pairs each shadow run with `ci.yml`'s run on the same commit and event:
   wall time of the Linux jobs (from the run's creation, so queueing counts),
   each job's time, and each check's conclusion on both sides.
+  `--since` takes a UTC time, to pair one phase's runs only. Each job's wait
+  for a runner (run created → job started) is recorded on both sides.
 - **Machine impact:** `postrinch-runner-logger.service` starts and stops with
-  the runner. Every 10 s it logs load average, the runner's CPU and memory and
-  which job is running (from the runner's job hooks); every 2 minutes it
-  times a fixed `cargo check` probe at normal priority, outside the runner's
-  cgroup, standing in for Joe's other sessions; every hour it logs the
-  runner's disk use. The job-completed hook records kache's hits and misses
-  for the job's build tree. Data:
-  `~/actions-runner/trial/data/{samples,jobs,kache,disk}.csv`.
-- **Tables:** `tools/ci-selfhosted/summarize.py pairs.jsonl` prints the
-  tables for the results below. Timing counts only runs whose warm-setup check
-  passed and that didn't build the video library on a cache miss.
+  the runners. Every 10 s it logs load average, the runners' combined CPU and
+  memory (their slice) and which jobs are running (from the runners' job
+  hooks); every 2 minutes it times a fixed `cargo check` probe at normal
+  priority, outside the runners' slice, standing in for Joe's other
+  sessions; every hour it logs the runners' disk use. The job-completed hook
+  records kache's hits and misses for the job's build tree. Data:
+  `~/actions-runner/trial/data/{samples,jobs,kache,disk}.csv`; phase 1's is
+  kept in `~/actions-runner/trial/data-phase1`.
+- **Tables:** `tools/ci-selfhosted/summarize.py pairs.jsonl [data dir]` prints
+  the tables for the results below. Timing counts only runs whose warm-setup
+  check passed and that didn't build the video library on a cache miss.
 
 ## Results
 
-Collecting: the aim is at least 15 paired runs over several days of real
-pull requests. This section is filled in when the trial ends.
+### Phase 1: one runner (interim, 2026-12-03)
+
+34 counted pairs, 33 agreeing. The one disagreement was a timing-fragile
+test (`a_failed_pass_is_retried` in
+`crates/postrinch-sync/tests/keep_in_sync.rs`, which allows 500 ms for two
+passes) failing on the loaded runner.
+
+Wall times favoured GitHub (warm medians: `ci.yml` 7.3 min, shadow 14.8),
+but two things in the setup, not the warm build, caused that:
+
+- **Queueing.** GitHub started its `test` jobs a median 0.1 min after the run
+  was created (p90 2.2, max 25.6, n=34). The one runner did every job in
+  turn: its `test` jobs waited a median 6.6 min (p90 77, max 86).
+- **Load.** The shadow `test` job's own time, by the machine's load during
+  it, against GitHub's median of 7.0 min:
+
+  | load1 during the job | jobs | median min | fastest min |
+  |---|---|---|---|
+  | 0–20 | 10 | 2.4 | 1.9 |
+  | 20–50 | 16 | 3.6 | 2.7 |
+  | 50–90 | 25 | 8.3 | 1.6 |
+  | 90+ | 6 | 8.0 | 3.9 |
+
+  On a quiet machine the warm runner ran the test job about 3× faster than
+  GitHub; under the agents' load, at low priority, it was slower.
+
+The idle load median was 2.8; with a job running, 61 (p95 113). kache hit
+rates: `test` median 18% (cargo's warm build dir rebuilds only the changed
+crates, which are kache misses), `video` 94%. Build dir 24 GiB.
+
+So phase 2 runs three runners, to take queueing out, with a larger shared
+CPU budget.
+
+### Phase 2: three runners
+
+Collecting: the aim is at least 15 paired runs. This section is filled in
+when the trial ends.
 
 ## Rollback
 
@@ -133,8 +184,8 @@ One command, from a checkout of this repository:
 tools/ci-selfhosted/rollback.sh
 ```
 
-It stops and disables the runner and logger units and removes them,
-deregisters the runner and deletes its folder and build dir, disables the
+It stops and disables the runners' and the logger's units and removes them,
+deregisters every runner and deletes its folder and build dir, disables the
 shadow workflow on GitHub at once, and opens a pull request deleting the
 workflow and `tools/ci-selfhosted`. The measurements in
 `~/actions-runner/trial/data` are kept.

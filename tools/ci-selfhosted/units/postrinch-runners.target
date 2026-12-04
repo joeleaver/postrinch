@@ -1,0 +1,9 @@
+# Starts and stops every postrinch runner instance and the trial's logger
+# together (docs/ci-selfhosted-trial.md). install.sh enables the instances
+# it is told to run (WantedBy= this target) and this target itself.
+[Unit]
+Description=postrinch self-hosted runners (CI trial, shadow only)
+After=network-online.target
+
+[Install]
+WantedBy=default.target

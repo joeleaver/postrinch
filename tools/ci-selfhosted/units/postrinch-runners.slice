@@ -1,0 +1,19 @@
+# The shared budget of the postrinch self-hosted runners (the shadow-only CI
+# trial, docs/ci-selfhosted-trial.md). Every runner instance
+# (postrinch-runner@N.service) runs in this slice, so however many jobs run
+# at once, together they take at most 16 of the 24 cores and ~32 GB, and
+# Joe's desktop and the agents' own builds always come first:
+#   CPUWeight=20 (default 100): under contention the runners get a fifth of
+#   what any ordinary session gets;
+#   CPUQuota=1600%: never more than 16 cores, even on an idle machine;
+#   MemoryHigh=24G: past this the kernel reclaims and slows the runners;
+#   MemoryMax=32G: the hard ceiling (one job peaked at 12 GiB with 12
+#   cargo jobs; each instance now runs 8).
+[Unit]
+Description=Shared CPU and memory budget of the postrinch self-hosted runners
+
+[Slice]
+CPUWeight=20
+CPUQuota=1600%
+MemoryHigh=24G
+MemoryMax=32G

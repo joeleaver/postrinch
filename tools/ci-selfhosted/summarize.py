@@ -5,14 +5,19 @@
     tools/ci-selfhosted/summarize.py pairs.jsonl [~/actions-runner/trial/data]
 
 Prints Markdown: every paired run, the median times (the first shadow run of
-each job counted as cold, the rest as warm), the disagreements, the machine's
-load and the probe's `cargo check` time with and without a job running, and
-the runner's disk use.
+each job counted as cold, the rest as warm), how long jobs waited for a runner
+on each side, the disagreements, the machine's load and the probe's `cargo
+check` time with and without a job running, the shadow test job's time by
+the machine's load during it, and the runners' disk use.
+
+The data folder can be an earlier phase's (one runner wrote a `job` column
+where the runners now write `jobs`).
 """
 import csv
 import json
 import os
 import sys
+from datetime import datetime
 from statistics import median, quantiles
 
 
@@ -61,6 +66,16 @@ def pairs_section(pairs):
         out += ["", "| Job (warm runs) | median min | max min | n |", "|---|---|---|---|"]
         for name, ms in sorted(jobs.items()):
             out.append(f"| {name} | {median(ms):g} | {max(ms):g} | {len(ms)} |")
+    waits = {}
+    for p in counted:
+        for side in ("ci_jobs_wait_min", "shadow_jobs_wait_min"):
+            for name, m in p.get(side, {}).items():
+                waits.setdefault(name, []).append(m)
+    if waits:
+        out += ["", "| Job: wait for a runner (counted runs) | median min | p90 min | max min | n |",
+                "|---|---|---|---|---|"]
+        for name, ms in sorted(waits.items()):
+            out.append(f"| {name} | {median(ms):g} | {fmt(pct(ms, 90))} | {max(ms):g} | {len(ms)} |")
     bad = [p for p in counted if not p["agree"]]
     if bad:
         out += ["", "Disagreements:"]
@@ -74,7 +89,7 @@ def load_section(data):
     busy_load, idle_load, busy_probe, idle_probe = [], [], [], []
     with open(os.path.join(data, "samples.csv")) as f:
         for row in csv.DictReader(f):
-            busy = bool(row["job"])
+            busy = bool(row.get("jobs", row.get("job")))
             (busy_load if busy else idle_load).append(float(row["load1"]))
             if row["probe_s"] and row["probe_s"] != "fail":
                 (busy_probe if busy else idle_probe).append(float(row["probe_s"]))
@@ -83,6 +98,37 @@ def load_section(data):
     for label, lo, pr in (("no job", idle_load, idle_probe), ("a job runs", busy_load, busy_probe)):
         out.append(f"| {label} | {fmt(median(lo) if lo else None)} | {fmt(pct(lo, 95))} | "
                    f"{fmt(round(median(pr), 2) if pr else None)} | {fmt(pct(pr, 95))} | {len(pr)} |")
+    return out
+
+
+def test_by_load_section(data):
+    """The shadow test job's own time, by the machine's median load1 while it ran."""
+    samples = []
+    with open(os.path.join(data, "samples.csv")) as f:
+        for row in csv.DictReader(f):
+            samples.append((datetime.fromisoformat(row["time"]), float(row["load1"])))
+    starts, runs = {}, []
+    with open(os.path.join(data, "jobs.csv")) as f:
+        for row in csv.reader(f):
+            when, kind, job = datetime.fromisoformat(row[0]), row[1], row[2]
+            if not job.endswith("/test"):
+                continue
+            if kind == "start":
+                starts[job] = when
+            elif job in starts:
+                a = starts.pop(job)
+                loads = [load for t, load in samples if a <= t <= when]
+                if loads:
+                    runs.append((median(loads), (when - a).total_seconds() / 60))
+    out = ["| Machine load1 during the job | jobs | median min | fastest min |", "|---|---|---|---|"]
+    for lo, hi in ((0, 20), (20, 50), (50, 90), (90, None)):
+        ms = [m for load, m in runs if load >= lo and (hi is None or load < hi)]
+        label = f"{lo}–{hi}" if hi else f"{lo}+"
+        out.append(f"| {label} | {len(ms)} | {fmt(round(median(ms), 1) if ms else None)} | "
+                   f"{fmt(round(min(ms), 1) if ms else None)} |")
+    out.append("")
+    out.append("Includes test jobs that failed or were cancelled early; the per-job table "
+               "above counts only paired, warm runs.")
     return out
 
 
@@ -118,6 +164,7 @@ def main():
     with open(pairs_path) as f:
         pairs = [json.loads(line) for line in f if line.strip()]
     sections = [("Paired runs", pairs_section(pairs)), ("Machine load", load_section(data)),
+                ("Shadow test job by machine load", test_by_load_section(data)),
                 ("kache per shadow job", kache_section(data)),
                 ("Disk", disk_section(data))]
     for title, lines in sections:
