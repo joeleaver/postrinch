@@ -150,3 +150,61 @@ fn a_reply_chosen_again_is_held_once_with_what_was_typed() {
     assert_eq!(composer.draft.get().as_deref(), Some(reply.id.as_str()));
     assert_eq!(w.drafts().len(), 1);
 }
+
+#[test]
+fn a_reply_whose_place_was_left_is_discarded_and_its_kept_bytes_go() {
+    let w = world();
+    w.put("m1", "bob", 1_000);
+    let picture = w
+        .commands
+        .keep_social_bytes("p.png", Some("image/png"), b"pasted pixels")
+        .unwrap();
+    let media = picture.media.clone();
+    let mut reply = w
+        .commands
+        .start_social_draft(ADA, Some(GENERAL), Some("m1"), ContentKind::Chat)
+        .unwrap();
+    reply.body = "Never sent".into();
+    reply.attachments = vec![media.clone()];
+    let reply = w.commands.save_social_draft(&reply).unwrap();
+    // As after a restart: only the draft refers to the bytes.
+    drop(picture);
+    // #general is left: the reply has nowhere to go, and can't be opened.
+    w.store.remove_social_place(ADA, GENERAL).unwrap();
+    let state = drafts_open(&w);
+    state.open_listed_draft(&reply.id);
+    assert_eq!(state.social.open.get(), DRAFTS);
+    assert!(said(state).contains("gone"), "{}", said(state));
+
+    let collect = || w.store.collect_garbage(std::time::Duration::ZERO).unwrap();
+    collect();
+    assert!(w.commands.social_kept_bytes(&media).unwrap().is_some());
+    state.discard_listed_draft(&reply.id);
+    assert!(w.drafts().is_empty());
+    collect();
+    assert!(
+        w.commands.social_kept_bytes(&media).unwrap().is_none(),
+        "nothing keeps its bytes any more"
+    );
+}
+
+#[test]
+fn a_reply_discarded_in_drafts_goes_from_the_composer_holding_it() {
+    let w = world();
+    let at = w.put("m1", "bob", 1_000);
+    let reply = kept(&w, Some("m1"), "Half a reply");
+    let state = drafts_open(&w);
+    state.open_listed_draft(&reply.id);
+    let composer = state.social.stream.thread_composer;
+    composer.writes(&thread_key(&at), Some(reply_to("m1")));
+    assert!(composer.message_writing(&reply.id).is_some());
+
+    state.social.open.set(DRAFTS.to_owned());
+    state.discard_listed_draft(&reply.id);
+    assert!(state.error.shown().is_none(), "{}", said(state));
+    assert!(w.drafts().is_empty());
+    assert_eq!(composer.message_writing(&reply.id), None);
+    composer.writes(&thread_key(&at), Some(reply_to("m1")));
+    assert_eq!(composer.text.get(), "");
+    assert_eq!(composer.draft.get(), None);
+}

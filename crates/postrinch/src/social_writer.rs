@@ -14,6 +14,7 @@ use postrinch_social::DraftFileUpload;
 use postrinch_store::{ContentKind, DraftMedia, PlaceRef, SocialDraft, social_account_key};
 use rinch::prelude::*;
 
+use crate::notice_board::NoticeBoard;
 use crate::social_compose::TrayItem;
 use crate::social_compose_draft::{item_of, save_soon};
 use crate::social_writer_body::{Numbered, as_memo, editing, stored};
@@ -89,6 +90,9 @@ pub struct Writer {
     pub(crate) session: Signal<u64>,
     /// The published post being edited: the draft holds changes to it.
     pub editing: Signal<Option<PostEdit>>,
+    /// Where the window tells what the editor can't say in its own bar,
+    /// once it has closed: that the post being edited can no longer be.
+    pub(crate) notices: NoticeBoard,
 }
 
 /// Tiles' numbers, across the window: a picture's is in the name its
@@ -101,8 +105,9 @@ pub fn tile_number() -> u64 {
 }
 
 impl Writer {
-    /// An editor that hears of its uploads through `uploads`.
-    pub fn new(uploads: Signal<Vec<DraftFileUpload>>) -> Self {
+    /// An editor that hears of its uploads through `uploads`, and tells
+    /// the window through `notices`.
+    pub fn new(uploads: Signal<Vec<DraftFileUpload>>, notices: NoticeBoard) -> Self {
         Self {
             open: Signal::new(false),
             kind: Signal::new(ContentKind::Article),
@@ -134,6 +139,7 @@ impl Writer {
             keys: Signal::new(0),
             session: Signal::new(0),
             editing: Signal::new(None),
+            notices,
         }
     }
 

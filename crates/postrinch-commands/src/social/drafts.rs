@@ -36,13 +36,21 @@ impl Commands {
     }
 
     /// Keep a draft as it is now, replacing the one with its id (a new id
-    /// when it has none). Returns it as kept.
+    /// when it has none). Returns it as kept. Changes to a post that can no
+    /// longer be edited are refused with [`CommandError::NotEditable`], and
+    /// those kept for it go: nothing can come of them.
     pub fn save_social_draft(&self, draft: &SocialDraft) -> CommandResult<SocialDraft> {
         let mut draft = self.checked_draft(draft)?;
         if draft.id.is_empty() {
             draft.id = new_id();
         } else if let Some(kept) = self.store.social_draft(&draft.id)? {
             self.check_social(&kept.account)?;
+        }
+        if let Err(error) = self.still_editable(&draft) {
+            if matches!(error, CommandError::NotEditable(_)) {
+                self.store.remove_social_draft(&draft.id)?;
+            }
+            return Err(error);
         }
         draft.updated = now();
         self.store.put_social_draft(&draft)?;

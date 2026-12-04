@@ -18,7 +18,7 @@ pub fn said_command(error: &CommandError) -> String {
             format!("@{actor} is no longer on this computer.")
         }
         // Already one sentence for the person.
-        CommandError::Invalid(why) => sentence(why),
+        CommandError::Invalid(why) | CommandError::NotEditable(why) => sentence(why),
         other => {
             tracing::warn!(error = %other, "a Social command failed");
             "Postrinch could not do this on this computer. Try again; if it keeps happening, \

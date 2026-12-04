@@ -2,15 +2,18 @@
 //! started when New post opens the editor, saved as the person types, its
 //! files uploaded once it keeps them; Discard deletes it, and Publish sends
 //! it through the outbox, after which the place's stream shows it being
-//! sent.
+//! sent. Changes to a post that can no longer be edited are not kept: the
+//! editor closes and says why.
 
-use postrinch_commands::SocialPlaceInfo;
+use postrinch_commands::{CommandError, SocialPlaceInfo};
 use postrinch_store::{ContentKind, DraftMedia, PlaceRef, SocialDraft};
 use rinch::{Effect, untracked};
 
 use crate::notice_object::Object;
-use crate::social_draft_uploads::{cancel_draft_file, discard_draft, upload_draft_file};
-use crate::social_said::said_command;
+use crate::social_draft_uploads::{
+    cancel_draft_file, discard_draft, forget, stop_draft_uploads, upload_draft_file,
+};
+use crate::social_said::{said_command, sentence};
 use crate::social_ui::{is_place, place_ref};
 use crate::social_writer::{Writer, is_empty, media_of};
 use crate::social_writer_places::first_choice;
@@ -52,11 +55,37 @@ impl Writer {
                     self.cancel(media);
                 }
             }
+            Err(CommandError::NotEditable(why)) => self.not_editable(&draft, &why),
             Err(e) => {
                 self.dirty.set(true);
                 self.error.set(Some(said_command(&e)));
             }
         }
+    }
+
+    /// The post `draft` changes can no longer be edited (deleted, most
+    /// likely, since it was opened), so its changes were not kept, as
+    /// `why` says: the editor closes, its files stop going up, and the
+    /// window says so where the bar no longer can.
+    fn not_editable(self, draft: &SocialDraft, why: &str) {
+        forget(self.uploads, |u| u.draft == draft.id);
+        stop_draft_uploads(&draft.account, &draft.id);
+        let kind = match draft.kind {
+            ContentKind::Article => "article",
+            _ => "memo",
+        };
+        let of = match &draft.place {
+            Some(place) => Object::place(&draft.account, place),
+            None => Object::social_account(&draft.account),
+        };
+        self.notices
+            .start_unasked("keep your changes", of)
+            .failed(format!(
+                "The {kind} you were editing can no longer be edited, so your changes \
+                 to it were not kept. {}",
+                sentence(why)
+            ));
+        self.clear();
     }
 
     /// Upload `media`, a file the kept draft has.

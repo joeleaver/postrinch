@@ -2,13 +2,15 @@
 //! editor beside the list; a reply or message left unsent in a composer
 //! opens its place, the composer there holding it, after the authoring
 //! mockup's "Drafts". ✎ New post there starts a post with where it goes
-//! still to choose.
+//! still to choose. Discard on a row, once asked, deletes its draft,
+//! wherever it is being written, also one that can no longer be opened.
 
 use postrinch_commands::{ALL_CHANNELS, DRAFTS, MESSAGES};
 use postrinch_store::{ContentKind, PlaceKind, PlaceRef, SocialDraft};
 
 use crate::notice_object::Object;
 use crate::social_compose_held::{tab_key, thread_key};
+use crate::social_draft_uploads::discard_draft;
 use crate::social_said::said_command;
 use crate::social_stream::MessageAt;
 use crate::social_writer_edit::post_kind;
@@ -42,6 +44,38 @@ impl State {
             // Gone since the list was loaded: the list loads again.
             None => self.social.changed.update(|n| *n += 1),
         }
+    }
+
+    /// Discard on a row of Drafts, once asked: the draft is deleted with
+    /// its uploads, and goes from the list. Where it is being written, it
+    /// goes from there too: the editor closes on it, and a composer holding
+    /// it is emptied, or goes back to what was written before ✎.
+    pub fn discard_listed_draft(self, id: &str) {
+        let attempt = self.error.start("discard a draft", Object::new(""));
+        attempt.ended(self.discarded(id));
+        self.social.changed.update(|n| *n += 1);
+    }
+
+    /// [`State::discard_listed_draft`]'s work.
+    fn discarded(self, id: &str) -> Result<(), String> {
+        let commands = crate::actions::commands().ok_or(NOT_READY)?;
+        let found = commands.social_draft(id).map_err(|e| said_command(&e))?;
+        // Gone already: there is nothing more to do.
+        let Some(draft) = found else {
+            return Ok(());
+        };
+        let writer = self.social.writer;
+        discard_draft(writer.uploads, id, &draft.account)?;
+        if writer.draft.with(|d| d.as_deref() == Some(id)) {
+            writer.clear();
+        }
+        let stream = self.social.stream;
+        for composer in [stream.composer, stream.thread_composer] {
+            if let Some(message) = composer.message_writing(id) {
+                composer.done(message);
+            }
+        }
+        Ok(())
     }
 
     /// A reply or message left in a composer: its place opens, in All

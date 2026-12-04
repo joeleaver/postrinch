@@ -15,6 +15,11 @@ pub enum CommandError {
     /// sentence saying why.
     #[error("{0}")]
     Invalid(String),
+    /// Changes kept for a post published already that can no longer be
+    /// edited: deleted, gone from this computer, or past its time for
+    /// edits. One sentence saying why; the changes were not kept.
+    #[error("{0}")]
+    NotEditable(String),
     #[error("not a colour: {0:?} (expected #rrggbb)")]
     BadColor(String),
     #[error("account {account} has no {label:?} label")]

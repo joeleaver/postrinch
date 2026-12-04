@@ -6,6 +6,7 @@ use postrinch_store::{
 };
 
 use super::*;
+use crate::CommandError;
 
 /// Ada's own article `a1` in #general.
 fn article(world: &World) -> SocialMessage {
@@ -160,4 +161,51 @@ fn a_message_of_a_place_is_found_as_shown() {
             .unwrap()
             .is_none()
     );
+}
+
+#[test]
+fn changes_to_a_post_deleted_meanwhile_are_not_kept_again() {
+    let world = world();
+    let mut post = article(&world);
+    let started = world
+        .commands
+        .start_social_edit(ADA, GENERAL, "a1", content("Intro."))
+        .unwrap();
+    let mut changed = started.clone();
+    changed.body = "Intro, changed.".into();
+    world.commands.save_social_draft(&changed).unwrap();
+    // Deleted elsewhere: sync takes the changes kept for it.
+    post.deleted = true;
+    world.put(&post);
+    assert!(world.commands.social_drafts().unwrap().is_empty());
+    // The editor still holds them, and keeps them again: refused.
+    changed.body = "Intro, changed more.".into();
+    let refused = world.commands.save_social_draft(&changed).unwrap_err();
+    assert!(
+        matches!(refused, CommandError::NotEditable(_)),
+        "{refused:?}"
+    );
+    assert!(world.commands.social_drafts().unwrap().is_empty());
+}
+
+#[test]
+fn changes_kept_for_a_post_gone_from_this_computer_go_when_kept_again() {
+    let world = world();
+    article(&world);
+    let started = world
+        .commands
+        .start_social_edit(ADA, GENERAL, "a1", content("Intro."))
+        .unwrap();
+    let kept = world.commands.save_social_draft(&started).unwrap();
+    // Gone without sync taking the changes: they are dropped as kept again.
+    world
+        .store
+        .remove_social_message(ADA, GENERAL, "a1")
+        .unwrap();
+    let refused = world.commands.save_social_draft(&kept).unwrap_err();
+    assert!(
+        matches!(refused, CommandError::NotEditable(_)),
+        "{refused:?}"
+    );
+    assert!(world.commands.social_drafts().unwrap().is_empty());
 }

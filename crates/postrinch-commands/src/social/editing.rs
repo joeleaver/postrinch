@@ -125,6 +125,21 @@ impl Commands {
         self.message_item(&place, &kept.id)
     }
 
+    /// Whether `draft`, as [`Commands::checked_draft`] gives it, may be
+    /// kept: anything but changes to a post is; those are while the post
+    /// may still be edited, and are otherwise [`CommandError::NotEditable`].
+    pub(super) fn still_editable(&self, draft: &SocialDraft) -> CommandResult<()> {
+        let (Some(message), Some(place)) = (&draft.edits, &draft.place) else {
+            return Ok(());
+        };
+        let place = self.check_place(&draft.account, place)?;
+        match self.editable(&place, message) {
+            Ok(_) => Ok(()),
+            Err(CommandError::Invalid(why)) => Err(CommandError::NotEditable(why)),
+            Err(other) => Err(other),
+        }
+    }
+
     /// The account's own message `message` in `place`, which may still be
     /// edited, and the kind of content it is.
     fn editable(

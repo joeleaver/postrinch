@@ -47,7 +47,7 @@ fn mounted(w: &World) -> TestApp {
     let mut app = TestApp::builder(move |__scope| {
         rsx! {
             div { style: "display: flex; height: 600px;",
-                style { {CSS} }
+                style { {CSS} {crate::ui::social_discard_ask::CSS} }
                 {social_drafts(__scope, state)}
             }
         }
@@ -95,4 +95,34 @@ fn an_article_without_a_cover_has_no_picture_in_its_row() {
     app.settle();
     assert!(app.text(".sdraft").contains("Bare"));
     assert!(app.query(".sdraft-thumb").is_none());
+}
+
+#[test]
+fn x_on_a_row_asks_and_keep_keeps_the_draft_and_discard_deletes_it() {
+    let w = world();
+    let id = article(&w, "To go", false);
+    let mut app = mounted(&w);
+    assert!(app.query(".sdraft-ask").is_none());
+    app.click_on(".sdraft-x");
+    app.settle();
+    assert!(app.text(".sdraft-ask").contains("Discard this draft?"));
+    // The confirming button is rightmost, Keep to its left.
+    let keep = app.bounds(".sdraft-ask .social-btn");
+    let discard = app.bounds(".sdraft-ask .social-btn.danger");
+    assert!(
+        keep.x < discard.x,
+        "Discard rightmost: {keep:?} {discard:?}"
+    );
+    // Keep: nothing goes.
+    app.click_on(".sdraft-ask .social-btn");
+    app.settle();
+    assert!(app.query(".sdraft-ask").is_none());
+    assert_eq!(w.drafts().len(), 1);
+    // Asked again, and Discard.
+    app.click_on(".sdraft-x");
+    app.settle();
+    app.click_on(".sdraft-ask .social-btn.danger");
+    app.settle();
+    assert!(w.drafts().iter().all(|d| d.id != id), "{:?}", w.drafts());
+    assert!(w.drafts().is_empty());
 }

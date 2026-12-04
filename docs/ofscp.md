@@ -360,6 +360,10 @@ provider**, not by provider or group.
     deleted as it saves, and leaves the list. Choosing a reply or message opens its place
     (and the thread or post a reply answers) with the composer there holding it
     (`social_drafts_open.rs`); what was being written there is kept as a draft of its own.
+    ✕ on a row (shown while it is hovered or chosen, where its date is) asks in the row,
+    Discard rightmost with Keep to its left, then deletes the draft and its uploads, also
+    one that can no longer be opened (its place left, or the message it answers gone), and
+    empties the editor or composer holding it.
     ✎ New post in Drafts starts one with where it goes still to choose. Preview shows the
     post exactly as a reader will see it.
   - Publish is the rightmost button.
@@ -371,7 +375,8 @@ provider**, not by provider or group.
   they are the post's, not something new. Readers see them only once Save (rightmost, with
   Discard changes to its left, which asks first) queues them as an edit through the outbox,
   which takes the draft and its uploads; Discard changes deletes the draft, and so does the
-  post being deleted or its place going. Its files already up are drawn from their provider
+  post being deleted or its place going. Changes to a post that can no longer be edited are
+  not kept again (`CommandError::NotEditable`): the editor closes and the window says so. Its files already up are drawn from their provider
   (`social_writer_posted.rs`); files added upload as they are added, as a new post's do.
 
 ### Crates

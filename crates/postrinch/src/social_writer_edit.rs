@@ -124,9 +124,13 @@ fn published(m: &SocialMessage, kind: ContentKind) -> SocialContent {
 
 impl State {
     /// ✎ on the person's own article or memo: it opens in the editor, with
-    /// the changes kept for it, if any; else as it is now.
+    /// the changes kept for it, if any; else as it is now. What is open in
+    /// the editor is kept first, so that the changes found are the latest
+    /// (✎ again on the post being edited) and none are started twice.
     pub fn edit_social_post(self, item: &SocialItem) {
         self.social.stream.menu.set(None);
+        let writer = self.social.writer;
+        writer.close();
         let from = self.social.open.get();
         let at = MessageAt::of(item);
         let edit = PostEdit {
@@ -144,7 +148,6 @@ impl State {
         let Some(kept) = attempt.ended(kept) else {
             return;
         };
-        let writer = self.social.writer;
         if let Some(draft) = kept {
             writer.show(draft, true, Some(edit), &from);
             return;

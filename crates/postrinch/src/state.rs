@@ -219,6 +219,8 @@ impl State {
 
     /// The state with `settings`.
     pub fn with(settings: Settings) -> Self {
+        // Social's editor tells the window's trouble too.
+        let error = NoticeBoard::new();
         Self {
             sidebar: Signal::new(None),
             views: Signal::new(Vec::new()),
@@ -286,7 +288,7 @@ impl State {
             compose_error: Signal::new(None),
             outgoing: Signal::new(Vec::new()),
             sync_off: Signal::new(None),
-            error: NoticeBoard::new(),
+            error,
             update: Signal::new(crate::update::UpdateStatus::NotInstalled),
             update_ready: Signal::new(None),
             rules: crate::rules_ui::RulesUi::new(),
@@ -295,7 +297,7 @@ impl State {
             invitations: crate::invitations::Invitations::new(),
             calendar: crate::calendar_ui::CalendarUi::new(&settings),
             panel: crate::calendar_panel::Panel::new(),
-            social: crate::social_ui::SocialUi::new(),
+            social: crate::social_ui::SocialUi::new(error),
             closing: crate::closing::Closing::new(settings.on_close),
             notices: crate::notify::Notices::new(settings.notices.clone()),
         }

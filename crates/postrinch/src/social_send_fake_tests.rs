@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use postrinch_commands::Commands;
-use postrinch_ofscp::ofscp_core::wire::MessageCreate;
+use postrinch_ofscp::ofscp_core::wire::{MessageCreate, MessageType};
 use postrinch_ofscp::{Endpoint, Options, RetryPolicy, Tls, Transport};
 use postrinch_ofscp_fake::{FakeProvider, root_certificate_der};
 use postrinch_social::Social;
@@ -17,6 +17,7 @@ use postrinch_sync_core::MemorySecrets;
 use serde_json::json;
 
 use crate::social_compose::WriteTo;
+use crate::social_compose_held::thread_key;
 use crate::social_compose_join::disk_item;
 use crate::social_media::Kind;
 use crate::social_stream::MessageAt;
@@ -118,7 +119,7 @@ fn a_reply_with_a_picture_goes_again_after_a_lost_answer_and_shows_under_the_pos
         },
         reply_to: Some(post.id.clone()),
     };
-    composer.writes(&format!("{account}|{place}|{}", post.id), Some(to));
+    composer.writes(&thread_key(&at), Some(to));
     let file = disk_item(
         &commands,
         Some(&account),
@@ -149,6 +150,9 @@ fn a_reply_with_a_picture_goes_again_after_a_lost_answer_and_shows_under_the_pos
         })
         .collect();
     assert_eq!(replies.len(), 1, "made once, however often it was sent");
+    // A reply is a plain message that refers to the post (§7.1): its type
+    // left out, which the provider keeps as "message".
+    assert_eq!(replies[0].kind, MessageType::Message);
     let attached = &replies[0].attachments;
     assert_eq!(attached.len(), 1);
     assert_eq!(attached[0].mime, "image/png");

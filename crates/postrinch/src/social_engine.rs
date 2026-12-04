@@ -104,11 +104,11 @@ pub fn run(social: &Social, runtime: &Handle, live: SocialLive) {
 }
 
 /// Tell the engine `actor`'s outbox has something new, so it sends it now
-/// rather than at the next connect. Nothing when sync is not running: the
-/// change waits in the outbox.
+/// rather than at the next connect. Nothing when the engine is not
+/// running: the change waits in the outbox.
 pub fn nudge_outbox(actor: &str) {
-    if let Some(sync) = crate::actions::sync() {
-        sync.social.outbox_changed(actor);
+    if let Some(engine) = crate::actions::engine() {
+        engine.social.outbox_changed(actor);
     }
 }
 

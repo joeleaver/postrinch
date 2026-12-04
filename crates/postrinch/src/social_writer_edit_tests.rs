@@ -198,3 +198,65 @@ fn a_memo_is_edited_as_plain_text_with_its_pictures() {
     assert_eq!(content.cover, None);
     assert_eq!(content.title, None);
 }
+
+#[test]
+fn edit_again_on_the_post_being_edited_brings_back_the_latest_changes_once() {
+    let w = world();
+    let state = w.window();
+    let post = article(&w);
+    state.edit_social(w.c, &post);
+    let writer = state.social.writer;
+    writer.typed_title("Kept".into());
+    writer.save();
+    // Typed since, not kept yet.
+    writer.typed_title("Kept, and more".into());
+    state.edit_social(w.c, &post);
+    assert!(writer.open.get() && writer.is_editing());
+    assert_eq!(writer.title.get(), "Kept, and more");
+    let kept = w.drafts();
+    assert_eq!(kept.len(), 1, "one draft of changes, not two: {kept:?}");
+    assert_eq!(kept[0].title.as_deref(), Some("Kept, and more"));
+}
+
+/// Ada's article `a1`, deleted as sync hears of it: the changes kept for
+/// it go.
+fn delete_article(w: &World) {
+    let mut m = w.store.social_message(ADA, GENERAL, "a1").unwrap().unwrap();
+    m.deleted = true;
+    w.store.put_social_message(&m, "").unwrap();
+}
+
+#[test]
+fn a_post_deleted_while_edited_leaves_no_changes_behind_and_says_so() {
+    // Kept as the person types, then deleted: the next keeping finds it
+    // gone.
+    let w = world();
+    let state = w.window();
+    state.edit_social(w.c, &article(&w));
+    let writer = state.social.writer;
+    writer.typed_title("Ladders, again".into());
+    writer.save();
+    assert_eq!(w.drafts().len(), 1);
+    delete_article(&w);
+    assert!(w.drafts().is_empty(), "sync takes the changes kept");
+    writer.typed_title("Ladders, once more".into());
+    writer.save();
+    assert!(w.drafts().is_empty(), "{:?}", w.drafts());
+    assert!(!writer.open.get(), "the editor closes");
+    assert_eq!(writer.error.get(), None);
+    let said = format!("{:?}", state.error.shown());
+    assert!(said.contains("can no longer be edited"), "{said}");
+}
+
+#[test]
+fn a_post_deleted_while_edited_is_not_brought_back_by_closing() {
+    let w = world();
+    let state = w.window();
+    state.edit_social(w.c, &article(&w));
+    let writer = state.social.writer;
+    writer.typed_title("Typed, not kept yet".into());
+    delete_article(&w);
+    writer.close();
+    assert!(w.drafts().is_empty(), "{:?}", w.drafts());
+    assert!(!writer.open.get());
+}

@@ -19,6 +19,7 @@ use crate::social_ui::place_ref;
 use crate::social_writer::Writer;
 use crate::social_writer_places::{chat_only, info_of, places_for};
 use crate::state::State;
+use crate::ui::social_discard_ask::discard_ask;
 
 #[component]
 pub fn writer_bar(state: State) -> NodeHandle {
@@ -43,6 +44,20 @@ pub fn writer_bar(state: State) -> NodeHandle {
             kind_word(kind)
         ),
     });
+    let keep = Memo::new(move || {
+        if editing.get() {
+            "Keep editing"
+        } else {
+            "Keep writing"
+        }
+    });
+    let discard = Memo::new(move || {
+        if editing.get() {
+            "Discard changes"
+        } else {
+            "Discard"
+        }
+    });
     let choosing = Memo::new(move || !asking.get() && !editing.get());
     let fixed = Memo::new(move || !asking.get() && editing.get());
     let buttons = Memo::new(move || !asking.get());
@@ -64,18 +79,12 @@ pub fn writer_bar(state: State) -> NodeHandle {
             }
             div { class: "swr-ask",
                 style: {move || if asking.get() { "" } else { "display: none" }},
-                span { {move || ask.get()} }
-                button { class: "social-btn", onclick: move || w.discarding.set(false),
-                    {move || if editing.get() { "Keep editing" } else { "Keep writing" }}
-                }
-                button { class: "social-btn danger", onclick: move || w.discard(),
-                    {move || if editing.get() { "Discard changes" } else { "Discard" }}
-                }
+                {discard_ask(__scope, ask, keep, discard, move || w.discarding.set(false), move || w.discard())}
             }
             div { style: {move || shown(buttons.get())},
                 span { class: "swr-saved", {move || saved.get()} }
                 button { class: "social-btn", onclick: move || w.discarding.set(true),
-                    {move || if editing.get() { "Discard changes" } else { "Discard" }}
+                    {move || discard.get()}
                 }
                 button { class: "social-btn", onclick: move || state.preview_post(), "Preview" }
                 button { class: "social-btn filled", onclick: move || state.publish_post(),
@@ -258,5 +267,4 @@ pub const CSS: &str = r#"
 .swr-editing-kind { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--faint); }
 .swr-editing-where { font-size: 13px; color: var(--muted); }
 .swr-editing-where b { color: var(--ink); }
-.swr-ask { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
 "#;

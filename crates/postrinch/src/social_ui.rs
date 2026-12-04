@@ -97,7 +97,8 @@ pub struct Choices {
 }
 
 impl SocialUi {
-    pub fn new() -> Self {
+    /// Social's state, telling the window's trouble through `notices`.
+    pub fn new(notices: crate::notice_board::NoticeBoard) -> Self {
         // The editor hears of its uploads with the composers.
         let stream = crate::social_stream::StreamUi::new();
         Self {
@@ -127,7 +128,7 @@ impl SocialUi {
             full: Signal::new(None),
             video: crate::social_video::VideoUi::new(),
             edit_windows: crate::social_edit_window::EditWindows::new(),
-            writer: crate::social_writer::Writer::new(stream.uploads),
+            writer: crate::social_writer::Writer::new(stream.uploads, notices),
             reader: crate::social_reader::ReaderUi::new(),
             drafts: Signal::new(None),
         }
