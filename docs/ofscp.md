@@ -498,23 +498,26 @@ when an account is deleted.
     subscribed or not, so one from before its place's `subscribed` doesn't: the replay may have
     yet to close a gap before it). Pages scrolled back to lower the bottom; a newest page or a
     backfill that meets the run joins it. Any other message is a stray: shown, and passed over.
-    A side of which nothing is known begins again from its newest page; what was here is
-    fetched again on scrolling. (Store format 5. From format 4 no run is kept: 0.1.39 could begin one
-    above messages it was missing, which nothing kept tells from a whole run, so every side
-    with one begins again, as does one that may have missed messages since, one that says it
-    is empty or not there while a message of the place is here, and a place whose cursors
-    don't read. Only a side found empty, or not there, with none of the place's messages here
-    is kept. A place whose whole record
-    doesn't read is left untouched with its messages: passed over by lists, search, syncs and
-    events, and never written over by a sync. Its scalar fields still say its kind, group and
-    whether it is followed, so it goes by its id wherever one that reads would: leaving its
-    group, unfollowing it, removing it or its account; one listed is not taken for gone.
-    Starting the conversation again, or a private message or `dm.conversation` coming to it,
-    repairs it: the provider's record is written in its place, both sides begin again, and it
-    is read up to the newest of its messages read (with none read, the oldest), so nothing
-    counts as read that wasn't.) Removing messages
-    forgets how far the place was read before the first of them goes, and the place's record
-    goes last, so an interrupted removal leaves nothing that claims what is gone.
+    A side of which nothing is known begins again from its newest page; what was here is fetched
+    again on scrolling. (Store format 5. From format 4 no run is kept: 0.1.39 could begin one
+    above messages it was missing, which nothing kept tells from a whole run, so every side with
+    one begins again, as does one that may have missed messages since, one that says it is empty
+    or not there while a message of the place is here, and a place whose cursors don't read.
+    Only a side found empty, or not there, with none of the place's messages here is kept. A
+    place whose whole record doesn't read is left untouched with its messages: passed over by
+    lists, search, syncs and events, and never written over by a sync. Its scalar fields still
+    say its kind, group and whether it is followed, so it goes by its id wherever one that reads
+    would: leaving its group, unfollowing it, removing it or its account; one listed is not
+    taken for gone. Starting the conversation again, or a private message or `dm.conversation`
+    coming to it, repairs it: the provider's record is written in its place, both sides begin
+    again, and it is read up to the newest of its messages read (with none read, the oldest), so
+    nothing counts as read that wasn't. Format 9 forgets every run once more, as 0.1.40 to
+    0.1.42 kept those of 0.1.39 when they upgraded its stores: each side with one begins again
+    from its newest page, and all else stays. A view showing several places then shows nothing
+    older than the most recent of their newest pages until scrolling back fetches it again, as
+    after a first sync.) Removing messages forgets how far the place was
+    read before the first of them goes, and the place's record goes last, so an interrupted
+    removal leaves nothing that claims what is gone.
     A page read before events came to a side with no run begins none, and a newest page or a
     walk has to have a message in common with the run to join it (but for a walk to the run it
     started from): the run may have been begun meanwhile, or the place left and joined again. A
