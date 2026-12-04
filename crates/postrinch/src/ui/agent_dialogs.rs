@@ -303,7 +303,7 @@ fn ready_dialog(state: State, ready: Ready) -> NodeHandle {
                 }
             }
             p { class: "agent-warn",
-                "Anyone with this key can read the mail it reaches while Postrinch is open. Keep it in the app\u{2019}s settings, not in a shared file or a command line."
+                "Anyone with this key can read the mail and Social accounts it reaches while Postrinch is open. Keep it in the app\u{2019}s settings, not in a shared file or a command line."
             }
             div { class: "dialog-actions",
                 Button { variant: "filled", size: "sm", onclick: move || state.agent_dialog.set(None), "Done" }
