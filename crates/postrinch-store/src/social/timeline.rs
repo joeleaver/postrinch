@@ -203,11 +203,20 @@ impl Timelines {
 
     /// Keep `timeline`, read of `place` as it was at `epoch`, unless the
     /// place changed since, letting go of the least recently read others
-    /// while what is kept weighs more than [`HELD`].
+    /// while what is kept weighs more than [`HELD`]. One read as it is,
+    /// holding all its messages, is not given up for one that doesn't (two
+    /// reads crossing).
     pub(super) fn keep(&self, place: &str, epoch: Epoch, timeline: Timeline) -> Arc<Timeline> {
         let timeline = Arc::new(timeline);
         let mut held = self.held();
         if held.epoch(place) != epoch {
+            return timeline;
+        }
+        let fuller = held
+            .places
+            .get(place)
+            .is_some_and(|kept| kept.timeline.every.is_some() && timeline.every.is_none());
+        if fuller {
             return timeline;
         }
         held.remove(place);
@@ -341,6 +350,22 @@ mod tests {
         let epoch = before_reading(&timelines);
         timelines.keep(PLACE, epoch, read());
         assert!(kept(&timelines));
+    }
+
+    #[test]
+    fn crossing_reads_keep_the_one_holding_all_its_messages() {
+        let timelines = Timelines::default();
+        let epoch = before_reading(&timelines);
+        let all = Timeline {
+            every: Some(vec![at(1)]),
+            ..read()
+        };
+        timelines.keep(PLACE, epoch, all);
+        timelines.keep(PLACE, epoch, read());
+        assert!(
+            timelines.cached(PLACE, true).is_ok(),
+            "still holds them all"
+        );
     }
 
     #[test]

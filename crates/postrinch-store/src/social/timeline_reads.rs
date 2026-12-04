@@ -38,9 +38,10 @@ impl Iterator for NewestMessages<'_> {
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
-            let walked = match (&self.timeline.every, self.every) {
-                (Some(every), true) => every,
-                _ => &self.timeline.order,
+            let walked = if self.every {
+                all_of(&self.timeline)
+            } else {
+                &self.timeline.order
             };
             let order = self.next.checked_sub(1).map(|i| &walked[i]);
             let extra = self.next_extra.checked_sub(1).map(|i| &self.extra[i]);
@@ -124,8 +125,8 @@ impl Store {
         before: Option<(i64, i64)>,
     ) -> StoreResult<NewestMessages<'_>> {
         let timeline = self.timeline(&scoped(account, place), true)?;
-        let every = timeline.every.as_deref().unwrap_or_default();
-        let next = every.partition_point(|at| before.is_none_or(|b| (at.created, at.seq) < b));
+        let next =
+            all_of(&timeline).partition_point(|at| before.is_none_or(|b| (at.created, at.seq) < b));
         Ok(NewestMessages {
             store: self,
             next_extra: 0,
@@ -208,6 +209,15 @@ impl Store {
         }
         Ok(self.timelines.keep(place, epoch, timeline))
     }
+}
+
+/// All the messages of a timeline read for them ([`Store::timeline`] with
+/// `every`), which always holds them.
+fn all_of(timeline: &Timeline) -> &[At] {
+    timeline
+        .every
+        .as_deref()
+        .expect("a timeline read for all its messages holds them")
 }
 
 /// Where the message of `scalars` comes in its place's order.
