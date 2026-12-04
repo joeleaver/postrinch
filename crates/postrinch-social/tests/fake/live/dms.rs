@@ -18,6 +18,7 @@ use serde_json::json;
 use super::{Told, live};
 use crate::common::{Home, PASSWORD, home, requests_to};
 use crate::outbox::{chat, kept_sent, queue, until_sent};
+use crate::waiting::{Signs, until_with};
 
 /// Erin, on a provider of her own, and the clients the tests act through.
 pub struct Away {
@@ -98,16 +99,21 @@ pub fn caught_up_at(event: &LiveEvent, provider: &FakeProvider) -> bool {
     matches!(event, LiveEvent::CaughtUp { provider: p, .. } if *p == authority)
 }
 
-/// Wait until `provider` was asked for `path`, failing after a while.
-async fn until_requested(provider: &FakeProvider, path: &str) {
-    let asked = async {
-        while requests_to(provider, path).is_empty() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+/// Wait until Ada's provider was asked for `path`, as long as her engine
+/// is at work there or at Erin's.
+#[track_caller]
+fn until_requested<'a>(
+    h: &'a Home,
+    away: &'a Away,
+    path: &'a str,
+) -> impl Future<Output = ()> + 'a {
+    let signs = Signs::of(h).and(&away.provider);
+    let asked = move || !requests_to(&h.provider, path).is_empty();
+    let seen = move || {
+        let paths: Vec<_> = h.provider.requests().into_iter().map(|r| r.path).collect();
+        format!("only asked for {paths:#?}")
     };
-    tokio::time::timeout(Duration::from_secs(15), asked)
-        .await
-        .unwrap_or_else(|_| panic!("{path} was never asked for"));
+    until_with(signs, path, asked, seen)
 }
 
 /// Ada live, a conversation with Erin started here, and the session at
@@ -144,7 +150,7 @@ async fn a_conversation_started_here_goes_both_ways() {
     );
     assert!(mine.id.starts_with(&at_erins), "{}", mine.id);
     // The pointer is put after the message is kept, best effort.
-    until_requested(&h.provider, &format!("/api/me/dms/{place}")).await;
+    until_requested(&h, &away, &format!("/api/me/dms/{place}")).await;
 
     // Erin answers it at Ada's provider, naming the provider holding it.
     let parent = held_id(&mine.id);
@@ -281,7 +287,7 @@ async fn messages_from_two_providers_are_never_merged() {
         .unwrap();
     told.until("the edit", |e| is(e, &mine, MessageChange::Edited))
         .await;
-    told.settle(std::time::Duration::from_millis(300)).await;
+    told.settle(Duration::from_millis(300)).await;
 
     let kept = h.messages(&place);
     assert_eq!(kept.len(), 2, "{kept:#?}");
