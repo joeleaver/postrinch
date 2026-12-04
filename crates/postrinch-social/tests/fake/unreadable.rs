@@ -11,7 +11,7 @@ use postrinch_ofscp::ofscp_core::{Actor, DmId, LocalId, ObjectRef, dm_id};
 use postrinch_store::{KeptPlace, PlaceKind};
 use serde_json::json;
 
-use crate::common::{Home, channel_uri, home, requests_to};
+use crate::common::{Home, channel_uri, group_uri, home, requests_to};
 use crate::live::{is_new, live, user};
 
 fn to(actor: &Actor, client_id: &str, text: &str) -> DmMessageCreate {
@@ -144,6 +144,60 @@ async fn a_followed_channel_that_does_not_read_outlives_leaving_its_group() {
     sync(&h).await;
     assert_eq!(kept(&h, &place), None);
     assert!(h.messages(&place).is_empty());
+}
+
+/// Bob's public group with Ada in it, its channel followed too, synced
+/// with a message, the channel's record spoilt.
+async fn spoilt_followed_in_group(h: &Home) -> (LocalId, ObjectRef, String) {
+    let (bob, group, channel) = h.bob_with_group();
+    h.provider
+        .configure_group(&group, |g| g.tier = Tier::Public);
+    h.provider
+        .configure_channel(&channel, |c| c.tier = Tier::Public);
+    h.provider.post_as(&bob, &group, &channel, "hello");
+    let followed = ObjectRef::Local(channel.clone());
+    h.phone
+        .follow(&FollowCreateRequest {
+            channel: followed.clone(),
+            group_id: Some(ObjectRef::Local(group.clone())),
+        })
+        .await
+        .unwrap();
+    h.add().await;
+    let place = channel_uri(&h.provider, &group, &channel);
+    spoil(h, &place);
+    (group, followed, place)
+}
+
+#[tokio::test]
+async fn a_channel_that_does_not_read_in_a_group_and_followed_is_left_once() {
+    let h = home().await;
+    let (_, _, place) = spoilt_followed_in_group(&h).await;
+    let path = place.split_once("://").unwrap().1;
+    let path = &path[path.find('/').unwrap()..];
+    let read = requests_to(&h.provider, path).len();
+    let synced = sync(&h).await;
+    assert_eq!((synced.places, synced.skipped), (0, 1));
+    assert_eq!(
+        requests_to(&h.provider, path).len(),
+        read,
+        "not read again as a channel followed outside the group"
+    );
+}
+
+/// Leaving the group of a channel followed keeps the channel apart from
+/// it, and a sync then keeps it under its group again, as the provider
+/// gives it, whether or not its record reads.
+#[tokio::test]
+async fn a_followed_channel_that_does_not_read_gets_its_group_back() {
+    let h = home().await;
+    let (group, _, place) = spoilt_followed_in_group(&h).await;
+    h.phone.leave(&group).await.expect("left");
+    sync(&h).await;
+    let Some(KeptPlace::Unreadable(left)) = kept(&h, &place) else {
+        panic!("still followed, and still not reading");
+    };
+    assert_eq!(left.group, Some(group_uri(&h.provider, &group)));
 }
 
 /// Carol, on Ada's provider, who wrote to Ada, and their conversation.

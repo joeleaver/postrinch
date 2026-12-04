@@ -106,7 +106,11 @@ impl Run<'_> {
         }
         self.forget_groups(&groups, &followed_uris).await?;
         // Channels followed in groups the person is not in, and their groups.
-        followed.retain(|(uri, _)| !targets.iter().any(|t: &Target| &t.place == uri));
+        // One of the person's groups whose record here does not read was
+        // left already.
+        followed.retain(|(uri, _)| {
+            !targets.iter().any(|t: &Target| &t.place == uri) && !self.unreadable.contains(uri)
+        });
         let mut followed_groups = HashSet::new();
         for (uri, at) in followed {
             let client = self.client_for(&at.authority);
@@ -177,6 +181,7 @@ impl Run<'_> {
             // provider does not confirm ([`super::unconfirmed`]).
             Reach::Refused if self.is_home(&client) => {
                 self.spared.insert(uri.clone());
+                self.confirmed(&uri).await?;
                 return Ok(Some(uri));
             }
             Reach::Refused => {
@@ -351,7 +356,8 @@ impl Run<'_> {
     /// reads by what its messages say), or `None` when it was left: one
     /// here whose record does not read is left as it is, with its
     /// messages, unless `unreadable` says to repair it, and the sync goes
-    /// on without it and does not take it for gone. A repair that fails
+    /// on without it and does not take it for gone; only the group it is
+    /// kept under follows `fresh`. A repair that fails
     /// is an error.
     async fn keep_place(
         &mut self,
@@ -359,6 +365,7 @@ impl Run<'_> {
         unreadable: IfUnreadable,
     ) -> SocialResult<Option<bool>> {
         let id = fresh.id.clone();
+        let group = fresh.group.clone();
         let kept = self
             .social
             .blocking(move |store| {
@@ -395,6 +402,14 @@ impl Run<'_> {
                 if unreadable == IfUnreadable::Leave =>
             {
                 tracing::warn!(%error, place = %id, "a place that does not read is left out of the sync");
+                // Under its group all the same, as one that reads is kept.
+                let account = self.actor();
+                let place = id.clone();
+                self.social
+                    .blocking(move |store| {
+                        store.group_social_place(&account, &place, group.as_deref())
+                    })
+                    .await?;
                 self.unreadable.insert(id);
                 self.synced.skipped += 1;
                 Ok(None)

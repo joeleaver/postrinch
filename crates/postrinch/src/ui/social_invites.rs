@@ -14,7 +14,9 @@ use rinch::prelude::*;
 
 use crate::social_directory::{GroupAt, group_name, may_answer, may_manage};
 use crate::social_invites::{EXPIRES, InviteForm, USES};
-use crate::social_invites_shown::{ago, channel_choices, invite_about, invite_title, role_choices};
+use crate::social_invites_shown::{
+    ago, channel_choices, invite_about, invite_title, panel_key, role_choices,
+};
 use crate::social_shown::uri_provider;
 use crate::social_stream_shown::{author_names, face_color, initial};
 use crate::state::State;
@@ -32,11 +34,7 @@ pub fn group_panel(state: State) -> NodeHandle {
         section { class: "view-panel", aria-label: "Group",
             for group in group.get() {
                 div {
-                    key: format!(
-                        "{}|{}|{}|{:?}|{:?}|{:?}",
-                        group.account, group.uri, group.name, group.standing,
-                        channel_choices(group), role_choices(group)
-                    ),
+                    key: panel_key(group),
                     class: "panel-inner",
                     {body(__scope, state, group.clone())}
                 }
