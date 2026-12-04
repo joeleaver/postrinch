@@ -286,6 +286,22 @@ impl Agents {
         })
     }
 
+    /// The social accounts agents were given and `here` says are not
+    /// here, by actor as given, each once in any case.
+    pub fn social_accounts_not(&self, here: impl Fn(&str) -> bool) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for agent in &self.agents {
+            if let Reach::Only(chosen) = &agent.reach {
+                for actor in &chosen.social {
+                    if !here(actor) && !out.iter().any(|a| a.eq_ignore_ascii_case(actor)) {
+                        out.push(actor.clone());
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// Change each limited agent's accounts by `take`, which says whether
     /// it took any, and save if one did.
     fn forget(&mut self, mut take: impl FnMut(&mut Chosen) -> bool) -> Result<bool, RegistryError> {

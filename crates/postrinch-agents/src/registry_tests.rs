@@ -106,3 +106,24 @@ fn a_removed_social_account_goes_from_what_agents_see() {
     };
     assert_eq!(reach, [Reach::Only(left), Reach::Every]);
 }
+
+#[test]
+fn the_social_accounts_not_here_are_named_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut agents = Agents::load(&dir.path().join("agents.json")).unwrap();
+    let chosen = |social: &[&str]| {
+        Reach::Only(Chosen {
+            mail: vec![],
+            social: social.iter().map(|s| s.to_string()).collect(),
+        })
+    };
+    agents
+        .create("One", chosen(&["Gone@Forumall.app", "ada@ofscp.org"]))
+        .unwrap();
+    agents
+        .create("Two", chosen(&["gone@forumall.app"]))
+        .unwrap();
+    agents.create("All", Reach::Every).unwrap();
+    let here = |a: &str| a.eq_ignore_ascii_case("ada@ofscp.org");
+    assert_eq!(agents.social_accounts_not(here), ["Gone@Forumall.app"]);
+}

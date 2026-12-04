@@ -203,32 +203,34 @@ impl State {
     /// A social account removed, or just added: no agent sees it, so one
     /// added again is not given to an agent again unasked.
     pub fn forget_social_in_agents(self, actor: &str) {
-        self.forget_social_where(Object::social_account(actor), &|a: &str| {
-            a.eq_ignore_ascii_case(actor)
+        let attempt = self.notice.start_unasked(
+            "take a removed account from agents",
+            Object::social_account(actor),
+        );
+        let forgot = open().and_then(|mut agents| {
+            agents
+                .forget_social_accounts(|a| a.eq_ignore_ascii_case(actor))
+                .map_err(|e| e.to_string())
         });
+        if attempt.ended(forgot) == Some(true) {
+            self.load_agents();
+        }
     }
 
     /// At the start, the social accounts that are not here: one whose
     /// removal could not reach the agents file (it could not be written,
     /// or the app stopped first) goes from it now, before it can be added
-    /// again.
+    /// again. Each by itself, under the notice its removal gave.
     pub fn forget_absent_social_in_agents(self, here: &HashSet<String>) {
-        self.forget_social_where(Object::new("absent social accounts"), &|a: &str| {
-            !here.contains(&social_account_key(a))
-        });
-    }
-
-    fn forget_social_where(self, object: Object, gone: &dyn Fn(&str) -> bool) {
-        let attempt = self
-            .notice
-            .start_unasked("take a removed account from agents", object);
-        let forgot = open().and_then(|mut agents| {
-            agents
-                .forget_social_accounts(gone)
-                .map_err(|e| e.to_string())
-        });
-        if attempt.ended(forgot) == Some(true) {
-            self.load_agents();
+        let absent = match open() {
+            Ok(agents) => agents.social_accounts_not(|a| here.contains(&social_account_key(a))),
+            Err(e) => {
+                tracing::warn!("reading the agents, to clear removed social accounts: {e}");
+                return;
+            }
+        };
+        for actor in absent {
+            self.forget_social_in_agents(&actor);
         }
     }
 

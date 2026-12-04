@@ -183,3 +183,16 @@ fn when(t: Timestamp) -> String {
         .map(|t| t.strftime("%Y-%m-%d %H:%M UTC").to_string())
         .unwrap_or_default()
 }
+
+/// Take `actor` from every agent before it is added here: one kept it if
+/// the account's removal could not change the agents file. The person
+/// gives it to an agent again.
+pub(crate) fn forget_social(actor: &str) -> Result<()> {
+    let Some(path) = Agents::default_path() else {
+        return Ok(());
+    };
+    let actor = Actor::canonicalize(actor.trim())
+        .map_or_else(|_| actor.trim().to_owned(), |a| a.to_string());
+    Agents::load(&path)?.forget_social_accounts(|a| a.eq_ignore_ascii_case(&actor))?;
+    Ok(())
+}

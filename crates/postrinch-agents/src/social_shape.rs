@@ -4,8 +4,11 @@
 //! another person or a provider wrote (a message's author, title, body,
 //! tags, files and reactions, a channel's or group's name, the other person
 //! in a conversation) goes under an `untrusted` key, names through
-//! [`plain_name`] (docs/ofscp.md, "Agents (MCP)"). Ids, times, counts and
-//! flags are Postrinch's own, as are the person's views and profile.
+//! [`plain_name`] (docs/ofscp.md, "Agents (MCP)"). Times, counts and flags
+//! are Postrinch's own, as are the person's views and profile. Ids of
+//! places, groups and messages are their providers' and stay outside, as
+//! the handles the other calls take back: an agent passes them on and
+//! reads nothing in them.
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -196,7 +199,7 @@ fn pending(p: &SocialPending) -> Value {
         "attempts": p.attempts,
         "failed": p.error.is_some(),
         "refused": p.refused,
-        "untrusted": { "error": p.error },
+        "untrusted": { "error": p.error.as_deref().map(|e| capped(e, TITLE_CHARS)) },
     })
 }
 
