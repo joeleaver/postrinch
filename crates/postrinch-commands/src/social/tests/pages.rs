@@ -1,9 +1,9 @@
 //! Pages of a place and of a view, and threads.
 
-use postrinch_store::{ContentKind, PlaceRef};
+use postrinch_store::{ContentKind, PlaceRef, ReadAs, SocialCount, SocialFilters, SocialView};
 
 use super::*;
-use crate::{HOME, MENTIONS, SocialCursor};
+use crate::{HOME, MENTIONS, SocialCursor, SocialListing};
 
 /// A reply from Bob to `parent`.
 fn reply(world: &World, place: &str, id: &str, parent: &str, created: i64) {
@@ -299,4 +299,73 @@ fn a_thread_is_a_message_and_its_replies_those_being_sent_among_them() {
         .unwrap();
     assert!(!thread.root.posted);
     assert!(thread.replies.is_empty());
+}
+
+#[test]
+fn a_list_lists_posts_alone_and_pages_them() {
+    let world = world();
+    for (id, at, kind) in [
+        ("p1", 1, "memo"),
+        ("c1", 2, "message"),
+        ("p2", 3, "article"),
+        ("c2", 4, "message"),
+        ("p3", 5, "memo"),
+    ] {
+        let mut message = message(ADA, GENERAL, id, at, BOB, id);
+        message.kind = kind.into();
+        world.put(&message);
+    }
+    let mut view = SocialView {
+        id: String::new(),
+        order: 0,
+        name: "General".into(),
+        places: vec![PlaceRef {
+            account: ADA.into(),
+            id: GENERAL.into(),
+        }],
+        groups: Vec::new(),
+        filters: SocialFilters::default(),
+        read_as: ReadAs::List,
+        count: SocialCount::default(),
+    };
+    let saved = world.commands.save_social_view(&view).unwrap();
+    let posts = SocialListing {
+        posts: true,
+        ..SocialListing::default()
+    };
+    let page = |before: Option<&SocialCursor>, limit| {
+        world
+            .commands
+            .social_view_page_listed(&saved.id, None, before, limit, &posts)
+            .unwrap()
+    };
+    let first = page(None, 2);
+    assert_eq!(ids(&first.items), ["p3", "p2"]);
+    let rest = page(first.older.as_ref(), 2);
+    assert_eq!(ids(&rest.items), ["p1"]);
+    assert_eq!(rest.older, None);
+    // Unlisted, the view shows its chat too.
+    let all = world
+        .commands
+        .social_view_page(&saved.id, None, None, 10)
+        .unwrap();
+    assert_eq!(all.items.len(), 5);
+    // A place's own page lists alike.
+    let place = world
+        .commands
+        .social_place_page_listed(ADA, GENERAL, None, 10, &posts)
+        .unwrap();
+    assert_eq!(ids(&place.items), ["p3", "p2", "p1"]);
+
+    // Filtered to articles and chat, it lists the articles; to chat alone,
+    // nothing.
+    view.id = saved.id.clone();
+    view.filters.kinds = vec![ContentKind::Article, ContentKind::Chat];
+    world.commands.save_social_view(&view).unwrap();
+    assert_eq!(ids(&page(None, 10).items), ["p2"]);
+    view.filters.kinds = vec![ContentKind::Chat];
+    world.commands.save_social_view(&view).unwrap();
+    let none = page(None, 10);
+    assert!(none.items.is_empty());
+    assert_eq!(none.older, None);
 }

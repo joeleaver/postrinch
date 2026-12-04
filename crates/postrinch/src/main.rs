@@ -85,6 +85,8 @@ mod social_join;
 mod social_keep;
 mod social_leave;
 mod social_lightbox;
+mod social_list;
+mod social_list_row;
 mod social_load;
 mod social_marks;
 mod social_media;

@@ -26,6 +26,7 @@ fn loaded(older: &Older, ask: Option<&str>) -> Loaded {
         at: older.wants().at,
         places: Vec::new(),
         thread: None,
+        list: false,
     }
 }
 
