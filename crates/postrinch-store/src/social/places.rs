@@ -156,13 +156,50 @@ impl Store {
         // In one step, so a page of older messages is kept either before,
         // and goes with it, or not at all.
         self.social_locked(|| {
-            self.forget_how_far_read(account, id)?;
-            self.remove_social_outbox_of_place(&key)?;
-            self.unplace_social_drafts(&key)?;
-            self.remove_social_messages_of_place(&key)?;
-            self.social_remove(PLACE, KEY, &key)?;
-            Ok(())
+            let record = self.find(PLACE, KEY, &key)?.map(|kept| kept.id());
+            self.remove_social_place_keyed(account, &key, record)
         })
+    }
+
+    /// [`Store::remove_social_place`] for the place record `record`, found
+    /// by its scalar fields, whether or not its key or record reads: what
+    /// is kept under its key goes with it. One whose very key does not
+    /// read goes alone; so do its messages' and changes' being kept under
+    /// the key it was written with, which nothing names any more (removing
+    /// its account takes those). A record gone meanwhile is left gone.
+    pub(super) fn remove_kept_social_place(&self, record: u64) -> StoreResult<()> {
+        self.social_locked(|| {
+            let Some(kept) = self.get_many(PLACE, &[record])?.pop() else {
+                return Ok(());
+            };
+            let account = kept.str("account")?;
+            match readable(kept.str(KEY))? {
+                Some(key) => self.remove_social_place_keyed(&account, &key, Some(record)),
+                None => self.db_delete(PLACE, record),
+            }
+        })
+    }
+
+    /// Forget what `account` keeps under the place key `key`, and the place
+    /// record `record` last, when there is one. A key that does not name
+    /// one of the account's places names none whose reading to forget.
+    /// The social lock is the caller's to hold.
+    fn remove_social_place_keyed(
+        &self,
+        account: &str,
+        key: &str,
+        record: Option<u64>,
+    ) -> StoreResult<()> {
+        if let Some(id) = key.strip_prefix(&scoped(account, "")) {
+            self.forget_how_far_read(account, id)?;
+        }
+        self.remove_social_outbox_of_place(key)?;
+        self.unplace_social_drafts(key)?;
+        self.remove_social_messages_of_place(key)?;
+        if let Some(record) = record {
+            self.db_delete(PLACE, record)?;
+        }
+        Ok(())
     }
 
     /// Nothing is known any more of how far the place was read: what goes
@@ -190,6 +227,20 @@ impl Store {
         let kept = self.find(PLACE, KEY, &key).unwrap().expect("a place");
         let spoilt = FieldsBuilder::new().json(RECORD, &"spoilt").build();
         self.db_update(PLACE, kept.id(), spoilt).unwrap();
+    }
+
+    /// Makes the key of a place one that does not name it: not scoped by
+    /// its account.
+    ///
+    /// # Panics
+    /// If the place is not here.
+    pub fn garble_social_place_key(&self, account: &str, id: &str) {
+        let kept = self.find(PLACE, KEY, &scoped(account, id)).unwrap();
+        let garbled = FieldsBuilder::new()
+            .str(KEY, format!("garbled {id}"))
+            .build();
+        self.db_update(PLACE, kept.expect("a place").id(), garbled)
+            .unwrap();
     }
 }
 
