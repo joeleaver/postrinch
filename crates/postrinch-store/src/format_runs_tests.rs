@@ -208,6 +208,7 @@ fn draft() -> SocialDraft {
         cover: None,
         attachments: vec![],
         edits: None,
+        proposal: None,
     }
 }
 
