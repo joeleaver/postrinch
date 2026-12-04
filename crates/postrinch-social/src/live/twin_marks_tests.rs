@@ -64,6 +64,7 @@ fn store() -> (tempfile::TempDir, Store) {
                 key_id: None,
                 added: None,
                 read_guessed: Default::default(),
+                keeps_read_markers: false,
             })
             .unwrap();
         store

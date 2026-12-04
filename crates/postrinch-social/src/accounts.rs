@@ -131,6 +131,7 @@ impl Social {
             key_id: Some(identity.key_id().to_owned()),
             added: Some(crate::media::now_ms()),
             read_guessed: Default::default(),
+            keeps_read_markers: false,
         };
         let kept = account.clone();
         self.blocking(move |store| store.put_social_account(&kept))

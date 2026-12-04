@@ -105,26 +105,56 @@ impl Store {
     }
 
     /// Every channel of the group at `uri` that `account` keeps, those that
-    /// do not read among them, by id.
+    /// do not read among them, by id, but for those whose very key does
+    /// not read: they name no place (they go with the group all the same,
+    /// [`Store::remove_social_group`]).
     pub fn social_kept_places_of_group(
         &self,
         account: &str,
         uri: &str,
     ) -> StoreResult<Vec<KeptPlace>> {
-        let account = social_account_key(account);
         let mut places = Vec::new();
-        for kept in self.social_where(PLACE, "group", uri)? {
-            if kept.str("account")? == account {
-                places.push(kept_place(&kept)?);
+        for kept in self.social_place_records_of_group(account, uri)? {
+            // As in `social_kept_places`.
+            if let Some(place) = readable(kept_place(&kept))? {
+                places.push(place);
             }
         }
         Ok(by_id(places))
     }
 
-    /// The ids of all the places of `account`, with those that do not read.
+    /// The place records of `account`, whether or not their key or record
+    /// reads: what removing the account takes.
+    pub(super) fn social_place_records(&self, account: &str) -> StoreResult<Vec<Fields>> {
+        self.social_where(PLACE, "account", &social_account_key(account))
+    }
+
+    /// The place records of the channels of the group at `uri` that
+    /// `account` keeps, whether or not their key or record reads: what
+    /// removing the group takes.
+    pub(super) fn social_place_records_of_group(
+        &self,
+        account: &str,
+        uri: &str,
+    ) -> StoreResult<Vec<Fields>> {
+        let account = social_account_key(account);
+        let mut records = Vec::new();
+        for kept in self.social_where(PLACE, "group", uri)? {
+            if kept.str("account")? == account {
+                records.push(kept);
+            }
+        }
+        Ok(records)
+    }
+
+    /// The ids of the places of `account`, with those whose record does not
+    /// read, but for those whose very key does not read.
     pub(super) fn all_social_place_ids(&self, account: &str) -> StoreResult<Vec<String>> {
-        let kept = self.social_where(PLACE, "account", &social_account_key(account))?;
-        kept.iter().map(place_id).collect()
+        let mut ids = Vec::new();
+        for kept in self.social_place_records(account)? {
+            ids.extend(readable(place_id(&kept))?);
+        }
+        Ok(ids)
     }
 
     /// Keep the channel `id` apart from its group, as one followed without

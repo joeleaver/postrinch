@@ -26,7 +26,7 @@ use super::session::Context;
 use super::subscribe::Scope;
 use super::{LiveEvent, MessageChange};
 use crate::mine::Mine;
-use crate::paging::Walked;
+use crate::paging::{PAGE_LIMIT, Walked};
 use crate::refused;
 use crate::sync::message::{Held, Kept, Reader, held_by, keep, page_order};
 use crate::sync::pages::newest_page;
@@ -97,7 +97,7 @@ pub(crate) async fn backfill(cx: &Context, scope: &Scope) -> SocialResult<Filled
         place: scope.place(),
         host: &host,
     };
-    let mut request = PageRequest::newest();
+    let mut request = PageRequest::newest().limit(PAGE_LIMIT);
     let mut walked: Option<NewestPage> = None;
     let (provider, place) = (cx.authority.to_string(), scope.place());
     let most = cx.social.live.options.walk_pages;
@@ -155,7 +155,7 @@ pub(crate) async fn backfill(cx: &Context, scope: &Scope) -> SocialResult<Filled
         // One that goes round, or on for ever, is no end of it: the walk
         // fails, and is tried again later.
         followed.follow(&next)?;
-        request = PageRequest::after(next, Direction::Backward);
+        request = PageRequest::after(next, Direction::Backward).limit(PAGE_LIMIT);
     }
     let mut new = 0;
     for page in pages.into_iter().rev() {

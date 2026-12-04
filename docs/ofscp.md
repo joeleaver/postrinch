@@ -662,6 +662,12 @@ when an account is deleted.
   - Read markers and notification settings are optional (§7.7, §10.2, §12). A home without
     them answers `404`, and the account is added and synced all the same: places read by their
     own markers, a marker moved here is done once kept here, and settings kept before stay.
+  - Once home has given markers to a sync, or taken one moved, the account remembers that it
+    keeps them (`SocialAccount::keeps_read_markers`, never taken back). A place or message
+    gone is answered `200` (§7.7), so from such a home a `404` to moving a marker is a fault
+    of the moment: a move that has not failed before is tried again, holding back the place's
+    later changes. A `404` to a move that has failed before (for any reason) gives it up as
+    done, so a home that stopped keeping markers holds nothing back for long.
   - A `404` can also be a fault of the moment. So the places where adding the account took
     what was there as read are kept as guesses (`SocialAccount::read_guessed`). Once home gives
     markers, each guessed place reads as its marker says, whatever was read here meanwhile, and

@@ -363,6 +363,7 @@ impl<'a> Run<'a> {
                 (s.scope_id.to_string(), read)
             })
             .collect();
+        let keeps_markers = self.marks_known;
         let profile = serde_json::to_value(&me.profile).ok();
         let settings = notices.and_then(|n| serde_json::to_value(&n).ok());
         // A picture changed on another device is not served from the cache.
@@ -382,6 +383,9 @@ impl<'a> Run<'a> {
                     a.profile = profile;
                     // Not offered now says nothing of what was kept before.
                     a.settings = settings.or(a.settings.take());
+                    // Markers given say home keeps them; none given says
+                    // nothing (a `404` may be a fault of the moment).
+                    a.keeps_read_markers |= keeps_markers;
                 })
             })
             .await?;

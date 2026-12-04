@@ -28,8 +28,10 @@ async fn a_gap_is_not_taken_for_older_messages() {
 
 #[tokio::test]
 async fn a_backfill_that_fails_part_way_leaves_no_gap() {
-    let s = Scroll::synced(60).await;
-    s.post(120);
+    let s = Scroll::synced(160).await;
+    // The backfill asks for pages of a hundred: three of them reach what
+    // was kept, the last going thirty below it.
+    s.post(220);
     let faults = s.h.provider.faults();
     faults.set_replay_limit(Some(0));
     faults.fail_next_pages_ending(Some("/messages"));
@@ -37,15 +39,15 @@ async fn a_backfill_that_fails_part_way_leaves_no_gap() {
     let mut told = Told::new(&social);
     social.go_live(&s.h.account()).await.unwrap();
     s.until_answered(1, 500).await;
-    assert_eq!(s.kept(), s.there(120, 50), "nothing above the gap");
+    assert_eq!(s.kept(), s.there(220, 50), "nothing above the gap");
     faults.fail_next_pages_ending(None);
     // Tried again by itself, its newest page kept last.
     let all = s.h.provider.messages(&s.group, &s.channel);
     let newest = all.last().unwrap().id.to_string();
     told.until("the newest", |e| is_new(e, &newest)).await;
-    assert_eq!(s.kept(), s.there(0, 170));
+    assert_eq!(s.kept(), s.there(0, 300));
     s.all_older().await;
-    assert_eq!(s.kept(), s.there(0, 180));
+    assert_eq!(s.kept(), s.there(0, 380));
 }
 
 #[tokio::test]

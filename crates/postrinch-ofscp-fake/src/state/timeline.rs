@@ -74,6 +74,12 @@ impl Timeline {
         }
     }
 
+    /// Write its cursors as `tag`'s from now on: those it gave before
+    /// are refused, as another timeline's.
+    pub(crate) fn set_tag(&mut self, tag: &str) {
+        tag.clone_into(&mut self.tag);
+    }
+
     fn cursor(&self, seq: u64) -> String {
         format!("{}.{seq}", self.tag)
     }
