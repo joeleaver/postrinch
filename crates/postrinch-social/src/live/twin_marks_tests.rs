@@ -147,9 +147,29 @@ fn twins_follow_only_forward_and_only_a_marker_that_moved() {
             .is_empty()
     );
     assert_eq!(marker(&store, CARL).as_deref(), Some("m3"));
-    // Queued once, though followed again.
+    // Followed again, the twins are where it is: nothing more is queued.
     assert!(follow(&store, CARL, PLACE, "m3").unwrap().is_empty());
     assert_eq!(queued(&store, ADA).len(), 1);
+}
+
+#[test]
+fn the_same_move_queued_again_is_queued_once() {
+    let (_dir, store) = store();
+    let id = client_id(ADA, PLACE, "m2");
+    assert_eq!(id.len(), 32);
+    assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
+    assert_ne!(id, client_id(ADA, PLACE, "m3"));
+    assert_ne!(id, client_id(CARL, PLACE, "m2"));
+    let read = SocialChange::Read {
+        message: "m2".into(),
+    };
+    for _ in 0..2 {
+        let id = client_id(ADA, PLACE, "m2");
+        store
+            .queue_social_change(ADA, &id, Some(PLACE), &read, 0)
+            .unwrap();
+    }
+    assert_eq!(queued(&store, ADA), [read]);
 }
 
 #[test]

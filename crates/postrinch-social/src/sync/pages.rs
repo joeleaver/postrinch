@@ -55,12 +55,7 @@ impl Run<'_> {
             (marker, None) => marker.clone(),
             (marker @ Marker::Provider(_), Some(_)) => marker.clone(),
         };
-        let account = self.actor();
-        let mine = self
-            .social
-            .blocking(move |store| Mine::of(store, &account))
-            .await?;
-        let unread = unread(&held, &target.host, &marker, &mine);
+        let unread = unread(&held, &target.host, &marker, self.mine().await?);
         let reader = Reader {
             account: self.identity.actor(),
             place: &target.place,
@@ -135,6 +130,19 @@ impl Run<'_> {
         markers::tell_moved(self.social, moved);
         self.synced.messages += count;
         Ok(true)
+    }
+
+    /// The person's accounts, read once per sync.
+    async fn mine(&mut self) -> SocialResult<&Mine> {
+        if self.mine.is_none() {
+            let account = self.actor();
+            let mine = self
+                .social
+                .blocking(move |store| Mine::of(store, &account))
+                .await?;
+            self.mine = Some(mine);
+        }
+        Ok(self.mine.get_or_insert_default())
     }
 
     /// The newest page of `target`, or `None` when it is out of reach.

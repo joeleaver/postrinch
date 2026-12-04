@@ -111,6 +111,9 @@ pub(crate) enum Pages {
 /// One sync under way.
 pub(crate) struct Run<'a> {
     social: &'a Social,
+    /// The person's accounts, read once a page needs them: what they
+    /// wrote is read.
+    mine: Option<crate::mine::Mine>,
     identity: Arc<Identity>,
     /// The signed client for the home provider.
     home: Client,
@@ -170,6 +173,7 @@ impl<'a> Run<'a> {
             guess_reads: false,
             marks_known: false,
             guessed: HashSet::new(),
+            mine: None,
             spared: HashSet::new(),
             unreadable: HashSet::new(),
             synced: Synced::default(),

@@ -64,3 +64,19 @@ fn of_one_instant_it_moves_to_the_later_and_not_back() {
     assert!(!move_to(&store, ADA, PLACE, "9").unwrap());
     assert_eq!(marker(&store).as_deref(), Some("10"));
 }
+
+#[test]
+fn a_marker_moved_meanwhile_further_on_is_not_moved_back() {
+    let (_dir, store) = store();
+    let mut moved_meanwhile = false;
+    // While "9" is weighed against no marker, the person reads to "10".
+    let moved = move_to_with(&store, ADA, PLACE, "9", || {
+        if !moved_meanwhile {
+            moved_meanwhile = true;
+            assert!(move_to(&store, ADA, PLACE, "10").unwrap());
+        }
+    })
+    .unwrap();
+    assert!(!moved);
+    assert_eq!(marker(&store).as_deref(), Some("10"));
+}
