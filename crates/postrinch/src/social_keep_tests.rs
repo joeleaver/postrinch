@@ -278,6 +278,18 @@ fn escape_is_an_open_menus_first() {
     state.social.bell.set(Some("general".into()));
     assert!(!state.escape_social_panel());
     state.social.bell.set(None);
+    // A picture full size is over the panel too.
+    state
+        .social
+        .full
+        .set(Some(crate::social_lightbox::Lightbox {
+            pictures: Vec::new(),
+            at: 0,
+            caption: "Ada \u{b7} # general".into(),
+        }));
+    assert!(!state.escape_social_panel());
+    assert!(state.social_panel_open());
+    state.social.full.set(None);
     assert!(state.escape_social_panel());
     assert_eq!(state.social.edit.get(), None);
 }
@@ -351,6 +363,28 @@ fn a_place_that_is_gone_keeps_no_change_from_being_kept() {
     assert!(!edit(state).changed());
     let now = stored(&w, &view.id);
     assert_eq!((now.name, now.places), (view.name, vec![]));
+}
+
+/// A place the panel took out, gone at a save in between and back since,
+/// is put back by Undo changes.
+#[test]
+fn undo_changes_puts_back_a_place_that_was_gone_and_came_back() {
+    let (w, state, view) = opened();
+    state.toggle_social_edit(&view.id);
+    state.change_social_edit(|e| e.remove_place(&place(GENERAL)));
+    state.keep_social_edit();
+    assert!(stored(&w, &view.id).places.is_empty());
+    let general = w.store.social_place(ADA, GENERAL).unwrap().unwrap();
+    w.store.remove_social_place(ADA, GENERAL).unwrap();
+    rename(state, "Audio");
+    state.keep_social_edit();
+    assert_eq!(edit(state).error, None);
+    w.store.put_social_place(&general).unwrap();
+    state.undo_social_edit();
+    assert_eq!(edit(state).error, None);
+    assert!(!edit(state).changed());
+    let now = stored(&w, &view.id);
+    assert_eq!((now.name, now.places), (view.name, vec![place(GENERAL)]));
 }
 
 #[test]

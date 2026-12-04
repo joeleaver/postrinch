@@ -120,28 +120,30 @@ impl Commands {
             return Err(CommandError::Invalid("A view needs a name.".into()));
         }
         Filter::of_view(&view.filters)?;
-        let saved = self.store.social_views()?;
-        let held = saved
-            .iter()
-            .find(|v| v.id == view.id && self.may_change_social_view(v));
-        view.places = self.checked_places(&view.places, held.map_or(&[], |v| &v.places))?;
-        view.groups = self.checked_groups(&view.groups, held.map_or(&[], |v| &v.groups))?;
-        if !self.may_change_social_view(&view) {
-            return Err(limited());
-        }
-        if view.id.is_empty() {
-            view.id = new_id();
-            view.order = saved.iter().map(|v| v.order + 1).max().unwrap_or(0);
-        } else if let Some(kind) = BuiltInView::of(&view.id) {
-            check_built_in(kind, &view)?;
-        } else {
-            let before = self.social_view(&view.id)?;
-            if !self.may_change_social_view(&before.view) {
+        // Read, checked and written with no change to a view between: an
+        // account removed meanwhile does not get its places put back.
+        self.store.decide_social_view(|saved| {
+            let held = saved
+                .iter()
+                .find(|v| v.id == view.id && self.may_change_social_view(v));
+            view.places = self.checked_places(&view.places, held.map_or(&[], |v| &v.places))?;
+            view.groups = self.checked_groups(&view.groups, held.map_or(&[], |v| &v.groups))?;
+            if !self.may_change_social_view(&view) {
                 return Err(limited());
             }
-        }
-        self.store.put_social_view(&view)?;
-        Ok(view)
+            if view.id.is_empty() {
+                view.id = new_id();
+                view.order = saved.iter().map(|v| v.order + 1).max().unwrap_or(0);
+            } else if let Some(kind) = BuiltInView::of(&view.id) {
+                check_built_in(kind, &view)?;
+            } else {
+                let before = self.social_view(&view.id)?;
+                if !self.may_change_social_view(&before.view) {
+                    return Err(limited());
+                }
+            }
+            Ok(view)
+        })
     }
 
     /// Remove one of the person's views, or put a built-in one back as it

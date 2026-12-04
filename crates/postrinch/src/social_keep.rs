@@ -173,6 +173,7 @@ impl State {
     pub fn escape_social_panel(self) -> bool {
         let ui = self.social;
         let over = ui.bell.with(Option::is_some)
+            || ui.full.with(Option::is_some)
             || ui.join.adding.get()
             || ui.join.link.open.get()
             || ui.stream.menu.with(Option::is_some)

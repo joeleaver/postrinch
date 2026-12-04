@@ -13,6 +13,7 @@ mod threads;
 mod ties;
 mod timeline;
 mod unreadable;
+mod views;
 mod writing;
 
 use serde_json::json;
