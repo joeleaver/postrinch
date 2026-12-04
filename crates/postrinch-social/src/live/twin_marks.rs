@@ -51,12 +51,7 @@ pub(crate) fn move_with_twins(
 
 /// Move the twins of `account`'s `place` on to where its read marker
 /// moved, the message `id`: each twin whose marker moved.
-fn follow(
-    store: &Store,
-    account: &str,
-    place: &str,
-    id: &str,
-) -> StoreResult<Vec<Moved>> {
+fn follow(store: &Store, account: &str, place: &str, id: &str) -> StoreResult<Vec<Moved>> {
     let Some(newest) = store.social_message(account, place, id)? else {
         return Ok(Vec::new());
     };
