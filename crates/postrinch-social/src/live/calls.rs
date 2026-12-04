@@ -31,9 +31,9 @@ use crate::{SocialError, SocialResult};
 /// What a call event says happened to a channel's call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum CallChange {
-    /// A call began, at `at` (as the event gives it); whoever began it is
-    /// in it.
-    Started { by: Actor, at: String },
+    /// A call began, at `at` (as the event gives it, when it does);
+    /// whoever began it is in it.
+    Started { by: Actor, at: Option<String> },
     /// Someone joined the call.
     Joined(Actor),
     /// Someone left it.
@@ -57,7 +57,8 @@ struct Started {
     group_id: LocalId,
     channel_id: LocalId,
     started_by: Actor,
-    started_at: String,
+    /// Required by the schema; a start without it is still a start.
+    started_at: Option<String>,
 }
 
 /// `call.participant`'s data.
@@ -155,7 +156,10 @@ pub(crate) fn apply(object: &mut Value, change: &CallChange) -> bool {
     match change {
         CallChange::Started { by, at } => {
             call.insert(STARTED_BY.to_owned(), Value::String(by.to_string()));
-            call.insert(STARTED_AT.to_owned(), Value::String(at.clone()));
+            match at {
+                Some(at) => call.insert(STARTED_AT.to_owned(), Value::String(at.clone())),
+                None => call.remove(STARTED_AT),
+            };
         }
         CallChange::Ended => {
             call.remove(STARTED_BY);
@@ -180,10 +184,13 @@ fn is_going(call: &Map<String, Value>) -> bool {
     call.get("active").and_then(Value::as_bool).unwrap_or(false)
 }
 
-/// `fresh`, a channel as its provider gives it now, with what the kept
-/// `kept` knows of its call that `fresh` does not say: its whole call where
-/// `fresh` has none (a provider need not give one, §5.2), and who began
-/// the call and when where both say it is still going.
+/// `fresh`, a channel as its provider gives it now, with who began its call
+/// and when, as `kept` keeps them, where both say a call is going and its
+/// starter is still in it. A call summary says neither (§5.2), nor which
+/// call it is of: one that ended while no socket listened, and another
+/// begun, reads as the same call going on, so a starter no longer in it
+/// is taken for one of another call, and not kept. A `fresh` with no call
+/// summary says nothing of a call, and is kept as it is.
 pub(crate) fn carried(kept: &Value, mut fresh: Value) -> Value {
     if !is_call_channel(&fresh) {
         return fresh;
@@ -194,20 +201,32 @@ pub(crate) fn carried(kept: &Value, mut fresh: Value) -> Value {
     let Some(channel) = fresh.as_object_mut() else {
         return fresh;
     };
-    match channel.get_mut("call") {
-        None => {
-            channel.insert("call".to_owned(), Value::Object(kept_call.clone()));
-        }
-        Some(Value::Object(call)) if is_going(call) && is_going(kept_call) => {
-            for key in [STARTED_BY, STARTED_AT] {
-                if let (false, Some(was)) = (call.contains_key(key), kept_call.get(key)) {
-                    call.insert(key.to_owned(), was.clone());
-                }
+    let Some(Value::Object(call)) = channel.get_mut("call") else {
+        return fresh;
+    };
+    let starter = kept_call
+        .get(STARTED_BY)
+        .and_then(Value::as_str)
+        .and_then(|by| Actor::parse_canonical(by).ok());
+    let still_in = starter.is_some_and(|by| {
+        call.get("participants")
+            .and_then(Value::as_array)
+            .is_some_and(|all| all.iter().filter_map(participant).any(|p| same(p, &by)))
+    });
+    if is_going(call) && is_going(kept_call) && still_in {
+        for key in [STARTED_BY, STARTED_AT] {
+            if let (false, Some(was)) = (call.contains_key(key), kept_call.get(key)) {
+                call.insert(key.to_owned(), was.clone());
             }
         }
-        Some(_) => {}
     }
     fresh
+}
+
+/// A participant as a call summary gives one: an address, or a UserRef
+/// object's `user`.
+fn participant(p: &Value) -> Option<&str> {
+    p.as_str().or_else(|| p.get("user").and_then(Value::as_str))
 }
 
 /// Whether a call is going, and who is in it, after `change`.

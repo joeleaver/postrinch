@@ -14,7 +14,7 @@ const AT: &str = "2026-01-01T12:20:00Z";
 fn started(by: &str) -> CallChange {
     CallChange::Started {
         by: actor(by),
-        at: AT.to_owned(),
+        at: Some(AT.to_owned()),
     }
 }
 
@@ -185,12 +185,44 @@ fn a_fresh_channel_whose_call_ended_says_nothing_of_who_began_it() {
 }
 
 #[test]
-fn a_fresh_channel_with_no_call_keeps_the_kept_one() {
+fn a_fresh_channel_with_no_call_is_as_given() {
     let mut kept = call_channel();
     apply(&mut kept, &started("jane@a.com"));
     let mut fresh = call_channel();
     fresh.as_object_mut().unwrap().remove("call");
-    assert_eq!(carried(&kept, fresh)["call"], kept["call"]);
+    assert_eq!(carried(&kept, fresh.clone()), fresh);
+}
+
+#[test]
+fn a_call_going_whose_starter_is_gone_from_it_is_taken_for_another() {
+    // Jane's call ended unheard, and Bob began another.
+    let mut kept = call_channel();
+    apply(&mut kept, &started("jane@a.com"));
+    let fresh = given(json!({"active": true, "participants": ["bob@b.com"]}));
+    assert_eq!(carried(&kept, fresh.clone()), fresh);
+}
+
+#[test]
+fn a_starter_given_as_a_user_ref_is_still_in_the_call() {
+    let mut kept = call_channel();
+    apply(&mut kept, &started("jane@a.com"));
+    let fresh = given(json!({"active": true, "participants": [{"user": "jane@A.com"}]}));
+    assert_eq!(
+        carried(&kept, fresh)["call"]["startedBy"],
+        json!("jane@a.com")
+    );
+}
+
+#[test]
+fn a_start_that_does_not_say_when_is_still_a_start() {
+    let data = json!({"groupId": "grp_1", "channelId": "chn_voice", "startedBy": "jane@a.com"});
+    let event = CallEvent::of("call.started", data).unwrap().unwrap();
+    let mut channel = call_channel();
+    assert!(apply(&mut channel, &event.change));
+    assert_eq!(
+        channel["call"],
+        json!({"active": true, "participants": ["jane@a.com"], "startedBy": "jane@a.com"})
+    );
 }
 
 #[test]
