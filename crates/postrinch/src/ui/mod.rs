@@ -102,6 +102,14 @@ mod social_test_window;
 mod social_thread;
 mod social_tray;
 mod social_video;
+#[cfg(test)]
+mod social_visual_checks;
+#[cfg(test)]
+mod social_visual_media_tests;
+#[cfg(test)]
+mod social_visual_tests;
+#[cfg(test)]
+mod social_visual_window;
 mod social_writer;
 mod social_writer_article;
 mod social_writer_bar;
