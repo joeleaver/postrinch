@@ -3,6 +3,7 @@
 use ofscp_core::{Actor, Authority};
 use url::Url;
 
+use crate::http::Query;
 use crate::target;
 
 /// The port of `https:` and `wss:`, left out of a canonical authority.
@@ -21,13 +22,12 @@ pub struct Endpoint {
 /// conforming (§4.4.2 *Targets*). Nothing is sent then.
 #[derive(Debug, thiserror::Error)]
 pub enum EndpointError {
-    /// The URL does not parse.
-    #[error("no URL for {authority}{path}: {source}")]
+    /// The URL does not parse. The path is left out, as it may hold a
+    /// secret (an invite's token); why it does not parse is said instead.
+    #[error("no URL for a request to {authority}: {source}")]
     Unparsable {
         /// The provider.
         authority: String,
-        /// The path asked for.
-        path: String,
         /// Why it does not parse.
         #[source]
         source: url::ParseError,
@@ -44,7 +44,8 @@ pub enum EndpointError {
         /// The provider.
         authority: String,
     },
-    /// A query that gives a parameter more than once (§2.5).
+    /// A query that gives more than once a parameter the specification
+    /// defines for the endpoint (§2.5).
     #[error("a request to {authority} would give the query parameter {name:?} twice (§2.5)")]
     RepeatedParameter {
         /// The provider.
@@ -104,14 +105,12 @@ impl Endpoint {
     /// No query gives no `?`.
     ///
     /// Refused, before anything is sent: a `.` or `..` path segment
-    /// ([`EndpointError::DotSegment`]), a parameter given twice
-    /// ([`EndpointError::RepeatedParameter`]), and any other path that URL
-    /// parsing would change ([`EndpointError::NotConforming`]).
-    pub fn https<'q>(
-        &self,
-        path: &str,
-        query: impl IntoIterator<Item = (&'q str, &'q str)>,
-    ) -> Result<Url, EndpointError> {
+    /// ([`EndpointError::DotSegment`]), a parameter the specification
+    /// defines for the endpoint given twice
+    /// ([`EndpointError::RepeatedParameter`]; one the provider defines may
+    /// repeat, [`Query::repeatable`]), and any other path that URL parsing
+    /// would change ([`EndpointError::NotConforming`]).
+    pub fn https(&self, path: &str, query: &Query) -> Result<Url, EndpointError> {
         let authority = || self.authority.to_string();
         if target::has_dot_segment(path) {
             return Err(EndpointError::DotSegment {
@@ -119,11 +118,11 @@ impl Endpoint {
             });
         }
         let mut url = self.url("https", path)?;
-        let mut query = query.into_iter().peekable();
-        if query.peek().is_some() {
-            url.query_pairs_mut().extend_pairs(query);
+        let mut pairs = query.pairs().peekable();
+        if pairs.peek().is_some() {
+            url.query_pairs_mut().extend_pairs(pairs);
         }
-        if let Some(name) = target::repeated_parameter(&url) {
+        if let Some(name) = target::repeated_parameter(&url, |name| query.is_defined(name)) {
             return Err(EndpointError::RepeatedParameter {
                 authority: authority(),
                 name,
@@ -146,7 +145,6 @@ impl Endpoint {
         Url::parse(&format!("{scheme}://{}{path}", self.authority)).map_err(|source| {
             EndpointError::Unparsable {
                 authority: self.authority.to_string(),
-                path: path.to_owned(),
                 source,
             }
         })
@@ -179,14 +177,17 @@ mod tests {
     fn urls_keep_the_port_and_the_path_as_given() {
         let e = endpoint("a.example:8443");
         assert_eq!(
-            e.https("/api/users/alice%40b.example/profile", [])
+            e.https("/api/users/alice%40b.example/profile", &Query::new())
                 .unwrap()
                 .as_str(),
             "https://a.example:8443/api/users/alice%40b.example/profile"
         );
         assert_eq!(e.ws().unwrap().as_str(), "wss://a.example:8443/api/ws");
         assert_eq!(
-            endpoint("a.example").https("/api/me", []).unwrap().as_str(),
+            endpoint("a.example")
+                .https("/api/me", &Query::new())
+                .unwrap()
+                .as_str(),
             "https://a.example/api/me"
         );
     }
@@ -196,7 +197,9 @@ mod tests {
         let url = endpoint("a.example")
             .https(
                 "/api/discover",
-                [("cursor", "it's ^{a b}#&=+%"), ("limit", "5")],
+                &Query::new()
+                    .with("cursor", "it's ^{a b}#&=+%")
+                    .with("limit", "5"),
             )
             .unwrap();
         let query = "cursor=it%27s+%5E%7Ba+b%7D%23%26%3D%2B%25&limit=5";
@@ -216,7 +219,10 @@ mod tests {
             "/api/dms/d/messages/m/reactions/%2E%2e",
         ] {
             assert!(
-                matches!(e.https(path, []), Err(EndpointError::DotSegment { .. })),
+                matches!(
+                    e.https(path, &Query::new()),
+                    Err(EndpointError::DotSegment { .. })
+                ),
                 "{path}"
             );
         }
@@ -224,11 +230,50 @@ mod tests {
 
     #[test]
     fn a_parameter_given_twice_is_refused() {
-        let refused = endpoint("a.example").https("/api/x", [("limit", "5"), ("limit", "9")]);
+        let e = endpoint("a.example");
+        let twice = Query::new().with("limit", "5").with("limit", "9");
         assert!(matches!(
-            refused,
+            e.https("/api/x", &twice),
             Err(EndpointError::RepeatedParameter { name, .. }) if name == "limit"
         ));
+        // The specification's parameter, given again as the provider's.
+        let both = Query::new().with("limit", "5").repeatable("limit", "9");
+        assert!(matches!(
+            e.https("/api/x", &both),
+            Err(EndpointError::RepeatedParameter { name, .. }) if name == "limit"
+        ));
+    }
+
+    #[test]
+    fn a_parameter_the_provider_defines_may_repeat() {
+        let query = Query::new()
+            .with("limit", "5")
+            .repeatable("tag", "b")
+            .repeatable("tag", "a");
+        let url = endpoint("a.example").https("/api/x", &query).unwrap();
+        assert_eq!(url.query(), Some("limit=5&tag=b&tag=a"));
+    }
+
+    #[test]
+    fn an_unparsable_url_says_why_and_not_the_path() {
+        // A path that does not start with `/` runs into the authority:
+        // here it makes a port too large.
+        let refused = endpoint("a.example")
+            .https(":99999/api/invites/secret-token", &Query::new())
+            .unwrap_err();
+        assert!(matches!(
+            refused,
+            EndpointError::Unparsable {
+                source: url::ParseError::InvalidPort,
+                ..
+            }
+        ));
+        let said = refused.to_string();
+        assert_eq!(
+            said,
+            "no URL for a request to a.example: invalid port number"
+        );
+        assert!(!said.contains("secret-token"), "{said}");
     }
 
     #[test]
@@ -242,7 +287,10 @@ mod tests {
             "/api/x^",
         ] {
             assert!(
-                matches!(e.https(path, []), Err(EndpointError::NotConforming { .. })),
+                matches!(
+                    e.https(path, &Query::new()),
+                    Err(EndpointError::NotConforming { .. })
+                ),
                 "{path}"
             );
         }

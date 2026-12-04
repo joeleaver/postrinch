@@ -69,7 +69,7 @@ fn an_agent_reads_and_changes_only_what_it_was_given() {
     let agents_path = dir.path().join("agents.json");
     let mut agents = Agents::load(&agents_path).unwrap();
     let (_, key) = agents
-        .create("Test agent", Reach::Only(vec![work.clone()]))
+        .create("Test agent", Reach::mail(vec![work.clone()]))
         .unwrap();
 
     let changed = Arc::new(AtomicUsize::new(0));

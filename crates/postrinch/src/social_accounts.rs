@@ -98,6 +98,9 @@ impl SocialAccountsUi {
 
     /// An account was just added: Settings shows it.
     pub fn added(self, state: State, actor: &str) {
+        // An agent kept it from before it was removed, if that removal
+        // could not change the agents file: the person gives it again.
+        state.forget_social_in_agents(actor);
         self.shown.set(Some(actor.to_owned()));
         self.changed(state);
     }
@@ -129,9 +132,11 @@ impl SocialAccountsUi {
                     self.shown.set(None);
                 }
                 self.changed(state);
-                // Its pictures, and the copies other programs were given.
+                // Its pictures and files, and the copies other programs were
+                // given.
                 state.close_full();
                 state.social.pictures.forget(&actor);
+                state.social.files.forget(&actor);
                 if let Some(sync) = crate::actions::sync() {
                     crate::tidy::after_change(&sync.store, state);
                 }
@@ -144,6 +149,7 @@ impl SocialAccountsUi {
                     let stream = &state.social.stream;
                     stream.composer.forget_account(&actor);
                     stream.thread_composer.forget_account(&actor);
+                    state.forget_social_in_agents(&actor);
                 }
                 match removed_notice(&actor, answer, gone) {
                     Err(why) => attempt.failed(why),

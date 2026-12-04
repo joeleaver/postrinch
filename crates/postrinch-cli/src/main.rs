@@ -107,10 +107,16 @@ enum AgentCommand {
     Add {
         /// What to call it: the app it is for, say.
         name: String,
-        /// An account it may see; repeat for more. Without any, it sees
-        /// every account, those added later included.
+        /// A mail account it may see; repeat for more. Without any
+        /// `--account` or `--social`, it sees every account, those added
+        /// later included.
         #[arg(long)]
         account: Vec<String>,
+        /// A social (OFSCP) account it may see, by its address; repeat for
+        /// more. Given apart from mail: `--account` does not give the
+        /// social account of the same address.
+        #[arg(long)]
+        social: Vec<String>,
         /// The app to set up. Claude covers its Chat and Code tabs and the
         /// terminal's `claude`, and replaces the agents Claude had.
         #[arg(long, value_enum)]

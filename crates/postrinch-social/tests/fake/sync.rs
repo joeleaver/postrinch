@@ -8,12 +8,12 @@ use postrinch_ofscp::ofscp_core::wire::{
     DmMessageCreate, FollowCreateRequest, GroupPointerRequest, NotificationMode, NotificationScope,
     NotificationSetting, ReadMarkerUpdate, ReadMarkersUpdateRequest, Tier,
 };
-use postrinch_ofscp::ofscp_core::{ObjectRef, ObjectUri, dm_id};
+use postrinch_ofscp::ofscp_core::{Actor, LocalId, ObjectRef, ObjectUri, dm_id};
 use postrinch_ofscp_fake::{Authentication, FakeProvider};
 use postrinch_store::{GroupFound, PlaceKind};
 use serde_json::json;
 
-use crate::common::{PASSWORD, channel_uri, group_uri, home};
+use crate::common::{Home, PASSWORD, channel_uri, group_uri, home};
 
 #[tokio::test]
 async fn the_first_sync_keeps_groups_channels_and_newest_pages() {
@@ -204,6 +204,72 @@ async fn a_channel_on_another_provider_is_read_there_with_the_key_from_home() {
     assert_eq!(synced.places, 1);
     let unread: Vec<_> = h.messages(&place).iter().map(|m| m.unread).collect();
     assert_eq!(unread, [false, true]);
+}
+
+/// A channel on another provider, `away`, that the home account `h` is
+/// pointed at, with `posts` by dan, a member there: the channel's place,
+/// and how dan posts more.
+async fn away_channel(h: &Home, away: &FakeProvider, posts: &[&str]) -> (String, Away) {
+    let dan = away.add_user("dan", PASSWORD);
+    let group = away.create_group(&dan, "Away");
+    let channel = away.create_channel(&group, "general");
+    away.add_member(&group, &h.ada, "member");
+    for text in posts {
+        away.post_as(&dan, &group, &channel, text);
+    }
+    let uri = ObjectUri::canonicalize(&group_uri(away, &group)).unwrap();
+    h.phone
+        .put_group_pointer(&uri, &GroupPointerRequest { role: None })
+        .await
+        .expect("the pointer");
+    (channel_uri(away, &group, &channel), (dan, group, channel))
+}
+
+/// Who posts in a channel elsewhere, and where.
+type Away = (Actor, LocalId, LocalId);
+
+/// First sight is when a channel elsewhere is first reached, not when it
+/// was kept: one whose messages were out of reach then has its history
+/// read once they are reached, and what comes after unread.
+#[tokio::test]
+async fn a_channel_elsewhere_kept_out_of_reach_is_first_seen_when_reached() {
+    let h = home().await;
+    let away = FakeProvider::start().await.unwrap();
+    let (place, (dan, group, channel)) = away_channel(&h, &away, &["first", "second"]).await;
+    // As a proxy in front of it answers while it is down.
+    away.faults().answer_ending("/messages", 404, None);
+    h.add().await;
+    let kept = h.social.store().social_place(&h.account(), &place).unwrap();
+    assert!(
+        kept.is_some(),
+        "kept, though its messages were out of reach"
+    );
+    assert!(h.messages(&place).is_empty());
+
+    away.faults().answer_as_usual();
+    h.social.sync(&h.account()).await.expect("sync");
+    let unread: Vec<_> = h.messages(&place).iter().map(|m| m.unread).collect();
+    assert_eq!(unread, [false, false], "there when first seen: read");
+
+    away.post_as(&dan, &group, &channel, "third");
+    h.social.sync(&h.account()).await.expect("sync again");
+    let unread: Vec<_> = h.messages(&place).iter().map(|m| m.unread).collect();
+    assert_eq!(unread, [false, false, true], "after first sight: unread");
+}
+
+/// A channel elsewhere reached empty was seen: what comes to it is unread.
+#[tokio::test]
+async fn a_channel_elsewhere_reached_empty_has_what_comes_unread() {
+    let h = home().await;
+    let away = FakeProvider::start().await.unwrap();
+    let (place, (dan, group, channel)) = away_channel(&h, &away, &[]).await;
+    h.add().await;
+    assert!(h.messages(&place).is_empty());
+
+    away.post_as(&dan, &group, &channel, "first");
+    h.social.sync(&h.account()).await.expect("sync");
+    let unread: Vec<_> = h.messages(&place).iter().map(|m| m.unread).collect();
+    assert_eq!(unread, [true]);
 }
 
 #[tokio::test]

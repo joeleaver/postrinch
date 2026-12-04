@@ -70,21 +70,12 @@ impl Commands {
     /// The channel's copies in the person's other accounts that this
     /// caller sees. None for a conversation.
     pub(crate) fn channel_twins(&self, place: &SocialPlace) -> CommandResult<Vec<SocialPlace>> {
-        if place.kind != PlaceKind::Channel {
-            return Ok(Vec::new());
-        }
-        let own = social_account_key(&place.account);
-        let mut twins = Vec::new();
-        for account in self.store.social_accounts()? {
-            if social_account_key(&account.actor) == own || !self.sees_social(&account.actor) {
-                continue;
-            }
-            if let Some(twin) = self.store.social_place(&account.actor, &place.id)?
-                && twin.kind == PlaceKind::Channel
-            {
-                twins.push(twin);
-            }
-        }
+        let twins = self
+            .store
+            .social_channel_twins(&place.account, &place.id)?
+            .into_iter()
+            .filter(|twin| self.sees_social(&twin.account))
+            .collect();
         Ok(twins)
     }
 

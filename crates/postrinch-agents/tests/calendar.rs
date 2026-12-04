@@ -152,7 +152,7 @@ fn an_agent_reads_calendars_and_proposes_answers() {
     let agents_path = dir.path().join("agents.json");
     let mut agents = Agents::load(&agents_path).unwrap();
     let (_, key) = agents
-        .create("Test agent", Reach::Only(vec![me.clone()]))
+        .create("Test agent", Reach::mail(vec![me.clone()]))
         .unwrap();
     let changes = Arc::new(Mutex::new(Vec::new()));
     let seen = changes.clone();

@@ -61,29 +61,11 @@ impl Commands {
     }
 
     /// Mark read in `twin` what was read up to `newest` in its channel's
-    /// other copy, replies among them: up to the same message, by where it
-    /// comes in the twin (`seq`, social/ties.rs), or, where the twin has not
-    /// fetched that yet, every message made up to then, as which of that
-    /// instant came first is not known there. Its marker moves to the same
-    /// message, or to the newest it holds from up to then.
+    /// other copy ([`postrinch_store::Store::read_social_twin`]), and move
+    /// its marker to the same message, or to the newest it holds from up
+    /// to then.
     fn mark_twin_read(&self, twin: &SocialPlace, newest: &SocialMessage) -> CommandResult<()> {
-        let key = social_account_key(&twin.account);
-        let same = match self.store.social_message(&key, &twin.id, &newest.id)? {
-            Some(message) => Some(message),
-            None => {
-                let through = (newest.created.saturating_add(1), i64::MIN);
-                let held = self
-                    .store
-                    .social_messages(&key, &twin.id, Some(through), 1, &[])?;
-                held.into_iter().next()
-            }
-        };
-        let up_to = match &same {
-            Some(message) if message.id == newest.id => (message.created, message.seq),
-            _ => (newest.created, i64::MAX),
-        };
-        self.store.set_social_messages_read(&key, &twin.id, up_to)?;
-        if let Some(message) = same {
+        if let Some(message) = self.store.read_social_twin(twin, newest)? {
             self.move_read_marker(twin, &message)?;
         }
         Ok(())

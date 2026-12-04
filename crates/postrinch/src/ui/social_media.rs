@@ -14,6 +14,7 @@ use crate::social_media::{Kind, Media};
 use crate::social_media_decode::Shape;
 use crate::social_media_fetch::Trouble;
 use crate::social_pictures::{Pic, pic_key};
+use crate::social_video::Spot;
 use crate::state::State;
 
 /// The most boxes of pictures under a message.
@@ -55,8 +56,8 @@ pub fn social_media(
     });
     let cards: Vec<NodeHandle> = files
         .into_iter()
-        .map(|m| match m.kind {
-            Kind::Video if m.posted().is_some() => video(__scope, state, m, in_thread),
+        .map(|m| match (m.kind, Spot::of(&m, in_thread)) {
+            (Kind::Video, Some(spot)) => video(__scope, state, m, spot),
             _ => file(__scope, state, m),
         })
         .collect();
@@ -84,12 +85,22 @@ pub fn picture(
         _ => None,
     });
     let loading = Memo::new(move || pic.get() == Some(Pic::Loading));
-    // What loads at once does not say that it loads.
+    // What loads at once does not say that it loads. Each time it starts
+    // loading is timed apart: a timer of a load that ended says nothing of
+    // the next.
     let slow = Signal::new(false);
+    let started = std::rc::Rc::new(std::cell::Cell::new(0u64));
     Effect::new(move || {
         slow.set(false);
+        let this = started.get() + 1;
+        started.set(this);
         if loading.get() {
-            set_timeout(SLOW, move || slow.set(true));
+            let started = started.clone();
+            set_timeout(SLOW, move || {
+                if started.get() == this {
+                    slow.set(true);
+                }
+            });
         }
     });
     let (label, name, line) = (media.line(), media.name.clone(), media.line());
@@ -124,17 +135,17 @@ pub fn picture(
     node
 }
 
-/// A video a provider has: in its box with its card under it when the
-/// library to play it is here, else its card alone.
+/// A video a provider has, at `spot`: in its box with its card under it
+/// when the library to play it is here, else its card alone.
 #[component]
-fn video(state: State, media: Media, in_thread: bool) -> NodeHandle {
+fn video(state: State, media: Media, spot: Spot) -> NodeHandle {
     let library = state.social.video.library;
     let plays = Memo::new(move || library.with(|l| l.ready().is_some()));
     let (boxed, card) = (media.clone(), media);
     rsx! {
         div {
             if plays.get() {
-                {crate::ui::social_video::video_box(__scope, state, boxed.clone(), in_thread)}
+                {crate::ui::social_video::video_box(__scope, state, boxed.clone(), spot.clone())}
             }
             {file(__scope, state, card.clone())}
         }

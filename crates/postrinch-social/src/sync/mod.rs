@@ -27,6 +27,7 @@ mod outside;
 pub(crate) mod pages;
 mod places;
 mod unconfirmed;
+pub(crate) mod walks;
 
 pub(crate) mod message;
 
@@ -111,6 +112,9 @@ pub(crate) enum Pages {
 /// One sync under way.
 pub(crate) struct Run<'a> {
     social: &'a Social,
+    /// The person's accounts, read once a page needs them: what they
+    /// wrote is read.
+    mine: Option<crate::mine::Mine>,
     identity: Arc<Identity>,
     /// The signed client for the home provider.
     home: Client,
@@ -170,6 +174,7 @@ impl<'a> Run<'a> {
             guess_reads: false,
             marks_known: false,
             guessed: HashSet::new(),
+            mine: None,
             spared: HashSet::new(),
             unreadable: HashSet::new(),
             synced: Synced::default(),
@@ -188,15 +193,19 @@ impl<'a> Run<'a> {
 
     /// Move a resumed place's read marker to where the home provider's
     /// is now (it may have moved on another device while this one was
-    /// offline): messages up to it become read.
+    /// offline): messages up to it become read, in its twins too.
     async fn mark_read(&self, target: &places::Target) -> SocialResult<()> {
         let places::Marker::Provider(Some(id)) = &target.marker else {
             return Ok(());
         };
         let (account, place, id) = (self.actor(), target.place.clone(), id.clone());
-        self.social
-            .blocking(move |store| crate::live::markers::move_to(store, &account, &place, &id))
+        let moved = self
+            .social
+            .blocking(move |store| {
+                crate::live::twin_marks::move_with_twins(store, &account, &place, &id)
+            })
             .await?;
+        crate::live::markers::tell_moved(self.social, moved);
         Ok(())
     }
 
@@ -218,7 +227,8 @@ impl<'a> Run<'a> {
         let read = match &target.marker {
             places::Marker::Provider(read) => read.clone(),
             places::Marker::Own => None,
-            // Seen for the first time again: not the place guessed.
+            // A channel elsewhere, never guessed; or a place seen for the
+            // first time again: not the place guessed.
             places::Marker::FirstSight | places::Marker::Guess => return Ok(()),
         };
         let (account, place) = (self.actor(), target.place.clone());

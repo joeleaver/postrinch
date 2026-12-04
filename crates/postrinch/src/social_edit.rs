@@ -14,6 +14,25 @@ use crate::edit_saves::{Removal, Saves};
 /// The kinds the panel's Show offers, in its order.
 pub const KINDS: [ContentKind; 3] = [ContentKind::Chat, ContentKind::Memo, ContentKind::Article];
 
+/// The places and groups of a view that were gone when last looked.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Gone {
+    pub places: Vec<PlaceRef>,
+    pub groups: Vec<GroupRef>,
+}
+
+impl Gone {
+    /// `view` without them.
+    fn without(&self, view: &SocialView) -> SocialView {
+        let mut view = view.clone();
+        view.places
+            .retain(|p| !self.places.iter().any(|o| same_place(o, p)));
+        view.groups
+            .retain(|g| !self.groups.iter().any(|o| same_group(o, g)));
+        view
+    }
+}
+
 /// A view being changed or made in the panel.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SocialEdit {
@@ -21,8 +40,12 @@ pub struct SocialEdit {
     /// view becomes one that is made.
     pub turn: u64,
     /// The view as it was when the panel opened, for Undo changes (as
-    /// first made, for a new one).
+    /// first made, for a new one). Its places and groups that are gone
+    /// stay in it: they may come back by the time Undo changes is pressed.
     pub before: SocialView,
+    /// The places and groups of `before` that were gone when the draft was
+    /// last kept: no change of the panel's when the draft lacks them.
+    pub gone: Gone,
     /// The view as it was last read or kept (no id until it is made): what
     /// differs from it in the draft is the panel's to keep.
     pub kept: SocialView,
@@ -64,6 +87,7 @@ impl SocialEdit {
         Self {
             turn: TURNS.fetch_add(1, Ordering::Relaxed),
             before: view.clone(),
+            gone: Gone::default(),
             kept: view.clone(),
             draft: view,
             built_in,
@@ -86,7 +110,7 @@ impl SocialEdit {
     /// Whether the view differs from when the panel opened, which Undo
     /// changes puts right. A view not made yet has nothing to go back to.
     pub fn changed(&self) -> bool {
-        !self.is_new() && !same_view(&self.draft, &self.before)
+        !self.is_new() && !same_view(&self.draft, &self.gone.without(&self.before))
     }
 
     /// Whether the draft has no name, without which no view is kept.
@@ -94,7 +118,10 @@ impl SocialEdit {
         self.draft.name.trim().is_empty()
     }
 
-    /// Undo changes: the draft as the view was when the panel opened.
+    /// Undo changes: the draft as the view was when the panel opened, with
+    /// what is gone, which the draft drops when it is kept ([`drop_gone`]).
+    ///
+    /// [`drop_gone`]: Self::drop_gone
     pub fn undo(&mut self) {
         self.draft = self.before.clone();
     }
@@ -165,20 +192,36 @@ impl SocialEdit {
     }
 
     /// Drop the places and groups that are gone (their account removed,
-    /// say), which can't be put in a view. Those the stored view has
-    /// stay there: they may come back.
+    /// say), which can't be put in a view, from the draft. Those the stored
+    /// view has stay there: they may come back. `before` keeps them too, for
+    /// Undo changes once they are back; which of its are gone is noted.
     pub fn drop_gone(&mut self, places: &[PlaceRef], groups: &[GroupRef]) {
         let kept = &self.kept;
-        for view in [&mut self.before, &mut self.draft] {
-            view.places.retain(|one| {
-                let is = |o: &PlaceRef| same_place(o, one);
-                places.iter().any(is) || kept.places.iter().any(is)
-            });
-            view.groups.retain(|one| {
-                let is = |o: &GroupRef| same_group(o, one);
-                groups.iter().any(is) || kept.groups.iter().any(is)
-            });
-        }
+        let place_here = |one: &PlaceRef| {
+            let is = |o: &PlaceRef| same_place(o, one);
+            places.iter().any(is) || kept.places.iter().any(is)
+        };
+        let group_here = |one: &GroupRef| {
+            let is = |o: &GroupRef| same_group(o, one);
+            groups.iter().any(is) || kept.groups.iter().any(is)
+        };
+        self.draft.places.retain(&place_here);
+        self.draft.groups.retain(&group_here);
+        let before = &self.before;
+        self.gone = Gone {
+            places: before
+                .places
+                .iter()
+                .filter(|p| !place_here(p))
+                .cloned()
+                .collect(),
+            groups: before
+                .groups
+                .iter()
+                .filter(|g| !group_here(g))
+                .cloned()
+                .collect(),
+        };
     }
 
     /// The draft is kept, as `kept`. The name stays as it is typed: the

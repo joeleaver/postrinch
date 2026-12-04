@@ -11,27 +11,23 @@ use postrinch_commands::size_text;
 use crate::social_media::Media;
 use crate::social_media_decode::Shape;
 use crate::social_pictures::{Pic, pic_key};
-use crate::social_video::{Spot, Stage, VideoUi};
+use crate::social_video::{Playing, Spot, Stage, VideoUi};
 use crate::state::State;
 
-/// `media`, a video a provider has, in its box: in a thread's panel when
-/// `in_thread`, else in a stream.
+/// `media`, a video a provider has, in its box at `spot`.
 #[component]
-pub fn video_box(state: State, media: Media, in_thread: bool) -> NodeHandle {
+pub fn video_box(state: State, media: Media, spot: Spot) -> NodeHandle {
     let video = state.social.video;
-    let spot = Spot {
-        key: media.key.clone(),
-        in_thread,
-    };
     let watched = spot.clone();
-    let stage = Memo::new(move || video.stage(&watched));
+    let here = Memo::new(move || video.at(&watched));
+    let stage = Memo::new(move || here.get().map(|p| p.stage));
     let poster = poster(__scope, state, &media);
     let length = media
         .posted()
         .and_then(|p| p.media.duration_ms)
         .map(length_text);
     let (playing, troubled) = (media.clone(), media.clone());
-    let (play_spot, again_spot, player_spot) = (spot.clone(), spot.clone(), spot.clone());
+    let (play_spot, again_spot) = (spot.clone(), spot.clone());
     let size = media.size;
     let title = format!("Play {}", media.name);
     // Its player goes with the box, unless the box is drawn again in its
@@ -58,9 +54,9 @@ pub fn video_box(state: State, media: Media, in_thread: bool) -> NodeHandle {
                     div { class: "spic-up-bar", div { class: "spic-up-fill", style: {move || format!("width: {}%", percent(size, stage.get()))} } }
                 }
             }
-            for file in playing_file(stage.get()) {
-                div { key: file.clone(), class: "svid-in",
-                    {player(__scope, video, &player_spot, file.clone())}
+            for (attempt, file) in playing_file(here.get()) {
+                div { key: format!("{attempt}|{file}"), class: "svid-in",
+                    {player(__scope, video, attempt, file.clone())}
                 }
             }
             for why in trouble(stage.get()) {
@@ -78,10 +74,8 @@ pub fn video_box(state: State, media: Media, in_thread: bool) -> NodeHandle {
     node
 }
 
-/// The player of the attempt playing at `spot`, starting where an earlier
-/// player of it was.
-fn player(__scope: &mut RenderScope, video: VideoUi, spot: &Spot, file: String) -> NodeHandle {
-    let attempt = video.attempt(spot).unwrap_or_default();
+/// The player of `attempt`, starting where an earlier player of it was.
+fn player(__scope: &mut RenderScope, video: VideoUi, attempt: u64, file: String) -> NodeHandle {
     crate::video_player::player(
         __scope,
         file,
@@ -115,9 +109,14 @@ fn poster(__scope: &mut RenderScope, state: State, media: &Media) -> Option<Node
     Some(node)
 }
 
-fn playing_file(stage: Option<Stage>) -> Option<String> {
-    match stage {
-        Some(Stage::Playing(file)) => Some(file),
+/// The attempt playing, and the file its player has, once it has one.
+fn playing_file(playing: Option<Playing>) -> Option<(u64, String)> {
+    match playing? {
+        Playing {
+            attempt,
+            stage: Stage::Playing(file),
+            ..
+        } => Some((attempt, file)),
         _ => None,
     }
 }
@@ -178,13 +177,5 @@ pub const CSS: &str = r#"
 "#;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_length_reads_as_a_player_shows_it() {
-        assert_eq!(length_text(0), "0:00");
-        assert_eq!(length_text(102_400), "1:42");
-        assert_eq!(length_text(3_723_000), "1:02:03");
-    }
-}
+#[path = "social_video_tests.rs"]
+mod tests;

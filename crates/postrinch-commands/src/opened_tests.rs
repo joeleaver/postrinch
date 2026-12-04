@@ -268,3 +268,34 @@ fn a_social_accounts_copies_go_with_it() {
     assert!(!one.exists() && carls.exists());
     assert!(keep("ada@a.example", "att_1", "a.pdf").is_err());
 }
+
+#[test]
+fn a_social_accounts_copies_still_there_when_it_is_added_again_go() {
+    let w = world();
+    let add = |added: i64| {
+        let account = postrinch_store::SocialAccount {
+            actor: "ada@a.example".into(),
+            state: postrinch_store::SocialAccountState::Active,
+            profile: None,
+            settings: None,
+            key_id: None,
+            added: Some(added),
+            read_guessed: Default::default(),
+            keeps_read_markers: false,
+        };
+        w.store.put_social_account(&account).unwrap();
+    };
+    let keep = |bytes: &[u8]| {
+        w.opened
+            .keep_social("ada@a.example", "a.example", "att_1", "a.pdf", bytes)
+            .unwrap()
+    };
+    add(1_700_000_000_000);
+    // Open in a program on Windows as the account was removed, it stayed.
+    let old = keep(b"old");
+    w.store.remove_social_account("ada@a.example").unwrap();
+    add(1_700_000_500_000);
+    let new = keep(b"new");
+    assert_eq!(w.opened.sweep().unwrap(), 0);
+    assert!(!old.exists() && new.exists());
+}

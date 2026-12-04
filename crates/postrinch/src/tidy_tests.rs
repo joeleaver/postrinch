@@ -155,11 +155,11 @@ fn an_agents_file_that_cannot_be_read_clears_no_settings_twice() {
     // Agents are still looked at, until they are.
     std::fs::remove_file(&path).unwrap();
     let mut agents = Agents::load(&path).unwrap();
-    let reach = Reach::Only(vec![address(GONE), address(HERE)]);
+    let reach = Reach::mail(vec![address(GONE), address(HERE)]);
     agents.create("A", reach).unwrap();
     assert!(forget_in_agents(&path, &gone(&store)).unwrap());
     let reach = Agents::load(&path).unwrap().list()[0].reach.clone();
-    assert_eq!(reach, Reach::Only(vec![address(HERE)]));
+    assert_eq!(reach, Reach::mail(vec![address(HERE)]));
     let forgot = Forgot {
         settings: Ok(()),
         agents: Ok(()),

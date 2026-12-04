@@ -2,11 +2,15 @@
 //! way. A file is saved where the person says, under its plain name
 //! (`received_name`), or opened by the system from a read-only copy in
 //! Postrinch's cache; a program is only ever saved.
+//!
+//! A file is read once at a time: what is asked of it while it comes (Save…
+//! while Copy reads it) waits for those bytes and is done with them too.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
+use postrinch_store::social_account_key;
 use rinch::prelude::*;
 use rinch::untracked;
 
@@ -28,16 +32,39 @@ pub enum FileState {
 }
 
 /// The files' part of the window's state: those that stand somehow, by
-/// [`Media::key`].
+/// [`Media::key`], and what is to be done with those on their way.
 #[derive(Clone, Copy)]
 pub struct FilesUi {
     pub states: Signal<HashMap<String, FileState>>,
+    loads: Signal<Loads>,
+}
+
+/// The files on their way, by [`Media::key`].
+#[derive(Default)]
+struct Loads {
+    by_key: HashMap<String, Load>,
+    /// The number of the last load set out.
+    last: u64,
+}
+
+/// A file on its way: which load of it this is, and what waits for it.
+struct Load {
+    id: u64,
+    jobs: Vec<Job>,
+}
+
+/// Something to do with a file once its bytes are here, and the notice
+/// that tells how it went.
+struct Job {
+    to: To,
+    attempt: Attempt,
 }
 
 impl FilesUi {
     pub fn new() -> Self {
         Self {
             states: Signal::new(HashMap::new()),
+            loads: Signal::new(Loads::default()),
         }
     }
 
@@ -52,16 +79,99 @@ impl FilesUi {
         });
     }
 
-    fn downloading(self, key: &str) -> bool {
+    /// Change what is on its way, which nothing drawn depends on.
+    fn change<T>(self, change: impl FnOnce(&mut Loads) -> T) -> T {
         untracked(|| {
-            self.states
-                .with(|s| matches!(s.get(key), Some(FileState::Downloading(_))))
+            let mut out = None;
+            self.loads.update(|l| out = Some(change(l)));
+            out.expect("changed")
         })
+    }
+
+    /// Whether `to` is already waiting for the file `key`: asked twice, it
+    /// is done once.
+    fn waits(self, key: &str, to: &To) -> bool {
+        untracked(|| {
+            self.loads.with(|l| {
+                l.by_key
+                    .get(key)
+                    .is_some_and(|load| load.jobs.iter().any(|job| job.to == *to))
+            })
+        })
+    }
+
+    /// Have `job` wait for the file `key` if it is on its way; else give it
+    /// back.
+    fn join(self, key: &str, job: Job) -> Option<Job> {
+        self.change(|l| match l.by_key.get_mut(key) {
+            Some(load) => {
+                load.jobs.push(job);
+                None
+            }
+            None => Some(job),
+        })
+    }
+
+    /// Note that the file `key` sets out with `job` waiting for it: the
+    /// load's number.
+    fn set_out(self, key: &str, job: Job) -> u64 {
+        let id = self.change(|l| {
+            l.last += 1;
+            let load = Load {
+                id: l.last,
+                jobs: vec![job],
+            };
+            l.by_key.insert(key.to_owned(), load);
+            l.last
+        });
+        self.set(key, Some(FileState::Downloading(0)));
+        id
+    }
+
+    /// What waited for the load `id` of the file `key`, which ended; `None`
+    /// when it is no longer the one asked for.
+    fn ended(self, key: &str, id: u64) -> Option<Vec<Job>> {
+        self.change(|l| match l.by_key.get(key) {
+            Some(load) if load.id == id => l.by_key.remove(key).map(|load| load.jobs),
+            _ => None,
+        })
+    }
+
+    /// The file `key` was done with: it stands for nothing now, unless it
+    /// was asked for again meanwhile and is on its way once more.
+    fn settled(self, key: &str) {
+        let again = untracked(|| self.loads.with(|l| l.by_key.contains_key(key)));
+        if !again {
+            self.set(key, None);
+        }
+    }
+
+    /// Forget the files of the account `actor`, which is removed: how they
+    /// stood, and what waited for those on their way.
+    pub fn forget(self, actor: &str) {
+        let of = format!("{}|", social_account_key(actor));
+        // Their notices go with them: there is no account to say it of.
+        let going: Vec<Load> = self.change(|l| {
+            let going = l.by_key.extract_if(|key, _| key.starts_with(&of));
+            going.map(|(_, load)| load).collect()
+        });
+        drop(going);
+        self.states
+            .update(|states| states.retain(|key, _| !key.starts_with(&of)));
+    }
+
+    /// Forget everything on its way: there is nothing to load it with.
+    fn give_up_all(self) {
+        let going = self.change(|l| std::mem::take(&mut l.by_key));
+        drop(going);
+        self.states.update(|states| {
+            states.retain(|_, s| !matches!(s, FileState::Downloading(_)));
+        });
     }
 }
 
 /// What is done with a file once its bytes are here.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 enum To {
     Save(PathBuf),
     Open,
@@ -101,17 +211,21 @@ impl State {
         self.get_social_file(media, To::Copy);
     }
 
-    /// Load `media` and do `to` with it.
+    /// Load `media` and do `to` with it; with the bytes on their way
+    /// already, if they are.
     fn get_social_file(self, media: &Media, to: To) {
         let files = self.social.files;
-        if files.downloading(&media.key) {
+        if files.waits(&media.key, &to) {
             return;
         }
         let attempt = self.error.start(
             to.action(),
             Object::new(media.key.clone()).of(Thing::social_account(&media.account)),
         );
-        files.set(&media.key, Some(FileState::Downloading(0)));
+        let Some(job) = files.join(&media.key, Job { to, attempt }) else {
+            return;
+        };
+        let id = files.set_out(&media.key, job);
         let (media, for_done) = (media.clone(), media.clone());
         let step = media.size.unwrap_or(0) / 100;
         let key = media.key.clone();
@@ -130,67 +244,86 @@ impl State {
         };
         let started = on_engine(
             move |social| async move { read(&social, &media, u64::MAX, &told).await },
-            move |answer| self.got_social_file(for_done, to, attempt, answer),
+            move |answer| self.got_social_file(for_done, id, answer),
         );
         if !started {
-            files.states.update(|states| {
-                states.retain(|_, s| !matches!(s, FileState::Downloading(_)));
-            });
+            files.give_up_all();
         }
     }
 
     fn got_social_file(
         self,
         media: Media,
-        to: To,
-        attempt: Attempt,
+        id: u64,
         answer: Result<Result<Vec<u8>, Trouble>, String>,
     ) {
         let files = self.social.files;
+        // Forgotten while it came: its account was removed.
+        let Some(jobs) = files.ended(&media.key, id) else {
+            return;
+        };
         let bytes = match answer.unwrap_or(Err(Trouble::Failed)) {
             Ok(bytes) => bytes,
             Err(trouble) => {
                 files.set(&media.key, Some(FileState::Not(trouble)));
-                return attempt.failed(failed(&media.name, trouble));
+                for job in jobs {
+                    job.attempt.failed(failed(&media.name, trouble));
+                }
+                return;
             }
         };
-        let name = media.name.clone();
         let key = media.key.clone();
         let Some(commands) = commands() else {
             return files.set(&key, None);
         };
         let opened = commands.opened();
+        let (tos, attempts): (Vec<To>, Vec<Attempt>) =
+            jobs.into_iter().map(|job| (job.to, job.attempt)).unzip();
         off_window(
             "social-file",
-            move || match to {
-                To::Save(path) => std::fs::write(&path, &bytes).map_err(|e| {
-                    format!(
-                        "{name} was not saved: {}.",
-                        crate::social_said::said_of_io(&e)
-                    )
-                }),
-                To::Open => {
-                    let (issuer, id) = match media.posted() {
-                        Some(p) => (p.media.issuer.as_str(), p.media.id.as_str()),
-                        None => ("", media.key.as_str()),
-                    };
-                    opened
-                        .and_then(|o| o.keep_social(&media.account, issuer, id, &name, &bytes))
-                        .and_then(open::that_detached)
-                        .map_err(|e| {
-                            format!(
-                                "{name} would not open: {}.",
-                                crate::social_said::said_of_io(&e)
-                            )
-                        })
-                }
-                To::Copy => copy(&bytes).map_err(|e| format!("{name} was not copied: {e}.")),
+            move || {
+                let opened = opened.as_ref().map_err(crate::social_said::said_of_io);
+                tos.into_iter()
+                    .map(|to| done_with(&media, &bytes, to, opened))
+                    .collect::<Vec<_>>()
             },
             move |done| {
-                files.set(&key, None);
-                attempt.ended(done.and_then(|d| d));
+                files.settled(&key);
+                for (n, attempt) in attempts.into_iter().enumerate() {
+                    let this = done.as_ref().map_err(Clone::clone);
+                    attempt.ended(this.and_then(|d| d[n].clone()));
+                }
             },
         );
+    }
+}
+
+/// Do `to` with `media`'s `bytes`, giving copies to other programs from
+/// `opened` (or saying why there are none).
+fn done_with(
+    media: &Media,
+    bytes: &[u8],
+    to: To,
+    opened: Result<&postrinch_commands::Opened, &str>,
+) -> Result<(), String> {
+    let name = &media.name;
+    let said = crate::social_said::said_of_io;
+    match to {
+        To::Save(path) => std::fs::write(&path, bytes)
+            .map(|()| crate::mark_of_web::from_internet(&path))
+            .map_err(|e| format!("{name} was not saved: {}.", said(&e))),
+        To::Open => {
+            let (issuer, id) = match media.posted() {
+                Some(p) => (p.media.issuer.as_str(), p.media.id.as_str()),
+                None => ("", media.key.as_str()),
+            };
+            let opened = opened.map_err(|why| format!("{name} would not open: {why}."))?;
+            opened
+                .keep_social(&media.account, issuer, id, name, bytes)
+                .and_then(open::that_detached)
+                .map_err(|e| format!("{name} would not open: {}.", said(&e)))
+        }
+        To::Copy => copy(bytes).map_err(|e| format!("{name} was not copied: {e}.")),
     }
 }
 
@@ -222,3 +355,7 @@ fn failed(name: &str, trouble: Trouble) -> String {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "social_files_tests.rs"]
+mod tests;

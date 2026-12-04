@@ -267,7 +267,32 @@ fn shows_nothing(html: &str) -> bool {
         rest = tag.split_once('>').map_or("", |(_, after)| after);
     }
     text.push_str(rest);
-    text.replace("&nbsp;", "").trim().is_empty()
+    text.replace("&nbsp;", "")
+        .chars()
+        .all(|c| c.is_whitespace() || invisible(c))
+}
+
+/// Whether `c` takes no room and draws nothing of itself: the joiners,
+/// marks of direction, and fillers that are not counted as space.
+fn invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00ad}'
+            | '\u{034f}'
+            | '\u{061c}'
+            | '\u{115f}'
+            | '\u{1160}'
+            | '\u{17b4}'
+            | '\u{17b5}'
+            | '\u{180b}'..='\u{180f}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}'
+            | '\u{3164}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{feff}'
+            | '\u{ffa0}'
+    )
 }
 
 /// How many words `text` has: runs between spaces with a letter or digit
@@ -297,7 +322,13 @@ mod tests {
 
     #[test]
     fn what_shows_nothing() {
-        let blank = ["", "<div style=\"a: b\"></div>", "<p>&nbsp;\u{a0}\n</p>"];
+        let blank = [
+            "",
+            "<div style=\"a: b\"></div>",
+            "<p>&nbsp;\u{a0}\n</p>",
+            "<p>\u{200b}\u{200d}\u{feff}</p>",
+            "\u{2060}\u{200e} \u{3164}",
+        ];
         for html in blank {
             assert!(shows_nothing(html), "{html:?}");
         }

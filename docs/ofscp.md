@@ -100,10 +100,12 @@ Rust provider, on rhypedb, still being built. In both cases the spec decides beh
   `400 bad_request` before checking the signature. `Endpoint::https` checks every target
   with ofscp-core's `signing::target::is_conforming` and refuses, before sending, a `.` or
   `..` path segment such as a reaction key, any other target parsing would change (a `^`
-  goes as `%5E`, a `'` in a query as `%27`), and a query parameter given twice, which
-  providers also answer `400`). Since re-ofscp v30 providers also refuse, with `400`, a C0,
-  DEL or C1 control character in a name a local user sets (§5.1.1) and adding a reaction
-  whose key is `.` or `..` (§7.1); the commands refuse both up front, with the reason.
+  goes as `%5E`, a `'` in a query as `%27`), and a query parameter the spec defines for the
+  endpoint given twice, which providers also answer `400` (§2.5; a parameter a provider
+  defines itself may repeat, `Query::repeatable`)). Since re-ofscp v30 providers also
+  refuse, with `400`, a C0, DEL or C1 control character in a name a local user sets
+  (§5.1.1) and adding a reaction whose key is `.` or `..` (§7.1); the commands refuse both
+  up front, with the reason.
   Every refusal by a provider's federation policy is `403 federation_denied`
   (`ErrorCode::FederationDenied`). Code cites the spec section it implements.
 - **Where each question stands** is at the end of the questions file, "Oracle answers".
@@ -194,7 +196,12 @@ provider**, not by provider or group.
   and its messages (`postrinch-commands`, `social/twins.rs`). A view shows one copy, and one tab
   for it: the copy of the account the person last posted as there, else of the account added
   first, else the first by name. Reading or unreading a message there does the same to the
-  other copies, and a notice tells of the message once.
+  other copies, and a notice tells of the message once. So does a read marker that moves by
+  sync or a live event (read on another device): the other copies read up to the same message,
+  and where their account's home holds the channel, their marker there moves too
+  (`postrinch-social`, `live/twin_marks.rs`). A post as any of the person's accounts is their
+  own in every place they are seen, a DM between two of them included: it comes read, and
+  raises no notice.
 - **One view type for both modes?** Not yet. Mail's `SavedView` is a query over mail; a social
   view is a selection of places plus filters. They share the panel's design and the sidebar
   behaviour, not the type. Merging them is a later question, once both are used.
@@ -491,8 +498,12 @@ when an account is deleted.
     yet to close a gap before it). Pages scrolled back to lower the bottom; a newest page or a
     backfill that meets the run joins it. Any other message is a stray: shown, and passed over.
     A side of which nothing is known begins again from its newest page; what was here is
-    fetched again on scrolling. (Store format 5. From format 4 every run is kept; a side with
-    none begins again, as does a place whose cursors don't read. A place whose whole record
+    fetched again on scrolling. (Store format 5. From format 4 no run is kept: 0.1.39 could begin one
+    above messages it was missing, which nothing kept tells from a whole run, so every side
+    with one begins again, as does one that may have missed messages since, one that says it
+    is empty or not there while a message of the place is here, and a place whose cursors
+    don't read. Only a side found empty, or not there, with none of the place's messages here
+    is kept. A place whose whole record
     doesn't read is left untouched with its messages: passed over by lists, search, syncs and
     events, and never written over by a sync. Its scalar fields still say its kind, group and
     whether it is followed, so it goes by its id wherever one that reads would: leaving its
@@ -664,7 +675,9 @@ when an account is deleted.
     scrolling to its newest page, is unread, but for the person's own messages.
   - What a place has when first seen counts as read only for a channel elsewhere, which has no
     read state but the one kept here (§7.7), and, when the account is added, for a place at a
-    home provider that keeps no markers.
+    home provider that keeps no markers. A channel elsewhere is first seen when its newest page
+    is first reached, not when it is kept: one kept while its provider was out of reach has
+    its history read once reached. One reached empty, or with a message of it here, was seen.
   - Read markers and notification settings are optional (§7.7, §10.2, §12). A home without
     them answers `404`, and the account is added and synced all the same: places read by their
     own markers, a marker moved here is done once kept here, and settings kept before stay.
@@ -698,8 +711,12 @@ when an account is deleted.
     That it was received is kept with the provider in the store (`sends_federation_denied`);
   - the person missing from the complete member list, read for a group home doesn't list
     whose provider sends no `membership`. A list without an end (a cursor that comes back,
-    or pages past the most a walk follows, `LiveOptions::walk_pages`) isn't complete, and
-    leaves the group as it is;
+    pages past the most a walk follows, `LiveOptions::walk_pages`, or a walk longer than
+    `LiveOptions::member_walk_time`) isn't complete, and leaves the group as it is. The walk
+    holds the account's sync, so that group's list isn't walked again for
+    `LiveOptions::walk_backoff` (remembered while the app runs), a sync the person starts
+    included. So a list too long to walk in that time never shows the person gone from it:
+    the group stays, unconfirmed, until its provider sends `membership` or home lists it;
   - for a group at home that home's list leaves out: `forbidden` or `not_found` from the
     group or its member list. Home lists every member it has, and its policy isn't for its
     own users, so the answer only agrees with the list.

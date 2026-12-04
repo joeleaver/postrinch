@@ -98,7 +98,7 @@ mod social_sidebar;
 mod social_stop_edit;
 mod social_stream;
 #[cfg(test)]
-mod social_test_window;
+pub(crate) mod social_test_window;
 mod social_thread;
 mod social_tray;
 mod social_video;
@@ -191,6 +191,7 @@ pub fn app(__scope: &mut RenderScope, state: State, store: Store) -> NodeHandle 
     state.mark_read_when_opened();
     state.look_up_invitations();
     state.save_edits_as_they_come();
+    crate::save_soon::save_waiting_on_close();
     state.open_by_setting();
     crate::pictures::fetch_web_pictures();
     appearance::watch_system(state.system_dark);
