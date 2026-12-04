@@ -10,6 +10,7 @@ use super::sides::At;
 use crate::Social;
 use crate::live::apply;
 use crate::live::{LiveEvent, Walk};
+use crate::mine::Mine;
 use crate::sync::message;
 
 /// What keeping a page came to.
@@ -51,7 +52,7 @@ pub(super) fn keep(
                 marker: at.place.read_marker.clone(),
                 passed_marker: false,
             };
-            walk.unread(&held, &social_account_key(&account))
+            walk.unread(&held, &Mine::of(store, &account)?)
         }
         None => vec![false; held.len()],
     };

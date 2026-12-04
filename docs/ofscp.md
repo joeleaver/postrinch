@@ -194,7 +194,11 @@ provider**, not by provider or group.
   and its messages (`postrinch-commands`, `social/twins.rs`). A view shows one copy, and one tab
   for it: the copy of the account the person last posted as there, else of the account added
   first, else the first by name. Reading or unreading a message there does the same to the
-  other copies, and a notice tells of the message once.
+  other copies, and a notice tells of the message once. So does a read marker that moves by
+  sync or a live event (read on another device): the other copies read up to the same message,
+  and where their account's home holds the channel, their marker there moves too
+  (`postrinch-social`, `live/twin_marks.rs`). A post as any of the person's accounts is their
+  own in every copy: it comes read, and raises no notice.
 - **One view type for both modes?** Not yet. Mail's `SavedView` is a query over mail; a social
   view is a selection of places plus filters. They share the panel's design and the sidebar
   behaviour, not the type. Merging them is a later question, once both are used.

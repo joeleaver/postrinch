@@ -17,8 +17,9 @@ use postrinch_store::{Store, StoreResult};
 
 use super::LiveEvent;
 use super::session::Context;
-use crate::SocialResult;
+use super::twin_marks::{Moved, move_with_twins};
 use crate::uris::channel_uri;
+use crate::{Social, SocialResult};
 
 /// Move `place`'s read marker to the message `id`, if that is further on
 /// than where it is, marking read every message up to it. Whether the
@@ -59,7 +60,8 @@ pub(crate) fn move_to(store: &Store, account: &str, place: &str, id: &str) -> St
     Ok(true)
 }
 
-/// Apply markers the home provider sent (`read.updated`).
+/// Apply markers the home provider sent (`read.updated`), to the places'
+/// twins too ([`twin_marks`](super::twin_marks)).
 pub(crate) async fn read_updated(cx: &Context, markers: Vec<ReadMarker>) -> SocialResult<()> {
     let home = cx.identity.actor().domain().clone();
     let account = cx.actor();
@@ -77,21 +79,28 @@ pub(crate) async fn read_updated(cx: &Context, markers: Vec<ReadMarker>) -> Soci
                     Some(group) => channel_uri(&home, group, &marker.scope_id),
                     None => marker.scope_id.to_string(),
                 };
-                if move_to(store, &account, &place, id.as_str())? {
-                    moved.push((place, id.to_string()));
-                }
+                moved.extend(move_with_twins(store, &account, &place, id.as_str())?);
             }
             Ok(moved)
         })
         .await?;
-    for (place, marker) in moved {
-        cx.tell(LiveEvent::Read {
-            account: cx.actor(),
-            place,
-            marker,
+    tell_moved(&cx.social, moved);
+    Ok(())
+}
+
+/// Tell of each copy whose marker moved, and have the outbox send the
+/// moves queued for twins.
+pub(crate) fn tell_moved(social: &Social, moved: Vec<Moved>) {
+    for moved in moved {
+        if moved.queued {
+            social.outbox_changed(&moved.account);
+        }
+        social.live.tell(LiveEvent::Read {
+            account: moved.account,
+            place: moved.place,
+            marker: moved.marker,
         });
     }
-    Ok(())
 }
 
 #[cfg(test)]

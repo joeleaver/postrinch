@@ -188,15 +188,19 @@ impl<'a> Run<'a> {
 
     /// Move a resumed place's read marker to where the home provider's
     /// is now (it may have moved on another device while this one was
-    /// offline): messages up to it become read.
+    /// offline): messages up to it become read, in its twins too.
     async fn mark_read(&self, target: &places::Target) -> SocialResult<()> {
         let places::Marker::Provider(Some(id)) = &target.marker else {
             return Ok(());
         };
         let (account, place, id) = (self.actor(), target.place.clone(), id.clone());
-        self.social
-            .blocking(move |store| crate::live::markers::move_to(store, &account, &place, &id))
+        let moved = self
+            .social
+            .blocking(move |store| {
+                crate::live::twin_marks::move_with_twins(store, &account, &place, &id)
+            })
             .await?;
+        crate::live::markers::tell_moved(self.social, moved);
         Ok(())
     }
 
