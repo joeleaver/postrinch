@@ -130,7 +130,8 @@ impl Run<'_> {
 /// Forget group `uri` with its channels, all but those in `followed`: they
 /// are kept apart from it, as a channel followed without joining is. A
 /// channel whose record here does not read goes, or is kept apart, as one
-/// that reads would.
+/// that reads would; one whose very key does not read names no channel to
+/// keep apart, and goes.
 pub(crate) fn forget_group(
     store: &Store,
     account: &str,

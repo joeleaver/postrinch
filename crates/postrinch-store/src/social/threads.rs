@@ -27,7 +27,8 @@ impl Store {
     /// Up to `limit` of the messages that begin what a place keeps of its
     /// threads, newest first, from just before `before` (the `created`
     /// and `seq` of the oldest one shown) or from the newest: those that
-    /// answer none, those that answer one not here, and the replies
+    /// answer none, those that answer one not here, the oldest of each
+    /// circle of replies (social/cycles.rs), and the replies
     /// `apart` names, by id, whatever they answer (a list goes on showing
     /// by themselves those it showed so, once what they answer comes).
     pub fn social_messages(

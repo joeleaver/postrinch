@@ -175,15 +175,26 @@ fn of_replies_made_at_one_time_the_newest_unread_is_the_later() {
 }
 
 #[test]
-fn replies_answering_in_a_circle_end_where_they_come_back() {
+fn replies_answering_in_a_circle_begin_at_the_one_listed() {
     let world = world();
-    reply(&world, "x", "y", 1);
+    // x is the older, though y came first; z answers into the circle.
     reply(&world, "y", "x", 2);
-    let thread = world
+    reply(&world, "x", "y", 1);
+    reply(&world, "z", "y", 3);
+    let page = world
         .commands
-        .social_thread(ADA, GENERAL, "x")
-        .unwrap()
+        .social_place_page(ADA, GENERAL, None, 10)
         .unwrap();
-    assert_eq!(thread.root.message.id, "y");
-    assert_eq!(ids(&thread.replies), ["x"]);
+    assert_eq!(ids(&page.items), ["x"]);
+    assert!(!page.items[0].apart);
+    for from in ["x", "y", "z"] {
+        let thread = world
+            .commands
+            .social_thread(ADA, GENERAL, from)
+            .unwrap()
+            .unwrap();
+        assert_eq!(thread.root.message.id, "x", "opened from {from}");
+        assert!(!thread.root.apart, "what it answers is here");
+        assert_eq!(ids(&thread.replies), ["y", "z"]);
+    }
 }

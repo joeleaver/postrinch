@@ -183,3 +183,7 @@ fn extend(state: State, by: isize) -> bool {
 fn undo(state: State) -> bool {
     state.view.get() == View::Mail && state.composing.get().is_none() && state.undo_last()
 }
+
+#[cfg(test)]
+#[path = "keys_tests.rs"]
+mod tests;

@@ -13,6 +13,7 @@ mod threads;
 mod ties;
 mod timeline;
 mod unreadable;
+mod views;
 mod writing;
 
 use serde_json::json;
@@ -40,6 +41,7 @@ fn account(actor: &str) -> SocialAccount {
         key_id: Some("dk_1".into()),
         added: None,
         read_guessed: Default::default(),
+        keeps_read_markers: false,
     }
 }
 

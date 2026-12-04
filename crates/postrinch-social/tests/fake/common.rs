@@ -18,19 +18,27 @@ pub const PASSWORD: &str = "a-test-password-0123";
 pub const DEVICE: &str = "Postrinch under test";
 
 /// The longest a test waits for one thing: longer than a request takes
-/// before it is given up, retries and all.
+/// before it is given up, retries and all. Waits on the engine's work give
+/// up sooner if it stops working (`crate::waiting`).
 pub const LONGEST: Duration = Duration::from_secs(120);
 
 /// What `asked` comes to, failing where that takes for ever ([`LONGEST`]),
 /// with the line that waited: a hang fails the test, with where it hung,
-/// instead of holding up the run.
+/// instead of holding up the run. For one call of the engine's, which
+/// gives up on its own requests sooner than that.
 #[track_caller]
 pub fn in_time<T>(asked: impl Future<Output = T>) -> impl Future<Output = T> {
     let at = std::panic::Location::caller();
     async move {
         tokio::time::timeout(LONGEST, asked)
             .await
-            .unwrap_or_else(|_| panic!("no end in {LONGEST:?} to the wait at {at}"))
+            .unwrap_or_else(|_| {
+                panic!(
+                    "gave up waiting for the call at {at}: no answer in {LONGEST:?} in all, \
+                 the longest any wait may take (longer than a request takes before \
+                 it is given up, retries and all): it hangs"
+                )
+            })
     }
 }
 

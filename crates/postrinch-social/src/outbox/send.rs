@@ -34,6 +34,9 @@ pub(crate) struct Sender<'a> {
 /// A queued change about to go: the place it goes to, and where that is.
 pub(crate) struct Going<'a> {
     pub client_id: &'a str,
+    /// How many times sending it failed before
+    /// ([`postrinch_store::SocialOutboxEntry::attempts`]).
+    pub attempts: u32,
     pub place: &'a SocialPlace,
     pub target: &'a Target,
 }

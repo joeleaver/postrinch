@@ -153,6 +153,7 @@ fn a_release_is_upgraded_and_keeps_its_mail(released: (u32, &str)) {
         key_id: Some("dk_1".into()),
         added: None,
         read_guessed: Default::default(),
+        keeps_read_markers: false,
     };
     store.put_social_account(&account).unwrap();
     // The release's info has no outbox counter yet: the first change takes

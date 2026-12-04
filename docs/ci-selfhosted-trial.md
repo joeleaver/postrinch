@@ -39,6 +39,18 @@ environment variable overrides `~/.cargo/config.toml`, rustc runs behind
 `rustc-threads` → kache and kache records the compile, the binary is linked
 by mold, and the build dir is the shared one on `/mnt/data2`.
 
+Before that it checks the checkout's build dir was built at the checkout's own
+path (a stamp file, `.built-for-checkout`), and empties it otherwise. Cargo
+doesn't rebuild when only the path changes, but `env!("CARGO_MANIFEST_DIR")`
+is baked into the test binaries, so a build dir moved from another path runs
+tests that read their fixtures from the old one. That happened to runner 1
+on 2026-12-04: its build dir was phase 1's, moved from
+`~/actions-runner/postrinch`, and every test reading a fixture failed with
+`NotFound` (the `postrinch-render`, `postrinch-thunderbird` and import tests).
+`install.sh` now deletes the old build dir instead of moving it.
+Build dirs made before the stamp existed have none, so each runner empties
+its own once, on its first job after this change, and rebuilds from kache.
+
 Deliberate differences from `ci.yml`, each a possible cause of disagreement:
 
 - **Toolchain and system libraries** are the machine's (rustup `stable`,

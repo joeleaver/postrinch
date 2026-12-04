@@ -16,6 +16,7 @@ use postrinch_store::{
 
 use crate::common::Home;
 use crate::live::live;
+use crate::waiting::{Signs, until_with};
 
 /// Queue `change` to `place` as Ada, under `client_id`.
 pub fn queue(h: &Home, client_id: &str, place: &str, change: &SocialChange) {
@@ -52,19 +53,12 @@ pub async fn send(h: &Home) -> Sent {
     h.social.send_outbox(&h.account()).await.expect("a pass")
 }
 
-/// Wait until Ada's outbox is empty, failing after a while.
-pub async fn until_sent(h: &Home) {
-    let waiting = async {
-        while !outbox(h).is_empty() {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-    };
-    if tokio::time::timeout(std::time::Duration::from_secs(15), waiting)
-        .await
-        .is_err()
-    {
-        panic!("still queued: {:#?}", outbox(h));
-    }
+/// Wait until Ada's outbox is empty, as long as her engine is at work.
+#[track_caller]
+pub fn until_sent(h: &Home) -> impl Future<Output = ()> + '_ {
+    let sent = || outbox(h).is_empty();
+    let seen = || format!("still queued: {:#?}", outbox(h));
+    until_with(Signs::of(h), "the outbox sent", sent, seen)
 }
 
 /// The kept message sent as `client_id` in `place`.

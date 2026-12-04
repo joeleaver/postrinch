@@ -244,6 +244,7 @@ fn a_social_accounts_copies_go_with_it() {
             key_id: None,
             added: None,
             read_guessed: Default::default(),
+            keeps_read_markers: false,
         };
         w.store.put_social_account(&account).unwrap();
     }
