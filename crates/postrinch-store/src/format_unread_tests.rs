@@ -60,8 +60,9 @@ fn a_place_whose_cursors_do_not_read_is_read_again_and_the_rest_kept() {
             assert_eq!(now, without_cursors(was.clone()));
             assert_eq!(messages(&store, id), 1);
         }
+        // One that reads is kept as sides too; a run of 0.1.39's is not.
         let place = store.social_place(ADA, "whole").unwrap().unwrap();
-        assert!(place.cursors.side(false).run().is_some());
+        assert!(!place.cursors.side(false).is_known());
         // Interrupted before its format was recorded, it is done again.
         super::super::record_format(&store, RELEASED[1].0).unwrap();
     }

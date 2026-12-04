@@ -498,8 +498,12 @@ when an account is deleted.
     yet to close a gap before it). Pages scrolled back to lower the bottom; a newest page or a
     backfill that meets the run joins it. Any other message is a stray: shown, and passed over.
     A side of which nothing is known begins again from its newest page; what was here is
-    fetched again on scrolling. (Store format 5. From format 4 every run is kept; a side with
-    none begins again, as does a place whose cursors don't read. A place whose whole record
+    fetched again on scrolling. (Store format 5. From format 4 no run is kept: 0.1.39 could begin one
+    above messages it was missing, which nothing kept tells from a whole run, so every side
+    with one begins again, as does one that may have missed messages since, one that says it
+    is empty or not there while a message of the place is here, and a place whose cursors
+    don't read. Only a side found empty, or not there, with none of the place's messages here
+    is kept. A place whose whole record
     doesn't read is left untouched with its messages: passed over by lists, search, syncs and
     events, and never written over by a sync. Its scalar fields still say its kind, group and
     whether it is followed, so it goes by its id wherever one that reads would: leaving its
