@@ -283,3 +283,25 @@ fn an_agent_changes_nothing_of_an_account_it_was_not_given() {
     assert_eq!(gone(&adas.id), gone("no-such-draft"));
     assert!(w.commands.social_draft(&adas.id).unwrap().is_some());
 }
+
+#[test]
+fn once_the_person_saves_a_proposal_its_words_are_theirs() {
+    let w = World::new(Reach::Every);
+    let saved = propose(&w, ADA, None, "memo", "Round two is out.").unwrap();
+    let id = saved["draft"]["draft"].as_str().unwrap().to_owned();
+
+    // The person rewrites it in the editor, which saves as they type.
+    let mut theirs = w.commands.social_draft(&id).unwrap().unwrap();
+    theirs.body = "Round two shipped; here is what changed.".into();
+    w.commands.save_social_draft(&theirs).unwrap();
+
+    let refused = rewrite(&w, &id, "Overwritten").unwrap_err();
+    assert!(refused.contains("the person's own"), "{refused}");
+    let refused = social(&w, SocialCall::DiscardDraft { draft: id.clone() }).unwrap_err();
+    assert!(refused.contains("the person's own"), "{refused}");
+    let kept = w.commands.social_draft(&id).unwrap().unwrap();
+    assert_eq!(kept.body, "Round two shipped; here is what changed.");
+    let listed = social(&w, SocialCall::Drafts).unwrap();
+    assert_eq!(listed[0]["proposal"]["agent"], "Test agent");
+    assert_eq!(listed[0]["proposal"]["taken_over_by_the_person"], true);
+}

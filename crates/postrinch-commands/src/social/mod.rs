@@ -28,6 +28,7 @@ mod pages;
 mod permissions;
 mod places;
 mod posting;
+mod proposals;
 mod read;
 mod render;
 mod search;

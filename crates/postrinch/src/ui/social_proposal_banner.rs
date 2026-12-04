@@ -4,7 +4,7 @@
 //! (ui/compose.rs), whose classes it shares; nothing shows for the
 //! person's own drafts.
 
-use postrinch_model::Proposal;
+use postrinch_store::SocialProposal;
 use rinch::prelude::*;
 
 use crate::state::State;
@@ -34,7 +34,7 @@ pub fn social_proposal_banner(
     }
 }
 
-fn banner(__scope: &mut RenderScope, p: &Proposal, press: &'static str) -> NodeHandle {
+fn banner(__scope: &mut RenderScope, p: &SocialProposal, press: &'static str) -> NodeHandle {
     let title = format!("{} proposed this", p.agent);
     let goes = format!("Change anything you like. It goes only when you press {press}.");
     let reason = p.reason.clone().filter(|r| !r.trim().is_empty());

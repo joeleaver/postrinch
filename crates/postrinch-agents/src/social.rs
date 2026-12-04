@@ -112,7 +112,7 @@ pub(crate) fn run(commands: &Commands, call: SocialCall, agent: &str) -> Result<
             },
             agent,
         ),
-        SocialCall::DiscardDraft { draft } => write::discard_draft(commands, &draft),
+        SocialCall::DiscardDraft { draft } => write::discard_draft(commands, &draft, agent),
         SocialCall::MarkRead {
             account,
             place,

@@ -14,6 +14,7 @@ mod notices;
 mod pages;
 mod places;
 mod posting;
+mod proposals;
 mod scope;
 mod search;
 mod threads;

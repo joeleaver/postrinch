@@ -14,7 +14,7 @@ use crate::tools::Postrinch;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct SaveSocialDraftArgs {
-    /// To change a draft an agent proposed: its `draft` id, as
+    /// To change a draft you proposed: its `draft` id, as
     /// list_social_drafts gives it. Leave it out to write a new one, which
     /// needs an `account`.
     #[serde(default)]
@@ -88,7 +88,7 @@ pub struct SocialViewArgs {
 impl Postrinch {
     /// The drafts of the accounts, the most recently changed first: the
     /// person's own and those agents proposed (`proposal` names the agent
-    /// and its reason).
+    /// and its reason, and whether the person has taken it over).
     #[tool(name = "list_social_drafts")]
     async fn list_social_drafts(&self) -> Result<String, String> {
         self.social(SocialCall::Drafts).await
@@ -97,8 +97,8 @@ impl Postrinch {
     /// Write a post, reply or message for the person: a draft that waits
     /// in Social › Drafts with your reason beside it, and goes only if they
     /// press Publish or Send (they may change it or discard it). You cannot
-    /// publish or send yourself. You may change or discard only drafts
-    /// agents proposed; the person's own are theirs.
+    /// publish or send yourself. You may change or discard only your own
+    /// proposals, until the person saves one: from then it is theirs.
     #[tool(name = "save_social_draft")]
     async fn save_social_draft(
         &self,
@@ -118,7 +118,7 @@ impl Postrinch {
         .await
     }
 
-    /// Discard a draft an agent proposed.
+    /// Discard a draft you proposed, while the person has not saved it.
     #[tool(name = "discard_social_draft")]
     async fn discard_social_draft(
         &self,

@@ -1,13 +1,12 @@
 //! The banner over an agent's proposal, in a window of its own, off
 //! screen.
 
-use postrinch_model::Proposal;
-use postrinch_store::{ContentKind, SocialDraft};
+use postrinch_store::{ContentKind, SocialDraft, SocialProposal};
 use rinch::testing::TestApp;
 
 use super::*;
 
-fn draft(id: &str, proposal: Option<Proposal>) -> SocialDraft {
+fn draft(id: &str, proposal: Option<SocialProposal>) -> SocialDraft {
     SocialDraft {
         id: id.into(),
         account: "ada@groups.example".into(),
@@ -47,10 +46,10 @@ fn a_proposal_names_its_agent_and_its_reason_and_the_persons_draft_has_none() {
     let (state, mut app) = window(open);
     state.social.proposals.set(vec![draft(
         "theirs",
-        Some(Proposal {
-            agent: "Helper".into(),
-            reason: Some("You said you'd post the release notes.".into()),
-        }),
+        Some(SocialProposal::new(
+            "Helper",
+            Some("You said you'd post the release notes.".into()),
+        )),
     )]);
     app.settle();
     let shown = app.text(".spb");
@@ -76,10 +75,7 @@ fn a_proposal_without_a_reason_shows_no_reason() {
     let (state, mut app) = window(open);
     state.social.proposals.set(vec![draft(
         "theirs",
-        Some(Proposal {
-            agent: "Helper".into(),
-            reason: None,
-        }),
+        Some(SocialProposal::new("Helper", None)),
     )]);
     app.settle();
     assert!(app.query(".compose-banner").is_some());

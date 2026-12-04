@@ -4,8 +4,7 @@
 //! a draft goes only when the person publishes or sends it.
 
 use postrinch_commands::Commands;
-use postrinch_model::Proposal;
-use postrinch_store::{ContentKind, SocialDraft};
+use postrinch_store::{ContentKind, SocialDraft, SocialProposal};
 use serde_json::{Value, json};
 
 use crate::social::view_id;
@@ -39,8 +38,9 @@ pub(crate) struct Written {
     pub reason: Option<String>,
 }
 
-/// Write a draft as `agent`'s proposal: a new one, or a proposal kept
-/// already. The person's own drafts are theirs: an agent reads them only.
+/// Write a draft as `agent`'s proposal: a new one, or one it proposed
+/// before that the person has not saved since. The person's own drafts,
+/// and those they took over, are theirs: an agent reads them only.
 pub(crate) fn save_draft(commands: &Commands, w: Written, agent: &str) -> Result<Value, String> {
     let mut kept = match w.id {
         Some(id) => {
@@ -50,7 +50,10 @@ pub(crate) fn save_draft(commands: &Commands, w: Written, agent: &str) -> Result
                             write a new draft to change them."
                     .into());
             }
-            proposal(commands, &id)?
+            commands
+                .social_draft(&id)
+                .map_err(say)?
+                .ok_or_else(|| format!("There is no draft {id}."))?
         }
         None => {
             let account = w.account.ok_or("A new draft names its `account`.")?;
@@ -68,6 +71,9 @@ pub(crate) fn save_draft(commands: &Commands, w: Written, agent: &str) -> Result
                 .map_err(say)?
         }
     };
+    if kept.kind == ContentKind::Chat && (w.title.is_some() || w.tags.is_some()) {
+        return Err("A message has no title or tags: only a memo or article does.".into());
+    }
     if let Some(title) = w.title {
         kept.title = Some(title).filter(|t| !t.trim().is_empty());
     }
@@ -77,11 +83,13 @@ pub(crate) fn save_draft(commands: &Commands, w: Written, agent: &str) -> Result
     if let Some(tags) = w.tags {
         kept.tags = tags;
     }
-    kept.proposal = Some(Proposal {
-        agent: agent.to_owned(),
-        reason: w.reason,
-    });
-    let saved = commands.save_social_draft(&kept).map_err(say)?;
+    // A change that gives no reason keeps the one given before.
+    let reason = w
+        .reason
+        .or_else(|| kept.proposal.as_ref().and_then(|p| p.reason.clone()));
+    let saved = commands
+        .propose_social_draft(&kept, SocialProposal::new(agent, reason))
+        .map_err(say)?;
     Ok(json!({
         "draft": draft(&saved),
         "note": "It is in Social › Drafts for the person to check, with your reason. \
@@ -90,25 +98,11 @@ pub(crate) fn save_draft(commands: &Commands, w: Written, agent: &str) -> Result
     }))
 }
 
-/// Discard a draft an agent proposed.
-pub(crate) fn discard_draft(commands: &Commands, id: &str) -> Result<Value, String> {
-    proposal(commands, id)?;
-    commands.remove_social_draft(id).map_err(say)?;
+/// Discard a draft this agent proposed, while the person has not taken
+/// it over.
+pub(crate) fn discard_draft(commands: &Commands, id: &str, agent: &str) -> Result<Value, String> {
+    commands.discard_social_proposal(id, agent).map_err(say)?;
     Ok(json!({ "discarded": id }))
-}
-
-/// The draft `id`, when it is an agent's proposal.
-fn proposal(commands: &Commands, id: &str) -> Result<SocialDraft, String> {
-    let draft = commands
-        .social_draft(id)
-        .map_err(say)?
-        .ok_or_else(|| format!("There is no draft {id}."))?;
-    if draft.proposal.is_none() {
-        return Err("That draft is the person's own: an agent reads it, \
-                    and writes a new draft to propose something else."
-            .into());
-    }
-    Ok(draft)
 }
 
 /// Mark a place read up to a message, or all of it.
@@ -170,6 +164,10 @@ fn draft(d: &SocialDraft) -> Value {
         "tags": d.tags,
         "files": d.attachments.len() + usize::from(d.cover.is_some()),
         "edits": d.edits,
-        "proposal": d.proposal.as_ref().map(|p| json!({ "agent": p.agent, "reason": p.reason })),
+        "proposal": d.proposal.as_ref().map(|p| json!({
+            "agent": p.agent,
+            "reason": p.reason,
+            "taken_over_by_the_person": p.taken_over,
+        })),
     })
 }

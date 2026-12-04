@@ -824,9 +824,10 @@ read markers, and the person's views.
   draft carrying `proposal {agent, reason}`. It waits in Drafts, a notice says "<agent>
   proposed a post", and it opens in the editor or composer under a banner naming the
   agent, with its reason (`ui/social_proposal_banner.rs`). Nothing goes until the person
-  presses Publish or Send. An agent changes or discards (`discard_social_draft`) only
-  drafts agents proposed, never the person's own. The proposal stays with the draft as the
-  person changes it.
+  presses Publish or Send. An agent changes or discards (`discard_social_draft`) only its
+  own proposals, and only until the person saves one: the person's save marks it taken over,
+  and from then its words are theirs (judged in the store in one step with each write). The
+  proposal still names the agent, so the banner stays.
 - **Local changes:** `mark_social_read` (with the channel's twins), `save_social_view` and
   `delete_social_view`.
 - **Scoping:** an agent sees the social accounts Settings › Agents gives it ("Only these

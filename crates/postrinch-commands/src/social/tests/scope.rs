@@ -1,6 +1,8 @@
 //! An agent limited to some social accounts sees and changes only theirs.
 
-use postrinch_store::{ContentKind, PlaceRef, ReadAs, SocialCount, SocialFilters, SocialView};
+use postrinch_store::{
+    ContentKind, PlaceRef, ReadAs, SocialCount, SocialFilters, SocialProposal, SocialView,
+};
 
 use super::*;
 use crate::{CommandError, HOME};
@@ -196,18 +198,18 @@ fn an_agent_proposes_what_speaks_for_the_person_and_changes_the_rest() {
         .start_social_draft(ADA, Some(GENERAL), None, ContentKind::Chat)
         .unwrap();
     draft.body = "hi".into();
-    assert!(refused(agent.save_social_draft(&draft)).contains("names its agent"));
-    draft.proposal = Some(postrinch_model::Proposal {
-        agent: "Helper".into(),
-        reason: Some("You asked me to say hi.".into()),
-    });
-    let draft = agent.save_social_draft(&draft).unwrap();
+    assert!(refused(agent.save_social_draft(&draft)).contains("proposes drafts"));
+    let helper = SocialProposal::new("Helper", Some("You asked me to say hi.".into()));
+    let draft = agent.propose_social_draft(&draft, helper.clone()).unwrap();
+    assert_eq!(draft.proposal.as_ref(), Some(&helper));
 
-    // The person changes it: the proposal stays with it until it goes.
+    // The person changes it: the proposal stays with it until it goes,
+    // taken over.
     let mut theirs = world.commands.social_draft(&draft.id).unwrap().unwrap();
     (theirs.body, theirs.proposal) = ("hello".into(), None);
     let kept = world.commands.save_social_draft(&theirs).unwrap();
-    assert_eq!(kept.proposal, draft.proposal);
+    let taken = kept.proposal.clone().unwrap();
+    assert_eq!((taken.agent.as_str(), taken.taken_over), ("Helper", true));
     assert_eq!(kept.body, "hello");
     assert!(says(agent.send_social(&draft)));
     assert!(says(agent.edit_social_message(

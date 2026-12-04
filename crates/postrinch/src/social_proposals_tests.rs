@@ -1,5 +1,4 @@
-use postrinch_model::Proposal;
-use postrinch_store::{ContentKind, SocialDraft};
+use postrinch_store::{ContentKind, SocialDraft, SocialProposal};
 
 use super::{notice_title, proposed};
 
@@ -17,10 +16,7 @@ fn draft(kind: ContentKind, title: Option<&str>, body: &str, agent: Option<&str>
         cover: None,
         attachments: Vec::new(),
         edits: None,
-        proposal: agent.map(|agent| Proposal {
-            agent: agent.into(),
-            reason: None,
-        }),
+        proposal: agent.map(|agent| SocialProposal::new(agent, None)),
     }
 }
 

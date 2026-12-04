@@ -4,7 +4,6 @@
 
 use std::path::PathBuf;
 
-use postrinch_model::Proposal;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -54,7 +53,32 @@ pub struct SocialDraft {
     /// The agent that wrote it for the person, and why: it goes only when
     /// the person publishes or sends it, as an agent's mail does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub proposal: Option<Proposal>,
+    pub proposal: Option<SocialProposal>,
+}
+
+/// An agent's proposal: a draft it wrote for the person.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SocialProposal {
+    /// The agent's name, as Settings › Agents shows it.
+    pub agent: String,
+    /// Why it wrote it, in its words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The person has saved it since: what it says is theirs now, and no
+    /// agent changes or discards it. It still names the agent that began it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub taken_over: bool,
+}
+
+impl SocialProposal {
+    /// A proposal of `agent`'s, the person not having saved it yet.
+    pub fn new(agent: &str, reason: Option<String>) -> Self {
+        Self {
+            agent: agent.to_owned(),
+            reason,
+            taken_over: false,
+        }
+    }
 }
 
 /// A file of a draft, uploaded as it joined the draft's tray, before the
