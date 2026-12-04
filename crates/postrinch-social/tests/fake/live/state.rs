@@ -10,6 +10,7 @@ use postrinch_store::SocialAccountState;
 
 use super::{is_new, live, post_each};
 use crate::common::{Home, PASSWORD, channel_uri, group_uri, home};
+use crate::waiting::{Signs, until_with};
 
 /// Ada's phone reads `channel` up to `id`.
 async fn phone_reads(h: &Home, channel: &postrinch_ofscp::ofscp_core::LocalId, id: &str) {
@@ -220,13 +221,19 @@ async fn a_place_that_cannot_be_backfilled_is_tried_again_without_ending_the_ses
         .await;
     assert_eq!(h.messages(&place).len(), 2);
     // The cursor is written once the backfill has kept its pages.
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        while cursor(&h).is_none() {
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("it resumes from there");
+    let signs = Signs::of(&h).and(&away);
+    until_with(
+        signs,
+        "a cursor to resume from",
+        || cursor(&h).is_some(),
+        || {
+            format!(
+                "its place: {:#?}",
+                h.social.store().social_place(&h.account(), &place)
+            )
+        },
+    )
+    .await;
     assert!(
         !told
             .seen

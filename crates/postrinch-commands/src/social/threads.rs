@@ -85,8 +85,10 @@ impl Commands {
         self.message_item(&place, id).map(Some)
     }
 
-    /// The message that begins what is kept of the thread `id` is in: up
-    /// from it, the first that answers none or answers one not here.
+    /// The message that begins what is kept of the thread `id` is in, as
+    /// the place lists it ([`postrinch_store::Store::social_thread_root`]):
+    /// up from it, the first that answers none or answers one not here, or
+    /// the oldest of a circle of answers.
     fn thread_root(
         &self,
         place: &SocialPlace,
@@ -94,7 +96,7 @@ impl Commands {
         id: &str,
     ) -> CommandResult<Option<SocialItem>> {
         let account = social_account_key(&place.account);
-        let mut message = match self.store.social_message(&account, &place.id, id)? {
+        let message = match self.store.social_message(&account, &place.id, id)? {
             Some(message) => message,
             None => match outbox.queued_post(id) {
                 // A reply being sent is in the thread of what it answers.
@@ -114,17 +116,21 @@ impl Commands {
                 None => return Ok(None),
             },
         };
-        // Up the thread; a provider's answers that go round in a circle
-        // stop where they come back.
-        let mut seen = HashSet::from([message.id.clone()]);
-        while let Some(parent) = message.parent.clone() {
-            match self.store.social_message(&account, &place.id, &parent)? {
-                Some(up) if seen.insert(up.id.clone()) => message = up,
-                _ => break,
-            }
-        }
+        // Up the thread. One on the way whose content is not here yet (an
+        // interrupted put, finished by its repeat) leaves `message` shown.
+        let message = self
+            .store
+            .social_thread_root(&account, &place.id, &message.id)?
+            .unwrap_or(message);
+        let apart = match &message.parent {
+            Some(parent) => self
+                .store
+                .social_message(&account, &place.id, parent)?
+                .is_none(),
+            None => false,
+        };
         let mut root = outbox.lay_over(message);
-        root.apart = root.message.parent.is_some();
+        root.apart = apart;
         Ok(Some(root))
     }
 

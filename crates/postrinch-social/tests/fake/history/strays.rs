@@ -301,7 +301,7 @@ async fn a_conversation_begun_while_live_is_backfilled_to_its_beginning() {
         .unwrap();
     let asked = || requests_to(&h.provider, &path).len();
     let begun = || stored(&h, &place).cursors.side(false).is_known();
-    until("its beginning known", begun).await;
+    until(&h, "its beginning known", begun).await;
     assert!(asked() > 0);
     assert!(!h.social.has_older(&account, &place).await.unwrap());
     h.provider.faults().hide_reads_ending(None);
@@ -397,7 +397,7 @@ async fn one_that_came_before_the_place_was_subscribed_hides_no_gap() {
 
     h.provider.faults().withhold_replays(false);
     let (_social, _told) = go_live(&h, 1).await;
-    until("the replay", || h.messages(&place).len() >= 13).await;
+    until(&h, "the replay", || h.messages(&place).len() >= 13).await;
     assert_eq!(h.messages(&place).len(), 13);
     assert_ne!(
         stored(&h, &place).cursors.side(false).resume(),

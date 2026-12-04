@@ -65,7 +65,7 @@ async fn a_backfill_above_a_gap_under_a_run_just_begun_is_tried_again() {
     // again too, so all of it is waited for.
     let last = s.there(0, 1).remove(0);
     told.until("the last", |e| is_new(e, &last)).await;
-    until("all that was missed", || s.kept().len() >= 80).await;
+    until(&s.h, "all that was missed", || s.kept().len() >= 80).await;
     assert_all(&s, 80).await;
 }
 

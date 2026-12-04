@@ -154,9 +154,91 @@ async fn reading_is_done_where_home_keeps_no_markers() {
         message: one.id.to_string(),
     };
     queue(&h, "m1", &place, &read);
+    // What comes after it in its place is not held back.
+    queue(&h, "c1", &place, &chat("after it", None));
     let sent = send(&h).await;
-    assert_eq!((sent.sent, sent.failed, sent.refused), (1, 0, 0));
+    assert_eq!((sent.sent, sent.failed, sent.refused), (2, 0, 0));
     assert!(outbox(&h).is_empty());
+    let account = h.social.store().social_account(&h.account()).unwrap();
+    assert!(!account.unwrap().keeps_read_markers);
+}
+
+/// A `404` from a home known to keep markers is a fault of the moment: the
+/// move is tried again, holding back what comes after it, and lands.
+#[tokio::test]
+async fn a_passing_404_from_a_home_that_keeps_markers_is_tried_again() {
+    let h = home().await;
+    let (bob, group, channel) = h.bob_with_group();
+    let place = channel_uri(&h.provider, &group, &channel);
+    let one = h.provider.post_as(&bob, &group, &channel, "one");
+    h.add().await;
+    let account = h.social.store().social_account(&h.account()).unwrap();
+    assert!(account.unwrap().keeps_read_markers, "the sync saw markers");
+
+    let read = SocialChange::Read {
+        message: one.id.to_string(),
+    };
+    queue(&h, "m1", &place, &read);
+    queue(&h, "c1", &place, &chat("after it", None));
+    h.provider.faults().no_read_markers(true);
+    let sent = send(&h).await;
+    assert_eq!((sent.sent, sent.failed, sent.refused), (0, 1, 0));
+    assert_eq!(outbox(&h).len(), 2, "the chat waits behind the marker");
+
+    h.provider.faults().no_read_markers(false);
+    let sent = send(&h).await;
+    assert_eq!((sent.sent, sent.failed, sent.refused), (2, 0, 0));
+    let markers = h.phone.read_markers().await.unwrap();
+    let marker = markers.scopes.iter().find(|m| m.scope_id == channel);
+    let marker = marker.expect("a marker for the channel");
+    assert_eq!(marker.last_read_message_id.as_ref(), Some(&one.id));
+}
+
+/// A home that kept markers and keeps them no longer answers `404` again:
+/// the move is given up after one retry, not held forever.
+#[tokio::test]
+async fn a_second_404_gives_the_marker_move_up() {
+    let h = home().await;
+    let (bob, group, channel) = h.bob_with_group();
+    let place = channel_uri(&h.provider, &group, &channel);
+    let one = h.provider.post_as(&bob, &group, &channel, "one");
+    h.add().await;
+
+    let read = SocialChange::Read {
+        message: one.id.to_string(),
+    };
+    queue(&h, "m1", &place, &read);
+    queue(&h, "c1", &place, &chat("after it", None));
+    h.provider.faults().no_read_markers(true);
+    assert_eq!(send(&h).await.failed, 1);
+    let sent = send(&h).await;
+    assert_eq!((sent.sent, sent.failed, sent.refused), (2, 0, 0));
+    assert!(outbox(&h).is_empty());
+}
+
+/// A marker home takes says it keeps them, though no sync saw them.
+#[tokio::test]
+async fn a_marker_home_takes_says_it_keeps_them() {
+    let h = home().await;
+    let (bob, group, channel) = h.bob_with_group();
+    let place = channel_uri(&h.provider, &group, &channel);
+    let one = h.provider.post_as(&bob, &group, &channel, "one");
+    // Adding the account met a passing 404.
+    h.provider.faults().no_read_markers(true);
+    h.add().await;
+    h.provider.faults().no_read_markers(false);
+    let keeps = |h: &crate::common::Home| {
+        let account = h.social.store().social_account(&h.account()).unwrap();
+        account.unwrap().keeps_read_markers
+    };
+    assert!(!keeps(&h));
+
+    let read = SocialChange::Read {
+        message: one.id.to_string(),
+    };
+    queue(&h, "m1", &place, &read);
+    assert_eq!(send(&h).await.sent, 1);
+    assert!(keeps(&h));
 }
 
 #[tokio::test]
