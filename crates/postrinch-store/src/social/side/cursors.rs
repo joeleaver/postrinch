@@ -35,7 +35,7 @@ impl PlaceCursors {
     }
 
     /// Each side's run, where it has one, is not to be trusted (store
-    /// format 8): [`Side::run_forgotten`]. Whether either had one.
+    /// format 9): [`Side::run_forgotten`]. Whether either had one.
     pub fn runs_forgotten(&mut self) -> bool {
         let host = self.host.run_forgotten(Stamp::fresh());
         let sent = self.sent.run_forgotten(Stamp::fresh());

@@ -19,6 +19,7 @@ use std::sync::Arc;
 
 use postrinch_ofscp::ofscp_core::ObjectUri;
 use postrinch_ofscp::{Error, Identity};
+use postrinch_store::KeptPlace;
 
 use crate::sync::forget_group;
 use crate::uris::{group_uri, parse_group_uri};
@@ -27,7 +28,8 @@ use crate::{Social, SocialError, SocialResult, parse_actor};
 impl Social {
     /// Leave the group at `group` (its URI) as `actor`, and forget it. The
     /// owner may not leave (§5.7 `409`): that is
-    /// [`SocialError::OwnerCannotLeave`], and nothing changes.
+    /// [`SocialError::OwnerCannotLeave`], and nothing changes. Left, but
+    /// not forgotten here, is [`SocialError::LeftButKept`].
     pub async fn leave_group(&self, actor: &str, group: &str) -> SocialResult<()> {
         let actor = parse_actor(actor)?;
         let (authority, group_id) =
@@ -50,7 +52,13 @@ impl Social {
         // Left: only home still listing it keeps it listed.
         let listed = self.drop_pointer(&identity, &uri).await;
         let off = match listed {
-            Ok(()) => self.forget_here(&account.actor, &uri).await,
+            Ok(()) => self
+                .forget_here(&account.actor, &uri)
+                .await
+                .map_err(|error| SocialError::LeftButKept {
+                    group: uri.clone(),
+                    source: Box::new(error),
+                }),
             Err(error) => Err(SocialError::LeftButListed {
                 group: uri,
                 home: identity.actor().domain().to_string(),
@@ -101,12 +109,14 @@ impl Social {
     async fn forget_here(&self, account: &str, uri: &str) -> SocialResult<()> {
         let (account, uri) = (account.to_owned(), uri.to_owned());
         self.blocking(move |store| {
+            // Those whose record does not read among them, as they go too.
             let (followed, forgotten): (Vec<_>, Vec<_>) = store
-                .social_places_of_group(&account, &uri)?
+                .social_kept_places_of_group(&account, &uri)?
                 .into_iter()
-                .partition(|p| p.followed);
-            let followed = followed.into_iter().map(|p| p.id).collect();
-            let forgotten: Vec<String> = forgotten.into_iter().map(|p| p.id).collect();
+                .partition(|p| p.followed());
+            let id = |p: KeptPlace| p.id().to_owned();
+            let followed = followed.into_iter().map(id).collect();
+            let forgotten: Vec<String> = forgotten.into_iter().map(id).collect();
             forget_group(store, &account, &uri, &followed)?;
             store.forget_social_group_in_views(&account, &uri, &forgotten)
         })

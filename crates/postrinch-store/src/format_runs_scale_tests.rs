@@ -1,12 +1,12 @@
-//! The step from format 7 on a store of a real size, measured by hand. Not
+//! The step from format 8 on a store of a real size, measured by hand. Not
 //! run with the others: they build a store and leave it where they are told.
 //!
 //! ```text
 //! export POSTRINCH_SCALE_STORE=/some/scratch/dir
 //! cargo test --release -p postrinch-store scale_store_build -- --ignored
-//! cp -r $POSTRINCH_SCALE_STORE $POSTRINCH_SCALE_STORE.7   # kept at format 7
+//! cp -r $POSTRINCH_SCALE_STORE $POSTRINCH_SCALE_STORE.8   # kept at format 8
 //! # Opened twice, timed: the first opening does the step, the second not;
-//! # the step's CPU time is the difference. Copy .7 back to do it again.
+//! # the step's CPU time is the difference. Copy .8 back to do it again.
 //! /usr/bin/time -f "%U user" cargo test --release -p postrinch-store \
 //!     scale_store_open -- --ignored
 //! ```
@@ -26,7 +26,7 @@ fn root() -> PathBuf {
         .into()
 }
 
-/// A format 7 store at `POSTRINCH_SCALE_STORE`: 400 places, a fifth of
+/// A format 8 store at `POSTRINCH_SCALE_STORE`: 400 places, a fifth of
 /// them conversations, with 100 messages each. Nine places in ten have a
 /// run on their host's side, and so do those conversations on the side of
 /// what was sent (a channel has none).
@@ -71,7 +71,7 @@ fn scale_store_build() {
             store.put_social_message(&message, mid).unwrap();
         }
     }
-    super::super::record_format(&store, 7).unwrap();
+    super::super::record_format(&store, 8).unwrap();
     tell_runs(&store);
 }
 

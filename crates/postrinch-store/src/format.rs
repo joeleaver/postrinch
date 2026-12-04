@@ -31,7 +31,7 @@ use crate::{SCHEMA, Store, StoreError, StoreResult, blobs};
 /// Format 5 gained one optional field of `SocialProvider`'s record, with no
 /// step of its own, before it was released: `sends_federation_denied`,
 /// false where it is absent.
-pub(crate) const CURRENT: u32 = 8;
+pub(crate) const CURRENT: u32 = 9;
 
 /// A step from one format to the next: what changes, and the change.
 type Upgrade = (u32, &'static str, fn(&Store) -> StoreResult<()>);
@@ -66,6 +66,11 @@ const UPGRADES: &[Upgrade] = &[
     ),
     (
         7,
+        "when each social account last posted in each place, kept",
+        Store::keep_last_posts,
+    ),
+    (
+        8,
         "how far each side of a social place was read with none missed, read again",
         Store::forget_runs,
     ),

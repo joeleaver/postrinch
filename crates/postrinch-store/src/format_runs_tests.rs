@@ -1,4 +1,4 @@
-//! Format 7 to 8: every side's run is forgotten, and all else in the store
+//! Format 8 to 9: every side's run is forgotten, and all else in the store
 //! stays as it was.
 
 use std::collections::BTreeMap;
@@ -8,6 +8,7 @@ use serde_json::json;
 
 use super::super::record_format;
 use super::{CURRENT, INFO, RELEASED, recorded_format, released_store};
+use crate::codec::FieldsBuilder;
 use crate::{
     ContentKind, GroupFound, Mark, NewestPage, PlaceCursors, PlaceKind, ProfileChange, ReactionSum,
     Side, SocialAccount, SocialAccountState, SocialChange, SocialDraft, SocialGroup, SocialMessage,
@@ -17,8 +18,9 @@ use crate::{
 pub(super) const ADA: &str = "ada@groups.example";
 const GROUP: &str = "https://groups.example/api/groups/g1";
 
-/// The format the step starts from: 0.1.42's.
-const FROM: u32 = 7;
+/// The format the step starts from: 0.1.42's with when each account last
+/// posted in each place kept.
+const FROM: u32 = 8;
 
 /// A side whose newest page, of `marks` (newest first), with the next
 /// below at `next`, was read: a run, or, with no marks, an empty side.
@@ -127,12 +129,13 @@ fn places() -> Vec<SocialPlace> {
     ]
 }
 
-/// A format 7 store with mail, and with Ada's social account, its places,
-/// their messages and read markers, a draft, a post queued, and a
-/// notification.
-fn format_7_store(root: &std::path::Path) -> Store {
+/// A format 8 store with mail, and with Ada's social account, its places,
+/// their messages (one in each by her, so when she last posted there is
+/// kept) and read markers, a draft, a post queued, and a notification.
+/// Format 8 is not released: the store is built by this code, from 0.1.42's
+/// schema, and recorded as of format 8.
+fn format_8_store(root: &std::path::Path) -> Store {
     released_store(root, RELEASED[3]);
-    assert_eq!(RELEASED[3].0, FROM);
     let store = Store::open(root).unwrap();
     store.put_social_account(&account()).unwrap();
     store.put_social_group(&group()).unwrap();
@@ -140,7 +143,10 @@ fn format_7_store(root: &std::path::Path) -> Store {
         store.put_social_place(&place).unwrap();
         for (created, id) in [(10, "m1"), (20, "m2"), (30, "m3")] {
             let id = format!("{}/{id}", place.id);
-            let message = message(&place.id, &id, created);
+            let mut message = message(&place.id, &id, created);
+            if created == 20 {
+                message.author = ADA.into();
+            }
             store.put_social_message(&message, &id).unwrap();
         }
     }
@@ -271,9 +277,9 @@ fn assert_runs_forgotten(
 }
 
 #[test]
-fn a_store_of_format_7_forgets_its_runs_and_keeps_all_else() {
+fn a_store_of_format_8_forgets_its_runs_and_keeps_all_else() {
     let dir = tempfile::tempdir().unwrap();
-    let store = format_7_store(dir.path());
+    let store = format_8_store(dir.path());
     let (before, cursors) = (dump(&store), cursors_of(&store));
     let runs = cursors.values().flat_map(|c| [c.side(false), c.side(true)]);
     assert_eq!(runs.filter(|s| s.run().is_some()).count(), 6, "{cursors:?}");
@@ -283,6 +289,7 @@ fn a_store_of_format_7_forgets_its_runs_and_keeps_all_else() {
         ("Label", 1),
         ("SocialMessage", 27),
         ("SocialMessageContent", 27),
+        ("SocialLastPosted", 9),
         ("SocialDraft", 1),
         ("SocialOutbox", 1),
         ("SocialNotification", 1),
@@ -309,6 +316,7 @@ fn a_store_of_format_7_forgets_its_runs_and_keeps_all_else() {
         );
         let ids = store.social_place_message_ids(ADA, &p.id).unwrap();
         assert_eq!(ids.len(), 3, "{}", p.id);
+        assert_eq!(store.social_last_posted(ADA, &p.id).unwrap(), Some(20));
     }
 
     // Done again, it changes nothing more.
@@ -319,7 +327,7 @@ fn a_store_of_format_7_forgets_its_runs_and_keeps_all_else() {
 #[test]
 fn a_step_stopped_part_way_is_finished_by_the_next_opening() {
     let dir = tempfile::tempdir().unwrap();
-    let store = format_7_store(dir.path());
+    let store = format_8_store(dir.path());
     let (before, cursors) = (dump(&store), cursors_of(&store));
     // The process dies after two places were written.
     store.fail_writes_after(Some(2));
@@ -342,4 +350,52 @@ fn a_step_stopped_part_way_is_finished_by_the_next_opening() {
         }
     }
     assert_eq!(all_else(dump(&store)), all_else(before));
+}
+
+#[test]
+fn a_place_whose_record_or_cursors_do_not_read_is_left_as_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = format_8_store(dir.path());
+    let mut cursors = cursors_of(&store);
+    // "a run" keeps cursors that are no cursors, "both runs" a record that
+    // is no place's; each had a run.
+    let broken = [
+        ("a run", json!({ "id": "a run", "cursors": "garbage" })),
+        ("both runs", json!("no record")),
+    ];
+    let mut objects = Vec::new();
+    for (id, record) in &broken {
+        let key = format!("{ADA}\u{1f}{id}");
+        let kept = store.find("SocialPlace", "key", &key).unwrap().unwrap();
+        let fields = FieldsBuilder::new().json("record", record).build();
+        store.db_update("SocialPlace", kept.id(), fields).unwrap();
+        objects.push(kept.id());
+    }
+    let before = dump(&store);
+    for (id, _) in &broken {
+        cursors.remove(*id);
+    }
+    drop(store);
+
+    let store = Store::open(dir.path()).expect("it opens");
+    assert_eq!(recorded_format(&store), CURRENT);
+    let after = dump(&store);
+    // The two are as they were, field by field, and so are their messages.
+    for object in &objects {
+        let (was, is) = (
+            &before["SocialPlace"][object],
+            &after["SocialPlace"][object],
+        );
+        assert_eq!(is, was, "place {object}");
+    }
+    assert_eq!(after["SocialMessage"], before["SocialMessage"]);
+    // The others forget their runs as ever.
+    let now = places().into_iter().filter_map(|p| {
+        let id = p.id;
+        (!broken.iter().any(|(b, _)| *b == id)).then(|| {
+            let kept = store.social_place(ADA, &id).unwrap().expect("the place");
+            (id, kept.cursors)
+        })
+    });
+    assert_runs_forgotten(&cursors, &now.collect());
 }

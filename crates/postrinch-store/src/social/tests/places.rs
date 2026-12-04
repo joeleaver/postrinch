@@ -86,6 +86,37 @@ fn places_change_as_they_are_and_followed_ones_list_by_activity() {
 }
 
 #[test]
+fn a_place_is_written_only_when_its_change_says_it_changed() {
+    let (_dir, store) = ada_with_general();
+    let before = store.writes();
+    let written = store
+        .change_social_place_if(ADA, GENERAL, |p| {
+            p.read_marker = Some("m9".into());
+            false
+        })
+        .unwrap();
+    assert!(!written);
+    assert_eq!(store.writes(), before, "nothing written");
+    let kept = store.social_place(ADA, GENERAL).unwrap().unwrap();
+    assert_eq!(kept.read_marker, None);
+
+    let written = store
+        .change_social_place_if(ADA, GENERAL, |p| {
+            p.read_marker = Some("m9".into());
+            true
+        })
+        .unwrap();
+    assert!(written);
+    let kept = store.social_place(ADA, GENERAL).unwrap().unwrap();
+    assert_eq!(kept.read_marker.as_deref(), Some("m9"));
+    assert!(
+        !store
+            .change_social_place_if(ADA, "nowhere", |_| true)
+            .unwrap()
+    );
+}
+
+#[test]
 fn keeping_a_place_merges_with_what_is_here_or_keeps_it_new() {
     let (_dir, store) = ada_with_general();
     store

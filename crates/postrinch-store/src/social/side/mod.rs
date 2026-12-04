@@ -213,7 +213,7 @@ impl Side {
         self.state = State::Unknown;
     }
 
-    /// Its run, if it has one, is not to be trusted (store format 8): what
+    /// Its run, if it has one, is not to be trusted (store format 9): what
     /// is known of it goes, and reading it begins again from its newest
     /// page. What it knows without a run (that it is empty, or not there)
     /// stays, as does a side with no run, stamp and all. Whether it had one.

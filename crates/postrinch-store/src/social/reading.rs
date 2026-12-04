@@ -8,24 +8,48 @@ use crate::codec::FieldsBuilder;
 use crate::{Store, StoreResult};
 
 impl Store {
-    /// Mark read every message of a place up to `up_to`, the `created` and
-    /// `seq` of the one a read marker moves to: those made before it, and
-    /// those of its instant that came before it (social/ties.rs). Returns
-    /// how many were unread.
+    /// Mark read every message of a place up to `up_to`, a `created` and
+    /// `seq`: those made before it, and those of its instant that come
+    /// before it (social/ties.rs). Returns how many were unread. To mark
+    /// read up to a message, name it ([`Store::set_social_messages_read_to`]):
+    /// a `seq` read before may be stale, as a page kept since can put the
+    /// messages of its instant in another order.
     pub fn set_social_messages_read(
         &self,
         account: &str,
         place: &str,
         up_to: (i64, i64),
     ) -> StoreResult<usize> {
-        let _held = self.social_lock.lock().unwrap_or_else(|e| e.into_inner());
+        self.social_locked(|| self.mark_read(&scoped(account, place), up_to))
+    }
+
+    /// Mark read every message of a place up to the one kept as `id`, the
+    /// one a read marker moves to: those made before it, and those of its
+    /// instant that come before it where it is now. Returns how many were
+    /// unread: none when it is not here.
+    pub fn set_social_messages_read_to(
+        &self,
+        account: &str,
+        place: &str,
+        id: &str,
+    ) -> StoreResult<usize> {
+        self.social_locked(
+            || match self.find(MESSAGE, KEY, &message_key(account, place, id))? {
+                Some(scalars) => self.mark_read(&scoped(account, place), order_of(&scalars)?),
+                None => Ok(0),
+            },
+        )
+    }
+
+    /// [`Store::set_social_messages_read`] of the place whose key is
+    /// `place`. The social lock must be held.
+    fn mark_read(&self, place: &str, up_to: (i64, i64)) -> StoreResult<usize> {
         let mut marked = 0;
-        let place = scoped(account, place);
-        for scalars in self.social_where(MESSAGE, "place", &place)? {
+        for scalars in self.social_where(MESSAGE, "place", place)? {
             if scalars.bool("unread")? && order_of(&scalars)? <= up_to {
                 let read = FieldsBuilder::new().bool("unread", false).build();
                 self.db_update(MESSAGE, scalars.id(), read)?;
-                self.timelines.unread(&place, &scalars.str(KEY)?, None);
+                self.timelines.unread(place, &scalars.str(KEY)?, None);
                 marked += 1;
             }
         }

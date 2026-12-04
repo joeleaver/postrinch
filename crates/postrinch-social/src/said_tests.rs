@@ -156,6 +156,10 @@ fn every_error_reads_as_sentences() {
             home: "home.example".into(),
             source: Box::new(answer(503, None, None)),
         },
+        SocialError::LeftButKept {
+            group: "g".into(),
+            source: Box::new(SocialError::Task("boom".into())),
+        },
     ];
     for error in errors {
         let text = said(&error);
@@ -220,8 +224,10 @@ fn an_owner_refused_leaving_is_told_so_and_not_that_something_changed() {
     );
 }
 
+/// The group's panel may offer leaving it again or, once a sync finds it
+/// unconfirmed, only removing it: the words fit either.
 #[test]
-fn a_leave_home_still_lists_says_to_leave_again() {
+fn a_leave_home_still_lists_says_to_leave_again_or_remove() {
     let listed = SocialError::LeftButListed {
         group: "g".into(),
         home: "home.example".into(),
@@ -229,6 +235,9 @@ fn a_leave_home_still_lists_says_to_leave_again() {
     };
     let text = said(&listed);
     assert!(text.starts_with("You have left this group, but home.example still lists it among yours. groups.example is busy just now."), "{text}");
-    assert!(text.ends_with("Leave it again to finish."), "{text}");
+    assert!(
+        text.ends_with("To finish, leave it again, or remove it from your list."),
+        "{text}"
+    );
     assert!(listed.worth_retrying());
 }

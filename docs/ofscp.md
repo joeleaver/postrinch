@@ -456,6 +456,7 @@ when an account is deleted.
 | `SocialView` | view id | order | name, places and groups, filters, read as, count |
 | `SocialMessage` | acct + place + message id | place, author, type, created, parent, deleted, `mentions_me`, unread | — (small scalars only) |
 | `SocialMessageContent` | as message | `search_text @fulltext` | the message whole, reactions summed |
+| `SocialLastPosted` | as place | — (scalars: when the account last posted there, and that message's key) | — |
 | `SocialMedia` | acct + provider + attachment id | URL, blob hash, fetched | mime, size, width, height, duration, poster |
 | `SocialDraft` | draft id | account, place, updated | kind, title, Markdown body, tags, cover, attachments (local files and uploaded ones) |
 | `SocialDraftUpload` | draft id + file | account, draft | the file, the place it was uploaded for, when, and the Attachment or why it failed |
@@ -510,9 +511,11 @@ when an account is deleted.
     taken for gone. Starting the conversation again, or a private message or `dm.conversation`
     coming to it, repairs it: the provider's record is written in its place, both sides begin
     again, and it is read up to the newest of its messages read (with none read, the oldest), so
-    nothing counts as read that wasn't. Format 8 forgets every run once more, as 0.1.40 to
+    nothing counts as read that wasn't. Format 9 forgets every run once more, as 0.1.40 to
     0.1.42 kept those of 0.1.39 when they upgraded its stores: each side with one begins again
-    from its newest page, and all else stays.) Removing messages forgets how far the place was
+    from its newest page, and all else stays. A view showing several places then shows nothing
+    older than the most recent of their newest pages until scrolling back fetches it again, as
+    after a first sync.) Removing messages forgets how far the place was
     read before the first of them goes, and the place's record goes last, so an interrupted
     removal leaves nothing that claims what is gone.
     A page read before events came to a side with no run begins none, and a newest page or a
@@ -532,6 +535,17 @@ when an account is deleted.
   - Pages are read again only for places with no cursor. The rest resume from it.
   - A 4003 from a provider other than home is checked with home, the only judge of the key.
     While home still accepts the key, the session retries.
+- **Calls:** joining one is a later wave, but a call channel's call is kept live
+  (`live/calls.rs`). `call.started`, `call.participant` and `call.ended` (§9.3) change the
+  `call` of the channel's kept record, `{active, participants}` (§5.2, §9.1), and tell
+  `LiveEvent::Place`, which the window reloads on. Whoever starts a call is its first
+  participant, also when the record still says a call is going; a join makes the call active
+  even when its start was missed; `call.ended` empties it. ofscp-core decodes these events as
+  `Event::Other`, so their data is read by the spec's `ws/call-*.json`. A call event is kept
+  holding the account, as a sync is, so a sync running meanwhile cannot write the channel as it
+  was over it. Call events have no cursor, so what a socket misses is never replayed: home's
+  session reads every place again when it reconnects (its refresh), and any other provider's
+  session `GET`s that provider's call channels kept here once it has subscribed them.
 - **Duplicates:** delivery is at least once (§7.1). An event that changes nothing that is kept
   is neither written nor reported. A reaction event refetches the message's reactions in
   full, so a repeated one changes nothing.
@@ -868,9 +882,13 @@ CI. Rows marked *spec* depend on the spec changes above, all merged on 2026-11-2
   - an upload interrupted part-way; media fetched once and then served from the cache.
 - **Store and commands:** like the mail tests, including the guard that keeps messages small,
   cascades, and drafts surviving a restart.
-- **Window:** social accounts in the demo seed, and rinch visual tests for the rail, streams,
-  the editor and media. To try the window by hand, `cargo run -p postrinch-ofscp-fake
-  --example serve -- <dir>` runs a fake provider with Ada and a group, writes its certificate
+- **Window:** social accounts in the demo seed, and visual tests for the rail, streams, the
+  editor and media (`ui/social_visual_tests.rs`, `ui/social_visual_media_tests.rs`, in the
+  per-PR tier). rinch's headless harness keeps no pixels (rinch#3200), so they check what is
+  laid out and drawn: each part inside the window at a size, not hidden by its style or an
+  ancestor's, apart from its neighbours, and its text in a visible colour with ink in its
+  face (`ui/social_visual_checks.rs`). To try the window by hand,
+  `cargo run -p postrinch-ofscp-fake --example serve -- <dir>` runs a fake provider with Ada and a group, writes its certificate
   to `<dir>/root.pem` and prints Ada's actor; a window started with `SSL_CERT_FILE` naming the
   system's roots plus that certificate adds Ada as any account is added.
 - **Interop:** `#[ignore]`d tests (`crates/postrinch-ofscp/tests/interop`) against real

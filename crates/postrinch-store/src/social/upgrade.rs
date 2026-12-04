@@ -52,7 +52,7 @@ impl Store {
         Ok(())
     }
 
-    /// From format 7: every side's run is forgotten, and all else stays.
+    /// From format 8: every side's run is forgotten, and all else stays.
     /// 0.1.39 could begin a run above messages it had missed, 0.1.40 to
     /// 0.1.42 kept those runs when they upgraded its format 4, and such a
     /// run reads as a whole one does. So each side with one is read

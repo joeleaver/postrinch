@@ -1,4 +1,4 @@
-//! A place whose run was forgotten (store format 8) is read again.
+//! A place whose run was forgotten (store format 9) is read again.
 
 use super::Scroll;
 
