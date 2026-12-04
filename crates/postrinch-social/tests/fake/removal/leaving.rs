@@ -195,3 +195,34 @@ async fn a_removal_home_refuses_forgets_nothing() {
     a.h.provider.faults().answer_as_usual();
     a.assert_kept("refused").await;
 }
+
+/// A channel of the group whose record here does not read goes from the
+/// views with it, as one that reads does.
+#[tokio::test]
+async fn leaving_takes_a_channel_that_does_not_read_from_the_views() {
+    let a = Away::new().await;
+    views(&a);
+    a.h.social
+        .store()
+        .spoil_social_place(&a.h.account(), &a.place());
+    a.h.social
+        .leave_group(&a.h.account(), &a.uri())
+        .await
+        .expect("left");
+    assert_views_emptied(&a);
+}
+
+/// Left, but not forgotten here: the person is told both.
+#[tokio::test]
+async fn a_leave_not_forgotten_here_says_it_was_left() {
+    let a = Away::new().await;
+    let store = a.h.social.store();
+    store.fail_writes_after(Some(0));
+    let left = a.h.social.leave_group(&a.h.account(), &a.uri()).await;
+    store.fail_writes_after(None);
+    assert!(
+        matches!(left, Err(SocialError::LeftButKept { .. })),
+        "{left:?}"
+    );
+    assert!(!a.away.roles(&a.group).contains_key(&a.h.ada), "left there");
+}

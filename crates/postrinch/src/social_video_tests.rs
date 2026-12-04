@@ -123,7 +123,8 @@ fn video_in(id: &str, file: &serde_json::Value) -> Media {
 #[test]
 fn one_file_in_two_messages_plays_in_the_box_clicked_alone() {
     let file = json!({ "id": "att_1", "mime": "video/mp4", "url": "https://cdn.example/att_1",
-                       "size": 1024, "filename": "talk.mp4" });
+                       "size": 1024, "filename": "talk.mp4", "hash": "sha256:abc" });
+    // Its hash says it is the same file in both.
     let (first, second) = (video_in("m1", &file), video_in("m2", &file));
     assert_eq!(first.key, second.key, "the same file");
     let (clicked, other) = (

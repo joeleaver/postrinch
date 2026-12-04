@@ -1,10 +1,12 @@
 //! Bringing what older formats kept of social accounts up to this one.
 
+use rhypedb_engine::CompareOp;
 use serde_json::Value;
 
+use super::messages::MESSAGE;
 use super::places::PLACE;
 use super::side::FlatCursors;
-use super::{PlaceCursors, RECORD, SocialPlace};
+use super::{PlaceCursors, RECORD, SocialPlace, scoped};
 use crate::codec::{Fields, FieldsBuilder};
 use crate::{Store, StoreResult};
 
@@ -21,8 +23,21 @@ impl Store {
     pub(crate) fn keep_sides_of_places(&self) -> StoreResult<()> {
         for object in self.db.scan_type_projected(PLACE, &[RECORD])? {
             let kept = Fields::new(PLACE, object);
-            match upgraded(&kept) {
-                Ok(Some(record)) => {
+            match Format4::read(&kept) {
+                Ok(Some(old)) => {
+                    // Its messages are as format 4 kept them, without what
+                    // orders those of one instant (format 7): one is only
+                    // looked for.
+                    let place = scoped(&old.place.account, &old.place.id);
+                    let one = self.db.filter_scan_str(
+                        MESSAGE,
+                        "place",
+                        CompareOp::Eq,
+                        &place,
+                        Some(1),
+                    )?;
+                    let here = !one.is_empty();
+                    let record = old.upgraded(kept.id(), here);
                     let fields = FieldsBuilder::new().json(RECORD, &record).build();
                     self.db_update(PLACE, kept.id(), fields)?;
                 }
@@ -38,28 +53,50 @@ impl Store {
     }
 }
 
-/// What the place's record is in format 5; `None` when it is that already,
-/// and why when it does not read.
-fn upgraded(kept: &Fields) -> Result<Option<Value>, String> {
-    let mut record: Value = kept.json(RECORD).map_err(|e| e.to_string())?;
-    let Some(parts) = record.as_object_mut() else {
-        return Err("it is no object".into());
-    };
-    let was = parts.remove(CURSORS).unwrap_or_default();
-    if serde_json::from_value::<PlaceCursors>(was.clone()).is_ok() {
-        return Ok(None);
+/// A place's record as format 4 kept it.
+struct Format4 {
+    /// The record, with the cursors of a place nothing is known of.
+    record: Value,
+    /// The cursors it had.
+    was: Value,
+    place: SocialPlace,
+}
+
+impl Format4 {
+    /// `None` when the record is of format 5 already, and why when it does
+    /// not read.
+    fn read(kept: &Fields) -> Result<Option<Self>, String> {
+        let mut record: Value = kept.json(RECORD).map_err(|e| e.to_string())?;
+        let Some(parts) = record.as_object_mut() else {
+            return Err("it is no object".into());
+        };
+        let was = parts.remove(CURSORS).unwrap_or_default();
+        if serde_json::from_value::<PlaceCursors>(was.clone()).is_ok() {
+            return Ok(None);
+        }
+        parts.insert(CURSORS.into(), cursors_json(&PlaceCursors::unread()));
+        let place = serde_json::from_value(record.clone()).map_err(|e| e.to_string())?;
+        Ok(Some(Self { record, was, place }))
     }
-    parts.insert(CURSORS.into(), cursors_json(&PlaceCursors::unread()));
-    let place: SocialPlace = serde_json::from_value(record.clone()).map_err(|e| e.to_string())?;
-    match serde_json::from_value::<FlatCursors>(was) {
-        Ok(flat) => record[CURSORS] = cursors_json(&flat.sides(place.kind)),
-        Err(error) => tracing::warn!(
-            place = kept.id(),
-            %error,
-            "how far a place was read does not read; it is read again"
-        ),
+
+    /// The record in format 5, of the place kept as `id`; `here` is whether
+    /// any of its messages are here.
+    fn upgraded(self, id: u64, here: bool) -> Value {
+        let Self {
+            mut record,
+            was,
+            place,
+        } = self;
+        match serde_json::from_value::<FlatCursors>(was) {
+            Ok(flat) => record[CURSORS] = cursors_json(&flat.sides(place.kind, here)),
+            Err(error) => tracing::warn!(
+                place = id,
+                %error,
+                "how far a place was read does not read; it is read again"
+            ),
+        }
+        record
     }
-    Ok(Some(record))
 }
 
 fn cursors_json(cursors: &PlaceCursors) -> Value {

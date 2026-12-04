@@ -113,3 +113,21 @@ fn what_is_still_to_be_uploaded_follows_what_is() {
     );
     assert!(media[1].posted().is_none());
 }
+
+#[test]
+fn a_file_without_a_hash_is_only_the_same_as_its_own_message_says() {
+    let unhashed = attachment("att_1", "image/png", "a.png");
+    let mut hashed = unhashed.clone();
+    hashed["hash"] = json!("sha256:abc");
+    let of = |file: &serde_json::Value, id: &str| {
+        let mut item = carrying(GENERAL, BOB, vec![file.clone()]);
+        item.message.id = id.into();
+        media_of(&item).remove(0).key
+    };
+    // Two messages' files the issuer calls by one id are two files...
+    assert_ne!(of(&unhashed, "m1"), of(&unhashed, "m2"));
+    // ...unless their hash says they are one.
+    assert_eq!(of(&hashed, "m1"), of(&hashed, "m2"));
+    // One message's file is itself, read again.
+    assert_eq!(of(&unhashed, "m1"), of(&unhashed, "m1"));
+}

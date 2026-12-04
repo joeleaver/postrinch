@@ -23,6 +23,7 @@ pub fn social_lightbox(state: State) -> NodeHandle {
             .unwrap_or_default()
     });
     let of = Memo::new(move || state.social.full.get().and_then(|f| f.of()));
+    state.follow_full();
     rsx! {
         div { class: "sfull", role: "dialog", aria-label: "Picture",
             style: {move || if picture.get().is_some() { "" } else { "display: none" }},

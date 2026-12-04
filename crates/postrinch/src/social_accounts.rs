@@ -132,9 +132,11 @@ impl SocialAccountsUi {
                     self.shown.set(None);
                 }
                 self.changed(state);
-                // Its pictures, and the copies other programs were given.
+                // Its pictures and files, and the copies other programs were
+                // given.
                 state.close_full();
                 state.social.pictures.forget(&actor);
+                state.social.files.forget(&actor);
                 if let Some(sync) = crate::actions::sync() {
                     crate::tidy::after_change(&sync.store, state);
                 }

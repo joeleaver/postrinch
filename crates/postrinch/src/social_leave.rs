@@ -193,7 +193,8 @@ pub fn question(group: &SocialDirectoryGroup, way: WayOut) -> (String, String) {
             let (gone, kept) = channels_off(group);
             let channels = match gone {
                 0 => "It goes".to_owned(),
-                1 => "Its channel goes".to_owned(),
+                1 if kept == 0 => "Its channel goes".to_owned(),
+                1 => "One of its channels goes".to_owned(),
                 n => format!("Its {n} channels go"),
             };
             (
@@ -210,7 +211,8 @@ pub fn question(group: &SocialDirectoryGroup, way: WayOut) -> (String, String) {
             let (gone, kept) = channels_off(group);
             let channels = match gone {
                 0 => "",
-                1 => ", with its channel and its messages,",
+                1 if kept == 0 => ", with its channel and its messages,",
+                1 => ", with one of its channels and its messages,",
                 _ => ", with its channels and their messages,",
             };
             (

@@ -1,8 +1,19 @@
 //! A picture shown full size over the window: which of its message's, and
-//! whose message that is.
+//! whose message that is. It closes when that message is deleted, here or
+//! by its author.
+
+use rinch::{Effect, untracked};
 
 use crate::social_media::{Kind, Media};
 use crate::state::State;
+
+/// The message a picture is of: its account, place and id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessageOf {
+    pub account: String,
+    pub place: String,
+    pub message: String,
+}
 
 /// The pictures shown full size.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,6 +43,15 @@ impl Lightbox {
 
     pub fn picture(&self) -> &Media {
         &self.pictures[self.at]
+    }
+
+    /// The message its pictures are of; `None` for those still to be sent.
+    pub fn message(&self) -> Option<MessageOf> {
+        self.picture().posted().map(|posted| MessageOf {
+            account: self.picture().account.clone(),
+            place: posted.place.clone(),
+            message: posted.message.clone(),
+        })
     }
 
     /// "1 of 2"; `None` of one.
@@ -64,6 +84,58 @@ impl State {
     pub fn close_full(self) {
         self.social.full.set(None);
         self.social.pictures.close_full();
+    }
+
+    /// Close full size once the message it shows the pictures of is
+    /// deleted or gone: looked at as it opens, and whenever what Social
+    /// shows changes.
+    pub fn follow_full(self) {
+        Effect::new(move || {
+            self.revision.get();
+            self.social.changed.get();
+            let shown = self
+                .social
+                .full
+                .with(|f| f.as_ref().and_then(Lightbox::message));
+            if let Some(shown) = shown {
+                untracked(|| self.look_at_full(shown));
+            }
+        });
+    }
+
+    /// Read whether the message `of` is still there, and close full size
+    /// if it is not.
+    fn look_at_full(self, of: MessageOf) {
+        let Some(sync) = crate::actions::sync() else {
+            return;
+        };
+        let (store, asked) = (sync.store.clone(), of.clone());
+        crate::off_window::off_window(
+            "social-full",
+            move || store.social_message(&asked.account, &asked.place, &asked.message),
+            move |read| match read {
+                Ok(Ok(Some(message))) if !message.deleted => {}
+                Ok(Ok(_)) => self.full_gone(&of),
+                // What could not be read says nothing of it.
+                Ok(Err(error)) => {
+                    tracing::warn!(%error, "a picture's message was not read");
+                }
+                Err(_) => {}
+            },
+        );
+    }
+
+    /// The message `of` is deleted or gone: full size closes if it still
+    /// shows its pictures.
+    pub fn full_gone(self, of: &MessageOf) {
+        let shows = self.social.full.with(|f| {
+            f.as_ref()
+                .and_then(Lightbox::message)
+                .is_some_and(|shown| shown == *of)
+        });
+        if shows {
+            self.close_full();
+        }
     }
 
     /// The window's keys while a picture shows full size: `true` when the

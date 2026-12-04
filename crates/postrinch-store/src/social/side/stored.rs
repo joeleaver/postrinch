@@ -2,7 +2,7 @@
 
 use serde::Deserialize;
 
-use super::{Below, Mark, PlaceCursors, Run, Side, Stamp, State};
+use super::{Mark, PlaceCursors, Side, Stamp, State};
 use crate::social::PlaceKind;
 
 /// A place's cursors as format 4 kept them: each side's parts apart.
@@ -30,14 +30,21 @@ struct FlatReach {
 }
 
 impl FlatCursors {
-    /// What they say for certain of a place of `kind`. A run is kept, with
-    /// all that goes with it. What does not say where a gap is, as a cursor
-    /// to resume from with no run, is not gone on from: the side is read
-    /// from its newest page again, and what is here of it stays.
-    pub(crate) fn sides(self, kind: PlaceKind) -> PlaceCursors {
-        let host = state(kind, self.reach, self.older, self.complete, self.live);
+    /// What they say for certain of a place of `kind`; `here` is whether
+    /// any of the place's messages are here, of either side.
+    ///
+    /// No run is kept. 0.1.39 could begin one from a page read while
+    /// messages were being missed above it, or take an edit for a sign that
+    /// all was here, and such a run reads as a whole one does: the side is
+    /// read from its newest page again, what is here of it stays, and what
+    /// is below is fetched again on scrolling. Only a side read and found
+    /// empty, or that the provider knew nothing of, is kept, and only where
+    /// nothing says otherwise.
+    pub(crate) fn sides(self, kind: PlaceKind, here: bool) -> PlaceCursors {
+        let host = state(kind, here, self.reach, self.older, self.complete, self.live);
         let sent = state(
             kind,
+            here,
             self.reach_sent,
             self.older_sent,
             self.sent_complete,
@@ -53,27 +60,23 @@ impl FlatCursors {
 
 fn state(
     kind: PlaceKind,
+    here: bool,
     reach: Option<FlatReach>,
     older: Option<String>,
     complete: bool,
     resume: Option<String>,
 ) -> State {
-    let Some(reach) = reach else {
-        return State::Unknown;
-    };
-    match (reach.top, reach.bottom) {
-        (Some(top), Some(bottom)) => State::Run {
-            run: Run::new(top, bottom),
-            below: match older {
-                _ if complete => Below::End,
-                Some(at) => Below::At(at),
-                None => Below::Lost,
-            },
-            resume,
-        },
-        // An event may have moved where it resumes from past messages
-        // missed: that it is empty is certain only where none did.
-        (None, None) if resume.is_none() => match (complete, older) {
+    match reach {
+        // That it is empty is certain only where no event may have moved
+        // where it resumes from past messages missed, and no message is
+        // here that it may hold: one of the person's own kept from its
+        // answer, or one an event brought that began no run. Which side a
+        // message is of is its provider's to say, so any of the place's
+        // counts for both.
+        Some(FlatReach {
+            top: None,
+            bottom: None,
+        }) if resume.is_none() && !here => match (complete, older) {
             // From a `404` or from a page, which nothing tells apart.
             (true, _) if kind == PlaceKind::Conversation => State::NotThere,
             (true, _) => State::Empty {
