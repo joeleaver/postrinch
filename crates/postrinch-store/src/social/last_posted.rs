@@ -42,12 +42,17 @@ impl Store {
             .map(|(posted, _)| posted))
     }
 
-    /// Put right when the account of `message`, kept as it is, last posted
-    /// in its place: for a caller that leaves the message unwritten,
+    /// Put right when the account last posted in `place`, for its message
+    /// `id` as it is kept: for a caller that leaves the message unwritten,
     /// being what is kept already, where a write interrupted after it may
-    /// have left this wrong. One lookup when it is right.
-    pub fn check_social_last_post(&self, message: &SocialMessage) -> StoreResult<()> {
-        self.social_locked(|| self.note_social_post(message))
+    /// have left this wrong. The message is read again under the lock, so
+    /// one removed or changed since the caller read it is weighed as it is
+    /// now, and a gone one changes nothing. Two lookups when it is right.
+    pub fn check_social_last_post(&self, account: &str, place: &str, id: &str) -> StoreResult<()> {
+        self.social_locked(|| match self.social_message(account, place, id)? {
+            Some(message) => self.note_social_post(&message),
+            None => Ok(()),
+        })
     }
 
     /// Keep when the account of `message` last posted in its place right,

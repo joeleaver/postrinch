@@ -115,6 +115,29 @@ fn an_edit_cut_short_is_finished_by_a_repeat() {
 }
 
 #[test]
+fn a_check_weighs_the_message_as_it_is_now() {
+    let (_dir, store) = ada_with_general();
+    store
+        .put_social_message(&hers(GENERAL, "a2", 40), "")
+        .unwrap();
+    // A caller read a2, then it went before the caller checked it: the
+    // check finds it gone, and keeps no last post of it.
+    store.remove_social_message(ADA, GENERAL, "a2").unwrap();
+    store.check_social_last_post(ADA, GENERAL, "a2").unwrap();
+    assert_eq!(posted(&store, GENERAL), None);
+    store
+        .put_social_message(&hers(GENERAL, "a1", 5), "")
+        .unwrap();
+    assert_eq!(posted(&store, GENERAL), Some(5));
+    // Edited to be older meanwhile: weighed as it is now.
+    store
+        .put_social_message(&hers(GENERAL, "a1", 3), "")
+        .unwrap();
+    store.check_social_last_post(ADA, GENERAL, "a1").unwrap();
+    assert_eq!(posted(&store, GENERAL), Some(3));
+}
+
+#[test]
 fn removing_a_place_forgets_its_last_post() {
     let (_dir, store) = ada_with_general();
     store.put_social_place(&channel(ADA, HELP, None)).unwrap();

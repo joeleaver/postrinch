@@ -357,7 +357,7 @@ fn write(
         // interrupted after the message may have left when its account
         // last posted there unkept: that is put right.
         Some(e) if e.message == kept.message.message && e.reactions == kept.message.reactions => {
-            store.check_social_last_post(e)?;
+            store.check_social_last_post(&e.account, &e.place, &e.id)?;
             return Ok(Vec::new());
         }
         None => MessageChange::New,
