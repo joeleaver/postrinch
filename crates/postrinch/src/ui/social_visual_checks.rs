@@ -123,8 +123,9 @@ enum Behind {
 
 /// What `node` is drawn on: the nearest background of it or an ancestor
 /// that draws something. rinch's computed `background` reads as
-/// `{"Color":"#rrggbb"}`, `"None"` or a gradient; under it lies
-/// `background_underlay`, a colour or `null`.
+/// `{"Color":"#rrggbb"}`, `"None"` or a gradient. (rinch keeps a
+/// `background_underlay` colour only under a gradient or picture, which
+/// already counts as painted, so it is not read.)
 fn background(app: &TestApp, node: &NodeHandle) -> Behind {
     let mut at = Some(node.clone());
     while let Some(n) = at {
@@ -134,12 +135,6 @@ fn background(app: &TestApp, node: &NodeHandle) -> Behind {
             Some(_) => {}
             None if fill != "None" && !fill.is_empty() => return Behind::Painted,
             None => {}
-        }
-        let under = app
-            .computed_style(&n, "background_underlay")
-            .unwrap_or_default();
-        if !transparent(&under) {
-            return Behind::Color(under);
         }
         at = n.parent_node();
     }
