@@ -17,6 +17,7 @@ fn ask(limit: usize) -> StreamAsk {
         older: Wants::default(),
         reaches: None,
         apart: Vec::new(),
+        list: false,
     }
 }
 
@@ -378,4 +379,34 @@ fn a_reply_further_back_shows_apart_and_its_thread_says_whom_each_answers() {
     let thread = loaded.thread.unwrap();
     assert_eq!(thread.root.message().id, "start");
     assert!(!thread.root.item.apart);
+}
+
+/// A view read as a list loads its posts alone, never as shown whole, and
+/// pages them as a stream does.
+#[test]
+fn a_list_loads_its_posts_alone_and_never_whole() {
+    let w = world();
+    for (id, at, kind) in [
+        ("a1", 1, "article"),
+        ("c1", 2, "message"),
+        ("m1", 3, "memo"),
+    ] {
+        let mut m = crate::social_test_world::message(GENERAL, id, BOB, at);
+        m.kind = kind.into();
+        w.store.put_social_message(&m, id).unwrap();
+    }
+    let stream = load_with(&w, &ask(PAGE), &[]);
+    assert_eq!(ids(&stream), ["a1", "c1", "m1"]);
+    assert!(stream.whole && !stream.list);
+
+    let mut listed = ask(PAGE);
+    listed.list = true;
+    let list = load_with(&w, &listed, &[]);
+    assert_eq!(ids(&list), ["a1", "m1"]);
+    assert!(!list.whole, "showing it marks nothing read");
+    assert!(list.list);
+    listed.limit = 1;
+    let first = load_with(&w, &listed, &[]);
+    assert_eq!(ids(&first), ["m1"]);
+    assert!(first.older);
 }

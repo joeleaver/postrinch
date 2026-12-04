@@ -1,5 +1,6 @@
 use super::*;
 use crate::social_test_world::{ADA, GENERAL, to, world};
+use postrinch_commands::BuiltInView;
 
 #[test]
 fn only_what_is_open_and_shown_whole_marks_read() {
@@ -15,10 +16,16 @@ fn only_what_is_open_and_shown_whole_marks_read() {
         at: Stamp::default(),
         places: Vec::new(),
         thread: None,
+        list: false,
     };
     assert!(marks(&loaded, "v", Some(&general)));
     assert!(!marks(&loaded, "other", Some(&general)));
     assert!(!marks(&loaded, "v", None), "another tab opened since");
+    let listed = Loaded {
+        list: true,
+        ..loaded.clone()
+    };
+    assert!(!marks(&listed, "v", Some(&general)), "a list");
     let filtered = Loaded {
         whole: false,
         ..loaded
@@ -69,6 +76,7 @@ fn a_streams_failed_load_is_told_while_it_is_open() {
             older: Wants::default(),
             reaches: None,
             apart: Vec::new(),
+            list: false,
         };
         state.loading_stream(&ask)
     };
@@ -104,8 +112,8 @@ fn all_channels_streams_only_the_channel_opened_from_it() {
         .iter()
         .find(|e| e.built_in == Some(BuiltInView::AllChannels));
     let general = to(GENERAL).place;
-    assert!(!streams(all.unwrap(), None));
-    assert!(streams(all.unwrap(), Some(&general)));
+    assert_eq!(reads(all.unwrap(), None), None);
+    assert_eq!(reads(all.unwrap(), Some(&general)), Some(Reads::Stream));
 
     let state = State::with(crate::appearance::Settings::default());
     state.watch_gone();
@@ -163,6 +171,7 @@ fn with_thread() -> (crate::social_test_world::World, State, MessageAt) {
             root: shown(thread.root),
             replies: thread.replies.into_iter().map(shown).collect(),
         }),
+        list: false,
     };
     state.social.stream.loaded.set(Some(loaded));
     (w, state, root)

@@ -3,7 +3,8 @@
 //! where the person reads and, in "All" of a view shown whole, no further
 //! back than every place goes (social_stream_older.rs), each body
 //! cleaned for showing (`render_social`), in "All" the place each is in,
-//! the view's places, and the open thread's messages.
+//! the view's places, and the open thread's messages. A list's load is the
+//! same, of the view's posts alone (social_list.rs).
 
 use postrinch_commands::{
     ALL_CHANNELS, CommandResult, Commands, SocialCursor, SocialItem, SocialListing,
@@ -47,7 +48,7 @@ fn load(
     ask: &StreamAsk,
     reaches: impl Fn(&[&SocialPlaceInfo]) -> Vec<Reach>,
 ) -> CommandResult<Option<Loaded>> {
-    let (whole, places) = match opened(ask) {
+    let (shows_whole, places) = match opened(ask) {
         Some(at) => match commands.find_social_place(&at.account, &at.id)? {
             Some(place) => (true, vec![place]),
             None => return Ok(None),
@@ -61,6 +62,10 @@ fn load(
     // kept in between is shown from the floor it had, not with a gap. A
     // filtered view goes on at their providers too, a page each time the
     // person asks (social_stream_older.rs, `Older::further`).
+    // A list of posts never shows its places whole: showing it marks
+    // nothing read, and its provider is asked a page at a time, as a
+    // filtered view's.
+    let whole = shows_whole && !ask.list;
     let reaches = {
         let shown: Vec<&SocialPlaceInfo> = places
             .iter()
@@ -104,6 +109,7 @@ fn load(
         at: ask.older.at,
         places,
         thread,
+        list: ask.list,
     }))
 }
 
@@ -162,6 +168,7 @@ fn listing(ask: &StreamAsk) -> SocialListing {
                 id: at.id.clone(),
             })
             .collect(),
+        posts: ask.list,
     }
 }
 

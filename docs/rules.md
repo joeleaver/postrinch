@@ -127,7 +127,9 @@ with no ink, as some draw U+1D159 MUSICAL SYMBOL NULL NOTEHEAD: rinch's
 `inkless_chars` answers for the field's own stack, and a run of such
 characters would look like a run of spaces. Emoji sequences, and joiners that
 shape Indic or Arabic-script words, do show; `postrinch_rules::visible` says
-which). Nor
+which. The window draws emoji in its own bundled Noto Color Emoji on every
+system, so the answer for them is the same everywhere; rinch would call
+Windows' Segoe UI Emoji blank). Nor
 does an agent name a label so. Everything else is refused, with
 a message that the person does it in Settings › Rules. On IMAP, renaming a
 folder no rule uses also renames the folders in it, which a rule may use:

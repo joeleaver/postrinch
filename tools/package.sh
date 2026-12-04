@@ -14,8 +14,9 @@
 # Writes <out-dir>/postrinch-<version>-linux-<arch>.tar.gz holding
 # postrinch, postrinch-mcp and postrinch-cli side by side (the window finds
 # the bridge beside itself), README.md, and the licenses that must travel
-# with every copy: Postrinch's own (LICENSE-MIT, LICENSE-APACHE) and that of
-# the IBM Plex fonts built into the window (LICENSE-IBM-Plex.txt).
+# with every copy: Postrinch's own (LICENSE-MIT, LICENSE-APACHE) and those of
+# the fonts built into the window, IBM Plex (LICENSE-IBM-Plex.txt) and Noto
+# Color Emoji (LICENSE-Noto-Emoji.txt).
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -35,7 +36,7 @@ for program in postrinch postrinch-mcp postrinch-cli; do
   fi
   install -m 755 "$bin_dir/$program" "$stage/$program"
 done
-for doc in README.md LICENSE-MIT LICENSE-APACHE crates/postrinch/assets/fonts/LICENSE-IBM-Plex.txt; do
+for doc in README.md LICENSE-MIT LICENSE-APACHE crates/postrinch/assets/fonts/LICENSE-IBM-Plex.txt crates/postrinch/assets/fonts/LICENSE-Noto-Emoji.txt; do
   if [ ! -f "$doc" ]; then
     echo "package.sh: no $doc: every package carries it" >&2
     exit 1

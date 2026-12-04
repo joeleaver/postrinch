@@ -93,6 +93,7 @@ fn a_reply_shown_apart_stays_so_once_its_thread_start_comes() {
             place: GENERAL.into(),
             id: "r5".into(),
         }],
+        ..SocialListing::default()
     };
     let page = world
         .commands

@@ -39,7 +39,8 @@ pub fn shown_stream(state: State) -> Memo<Option<Loaded>> {
             .stream
             .loaded
             .get()
-            .filter(|l| l.view == open)?;
+            // A list's posts are the list's (ui/social_list.rs).
+            .filter(|l| l.view == open && !l.list)?;
         // In Messages only the conversation the head names, so that what is
         // written goes to the person it names.
         let shown = state.social.open_tab();

@@ -4,9 +4,11 @@
 //! open beside it (docs/ofscp.md, "Reading"; social_reader.rs). While the
 //! view panel or the group panel is open it has the right pane, as Mail's
 //! does: what is open takes the list's width beside it, and the thread or
-//! the profile waits behind. A view read as a list or the reader shows its
-//! places' lists below the header instead. All channels lists every group there
-//! (design/mockups/ofscp-joining.html), until one of its channels is opened.
+//! the profile waits behind. A view read as a list shows its posts below
+//! the header instead, at the list's width, and the post chosen beside them
+//! (ui/social_list.rs); in a narrow window, the post alone. All channels
+//! lists every group there (design/mockups/ofscp-joining.html), until one of
+//! its channels is opened.
 //! With no social account, each view says how to add one; a view with no
 //! places says so. Drafts lists what is being written beside the editor
 //! (ui/social_drafts.rs).
@@ -17,9 +19,9 @@ use rinch::{Effect, untracked};
 
 use crate::state::State;
 use crate::ui::{
-    social_delete, social_directory, social_drafts, social_head, social_invites, social_messages,
-    social_new_message, social_panel, social_person, social_reader, social_sidebar, social_stream,
-    social_thread, social_writer, splitter,
+    social_delete, social_directory, social_drafts, social_head, social_invites, social_list,
+    social_messages, social_new_message, social_panel, social_person, social_reader,
+    social_sidebar, social_stream, social_thread, social_writer, splitter,
 };
 
 /// The width below which there is no room for two panes: Messages' list
@@ -53,6 +55,22 @@ pub fn social(state: State) -> NodeHandle {
         let in_messages = state.in_messages() && (panelled.get() || narrow_list);
         beside.get() && !in_messages
     });
+    // A list of posts, with the reader or, until a post is chosen, a word
+    // beside it; in a narrow window, the post alone once one is.
+    let listing = Memo::new(move || paned.get() && list_shown(state));
+    let list_hidden = Memo::new(move || listing.get() && messages.narrow.get() && reading.get());
+    let waiting = Memo::new(move || {
+        listing.get()
+            && !panelled.get()
+            && !reading.get()
+            && !threads.get()
+            && !messages.narrow.get()
+    });
+    let pane_class = Memo::new(move || match (listing.get(), list_hidden.get()) {
+        (_, true) => "social-pane listing hidden",
+        (true, false) => "social-pane listing",
+        (false, false) => "social-pane",
+    });
     let profile = Memo::new(move || {
         !panelled.get() && messages.profile.get() && state.open_conversation().is_some()
     });
@@ -85,7 +103,7 @@ pub fn social(state: State) -> NodeHandle {
                         {social_messages::messages_list(__scope, state)}
                     }
                     if paned.get() {
-                        {pane(__scope, state)}
+                        {pane(__scope, state, listing, pane_class)}
                     }
                     if making.get() {
                         {not_made(__scope)}
@@ -98,6 +116,9 @@ pub fn social(state: State) -> NodeHandle {
                     }
                     if reading.get() {
                         {social_reader::social_post_pane(__scope, state)}
+                    }
+                    if waiting.get() {
+                        {social_list::no_post(__scope)}
                     }
                 }
                 div {
@@ -136,9 +157,10 @@ fn occupied(state: State) -> bool {
     state.social.messages.picking.get() || state.social.open_tab().is_some()
 }
 
-/// The open view: its header, and what it shows.
+/// The open view: its header, and what it shows; its posts when it is read
+/// as a list (`listing`).
 #[component]
-fn pane(state: State) -> NodeHandle {
+fn pane(state: State, listing: Memo<bool>, class: Memo<&'static str>) -> NodeHandle {
     let in_messages = Memo::new(move || state.in_messages());
     let picking = Memo::new(move || state.in_messages() && state.social.messages.picking.get());
     let browsing = Memo::new(move || crate::social_join::browsing(state));
@@ -147,16 +169,13 @@ fn pane(state: State) -> NodeHandle {
     let empty = Memo::new(move || state.in_messages() && state.social.open_tab().is_none());
     // Messages says so its own way.
     let no_account = Memo::new(move || !state.in_messages() && no_accounts(state));
-    let placeless = Memo::new(move || {
-        let places = stream.get().map(|l| l.places.is_empty());
-        places == Some(true) && placeless_view(state)
-    });
+    let placeless = Memo::new(move || placeless(state));
     let composer = state.social.stream.composer;
     let writing = Memo::new(move || state.social.writer.open.get());
     // Drafts lists them beside the editor.
     let in_drafts = Memo::new(move || state.in_drafts() && !no_accounts(state));
     rsx! {
-        div { class: "social-pane",
+        div { class: {move || class.get()},
             if in_drafts.get() {
                 {social_drafts::social_drafts(__scope, state)}
             } else if writing.get() {
@@ -176,6 +195,8 @@ fn pane(state: State) -> NodeHandle {
                 {social_directory::social_directory(__scope, state)}
             } else if placeless.get() {
                 div { class: "social-unmade", {move || placeless_line(state)} }
+            } else if listing.get() {
+                {social_list::social_list(__scope, state)}
             } else if streams.get() {
                 {social_stream::social_stream(__scope, state, composer)}
             } else if empty.get() {
@@ -191,6 +212,27 @@ fn pane(state: State) -> NodeHandle {
 fn no_accounts(state: State) -> bool {
     let messages = state.social.messages;
     messages.accounts_known.get() && messages.accounts.with(Vec::is_empty)
+}
+
+/// Whether the open view shows its list of posts: one read so, with an
+/// account, places and nothing being written in its place.
+fn list_shown(state: State) -> bool {
+    state.social_lists()
+        && !state.social.writer.open.get()
+        && !no_accounts(state)
+        && !placeless(state)
+}
+
+/// Whether the open view says it has no places: what was loaded for it has
+/// none.
+fn placeless(state: State) -> bool {
+    let open = state.social.open.get();
+    let places = state.social.stream.loaded.with(|l| {
+        l.as_ref()
+            .filter(|l| l.view == open)
+            .map(|l| l.places.is_empty())
+    });
+    places == Some(true) && placeless_view(state)
 }
 
 /// Where a view without places says so: Home, and the person's own views.
@@ -239,6 +281,7 @@ pub const CSS: &str = r#"
 .beside .social-head-tools { flex: 0 1 265px; min-width: 0; }
 .beside .sdm-list { width: auto; flex: 1; border-right: none; }
 .social-view { flex: 1; min-height: 0; }
+.social-pane.hidden { display: none; }
 "#;
 
 #[cfg(test)]
