@@ -8,12 +8,12 @@
 //! takes the first one's player away.
 //!
 //! A video plays in one box, its [`Spot`]: the same message can show in the
-//! stream and in its thread beside it, and only the box clicked plays. A
+//! stream and in its thread beside it, and the same file in two messages,
+//! and only the box clicked plays. A
 //! box is drawn again whenever its message changes (a reaction, a reply);
 //! the new box takes over, and its player goes on from where the old one
 //! was. The video stops when no box of its spot is left.
 
-use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -29,11 +29,29 @@ use crate::social_media_fetch::{Trouble, read};
 use crate::state::State;
 use crate::video_library::{self, Library};
 
-/// Where a video shows: its [`Media::key`], in the stream or in a thread.
+/// Where a video shows: its [`Media::key`], in the message `message` of
+/// `place`, in the stream or in a thread.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Spot {
     pub key: String,
+    pub place: String,
+    pub message: String,
     pub in_thread: bool,
+}
+
+impl Spot {
+    /// Where `media`, a file a provider has, shows: in a thread's panel
+    /// when `in_thread`, else in a stream. `None` for one still to be
+    /// uploaded, which does not play.
+    pub fn of(media: &Media, in_thread: bool) -> Option<Self> {
+        let posted = media.posted()?;
+        Some(Self {
+            key: media.key.clone(),
+            place: posted.place.clone(),
+            message: posted.message.clone(),
+            in_thread,
+        })
+    }
 }
 
 /// The video playing, or on its way to.
@@ -51,13 +69,6 @@ pub struct Playing {
 pub struct Resume {
     pub at: f64,
     pub paused: bool,
-}
-
-thread_local! {
-    /// How many boxes of each spot are drawn.
-    static BOXES: RefCell<HashMap<Spot, usize>> = RefCell::new(HashMap::new());
-    /// Where the playing video's player last was.
-    static WAS: Cell<Option<Resume>> = const { Cell::new(None) };
 }
 
 static ATTEMPTS: AtomicU64 = AtomicU64::new(0);
@@ -79,6 +90,11 @@ pub struct VideoUi {
     /// The library it plays with.
     pub library: Signal<Library>,
     pub playing: Signal<Option<Playing>>,
+    /// How many boxes of each spot are drawn. Read untracked: nothing
+    /// redraws when it changes.
+    boxes: Signal<HashMap<Spot, usize>>,
+    /// Where the playing video's player last was. Read untracked.
+    was: Signal<Option<Resume>>,
 }
 
 impl VideoUi {
@@ -86,6 +102,8 @@ impl VideoUi {
         Self {
             library: Signal::new(Library::Preparing),
             playing: Signal::new(None),
+            boxes: Signal::new(HashMap::new()),
+            was: Signal::new(None),
         }
     }
 
@@ -98,13 +116,10 @@ impl VideoUi {
         });
     }
 
-    /// How the video at `spot` stands, if it is the one playing.
-    pub fn stage(self, spot: &Spot) -> Option<Stage> {
-        self.playing.with(|p| {
-            p.as_ref()
-                .filter(|p| &p.spot == spot)
-                .map(|p| p.stage.clone())
-        })
+    /// The video playing at `spot`, if one does.
+    pub fn at(self, spot: &Spot) -> Option<Playing> {
+        self.playing
+            .with(|p| p.as_ref().filter(|p| &p.spot == spot).cloned())
     }
 
     /// Which attempt plays at `spot`, if one does.
@@ -126,27 +141,41 @@ impl VideoUi {
 
     /// Stop whatever plays: its player goes.
     pub fn stop(self) {
-        WAS.with(|w| w.set(None));
+        self.was.set(None);
         self.playing.set(None);
     }
 
     /// A box of `spot` is drawn.
     pub fn drawn(self, spot: Spot) {
-        BOXES.with(|b| *b.borrow_mut().entry(spot).or_default() += 1);
+        self.boxes.update(|b| *b.entry(spot).or_default() += 1);
     }
 
     /// A box of `spot` is gone. Once the moment is over, if no box of that
     /// spot was drawn in its place, a video playing there stops.
     pub fn gone(self, spot: Spot) {
-        if forget(&spot) {
+        if self.forget(&spot) {
             set_timeout(0, move || self.settle(&spot));
         }
+    }
+
+    /// One box of `spot` fewer; whether none is left.
+    fn forget(self, spot: &Spot) -> bool {
+        let mut left = 0;
+        self.boxes.update(|boxes| {
+            left = boxes.get(spot).map_or(0, |n| n.saturating_sub(1));
+            if left == 0 {
+                boxes.remove(spot);
+            } else {
+                boxes.insert(spot.clone(), left);
+            }
+        });
+        left == 0
     }
 
     /// After a box of `spot` went: stop the video playing there, unless a
     /// box of it was drawn in its place.
     fn settle(self, spot: &Spot) {
-        let drawn_again = BOXES.with(|b| b.borrow().contains_key(spot));
+        let drawn_again = untracked(|| self.boxes.with(|b| b.contains_key(spot)));
         if !drawn_again && self.attempt(spot).is_some() {
             self.stop();
         }
@@ -155,8 +184,10 @@ impl VideoUi {
     /// Where a player of `attempt` is to start: where the last one was,
     /// when this attempt's box was drawn again while it played.
     pub fn resume(self, attempt: u64) -> Option<Resume> {
-        let current = untracked(|| self.playing.with(|p| p.as_ref().map(|p| p.attempt)));
-        WAS.with(|w| w.get()).filter(|_| current == Some(attempt))
+        untracked(|| {
+            let current = self.playing.with(|p| p.as_ref().map(|p| p.attempt));
+            self.was.get().filter(|_| current == Some(attempt))
+        })
     }
 
     /// A callback for the player of `attempt` to say where it is.
@@ -164,7 +195,7 @@ impl VideoUi {
         Rc::new(move |now: Resume| {
             let current = untracked(|| self.playing.with(|p| p.as_ref().map(|p| p.attempt)));
             if current == Some(attempt) {
-                WAS.with(|w| w.set(Some(now)));
+                self.was.set(Some(now));
             }
         })
     }
@@ -190,7 +221,7 @@ impl State {
             return;
         };
         let attempt = ATTEMPTS.fetch_add(1, Relaxed) + 1;
-        WAS.with(|w| w.set(None));
+        video.was.set(None);
         video.playing.set(Some(Playing {
             spot,
             attempt,
@@ -247,20 +278,6 @@ impl State {
             video.set(attempt, Stage::Not("Postrinch is not connected yet".into()));
         }
     }
-}
-
-/// One box of `spot` fewer; whether none is left.
-fn forget(spot: &Spot) -> bool {
-    BOXES.with(|b| {
-        let mut boxes = b.borrow_mut();
-        let left = boxes.get(spot).map_or(0, |n| n.saturating_sub(1));
-        if left == 0 {
-            boxes.remove(spot);
-        } else {
-            boxes.insert(spot.clone(), left);
-        }
-        left == 0
-    })
 }
 
 /// Why a video is not here, as its box says it.

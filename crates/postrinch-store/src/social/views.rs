@@ -3,7 +3,7 @@
 
 use super::{KEY, RECORD, SocialView, social_account_key};
 use crate::codec::{Fields, FieldsBuilder};
-use crate::{Store, StoreResult};
+use crate::{Store, StoreError, StoreResult};
 
 const VIEW: &str = "SocialView";
 
@@ -11,6 +11,21 @@ impl Store {
     /// Keep a view, replacing the one with its id.
     pub fn put_social_view(&self, view: &SocialView) -> StoreResult<()> {
         self.social_locked(|| self.write_social_view(view))
+    }
+
+    /// Keep the view `decide` makes of the views kept now, with no other
+    /// change to a view between that read and the write: places and groups
+    /// an account's removal or a group's leaving took out of a view meanwhile
+    /// are not put back from what was read before. `decide` may read the
+    /// store, but must not change a social object (the lock is held).
+    pub fn decide_social_view<E: From<StoreError>>(
+        &self,
+        decide: impl FnOnce(&[SocialView]) -> Result<SocialView, E>,
+    ) -> Result<SocialView, E> {
+        let _held = self.social_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let view = decide(&self.social_views()?)?;
+        self.write_social_view(&view)?;
+        Ok(view)
     }
 
     fn write_social_view(&self, view: &SocialView) -> StoreResult<()> {
