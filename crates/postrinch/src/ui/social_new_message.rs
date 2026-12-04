@@ -242,6 +242,36 @@ mod tests {
         assert!(!ui.picking.get(), "the second Escape cancelled it");
     }
 
+    /// With the picker laid out of sight, To focused still, Escape is not
+    /// the picker's.
+    #[test]
+    fn escape_leaves_a_picker_out_of_sight() {
+        let state = messages();
+        let ui = state.social.messages;
+        ui.accounts.set(vec![account(ADA, Active)]);
+        state.start_message();
+        let hidden = Signal::new(false);
+        let mut app = TestApp::builder(move |__scope| {
+            rsx! { div {
+                style: {move || if hidden.get() { "display: none" } else { "" }},
+                {social_new_message(__scope, state)}
+            } }
+        })
+        .size(800, 500)
+        .mount();
+        app.settle();
+        hidden.set(true);
+        app.settle();
+        app.press_key("Escape");
+        app.settle();
+        assert!(ui.picking.get(), "still picking");
+        hidden.set(false);
+        app.settle();
+        app.press_key("Escape");
+        app.settle();
+        assert!(!ui.picking.get(), "shown again, Escape cancels it");
+    }
+
     /// With the focus outside the picker (a panel's ✎ beside it), Escape
     /// is the window's: the picker stays.
     #[test]

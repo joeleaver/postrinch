@@ -255,3 +255,23 @@ fn escape_on_an_edit_asks_only_when_it_changed() {
     assert!(composer.editing.get().is_some(), "and keeps editing");
     assert_eq!(composer.text.get(), "hi, and more");
 }
+
+/// Marking a message read changes nothing it shows, so its row is not
+/// drawn again: a menu open on it stays open, on the same row.
+#[test]
+fn a_row_marked_read_keeps_its_open_menu() {
+    let unread = |read: bool| {
+        let mut all = messages(None);
+        all[39].item.message.unread = !read;
+        all[39].item.newest_unread_reply = None;
+        all
+    };
+    let mut w = Window::open(unread(false));
+    press_more(&mut w.app, 39);
+    assert!(w.app.query(".smsg-menu").is_some());
+    let drawn = w.app.handle(row_at(39).as_str()).node_id();
+    w.show(unread(true));
+    let now = w.app.handle(row_at(39).as_str()).node_id();
+    assert_eq!(now, drawn, "the same row, not drawn again");
+    assert!(w.app.query(".smsg-menu").is_some(), "the menu stays open");
+}
