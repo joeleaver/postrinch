@@ -15,9 +15,10 @@ REPO=joeleaver/postrinch
 UNITS="$HOME/.config/systemd/user"
 
 mapfile -t instances < <(systemctl --user list-units --all --plain --no-legend 'postrinch-runner@*.service' | awk '{print $1}')
-# postrinch-runner.service is the first layout's single runner, if still here.
-systemctl --user disable --now postrinch-runners.target postrinch-runner-logger.service \
-    postrinch-runner.service "${instances[@]}"
+units=(postrinch-runners.target postrinch-runner-logger.service "${instances[@]}")
+# The first layout's single runner, if still here.
+[ -f "$UNITS/postrinch-runner.service" ] && units+=(postrinch-runner.service)
+systemctl --user disable --now "${units[@]}"
 systemctl --user stop postrinch-runners.slice
 rm -f "$UNITS/postrinch-runners.target" "$UNITS/postrinch-runners.slice" \
     "$UNITS/postrinch-runner@.service" "$UNITS/postrinch-runner-logger.service" \

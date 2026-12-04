@@ -40,8 +40,9 @@ registered=$(gh api "repos/$REPO/actions/runners" --paginate --jq '.runners[].na
 migrate_single_runner() {
     local old="$HOME/actions-runner/postrinch" new="$HOME/actions-runner/postrinch-1" token
     if [ -f "$UNITS/postrinch-runner.service" ]; then
-        systemctl --user disable --now postrinch-runner.service postrinch-runner-logger.service
-        rm -f -- "$UNITS/postrinch-runner.service"
+        systemctl --user disable --now postrinch-runner.service postrinch-runner-logger.service \
+            || { echo "install: could not stop the single runner" >&2; return 1; }
+        rm -f -- "$UNITS/postrinch-runner.service" || return 1
     fi
     [ -d "$old" ] || return 0
     if [ -f "$old/.runner" ]; then
@@ -54,12 +55,13 @@ migrate_single_runner() {
         echo "install: both $old and $new exist; remove one by hand" >&2
         return 1
     fi
-    mv -- "$old" "$new"
+    # Run under `if !`, so set -e is off here: every step checks itself.
+    mv -- "$old" "$new" || return 1
     if [ -d "/mnt/data2/cargo-build$old" ]; then
-        mv -- "/mnt/data2/cargo-build$old" "/mnt/data2/cargo-build$new"
+        mv -- "/mnt/data2/cargo-build$old" "/mnt/data2/cargo-build$new" || return 1
     fi
     if [ -d "$TRIAL/data" ] && [ ! -e "$TRIAL/data-phase1" ]; then
-        mv -- "$TRIAL/data" "$TRIAL/data-phase1"
+        mv -- "$TRIAL/data" "$TRIAL/data-phase1" || return 1
     fi
     rm -f -- "$TRIAL/state/job" "$TRIAL/state/job-start"
 }
