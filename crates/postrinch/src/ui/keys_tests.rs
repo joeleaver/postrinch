@@ -37,6 +37,7 @@ fn escape_closes_the_posting_to_menu_before_the_panel() {
                 label: "general".into(),
                 placeholder: "Message # general".into(),
                 answering: None,
+                replying: None,
             })
         });
         let places = places.clone();

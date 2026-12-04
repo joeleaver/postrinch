@@ -1,6 +1,8 @@
 //! An agent limited to some social accounts sees and changes only theirs.
 
-use postrinch_store::{ContentKind, PlaceRef, ReadAs, SocialCount, SocialFilters, SocialView};
+use postrinch_store::{
+    ContentKind, PlaceRef, ReadAs, SocialCount, SocialFilters, SocialReplies, SocialView,
+};
 
 use super::*;
 use crate::{CommandError, HOME};
@@ -121,6 +123,7 @@ fn a_view_hidden_from_an_agent_answers_as_a_missing_one_does() {
         filters: SocialFilters::default(),
         read_as: ReadAs::Stream,
         count: SocialCount::Unread,
+        replies: SocialReplies::Threads,
     };
     let adas = world
         .commands

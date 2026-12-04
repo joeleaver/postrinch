@@ -115,6 +115,7 @@ fn video_in(id: &str, file: &serde_json::Value) -> Media {
         pending: None,
         apart: false,
         newest_unread_reply: None,
+        quote: None,
     };
     media_of(&item).remove(0)
 }
