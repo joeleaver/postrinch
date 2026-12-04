@@ -209,3 +209,32 @@ fn changes_kept_for_a_post_gone_from_this_computer_go_when_kept_again() {
     );
     assert!(world.commands.social_drafts().unwrap().is_empty());
 }
+
+#[test]
+fn changes_to_a_post_whose_time_for_edits_is_over_go_and_are_not_kept_again() {
+    let world = world();
+    let mut post = article(&world);
+    let started = world
+        .commands
+        .start_social_edit(ADA, GENERAL, "a1", content("Intro."))
+        .unwrap();
+    let mut changed = world.commands.save_social_draft(&started).unwrap();
+    // Its time for edits ends while the editor is open.
+    post.message["permissions"] = json!({ "editUntil": "2001-01-01T00:00:00Z" });
+    world.put(&post);
+    changed.body = "Intro, changed.".into();
+    let refused = world.commands.save_social_draft(&changed).unwrap_err();
+    assert!(matches!(refused, CommandError::EditsOver(_)), "{refused:?}");
+    assert!(refused.to_string().contains("time for edits is over"));
+    assert!(world.commands.social_drafts().unwrap().is_empty());
+    // Nor are they kept on a later try, nor sent.
+    assert!(matches!(
+        world.commands.save_social_draft(&changed),
+        Err(CommandError::EditsOver(_))
+    ));
+    assert!(world.commands.social_drafts().unwrap().is_empty());
+    assert!(matches!(
+        world.commands.send_social_edit(&changed),
+        Err(CommandError::EditsOver(_))
+    ));
+}

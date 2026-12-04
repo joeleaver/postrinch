@@ -3,11 +3,13 @@
 //! files uploaded once it keeps them; Discard deletes it, and Publish sends
 //! it through the outbox, after which the place's stream shows it being
 //! sent. Changes to a post that can no longer be edited are not kept: the
-//! editor closes and says why.
+//! editor closes and says why; or, when the post's time for edits is
+//! over, stays open with what was typed, to copy, and says so, Save no
+//! longer offered, until it is closed.
 
 use postrinch_commands::{CommandError, SocialPlaceInfo};
 use postrinch_store::{ContentKind, DraftMedia, PlaceRef, SocialDraft};
-use rinch::{Effect, untracked};
+use rinch::{Effect, batch, untracked};
 
 use crate::notice_object::Object;
 use crate::social_draft_uploads::{
@@ -23,8 +25,13 @@ impl Writer {
     /// Keep the draft as it is now, and upload the files it has come to
     /// have; those it no longer has stop going up. With nothing left in
     /// it, the draft goes; changes to a post published already are kept
-    /// also when they empty it, as Save then says.
+    /// also when they empty it, as Save then says. Nothing is kept once
+    /// the post's time for edits is over ([`Writer::ended`]).
     pub(crate) fn save(self) {
+        if self.ended.with(Option::is_some) {
+            self.dirty.set(false);
+            return;
+        }
         let Some(draft) = self.draft_now() else {
             return;
         };
@@ -56,6 +63,7 @@ impl Writer {
                 }
             }
             Err(CommandError::NotEditable(why)) => self.not_editable(&draft, &why),
+            Err(CommandError::EditsOver(why)) => self.edits_over(&draft, &why),
             Err(e) => {
                 self.dirty.set(true);
                 self.error.set(Some(said_command(&e)));
@@ -86,6 +94,32 @@ impl Writer {
                 sentence(why)
             ));
         self.clear();
+    }
+
+    /// The time for edits of the post `draft` changes is over, as `why`
+    /// says: the changes kept for it are gone (the commands took them) and
+    /// are kept no more. The editor stays open, showing what was typed so
+    /// that it can be copied, and says so in place of Save; its files stop
+    /// going up, and closing it lets the changes go.
+    pub(crate) fn edits_over(self, draft: &SocialDraft, why: &str) {
+        forget(self.uploads, |u| u.draft == draft.id);
+        stop_draft_uploads(&draft.account, &draft.id);
+        let kind = match draft.kind {
+            ContentKind::Article => "article",
+            _ => "memo",
+        };
+        batch(|| {
+            self.ended.set(Some(format!(
+                "{} Your changes to this {kind} can no longer be saved: copy what you \
+                 need before you close it.",
+                sentence(why)
+            )));
+            self.saved.set(None);
+            self.kept.set(Vec::new());
+            self.dirty.set(false);
+            self.publish.set(false);
+            self.error.set(None);
+        });
     }
 
     /// Upload `media`, a file the kept draft has.
@@ -175,6 +209,11 @@ impl State {
     /// post, this is Save, which queues the edit.
     pub fn publish_post(self) {
         let writer = self.social.writer;
+        // Nothing can be saved of a post whose time for edits is over.
+        if writer.ended.with(Option::is_some) {
+            writer.publish.set(false);
+            return;
+        }
         if writer.joining.get() > 0 {
             writer.publish.set(true);
             return;

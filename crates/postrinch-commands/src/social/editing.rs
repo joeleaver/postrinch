@@ -90,7 +90,8 @@ impl Commands {
     /// it changes, and the draft is gone. Its files uploaded already go
     /// with the edit, and one still going up lands on it when it is, as a
     /// post's do ([`Commands::send_social`]). Sending it twice queues it
-    /// once: the draft's id is the edit's client id.
+    /// once: the draft's id is the edit's client id. Once the post's time
+    /// for edits is over, [`CommandError::EditsOver`], and the draft goes.
     pub fn send_social_edit(&self, draft: &SocialDraft) -> CommandResult<SocialItem> {
         if let Some(kept) = self.store.social_draft(&draft.id)? {
             self.check_social(&kept.account)?;
@@ -103,7 +104,15 @@ impl Commands {
             ));
         };
         let place = self.check_place(&draft.account, place)?;
-        let (kept, kind) = self.editable(&place, message)?;
+        let (kept, kind) = match self.editable(&place, message) {
+            Ok(editable) => editable,
+            // Nothing can come of the changes kept for it now.
+            Err(error @ CommandError::EditsOver(_)) => {
+                self.store.remove_social_draft(&draft.id)?;
+                return Err(error);
+            }
+            Err(error) => return Err(error),
+        };
         let content = SocialContent {
             body: draft.body.clone(),
             title: draft.title.clone(),
@@ -127,7 +136,12 @@ impl Commands {
 
     /// Whether `draft`, as [`Commands::checked_draft`] gives it, may be
     /// kept: anything but changes to a post is; those are while the post
-    /// may still be edited, and are otherwise [`CommandError::NotEditable`].
+    /// may still be edited, and are otherwise [`CommandError::EditsOver`]
+    /// when its time for edits is over, [`CommandError::NotEditable`] for
+    /// any other reason. Whether the post is still here and not deleted is
+    /// judged again by the store as it keeps them
+    /// ([`postrinch_store::Store::put_social_draft`]): sync may delete it
+    /// in between.
     pub(super) fn still_editable(&self, draft: &SocialDraft) -> CommandResult<()> {
         let (Some(message), Some(place)) = (&draft.edits, &draft.place) else {
             return Ok(());
@@ -141,7 +155,8 @@ impl Commands {
     }
 
     /// The account's own message `message` in `place`, which may still be
-    /// edited, and the kind of content it is.
+    /// edited, and the kind of content it is; [`CommandError::EditsOver`]
+    /// once its time for edits is over.
     fn editable(
         &self,
         place: &SocialPlace,
@@ -161,7 +176,7 @@ impl Commands {
                 .parse::<jiff::Timestamp>()
                 .is_ok_and(|until| until.as_millisecond() <= now())
         {
-            return Err(CommandError::Invalid(
+            return Err(CommandError::EditsOver(
                 "It can't be edited any more: its time for edits is over.".into(),
             ));
         }

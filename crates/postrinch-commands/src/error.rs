@@ -16,10 +16,16 @@ pub enum CommandError {
     #[error("{0}")]
     Invalid(String),
     /// Changes kept for a post published already that can no longer be
-    /// edited: deleted, gone from this computer, or past its time for
-    /// edits. One sentence saying why; the changes were not kept.
+    /// edited: deleted, or gone from this computer. One sentence saying
+    /// why; the changes were not kept, and those kept before are gone.
     #[error("{0}")]
     NotEditable(String),
+    /// A message of the account's own whose time for edits
+    /// (`permissions.editUntil`) is over, by this computer's clock: it can
+    /// no longer be edited. One sentence saying so. Changes to it being
+    /// kept were not, and those kept before are gone.
+    #[error("{0}")]
+    EditsOver(String),
     #[error("not a colour: {0:?} (expected #rrggbb)")]
     BadColor(String),
     #[error("account {account} has no {label:?} label")]

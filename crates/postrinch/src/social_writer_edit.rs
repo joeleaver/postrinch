@@ -14,7 +14,7 @@
 //! are its own (`DraftMedia::Uploaded`), drawn from their provider
 //! (social_writer_posted.rs).
 
-use postrinch_commands::SocialItem;
+use postrinch_commands::{CommandError, SocialItem};
 use postrinch_render::social::{ATTACHMENT, RefChange, change_attachment_refs, draft_ref};
 use postrinch_store::{ContentKind, DraftMedia, SocialContent, SocialMessage};
 use serde_json::Value;
@@ -175,6 +175,9 @@ impl State {
         };
         // Kept first, so what was taken out stops going up.
         writer.save();
+        if writer.ended.with(Option::is_some) {
+            return;
+        }
         let Some(draft) = writer.draft_now() else {
             return;
         };
@@ -183,6 +186,7 @@ impl State {
                 writer.clear();
                 self.queued_social(&draft.account);
             }
+            Err(CommandError::EditsOver(why)) => writer.edits_over(&draft, &why),
             Err(e) => writer.error.set(Some(said_command(&e))),
         }
     }

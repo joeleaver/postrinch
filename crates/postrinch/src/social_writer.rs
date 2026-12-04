@@ -90,6 +90,10 @@ pub struct Writer {
     pub(crate) session: Signal<u64>,
     /// The published post being edited: the draft holds changes to it.
     pub editing: Signal<Option<PostEdit>>,
+    /// Why the post being edited can no longer be, its time for edits
+    /// over while it was open: what was typed stays shown, to copy, but is
+    /// kept no more and can't be saved (social_writer_draft.rs).
+    pub ended: Signal<Option<String>>,
     /// Where the window tells what the editor can't say in its own bar,
     /// once it has closed: that the post being edited can no longer be.
     pub(crate) notices: NoticeBoard,
@@ -139,6 +143,7 @@ impl Writer {
             keys: Signal::new(0),
             session: Signal::new(0),
             editing: Signal::new(None),
+            ended: Signal::new(None),
             notices,
         }
     }
@@ -187,6 +192,7 @@ impl Writer {
             self.account.set(draft.account);
             self.draft.set(Some(draft.id));
             self.editing.set(edit);
+            self.ended.set(None);
             self.title.set(draft.title.unwrap_or_default());
             self.tags.set(draft.tags);
             self.cover.set(cover);
@@ -216,7 +222,8 @@ impl Writer {
     }
 
     /// Stop writing: what changed is kept first, and what was drawn for it
-    /// goes. Its files still going up keep going, for the draft.
+    /// goes. Its files still going up keep going, for the draft. Changes to
+    /// a post whose time for edits is over go ([`Writer::ended`]).
     pub fn close(self) {
         if !self.open.get() {
             return;
@@ -235,6 +242,7 @@ impl Writer {
             self.open.set(false);
             self.draft.set(None);
             self.editing.set(None);
+            self.ended.set(None);
             self.went.set(None);
             self.cover.set(None);
             self.pictures.set(Vec::new());

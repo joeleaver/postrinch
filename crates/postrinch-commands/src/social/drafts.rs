@@ -2,7 +2,9 @@
 //! types and listed in Drafts (docs/ofscp.md "Writing"). Sending one is
 //! [`super::posting`]'s.
 
-use postrinch_store::{ContentKind, SocialDraft, SocialMessage, SocialPlace, social_account_key};
+use postrinch_store::{
+    ContentKind, DraftPut, SocialDraft, SocialMessage, SocialPlace, social_account_key,
+};
 
 use super::{new_id, now};
 use crate::{CommandError, CommandResult, Commands};
@@ -37,8 +39,11 @@ impl Commands {
 
     /// Keep a draft as it is now, replacing the one with its id (a new id
     /// when it has none). Returns it as kept. Changes to a post that can no
-    /// longer be edited are refused with [`CommandError::NotEditable`], and
-    /// those kept for it go: nothing can come of them.
+    /// longer be edited are refused, and those kept for it go: nothing can
+    /// come of them. They are refused with [`CommandError::EditsOver`] when
+    /// its time for edits is over, and with [`CommandError::NotEditable`]
+    /// when it is deleted or gone, also when that happens while this runs
+    /// (the store judges it in one step with the write).
     pub fn save_social_draft(&self, draft: &SocialDraft) -> CommandResult<SocialDraft> {
         let mut draft = self.checked_draft(draft)?;
         if draft.id.is_empty() {
@@ -47,14 +52,21 @@ impl Commands {
             self.check_social(&kept.account)?;
         }
         if let Err(error) = self.still_editable(&draft) {
-            if matches!(error, CommandError::NotEditable(_)) {
+            if matches!(
+                error,
+                CommandError::NotEditable(_) | CommandError::EditsOver(_)
+            ) {
                 self.store.remove_social_draft(&draft.id)?;
             }
             return Err(error);
         }
         draft.updated = now();
-        self.store.put_social_draft(&draft)?;
-        Ok(draft)
+        match self.store.put_social_draft(&draft)? {
+            DraftPut::Kept => Ok(draft),
+            DraftPut::NothingToEdit => Err(CommandError::NotEditable(
+                "It has been deleted, or is no longer on this computer.".into(),
+            )),
+        }
     }
 
     /// The drafts of every account this caller sees, the most recently

@@ -260,3 +260,44 @@ fn a_post_deleted_while_edited_is_not_brought_back_by_closing() {
     assert!(w.drafts().is_empty(), "{:?}", w.drafts());
     assert!(!writer.open.get());
 }
+
+#[test]
+fn a_post_whose_time_for_edits_ends_while_edited_keeps_what_was_typed_on_screen() {
+    let w = world();
+    let state = w.window();
+    state.edit_social(w.c, &article(&w));
+    let writer = state.social.writer;
+    writer.typed_title("Ladders, again".into());
+    writer.save();
+    assert_eq!(w.drafts().len(), 1);
+    // Its time for edits ends, by this computer's clock.
+    let mut m = w.store.social_message(ADA, GENERAL, "a1").unwrap().unwrap();
+    m.message["permissions"] = json!({ "editUntil": "2001-01-01T00:00:00Z" });
+    w.store.put_social_message(&m, "Ladders").unwrap();
+    writer.typed_body("Typed after.".into());
+    writer.save();
+    // The editor stays, with what was typed, and says why.
+    assert!(writer.open.get(), "the editor stays open");
+    assert_eq!(writer.title.get(), "Ladders, again");
+    assert_eq!(writer.body.get(), "Typed after.");
+    let ended = writer.ended.get().expect("it says so");
+    assert!(ended.contains("time for edits is over"), "{ended}");
+    assert!(ended.contains("can no longer be saved"), "{ended}");
+    assert_eq!(writer.saved.get(), None);
+    assert!(w.drafts().is_empty(), "the changes are kept no more");
+    // Typing on keeps nothing, and Save sends nothing.
+    writer.typed_body("Typed later still.".into());
+    writer.save();
+    state.publish_post();
+    assert!(writer.open.get());
+    assert!(w.drafts().is_empty(), "{:?}", w.drafts());
+    assert!(
+        w.store.social_outbox(ADA).unwrap().is_empty(),
+        "no edit queued"
+    );
+    // Closing lets the changes go, and nothing comes back.
+    writer.close();
+    assert!(!writer.open.get());
+    assert_eq!(writer.ended.get(), None);
+    assert!(w.drafts().is_empty(), "{:?}", w.drafts());
+}

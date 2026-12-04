@@ -31,8 +31,12 @@ pub fn writer_preview(state: State) -> NodeHandle {
                 for error in w.error.get() {
                     span { key: error.clone(), class: "swr-error", role: "alert", {error.clone()} }
                 }
+                for ended in w.ended.get() {
+                    span { key: ended.clone(), class: "swr-ended", role: "status", {ended.clone()} }
+                }
                 button { class: "social-btn", onclick: move || w.back_to_editing(), "Back to editing" }
                 button { class: "social-btn filled", onclick: move || state.publish_post(),
+                    disabled: {move || w.ended.with(Option::is_some)},
                     {move || if w.is_editing() { "Save" } else { "Publish" }}
                 }
             }

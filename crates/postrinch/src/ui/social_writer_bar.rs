@@ -7,6 +7,8 @@
 //! Editing a published post, its kind and place are fixed: the bar says
 //! "Editing your article in <place> as @account · published <when>", when
 //! the changes were last kept, and Discard changes, Preview and Save.
+//! Once its time for edits is over, the bar says so, and Save is not
+//! offered.
 
 use postrinch_commands::SocialPlaceInfo;
 use postrinch_store::ContentKind;
@@ -77,6 +79,9 @@ pub fn writer_bar(state: State) -> NodeHandle {
             for error in w.error.get() {
                 span { key: error.clone(), class: "swr-error", role: "alert", {error.clone()} }
             }
+            for ended in w.ended.get() {
+                span { key: ended.clone(), class: "swr-ended", role: "status", {ended.clone()} }
+            }
             div { class: "swr-ask",
                 style: {move || if asking.get() { "" } else { "display: none" }},
                 {discard_ask(__scope, ask, keep, discard, move || w.discarding.set(false), move || w.discard())}
@@ -88,6 +93,7 @@ pub fn writer_bar(state: State) -> NodeHandle {
                 }
                 button { class: "social-btn", onclick: move || state.preview_post(), "Preview" }
                 button { class: "social-btn filled", onclick: move || state.publish_post(),
+                    disabled: {move || w.ended.with(Option::is_some)},
                     {move || if editing.get() { "Save" } else { "Publish" }}
                 }
             }
@@ -263,6 +269,7 @@ pub const CSS: &str = r#"
 .swr-gap { flex: 1; }
 .swr-saved { color: var(--faint); font-size: 12px; white-space: nowrap; }
 .swr-error { color: var(--trouble); font-size: 12.5px; min-width: 0; }
+.swr-ended { color: var(--muted); font-size: 12.5px; min-width: 0; }
 .swr-editing { display: flex; align-items: baseline; gap: 10px; min-width: 0; white-space: nowrap; }
 .swr-editing-kind { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--faint); }
 .swr-editing-where { font-size: 13px; color: var(--muted); }
