@@ -175,6 +175,7 @@ fn removing_an_account_removes_everything_it_holds() {
         }],
         filters: SocialFilters::default(),
         read_as: ReadAs::Stream,
+        replies: Default::default(),
         count: SocialCount::Unread,
     };
     store.put_social_view(&view).unwrap();

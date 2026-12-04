@@ -1,7 +1,10 @@
 //! One message in a stream or thread, after the Social mockup: the
 //! author's face and name (left out when it goes on their run), the time,
 //! the body, its reactions, "N replies", and the toolbar that shows on
-//! hover (☺ react, ↩ reply in a thread, ✎ edit, ⋯ more). The person's own
+//! hover (☺ react, ↩ reply in a thread, ✎ edit, ⋯ more). In a stream that
+//! shows replies at their own time a reply quotes what it answers
+//! (ui/social_quote.rs), ↩ replies in the stream's composer and ☰ opens
+//! the thread. The person's own
 //! message shows faded until its provider has it. An article shows as a
 //! card, and a memo with a line, that open it in the reader
 //! (ui/social_post_card.rs).
@@ -26,6 +29,7 @@ use crate::social_stream_shown::{
 use crate::state::State;
 use crate::ui::social_media;
 use crate::ui::social_post_card::{article_card, memo_opener};
+use crate::ui::social_quote::quote_line;
 
 /// Where a message is shown, which changes what it offers.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -43,6 +47,10 @@ pub struct Context {
     pub in_thread: bool,
     /// Whether ✎ is offered: only where a composer is there to edit in.
     pub may_edit: bool,
+    /// Whether it is in a stream that shows replies at their own time:
+    /// a reply quotes what it answers, ↩ replies in the stream's composer
+    /// and ☰ opens the thread.
+    pub inline: bool,
 }
 
 #[component]
@@ -95,11 +103,13 @@ pub fn social_message(
         class.push_str(" sending");
     }
     // A reply the stream shows by itself sits in, under where it is.
-    let apart = item.apart && !context.in_thread;
+    let apart = item.apart && !context.in_thread && !context.inline;
     if apart {
         class.push_str(" apart");
     }
-    let above = if apart {
+    let above = if context.inline && !context.in_thread {
+        quote_line(__scope, state, item.clone(), context.private)
+    } else if apart {
         let item = item.clone();
         Some(rsx! {
             button { class: "smsg-above link", title: "Open the thread",
@@ -300,7 +310,16 @@ fn tools(
     });
     let reply_button = (posted && !context.in_thread).then(|| {
         let item = item.clone();
-        rsx! { button { class: "smsg-tool", title: "Reply in thread", onclick: move || state.open_social_thread(&item), "\u{21a9}" } }
+        if context.inline {
+            let at = MessageAt::of(&item);
+            rsx! { button { class: "smsg-tool", title: "Reply", onclick: move || composer.reply_to(&at), "\u{21a9}" } }
+        } else {
+            rsx! { button { class: "smsg-tool", title: "Reply in thread", onclick: move || state.open_social_thread(&item), "\u{21a9}" } }
+        }
+    });
+    let thread_button = (posted && context.inline && !context.in_thread).then(|| {
+        let item = item.clone();
+        rsx! { button { class: "smsg-tool", title: "Open thread", onclick: move || state.open_social_thread(&item), "\u{2630}" } }
     });
     let more_key = key.clone();
     let edit_item = item.clone();
@@ -319,6 +338,7 @@ fn tools(
             }},
             {react_button}
             {reply_button}
+            {thread_button}
             if editable.get() {
                 button { class: "smsg-tool", title: "Edit",
                     onclick: {
@@ -438,6 +458,10 @@ pub const CSS: &str = r#"
 .smsg-above { display: block; border: none; background: none; padding: 0; margin-bottom: 1px; font-size: 12px; color: var(--muted); text-align: left; }
 .smsg-above.link { cursor: pointer; }
 .smsg-above.link:hover { color: var(--accent); }
+.smsg-quote { display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; overflow: hidden; white-space: nowrap; border: none; background: none; padding: 0; margin: 1px 0 2px; font-size: 12px; color: var(--muted); text-align: left; cursor: pointer; }
+.smsg-quote b { font-weight: 600; color: var(--ink-2); }
+.smsg-quote-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; border-left: 2px solid var(--field); padding-left: 6px; color: var(--ink-2); }
+.smsg-quote:hover, .smsg-quote:hover b, .smsg-quote:hover .smsg-quote-text { color: var(--accent); }
 .smsg-replies { margin-top: 4px; border: none; background: none; padding: 0; font-size: 12.5px; color: var(--accent); font-weight: 600; cursor: pointer; }
 .smsg-tools { position: absolute; right: 8px; top: -10px; display: none; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 2px; box-shadow: 0 2px 6px rgba(0,0,0,.08); z-index: 2; }
 .smsg-tool { width: 26px; height: 24px; display: flex; align-items: center; justify-content: center; border: none; border-radius: 4px; background: none; font-size: 13px; color: var(--ink-2); cursor: pointer; }

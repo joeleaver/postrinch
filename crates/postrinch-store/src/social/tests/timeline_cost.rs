@@ -27,7 +27,7 @@ fn timeline_hold_cost() {
         // Opened afresh: nothing is held.
         let store = Store::open(dir.path()).unwrap();
         let started = Instant::now();
-        let timeline = store.timeline(&scoped(ADA, GENERAL)).unwrap();
+        let timeline = store.timeline(&scoped(ADA, GENERAL), false).unwrap();
         let read = started.elapsed();
         let runs = 100;
         let started = Instant::now();

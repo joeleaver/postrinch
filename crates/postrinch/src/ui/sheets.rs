@@ -50,6 +50,7 @@ pub(crate) fn window_css() -> String {
         super::social_lightbox::CSS,
         super::social_thread::CSS,
         super::social_composer::CSS,
+        super::social_composer_reply::CSS,
         super::social_tray::CSS,
         super::social_delete::CSS,
         super::social_list::CSS,

@@ -103,7 +103,7 @@ impl Store {
         account: &str,
         place: &str,
     ) -> StoreResult<Vec<SocialUnreadFacts>> {
-        let timeline = self.timeline(&scoped(account, place))?;
+        let timeline = self.timeline(&scoped(account, place), false)?;
         let mut found: Vec<SocialUnreadFacts> = timeline
             .unread
             .values()

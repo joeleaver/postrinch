@@ -153,6 +153,7 @@ fn named(to: WriteTo, label: String) -> Target {
         label,
         placeholder: "Message the thread".into(),
         answering: None,
+        replying: None,
     }
 }
 
@@ -170,6 +171,7 @@ fn messages(state: State, t: LoadedThread, composer: Composer) -> NodeHandle {
         may_moderate: t.place.may_moderate,
         private: t.place.place.kind == PlaceKind::Conversation,
         in_thread: true,
+        inline: false,
         may_edit: true,
     };
     let now = crate::dates::now();

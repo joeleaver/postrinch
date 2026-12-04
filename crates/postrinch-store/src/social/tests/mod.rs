@@ -13,6 +13,7 @@ mod removals;
 mod threads;
 mod ties;
 mod timeline;
+mod timeline_all;
 mod timeline_cost;
 mod unread_facts;
 mod unreadable;

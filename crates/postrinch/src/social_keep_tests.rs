@@ -99,6 +99,7 @@ fn item() -> postrinch_commands::SocialItem {
         pending: None,
         apart: false,
         newest_unread_reply: None,
+        quote: None,
     }
 }
 
@@ -424,4 +425,15 @@ fn a_space_after_a_kept_name_overwrites_no_one_elses_name() {
     state.finish_social_edit();
     let now = stored(&w, &view.id);
     assert_eq!((now.name.as_str(), now.read_as), ("Theirs", ReadAs::List));
+}
+
+#[test]
+fn where_replies_show_is_kept_with_the_view() {
+    use postrinch_store::SocialReplies;
+    let (w, state, view) = opened();
+    assert_eq!(view.replies, SocialReplies::Threads, "new views start so");
+    state.toggle_social_edit(&view.id);
+    state.change_social_edit(|e| e.draft.replies = SocialReplies::Stream);
+    state.finish_social_edit();
+    assert_eq!(stored(&w, &view.id).replies, SocialReplies::Stream);
 }

@@ -191,6 +191,7 @@ fn views_keep_the_persons_order() {
             search: "from:bob tag:rust".into(),
         },
         read_as: ReadAs::List,
+        replies: Default::default(),
         count: SocialCount::Mentions,
     };
     for (id, order) in [("b", 2), ("a", 2), ("c", 1)] {
@@ -232,6 +233,7 @@ fn a_group_left_goes_from_every_view_which_stays() {
         groups,
         filters: SocialFilters::default(),
         read_as: ReadAs::Stream,
+        replies: Default::default(),
         count: SocialCount::Unread,
     };
     let elsewhere = "https://groups.example/api/groups/g2";
