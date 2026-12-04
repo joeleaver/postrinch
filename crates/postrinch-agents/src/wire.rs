@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::rule_shape::RuleShape;
+use crate::social_wire::SocialCall;
 use crate::view_shape::ViewShape;
 
 /// Where the app listens, unless [`ADDR_ENV`] says otherwise.
@@ -297,6 +298,8 @@ pub enum Call {
         answer: String,
         reason: Option<String>,
     },
+    /// A Social call ([`SocialCall`]).
+    Social(SocialCall),
 }
 
 /// A file an agent attaches to a proposal.

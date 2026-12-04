@@ -1,6 +1,7 @@
 //! Clearing what the window keeps outside the store for an account that is
 //! removed: the copies of its mail given to other programs, what the
-//! settings file says of it, and agents' leave to use it.
+//! settings file says of it, and agents' leave to use it (mail accounts by
+//! the store's record of removals, social ones by what is here).
 //!
 //! It follows the store's record of removals, so what could not be cleared
 //! at the removal (one the command line made, or one that stopped half way)
@@ -14,7 +15,7 @@ use std::sync::mpsc;
 use postrinch_agents::Agents;
 use postrinch_commands::{Opened, followed};
 use postrinch_model::EmailAddress;
-use postrinch_store::{Removed, Store, StoreResult, person_mark};
+use postrinch_store::{Removed, Store, StoreResult, person_mark, social_account_key};
 
 use crate::appearance::Settings;
 use crate::state::State;
@@ -114,7 +115,24 @@ pub fn start(store: &Store, state: State) {
             false
         });
         tidy(store, state, leftovers);
+        forget_absent_social(store, state);
     });
+}
+
+/// Take from the agents file the social accounts that are not here, on the
+/// window's thread, where agents are changed.
+fn forget_absent_social(store: &Store, state: State) {
+    let here: HashSet<String> = match store.social_accounts() {
+        Ok(accounts) => accounts
+            .iter()
+            .map(|a| social_account_key(&a.actor))
+            .collect(),
+        Err(e) => {
+            tracing::warn!("reading the social accounts, to clear agents of removed ones: {e}");
+            return;
+        }
+    };
+    rinch::run_on_main_thread(move || state.forget_absent_social_in_agents(&here));
 }
 
 /// Clear what is kept outside the store for an account now removed, or of
