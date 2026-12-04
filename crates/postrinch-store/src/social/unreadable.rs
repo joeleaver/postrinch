@@ -105,7 +105,9 @@ impl Store {
     }
 
     /// Every channel of the group at `uri` that `account` keeps, those that
-    /// do not read among them, by id.
+    /// do not read among them, by id, but for those whose very key does
+    /// not read: they name no place (they go with the group all the same,
+    /// [`Store::remove_social_group`]).
     pub fn social_kept_places_of_group(
         &self,
         account: &str,

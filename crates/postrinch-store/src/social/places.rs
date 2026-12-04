@@ -161,15 +161,22 @@ impl Store {
         })
     }
 
-    /// [`Store::remove_social_place`] for the place record `kept`, found by
-    /// its scalar fields, whether or not its key or record reads: what is
-    /// kept under its key goes with it. One whose very key does not read
-    /// goes alone.
-    pub(super) fn remove_kept_social_place(&self, kept: &Fields) -> StoreResult<()> {
-        let account = kept.str("account")?;
-        self.social_locked(|| match readable(kept.str(KEY))? {
-            Some(key) => self.remove_social_place_keyed(&account, &key, Some(kept.id())),
-            None => self.db_delete(PLACE, kept.id()),
+    /// [`Store::remove_social_place`] for the place record `record`, found
+    /// by its scalar fields, whether or not its key or record reads: what
+    /// is kept under its key goes with it. One whose very key does not
+    /// read goes alone; so do its messages' and changes' being kept under
+    /// the key it was written with, which nothing names any more (removing
+    /// its account takes those). A record gone meanwhile is left gone.
+    pub(super) fn remove_kept_social_place(&self, record: u64) -> StoreResult<()> {
+        self.social_locked(|| {
+            let Some(kept) = self.get_many(PLACE, &[record])?.pop() else {
+                return Ok(());
+            };
+            let account = kept.str("account")?;
+            match readable(kept.str(KEY))? {
+                Some(key) => self.remove_social_place_keyed(&account, &key, Some(record)),
+                None => self.db_delete(PLACE, record),
+            }
         })
     }
 

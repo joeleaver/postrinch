@@ -260,6 +260,11 @@ fn a_place_whose_key_does_not_read_is_passed_over_and_goes_with_its_group() {
     );
     store.remove_social_group(ADA, GROUP).unwrap();
     assert!(store.social_place_records(ADA).unwrap().is_empty());
+    // Its messages are kept under the key nothing names any more: they go
+    // with the account.
+    assert_eq!(store.social_place_messages(ADA, GENERAL).unwrap().len(), 2);
+    // Removing it again finds nothing left to remove.
+    store.remove_social_group(ADA, GROUP).unwrap();
 }
 
 #[test]

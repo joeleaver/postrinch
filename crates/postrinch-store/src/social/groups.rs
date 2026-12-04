@@ -43,7 +43,7 @@ impl Store {
     /// again if the account joins it again.
     pub fn remove_social_group(&self, account: &str, uri: &str) -> StoreResult<()> {
         for kept in self.social_place_records_of_group(account, uri)? {
-            self.remove_kept_social_place(&kept)?;
+            self.remove_kept_social_place(kept.id())?;
         }
         self.social_remove(GROUP, KEY, &scoped(account, uri))?;
         Ok(())

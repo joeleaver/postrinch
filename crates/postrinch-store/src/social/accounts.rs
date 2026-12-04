@@ -104,7 +104,7 @@ impl Store {
         self.remove_social_notifications(&account)?;
         self.remove_social_media_of(&account)?;
         for kept in self.social_place_records(&account)? {
-            self.remove_kept_social_place(&kept)?;
+            self.remove_kept_social_place(kept.id())?;
         }
         for group in self.social_groups(&account)? {
             self.remove_social_group(&account, &group.uri)?;
