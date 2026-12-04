@@ -92,6 +92,8 @@ fn replies_whose_parents_go_round_are_listed_once_by_their_oldest() {
     // Two that answer each other, the newer first; and two more, the older
     // first, with a reply into their circle.
     put(&store, &reply("b2", "a2", 3));
+    // Held before the circle closes, the order is let go when it does.
+    assert_eq!(listed(&store), ["b2", "self"]);
     put(&store, &reply("a2", "b2", 2));
     put(&store, &reply("a4", "b4", 4));
     put(&store, &reply("b4", "a4", 5));
@@ -108,6 +110,22 @@ fn replies_whose_parents_go_round_are_listed_once_by_their_oldest() {
     drop(store);
     let store = Store::open(dir.path()).unwrap();
     assert_eq!(listed(&store), expected, "the same once opened again");
+    // Walked up from any of them, a thread begins where it is listed.
+    let root = |id: &str| {
+        let root = store.social_thread_root(ADA, GENERAL, id).unwrap();
+        root.map(|m| m.id)
+    };
+    for (from, begins) in [
+        ("self", "self"),
+        ("a2", "a2"),
+        ("b2", "a2"),
+        ("a4", "a4"),
+        ("b4", "a4"),
+        ("c6", "a4"),
+    ] {
+        assert_eq!(root(from).as_deref(), Some(begins), "from {from}");
+    }
+    assert_eq!(root("nowhere"), None);
     assert_eq!(store.social_unread_count(ADA, GENERAL).unwrap(), 6);
     // They can be read, one by one or up to the newest.
     assert!(
