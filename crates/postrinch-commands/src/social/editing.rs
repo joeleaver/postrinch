@@ -13,10 +13,26 @@ use postrinch_store::{
 };
 
 use super::overlay::SocialItem;
-use super::{kind_of, new_id, now, same_actor};
+use super::{actor_domain, kind_of, new_id, now, same_actor, uri_domain};
 use crate::{CommandError, CommandResult, Commands};
 
 impl Commands {
+    /// How far the clock of the provider holding `place` (for a
+    /// conversation, `account`'s home provider) is ahead of this
+    /// computer's, in milliseconds, as its `Date` header said when it was
+    /// last synced; 0 when that is not known. A message's `editUntil` is
+    /// the provider's time (§7.1), so it is judged by this.
+    pub fn social_clock_offset_ms(&self, account: &str, place: &str) -> i64 {
+        let domain = uri_domain(place).unwrap_or_else(|| actor_domain(account));
+        match self.store.social_provider(&domain) {
+            Ok(provider) => provider.map_or(0, |p| p.clock_offset_ms),
+            Err(error) => {
+                tracing::warn!(%error, domain, "a provider's clock could not be read");
+                0
+            }
+        }
+    }
+
     /// Give a message of the account's own new content (§7.1 *Editing*:
     /// until its `editUntil`, or always when it has none).
     pub fn edit_social_message(
@@ -172,9 +188,11 @@ impl Commands {
             .message
             .pointer("/permissions/editUntil")
             .and_then(serde_json::Value::as_str)
-            && until
-                .parse::<jiff::Timestamp>()
-                .is_ok_and(|until| until.as_millisecond() <= now())
+            && until.parse::<jiff::Timestamp>().is_ok_and(|until| {
+                // The provider's time, judged by its clock.
+                let offset = self.social_clock_offset_ms(&place.account, &place.id);
+                until.as_millisecond() <= now().saturating_add(offset)
+            })
         {
             return Err(CommandError::EditsOver(
                 "It can't be edited any more: its time for edits is over.".into(),

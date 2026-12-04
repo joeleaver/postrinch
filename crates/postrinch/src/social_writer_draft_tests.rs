@@ -355,3 +355,60 @@ fn a_publish_waiting_for_a_cover_that_is_not_a_picture_does_not_go() {
     );
     assert!(posted(&w, HELP).is_empty());
 }
+
+#[test]
+fn switching_back_to_a_kind_the_place_takes_goes_there_again() {
+    let w = world();
+    let state = state(&w);
+    let writer = state.social.writer;
+    // #general takes articles alone here.
+    writer.places.update(|all| {
+        for p in all.iter_mut().filter(|p| p.place.id == GENERAL) {
+            p.may_post = vec![ContentKind::Article];
+        }
+    });
+    state.new_post();
+    writer.set_kind(ContentKind::Memo);
+    assert_eq!(writer.to.get(), None);
+    writer.set_kind(ContentKind::Article);
+    assert_eq!(writer.to.get().map(|p| p.id).as_deref(), Some(GENERAL));
+    assert!(!writer.picking.get(), "not asked again");
+}
+
+/// An article left being written for `place`, changed at `updated`.
+fn left(w: &World, place: Option<&str>, updated: i64) -> SocialDraft {
+    let mut draft = w
+        .commands
+        .start_social_draft(ADA, place, None, ContentKind::Article)
+        .unwrap();
+    draft.body = format!("for {place:?}");
+    draft.updated = updated;
+    w.store.put_social_draft(&draft).unwrap();
+    draft
+}
+
+#[test]
+fn new_post_prefers_a_post_for_the_views_own_place_to_a_newer_placeless_one() {
+    let w = world();
+    let state = state(&w);
+    let own = left(&w, Some(GENERAL), 10);
+    left(&w, None, 30);
+    state.new_post();
+    assert_eq!(state.social.writer.draft.get(), Some(own.id));
+}
+
+#[test]
+fn new_post_prefers_the_place_its_header_is_about_then_the_most_recent() {
+    let w = world();
+    let places = w.commands.social_places().unwrap();
+    let general = left(&w, Some(GENERAL), 10);
+    left(&w, Some(HELP), 20);
+    let newer_help = left(&w, Some(HELP), 25);
+    let drafts = w.drafts();
+    let tab = |id: &str| Some(to(id).place);
+    let found =
+        |t: Option<PlaceRef>| come_back_to(drafts.clone(), &places, t.as_ref()).map(|d| d.id);
+    assert_eq!(found(tab(GENERAL)), Some(general.id));
+    assert_eq!(found(tab(HELP)), Some(newer_help.id.clone()));
+    assert_eq!(found(None), Some(newer_help.id));
+}

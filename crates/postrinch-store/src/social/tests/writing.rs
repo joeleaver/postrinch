@@ -349,3 +349,15 @@ fn changes_kept_for_a_post_go_once_it_is_forgotten() {
     assert_eq!(put, DraftPut::NothingToEdit);
     assert_eq!(store.social_draft("e1").unwrap(), None);
 }
+
+#[test]
+fn refused_changes_leave_a_draft_of_something_new_under_their_id() {
+    // Only changes kept before are taken with refused ones: a draft of
+    // something new that has the same id stays.
+    let (_dir, store) = store();
+    let new = draft(ADA, "e1", Some(GENERAL));
+    store.put_social_draft(&new).unwrap();
+    let put = store.put_social_draft(&kept_edit("e1")).unwrap();
+    assert_eq!(put, DraftPut::NothingToEdit);
+    assert_eq!(store.social_draft("e1").unwrap(), Some(new));
+}

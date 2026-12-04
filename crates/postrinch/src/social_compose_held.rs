@@ -240,6 +240,15 @@ impl Composer {
     /// Done with the message numbered `message`: what was being written
     /// before editing comes back, else it is empty for the next.
     pub fn done(self, message: u64) {
+        let key = self.key_of(message);
+        self.let_go(message);
+        if let Some(key) = key {
+            self.unpark(&key);
+        }
+    }
+
+    /// [`Composer::done`]'s work, before what was parked comes back.
+    fn let_go(self, message: u64) {
         let now = self.held();
         if now.find(message).is_some() {
             let next = now.without(message).unwrap_or_else(|| self.fresh());

@@ -21,7 +21,7 @@ pub enum CommandError {
     #[error("{0}")]
     NotEditable(String),
     /// A message of the account's own whose time for edits
-    /// (`permissions.editUntil`) is over, by this computer's clock: it can
+    /// (`permissions.editUntil`) is over, by its provider's clock: it can
     /// no longer be edited. One sentence saying so. Changes to it being
     /// kept were not, and those kept before are gone.
     #[error("{0}")]
