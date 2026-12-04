@@ -347,8 +347,7 @@ const pick = (n, names, on) => vField(n, `<div class="vp-chips">${names.map((c, 
 const pchip = (name, where, bell) => `<span class="pchip">${name} <small>${where} · 🔔 ${bell} ▾</small><i>✕</i></span>`;
 const rustChip = pchip('Rust Audio', 'every channel', 'mentions and replies'), blogChip = pchip('Synth Makers › ▤ blog', 'sonic.example', 'everything');
 const placesField = (chips, find = '') => vField('Places', `<div class="vp-col">${chips}<input placeholder="Add a group, channel or person" value="${find}" class="${find ? 'at' : ''}">
-  ${find ? '<div class="offers"><div>Synth Makers <small>every channel · sonic.example</small></div><div>▤ blog <small>Synth Makers · sonic.example</small></div></div>' : ''}
-  <p class="hint" style="margin:0">🔔 ▾ is the place’s own, the same in every view. It changes at once, and Undo changes leaves it.</p></div>`);
+  ${find ? '<div class="offers"><div>Synth Makers <small>every channel · sonic.example</small></div><div>▤ blog <small>Synth Makers · sonic.example</small></div></div>' : ''}</div>`);
 const doneBtn = '<button class="btn filled" data-go="chat">Done</button>';
 const vFoot = { plain: `<span class="del" data-go="panelDelete">Delete view</span><span class="gap"></span>${doneBtn}`,
   changed: `<span class="del" data-go="panelDelete">Delete view</span><span class="gap"></span><span class="undo" data-go="panel">Undo changes</span>${doneBtn}`,
