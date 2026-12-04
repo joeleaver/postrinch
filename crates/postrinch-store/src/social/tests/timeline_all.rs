@@ -4,6 +4,7 @@
 //! threads does.
 
 use super::*;
+use crate::social::scoped;
 
 fn put(store: &Store, id: &str, created: i64, parent: Option<&str>) {
     let mut message = message(ADA, GENERAL, id, created);
@@ -62,4 +63,37 @@ fn a_removed_reply_leaves_it() {
     assert_eq!(all(&store, None), ["r", "a"]);
     store.remove_social_message(ADA, GENERAL, "r").unwrap();
     assert_eq!(all(&store, None), ["a"]);
+}
+
+/// All of a place's messages are held only once a stream asks for them:
+/// a place read for its threads and tallies holds its threads alone, and
+/// one that holds them all serves those reads too.
+#[test]
+fn all_its_messages_are_held_only_once_asked_for() {
+    let (_dir, store) = ada_with_general();
+    put(&store, "a", 1, None);
+    put(&store, "r", 2, Some("a"));
+    let place = scoped(ADA, GENERAL);
+    let threads = |store: &Store| {
+        store
+            .newest_social_messages(ADA, GENERAL, None, &[])
+            .unwrap()
+            .map(|m| m.unwrap().id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(threads(&store), ["a"]);
+    assert!(store.timeline(&place, false).unwrap().every.is_none());
+    assert_eq!(all(&store, None), ["r", "a"]);
+    let held = store.timeline(&place, false).unwrap();
+    assert_eq!(held.every.as_ref().map(Vec::len), Some(2));
+    // Kept on, it takes what comes after.
+    put(&store, "rr", 3, Some("r"));
+    let held = store.timeline(&place, false).unwrap();
+    assert_eq!(
+        held.every.as_ref().map(Vec::len),
+        Some(3),
+        "changed, not read again"
+    );
+    assert_eq!(threads(&store), ["a"]);
+    assert_eq!(all(&store, None), ["rr", "r", "a"]);
 }

@@ -282,3 +282,16 @@ fn an_agent_is_told_only_of_the_accounts_it_sees() {
     assert_eq!(carl.social_notices(0, 0).unwrap().noticed, 0);
     assert!(carl.social_notices(0, 20).unwrap().arrived.is_empty());
 }
+
+#[test]
+fn notices_of_one_instant_are_told_as_messages_sort() {
+    let world = world();
+    mention(&world, GENERAL, "g1", 5_000);
+    world.bob(DM, "d1", 5_000, "first");
+    world.bob(DM, "d2", 5_000, "second");
+    // Newest first: by place, then by where each came in its instant.
+    let told = world.commands.social_notices(0, 2).unwrap();
+    let ids: Vec<&str> = told.arrived.iter().map(|t| t.message.as_str()).collect();
+    assert_eq!(ids, ["g1", "d2"]);
+    assert_eq!(told.noticed, 3);
+}

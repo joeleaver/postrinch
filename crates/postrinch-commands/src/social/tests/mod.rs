@@ -17,6 +17,8 @@ mod posting;
 mod quotes;
 mod scope;
 mod search;
+mod tallies;
+mod tally_timing;
 mod threads;
 mod twins;
 mod views;

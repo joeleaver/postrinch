@@ -109,11 +109,22 @@ impl Filter {
     /// Whether `message` is of the kinds, authors and tags wanted, its
     /// words aside (as the full-text index matched them).
     pub fn keeps_besides_words(&self, message: &SocialMessage) -> bool {
-        let kind_wanted = self.kinds.is_empty()
-            || kind_of(&message.kind).is_some_and(|kind| self.kinds.contains(&kind));
-        kind_wanted
-            && self.from.iter().all(|from| by(&message.author, from))
+        self.keeps_kind_and_author(&message.kind, &message.author)
             && self.tags.iter().all(|tag| tagged(&message.message, tag))
+    }
+
+    /// Whether a message of `kind` by `author` may be shown: all that is
+    /// asked of it unless [`Self::reads_messages`].
+    pub fn keeps_kind_and_author(&self, kind: &str, author: &str) -> bool {
+        let kind_wanted =
+            self.kinds.is_empty() || kind_of(kind).is_some_and(|kind| self.kinds.contains(&kind));
+        kind_wanted && self.from.iter().all(|from| by(author, from))
+    }
+
+    /// Whether what it asks needs what a message says, its tags or its
+    /// words, beyond its kind and author.
+    pub fn reads_messages(&self) -> bool {
+        !self.tags.is_empty() || !self.words.is_empty()
     }
 }
 

@@ -2,10 +2,10 @@
 //! the places whose streams are read: the messages that begin what it
 //! keeps of its threads in order (those that answer none, those that
 //! answer one not here: social/threads.rs, and the oldest of each circle
-//! of replies: social/cycles.rs), and all of its messages in order for a
-//! stream that shows replies at their own time, so that a page of a long
-//! place reads that page and not the whole place; and which of its
-//! messages are unread, so that its counts read none.
+//! of replies: social/cycles.rs), so that a page of a long place reads
+//! that page and not the whole place; which of its messages are unread,
+//! so that its counts read none; and, once a stream that shows replies at
+//! their own time reads it, all of its messages in order.
 //!
 //! The database can find a place's messages, but not in order, nor count
 //! them: each read decodes every one, which for a place of thousands is
@@ -15,8 +15,9 @@
 //! methods, which change it as they change the message, or let it go when
 //! a message leaves the place, changes its place in it, or is what a reply
 //! that began a thread answers. The store is
-//! opened by one process at a time, so nothing writes behind them. Only the
-//! last [`HELD`] places read are kept.
+//! opened by one process at a time, so nothing writes behind them. What is
+//! kept is weighed in messages, not places ([`HELD`]): the least recently
+//! read places are let go of beyond that.
 //!
 //! A read and a write may cross: each change of a place is counted, and an
 //! order read while one was made is used for that read but not kept.
@@ -24,14 +25,27 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use super::cycles::circle_heads;
-use super::messages::{MESSAGE, message_key};
-use super::{KEY, SocialMessage, scoped};
-use crate::codec::Fields;
-use crate::{Store, StoreResult};
+use super::unread_facts::Unread;
 
-/// How many places' timelines are kept.
-const HELD: usize = 64;
+/// How much is kept of the places read: so many entries, one for each
+/// message that begins a thread and one for each unread message, and one
+/// for each message of a place read with replies at their own time
+/// ([`Timeline::weight`]).
+///
+/// Weighed by messages, not places, because a view's tally, which the
+/// sidebar reads for every view on every load, reads every place a view
+/// shows, and the views together show every place: were fewer places kept
+/// than the person has, the least recently read would always be the next
+/// wanted, and every load would read every place afresh. Measured
+/// (tests/timeline_cost.rs, a release build on tmpfs): a place of 10,000
+/// messages, all unread, takes 365 ms to read and holds 4.6 MB, 243 bytes
+/// an entry; kept, its count takes 22 µs. With 100 places of 200 unread
+/// each, a count of 64 places kept had every load of the tallies take 4.7 s
+/// (social_tally_time in postrinch-commands). 200,000 entries is at most
+/// some 49 MB, every message unread, and far less as most are read (a read
+/// message that answers another holds nothing): room for a few hundred
+/// busy places, as many as a person reads.
+const HELD: usize = 200_000;
 
 /// Where a message comes in its place's order, oldest least.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -48,12 +62,48 @@ pub(super) struct At {
 pub(super) struct Timeline {
     /// The messages that begin what it keeps of its threads, oldest
     /// first.
-    order: Vec<At>,
-    /// All of its messages, replies among them, oldest first.
-    every: Vec<At>,
-    /// Its unread messages, replies among them, by key: whether each
-    /// mentions the person.
-    unread: HashMap<String, bool>,
+    pub(super) order: Vec<At>,
+    /// All of its messages, replies among them, oldest first: read only
+    /// for a stream that shows replies at their own time
+    /// ([`Store::newest_social_messages_all`]), as most places are read
+    /// only for their threads and tallies, and this weighs a message each.
+    pub(super) every: Option<Vec<At>>,
+    /// Its unread messages, replies among them, by key, each with what
+    /// a view's tally asks of it (social/unread_facts.rs).
+    pub(super) unread: HashMap<String, Unread>,
+    /// Its newest message, replies among them.
+    pub(super) newest: Option<At>,
+}
+
+#[cfg(test)]
+impl Timeline {
+    /// Roughly how many bytes it holds on the heap: what HELD is weighed
+    /// by (tests/timeline_cost.rs).
+    pub(super) fn heap_bytes(&self) -> usize {
+        use std::mem::size_of;
+        let at = |at: &At| at.key.capacity();
+        let opt = |s: &Option<String>| s.as_ref().map_or(0, String::capacity);
+        let order =
+            self.order.capacity() * size_of::<At>() + self.order.iter().map(at).sum::<usize>();
+        // A hash table's slot is its key, its value and a control byte.
+        let slots = self.unread.capacity() * (size_of::<String>() + size_of::<Unread>() + 1);
+        let unread: usize = self
+            .unread
+            .iter()
+            .map(|(key, u)| {
+                let f = &u.facts;
+                key.capacity()
+                    + f.id.capacity()
+                    + f.author.capacity()
+                    + f.kind.capacity()
+                    + opt(&f.parent)
+            })
+            .sum();
+        let every = self.every.as_ref().map_or(0, |every| {
+            every.capacity() * size_of::<At>() + every.iter().map(at).sum::<usize>()
+        });
+        order + every + slots + unread + self.newest.as_ref().map_or(0, at)
+    }
 }
 
 /// How many of a place's messages are unread.
@@ -70,8 +120,10 @@ pub(crate) struct Timelines(Mutex<Held>);
 
 #[derive(Default)]
 struct Held {
-    /// By place key: the timeline, and when it was last read.
-    places: HashMap<String, (Arc<Timeline>, u64)>,
+    /// By place key.
+    places: HashMap<String, Kept>,
+    /// What they weigh together ([`Timeline::weight`]).
+    weight: usize,
     /// How many times each place changed, by place key.
     changes: HashMap<String, u64>,
     /// How many times every place was let go of at once.
@@ -80,18 +132,52 @@ struct Held {
     clock: u64,
 }
 
+/// A place's timeline, kept.
+struct Kept {
+    timeline: Arc<Timeline>,
+    /// When it was last read.
+    used: u64,
+    /// What it weighed when last changed ([`Timeline::weight`]).
+    weight: usize,
+}
+
 /// What a place had become when its timeline was read: one is kept only
 /// if nothing changed the place meanwhile.
 #[derive(PartialEq, Eq, Clone, Copy)]
-struct Epoch(u64, u64);
+pub(super) struct Epoch(u64, u64);
+
+impl Timeline {
+    /// What it weighs against [`HELD`]: an entry for each message that
+    /// begins a thread and each that is unread, and for each message when
+    /// it holds them all.
+    fn weight(&self) -> usize {
+        self.order.len() + self.unread.len() + self.every.as_ref().map_or(0, Vec::len)
+    }
+}
 
 impl Held {
     fn epoch(&self, place: &str) -> Epoch {
         Epoch(self.all, self.changes.get(place).copied().unwrap_or(0))
     }
 
-    fn changed(&mut self, place: &str) {
+    /// `place` changed: a timeline read of it before is not kept. Its
+    /// timeline, if kept, is given to `change` (which copies it only to
+    /// change it, being shared with reads: `Arc::make_mut`).
+    fn changed(&mut self, place: &str, change: impl FnOnce(&mut Arc<Timeline>)) {
         *self.changes.entry(place.to_owned()).or_default() += 1;
+        if let Some(kept) = self.places.get_mut(place) {
+            change(&mut kept.timeline);
+            let weight = kept.timeline.weight();
+            self.weight = self.weight - kept.weight + weight;
+            kept.weight = weight;
+        }
+    }
+
+    /// Let go of `place`'s timeline.
+    fn remove(&mut self, place: &str) {
+        if let Some(kept) = self.places.remove(place) {
+            self.weight -= kept.weight;
+        }
     }
 }
 
@@ -100,81 +186,105 @@ impl Timelines {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The timeline of `place` if it is kept, or what the place has become.
-    fn cached(&self, place: &str) -> Result<Arc<Timeline>, Epoch> {
+    /// The timeline of `place` if it is kept, holding all its messages
+    /// when `every` asks for them, or what the place has become.
+    pub(super) fn cached(&self, place: &str, every: bool) -> Result<Arc<Timeline>, Epoch> {
         let mut held = self.held();
         held.clock += 1;
         let now = held.clock;
         match held.places.get_mut(place) {
-            Some((timeline, used)) => {
-                *used = now;
-                Ok(Arc::clone(timeline))
+            Some(kept) if !every || kept.timeline.every.is_some() => {
+                kept.used = now;
+                Ok(Arc::clone(&kept.timeline))
             }
-            None => Err(held.epoch(place)),
+            _ => Err(held.epoch(place)),
         }
     }
 
     /// Keep `timeline`, read of `place` as it was at `epoch`, unless the
-    /// place changed since.
-    fn keep(&self, place: &str, epoch: Epoch, timeline: Timeline) -> Arc<Timeline> {
+    /// place changed since, letting go of the least recently read others
+    /// while what is kept weighs more than [`HELD`].
+    pub(super) fn keep(&self, place: &str, epoch: Epoch, timeline: Timeline) -> Arc<Timeline> {
         let timeline = Arc::new(timeline);
         let mut held = self.held();
         if held.epoch(place) != epoch {
             return timeline;
         }
-        if held.places.len() >= HELD {
+        held.remove(place);
+        let kept = Kept {
+            timeline: Arc::clone(&timeline),
+            used: held.clock,
+            weight: timeline.weight(),
+        };
+        held.weight += kept.weight;
+        held.places.insert(place.to_owned(), kept);
+        while held.weight > HELD {
             let oldest = held
                 .places
                 .iter()
-                .min_by_key(|(_, (_, used))| *used)
-                .map(|(place, _)| place.clone());
-            if let Some(oldest) = oldest {
-                held.places.remove(&oldest);
+                .filter(|(other, _)| *other != place)
+                .min_by_key(|(_, kept)| kept.used)
+                .map(|(other, _)| other.clone());
+            match oldest {
+                Some(oldest) => held.remove(&oldest),
+                // It weighs more than HELD alone: it is kept all the same,
+                // as what was just read is what is wanted next.
+                None => break,
             }
         }
-        let now = held.clock;
-        held.places
-            .insert(place.to_owned(), (Arc::clone(&timeline), now));
         timeline
     }
 
-    /// A message of `place` was kept for the first time; `begins` when it
-    /// begins what is kept of its thread.
+    /// A message of `place` was kept for the first time, at `at`; whether
+    /// it `begins` what is kept of its thread.
     pub(super) fn added(&self, place: &str, at: At, begins: bool) {
-        let mut held = self.held();
-        held.changed(place);
-        if let Some((timeline, _)) = held.places.get_mut(place) {
+        self.held().changed(place, |timeline| {
             // The timeline may have been read with it already.
-            if begins && let Err(i) = timeline.order.binary_search(&at) {
-                Arc::make_mut(timeline).order.insert(i, at.clone());
+            let missing = match timeline.order.binary_search(&at) {
+                Err(i) if begins => Some(i),
+                _ => None,
+            };
+            let newer = timeline.newest.as_ref().is_none_or(|newest| *newest < at);
+            let unheld = timeline
+                .every
+                .as_ref()
+                .and_then(|every| every.binary_search(&at).err());
+            if missing.is_none() && !newer && unheld.is_none() {
+                return;
             }
-            if let Err(i) = timeline.every.binary_search(&at) {
-                Arc::make_mut(timeline).every.insert(i, at);
+            let timeline = Arc::make_mut(timeline);
+            if let Some(i) = missing {
+                timeline.order.insert(i, at.clone());
             }
-        }
+            if let (Some(i), Some(every)) = (unheld, timeline.every.as_mut()) {
+                every.insert(i, at.clone());
+            }
+            if newer {
+                timeline.newest = Some(at);
+            }
+        });
     }
 
-    /// A message of `place`, by key, is now unread (whether it mentions the
-    /// person), or read (`None`).
-    pub(super) fn unread(&self, place: &str, key: &str, unread: Option<bool>) {
-        let mut held = self.held();
-        held.changed(place);
-        if let Some((timeline, _)) = held.places.get_mut(place)
-            && timeline.unread.get(key).copied() != unread
-        {
+    /// A message of `place`, by key, is now unread (with what is kept of
+    /// it), or read (`None`).
+    pub(super) fn unread(&self, place: &str, key: &str, unread: Option<Unread>) {
+        self.held().changed(place, |timeline| {
+            if timeline.unread.get(key) == unread.as_ref() {
+                return;
+            }
             let timeline = Arc::make_mut(timeline);
             match unread {
-                Some(mentions) => timeline.unread.insert(key.to_owned(), mentions),
+                Some(unread) => timeline.unread.insert(key.to_owned(), unread),
                 None => timeline.unread.remove(key),
             };
-        }
+        });
     }
 
     /// `place` changed otherwise: its timeline is read again when wanted.
     pub(super) fn forget(&self, place: &str) {
         let mut held = self.held();
-        held.changed(place);
-        held.places.remove(place);
+        held.changed(place, |_| {});
+        held.remove(place);
     }
 
     /// Every place changed.
@@ -182,180 +292,134 @@ impl Timelines {
         let mut held = self.held();
         held.all += 1;
         held.places.clear();
+        held.weight = 0;
     }
 }
 
-/// The messages that begin what a place keeps of its threads, or all of
-/// them, newest first, each read as it is reached
-/// ([`Store::newest_social_messages`], [`Store::newest_social_messages_all`]).
-/// One whose content is not here yet
-/// (a put was interrupted, and its repeat finishes it), or that left the
-/// place since its order was read, is passed over.
-pub struct NewestMessages<'a> {
-    store: &'a Store,
-    timeline: Arc<Timeline>,
-    /// Whether it walks all of the place's messages, not only those that
-    /// begin its threads.
-    every: bool,
-    /// The messages below this index in the walked order are still to
-    /// come.
-    next: usize,
-    /// Replies listed too, whatever they answer, oldest first; those below
-    /// `next_extra` are still to come.
-    extra: Vec<At>,
-    next_extra: usize,
-}
+#[cfg(test)]
+mod tests {
+    //! The epoch guard in [`Timelines::keep`]: a timeline read while its
+    //! place changed is used for that read, never kept. (What a read after
+    //! each write finds is tested through the store, in tests/timeline.rs.)
 
-impl Iterator for NewestMessages<'_> {
-    type Item = StoreResult<SocialMessage>;
+    use super::*;
 
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            let walked = if self.every {
-                &self.timeline.every
-            } else {
-                &self.timeline.order
-            };
-            let order = self.next.checked_sub(1).map(|i| &walked[i]);
-            let extra = self.next_extra.checked_sub(1).map(|i| &self.extra[i]);
-            let key = match (order, extra) {
-                (None, None) => return None,
-                (Some(o), Some(e)) if e > o => {
-                    self.next_extra -= 1;
-                    &e.key
-                }
-                (Some(o), _) => {
-                    self.next -= 1;
-                    &o.key
-                }
-                (None, Some(e)) => {
-                    self.next_extra -= 1;
-                    &e.key
-                }
-            };
-            let found = match self.store.find(MESSAGE, KEY, key) {
-                Ok(found) => found,
-                Err(error) => return Some(Err(error)),
-            };
-            let Some(scalars) = found else { continue };
-            match self.store.decode_social_message(&scalars) {
-                Ok(Some(message)) => return Some(Ok(message)),
-                Ok(None) => {}
-                Err(error) => return Some(Err(error)),
-            }
+    const PLACE: &str = "ada\u{1f}general";
+
+    fn at(created: i64) -> At {
+        At {
+            created,
+            seq: 0,
+            key: format!("{PLACE}\u{1f}m{created}"),
         }
     }
-}
 
-impl Store {
-    /// The messages that begin what a place keeps of its threads, and the
-    /// replies `apart` names by id whatever they answer (a list goes on
-    /// showing by themselves those it showed so, once what they answer
-    /// comes), newest first, from just before `before` (the `created` and
-    /// `seq` of the oldest one shown) or from the newest. What each says is
-    /// read only as the walk reaches it.
-    pub fn newest_social_messages(
-        &self,
-        account: &str,
-        place: &str,
-        before: Option<(i64, i64)>,
-        apart: &[&str],
-    ) -> StoreResult<NewestMessages<'_>> {
-        let timeline = self.timeline(&scoped(account, place))?;
-        let is_before = |at: &At| before.is_none_or(|b| (at.created, at.seq) < b);
-        let next = timeline.order.partition_point(&is_before);
-        let mut extra = Vec::new();
-        for id in apart {
-            let key = message_key(account, place, id);
-            let Some(scalars) = self.find(MESSAGE, KEY, &key)? else {
-                continue;
-            };
-            let at = at_of(&scalars)?;
-            if is_before(&at) && timeline.order.binary_search(&at).is_err() {
-                extra.push(at);
-            }
+    /// A timeline as one read of `PLACE` found it, with one message.
+    fn read() -> Timeline {
+        Timeline {
+            order: vec![at(1)],
+            newest: Some(at(1)),
+            ..Timeline::default()
         }
-        extra.sort_unstable();
-        extra.dedup();
-        Ok(NewestMessages {
-            store: self,
-            next_extra: extra.len(),
-            extra,
-            timeline,
-            every: false,
-            next,
-        })
     }
 
-    /// All of a place's messages, replies among them, newest first, from
-    /// just before `before` (the `created` and `seq` of the oldest one
-    /// shown) or from the newest: for a stream that shows each reply at
-    /// its own time. What each says is read only as the walk reaches it.
-    pub fn newest_social_messages_all(
-        &self,
-        account: &str,
-        place: &str,
-        before: Option<(i64, i64)>,
-    ) -> StoreResult<NewestMessages<'_>> {
-        let timeline = self.timeline(&scoped(account, place))?;
-        let next = timeline
-            .every
-            .partition_point(|at| before.is_none_or(|b| (at.created, at.seq) < b));
-        Ok(NewestMessages {
-            store: self,
-            next_extra: 0,
-            extra: Vec::new(),
-            timeline,
-            every: true,
-            next,
-        })
-    }
-
-    /// How many of a place's messages, replies among them, are unread.
-    pub fn social_unread(&self, account: &str, place: &str) -> StoreResult<SocialUnread> {
-        let timeline = self.timeline(&scoped(account, place))?;
-        Ok(SocialUnread {
-            unread: timeline.unread.len(),
-            mentions: timeline.unread.values().filter(|m| **m).count(),
-        })
-    }
-
-    /// The timeline of the place whose key is `place`, read once and kept.
-    fn timeline(&self, place: &str) -> StoreResult<Arc<Timeline>> {
-        let epoch = match self.timelines.cached(place) {
-            Ok(timeline) => return Ok(timeline),
+    /// What has become of `PLACE` before a read of it, which is not kept.
+    fn before_reading(timelines: &Timelines) -> Epoch {
+        match timelines.cached(PLACE, false) {
+            Ok(_) => panic!("{PLACE} is kept already"),
             Err(epoch) => epoch,
-        };
-        let mut timeline = Timeline::default();
-        // By key: where each comes, and what it answers.
-        let mut parents = HashMap::new();
-        for scalars in self.social_where(MESSAGE, "place", place)? {
-            let key = scalars.str(KEY)?;
-            if scalars.bool("unread")? {
-                let mentions = scalars.bool("mentions_me")?;
-                timeline.unread.insert(key.clone(), mentions);
-            }
-            parents.insert(key, (at_of(&scalars)?, scalars.opt_str("parent")?));
         }
-        for (at, parent) in parents.values() {
-            timeline.every.push(at.clone());
-            if parent.as_ref().is_none_or(|p| !parents.contains_key(p)) {
-                timeline.order.push(at.clone());
-            }
-        }
-        // And the oldest of each circle of replies (social/cycles.rs).
-        timeline.order.extend(circle_heads(&parents));
-        timeline.order.sort_unstable();
-        timeline.every.sort_unstable();
-        Ok(self.timelines.keep(place, epoch, timeline))
     }
-}
 
-/// Where the message of `scalars` comes in its place's order.
-pub(super) fn at_of(scalars: &Fields) -> StoreResult<At> {
-    Ok(At {
-        created: scalars.datetime("created")?,
-        seq: scalars.i64("seq")?,
-        key: scalars.str(KEY)?,
-    })
+    fn kept(timelines: &Timelines) -> bool {
+        timelines.cached(PLACE, false).is_ok()
+    }
+
+    #[test]
+    fn a_timeline_read_while_nothing_changed_is_kept() {
+        let timelines = Timelines::default();
+        let epoch = before_reading(&timelines);
+        timelines.keep(PLACE, epoch, read());
+        assert!(kept(&timelines));
+    }
+
+    #[test]
+    fn a_timeline_read_while_its_place_changed_is_not_kept() {
+        let changes: [&dyn Fn(&Timelines); 4] = [
+            &|t| t.added(PLACE, at(2), true),
+            &|t| t.unread(PLACE, &at(1).key, None),
+            &|t| t.forget(PLACE),
+            &|t| t.forget_all(),
+        ];
+        for (i, change) in changes.into_iter().enumerate() {
+            let timelines = Timelines::default();
+            let epoch = before_reading(&timelines);
+            // A write lands between the read's start and its keeping: what
+            // it read may be from before the write.
+            change(&timelines);
+            let used = timelines.keep(PLACE, epoch, read());
+            assert_eq!(used.order, [at(1)], "change {i}: the read is still used");
+            assert!(!kept(&timelines), "change {i}: kept a stale timeline");
+        }
+    }
+
+    /// A timeline weighing `weight` ([`Timeline::weight`]).
+    fn weighing(weight: usize) -> Timeline {
+        Timeline {
+            order: vec![at(1); weight],
+            ..Timeline::default()
+        }
+    }
+
+    /// Keep `timeline` as `place`'s, read now.
+    fn keep(timelines: &Timelines, place: &str, timeline: Timeline) {
+        let Err(epoch) = timelines.cached(place, false) else {
+            panic!("{place} is kept already");
+        };
+        timelines.keep(place, epoch, timeline);
+    }
+
+    #[test]
+    fn the_least_recently_read_go_once_more_than_held_is_kept() {
+        let timelines = Timelines::default();
+        let third = HELD / 3;
+        keep(&timelines, "a", weighing(third));
+        keep(&timelines, "b", weighing(third));
+        keep(&timelines, "c", weighing(third));
+        // "a" is read again: "b" is now the least recently read.
+        assert!(timelines.cached("a", false).is_ok());
+        keep(&timelines, "d", weighing(third));
+        let held = |place: &str| timelines.cached(place, false).is_ok();
+        assert!(held("a") && !held("b") && held("c") && held("d"));
+        assert_eq!(timelines.held().weight, 3 * third);
+        // What changes weighs as it then is.
+        let facts = crate::social::SocialUnreadFacts {
+            id: "m".into(),
+            author: "bob@far.example".into(),
+            kind: "message".into(),
+            created: 1,
+            seq: 0,
+            parent: None,
+            deleted: false,
+            mentions_me: false,
+        };
+        let unread = Unread { facts, whole: true };
+        timelines.unread("a", "a\u{1f}m", Some(unread));
+        assert_eq!(timelines.held().weight, 3 * third + 1);
+        // One weighing more than all is kept alone.
+        keep(&timelines, "e", weighing(HELD + 1));
+        assert!(!held("a") && !held("c") && !held("d") && held("e"));
+        assert_eq!(timelines.held().weight, HELD + 1);
+        timelines.forget("e");
+        assert_eq!(timelines.held().weight, 0);
+    }
+
+    #[test]
+    fn another_place_changing_does_not_stop_one_being_kept() {
+        let timelines = Timelines::default();
+        let epoch = before_reading(&timelines);
+        timelines.forget("ada\u{1f}other");
+        timelines.keep(PLACE, epoch, read());
+        assert!(kept(&timelines));
+    }
 }
