@@ -1,0 +1,22 @@
+# The providers the OFSCP interop test runs against (tools/ofscp-interop.sh).
+# Kept apart from the script so CI's caches of the providers are keyed on
+# this pin alone, and a change to the script does not build them again.
+#
+# A commit SHA names its tree's contents, so each source is checked by its
+# checkout. To move a provider on: change its rev, and for Forumall the Bun
+# version too if its `.tool-versions` moved. Take Bun's SHA-256 from
+# `SHASUMS256.txt` in its GitHub release and check it against the
+# downloaded zip.
+
+# Forumall: TypeScript on Bun, SQLite. Two instances, for federation.
+forumall_repo=https://github.com/lost-conn/forumall
+forumall_rev=6320026ce05271c8a1a06bce694fc2700346fff6
+# The Bun Forumall's `.tool-versions` names at that rev, from its release.
+bun_version=1.4.5
+bun_linux_x64_sha256=94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb
+
+# re-ofscp: Rust, on rhypedb. Built with its own toolchain
+# (`rust-toolchain.toml`), and its rhypedb-server at the rev its Cargo.toml
+# pins (its `scripts/install-rhypedb.sh`).
+re_ofscp_repo=https://github.com/joeleaver/re-ofscp
+re_ofscp_rev=b9ff8f2be9240e5df0b5a6a7c47ab6a8e851b83e

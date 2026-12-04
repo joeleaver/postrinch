@@ -8,8 +8,8 @@ name: CI
 #   suite, one job. Parallel PRs share the runners, so nothing else runs here.
 # - Per landing (every push to `develop`, and a pull request straight into
 #   `main`, docs/merging.md "Urgent fixes"): the above plus the GreenMail smoke
-#   test, the Linux video test and the ink sweep. A newer push cancels the run
-#   it supersedes.
+#   test, the OFSCP interop test, the Linux video test and the ink sweep. A
+#   newer push cancels the run it supersedes.
 # - Per release (a push to `main`, which only promotion makes; tags; nightly;
 #   on demand): everything on Linux and Windows, the systems Postrinch ships
 #   for (release.yml). macOS joins on a major release tag (`v1.0.0`…) until it
@@ -141,6 +141,32 @@ jobs:
           key: greenmail-${{ hashFiles('tools/greenmail.pin') }}
       - run: tools/greenmail-smoke.sh
 
+  # The OFSCP interop test (crates/postrinch-ofscp/tests/interop) against real
+  # providers: two Forumall instances, for federation, and re-ofscp, at the
+  # revs tools/ofscp-interop.pin names. The script builds them from source;
+  # the cache, keyed on the pin, keeps Bun, the sources and the built
+  # binaries. About 6 minutes warm, most of it Forumall's replay-store
+  # warm-up (§4.5); a cold re-ofscp build adds about 10. Linux only: it checks
+  # the protocol, not the platform.
+  ofscp-interop:
+    name: ofscp interop
+    timeout-minutes: 45
+    # Per landing and per release, not per PR.
+    if: ${{ !(github.event_name == 'pull_request' && github.base_ref != 'main') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/') }}
+      - name: Cache the providers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/postrinch/ofscp-interop
+          key: ofscp-interop-${{ runner.os }}-${{ hashFiles('tools/ofscp-interop.pin') }}
+      - run: tools/ofscp-interop.sh
+
   # Every character of the BMP and the symbol blocks past it that the rule
   # editor would show is drawn with ink by its field, in the window's fonts
   # (rule_field_ink_tests.rs). Minutes of laying out and drawing, so a pull
@@ -236,7 +262,7 @@ jobs:
   # posts `failure`.
   landing:
     name: post landing status
-    needs: [test, greenmail, libmpv, video, ink-sweep]
+    needs: [test, greenmail, ofscp-interop, libmpv, video, ink-sweep]
     if: ${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/develop') || (github.event_name == 'pull_request' && github.base_ref == 'main')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -247,8 +273,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          STATE: ${{ (needs.test.result == 'success' && needs.greenmail.result == 'success' && needs.libmpv.result == 'success' && needs.video.result == 'success' && needs.ink-sweep.result == 'success') && 'success' || 'failure' }}
-          RESULTS: test=${{ needs.test.result }} greenmail=${{ needs.greenmail.result }} libmpv=${{ needs.libmpv.result }} video=${{ needs.video.result }} ink-sweep=${{ needs.ink-sweep.result }}
+          STATE: ${{ (needs.test.result == 'success' && needs.greenmail.result == 'success' && needs.ofscp-interop.result == 'success' && needs.libmpv.result == 'success' && needs.video.result == 'success' && needs.ink-sweep.result == 'success') && 'success' || 'failure' }}
+          RESULTS: test=${{ needs.test.result }} greenmail=${{ needs.greenmail.result }} ofscp-interop=${{ needs.ofscp-interop.result }} libmpv=${{ needs.libmpv.result }} video=${{ needs.video.result }} ink-sweep=${{ needs.ink-sweep.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           echo "$RESULTS -> $STATE"
