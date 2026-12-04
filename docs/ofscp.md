@@ -689,8 +689,12 @@ when an account is deleted.
     That it was received is kept with the provider in the store (`sends_federation_denied`);
   - the person missing from the complete member list, read for a group home doesn't list
     whose provider sends no `membership`. A list without an end (a cursor that comes back,
-    or pages past the most a walk follows, `LiveOptions::walk_pages`) isn't complete, and
-    leaves the group as it is;
+    pages past the most a walk follows, `LiveOptions::walk_pages`, or a walk longer than
+    `LiveOptions::member_walk_time`) isn't complete, and leaves the group as it is. The walk
+    holds the account's sync, so that group's list isn't walked again for
+    `LiveOptions::walk_backoff` (remembered while the app runs), a sync the person starts
+    included. So a list too long to walk in that time never shows the person gone from it:
+    the group stays, unconfirmed, until its provider sends `membership` or home lists it;
   - for a group at home that home's list leaves out: `forbidden` or `not_found` from the
     group or its member list. Home lists every member it has, and its policy isn't for its
     own users, so the answer only agrees with the list.

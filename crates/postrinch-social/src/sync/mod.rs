@@ -27,6 +27,7 @@ mod outside;
 pub(crate) mod pages;
 mod places;
 mod unconfirmed;
+pub(crate) mod walks;
 
 pub(crate) mod message;
 
