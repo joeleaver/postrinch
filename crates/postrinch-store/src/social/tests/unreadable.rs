@@ -239,3 +239,39 @@ fn a_place_whose_key_does_not_read_is_passed_over() {
         .collect();
     assert_eq!(ids, [DM]);
 }
+
+/// [`spoilt_general`], with the key of the channel's record not scoped by
+/// Ada's account either: nothing names the place.
+fn garbled_general() -> (tempfile::TempDir, Store) {
+    let (dir, store) = spoilt_general();
+    store.garble_social_place_key(ADA, GENERAL);
+    (dir, store)
+}
+
+#[test]
+fn a_place_whose_key_does_not_read_is_passed_over_and_goes_with_its_group() {
+    let (_dir, store) = garbled_general();
+    assert!(store.social_kept_places(ADA).unwrap().is_empty());
+    assert!(
+        store
+            .social_kept_places_of_group(ADA, GROUP)
+            .unwrap()
+            .is_empty()
+    );
+    store.remove_social_group(ADA, GROUP).unwrap();
+    assert!(store.social_place_records(ADA).unwrap().is_empty());
+}
+
+#[test]
+fn a_place_whose_key_does_not_read_goes_with_its_account() {
+    let (_dir, store) = garbled_general();
+    store.remove_social_account(ADA).unwrap();
+    assert!(store.social_place_records(ADA).unwrap().is_empty());
+    assert!(
+        store
+            .social_place_messages(ADA, GENERAL)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(store.social_account(ADA).unwrap(), None);
+}

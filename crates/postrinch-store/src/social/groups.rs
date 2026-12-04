@@ -39,11 +39,11 @@ impl Store {
     }
 
     /// Forget a group, with its channels and their messages, those whose
-    /// record does not read among them. Views keep naming it, so it shows
+    /// record or very key does not read among them. Views keep naming it, so it shows
     /// again if the account joins it again.
     pub fn remove_social_group(&self, account: &str, uri: &str) -> StoreResult<()> {
-        for place in self.social_kept_places_of_group(account, uri)? {
-            self.remove_social_place(account, place.id())?;
+        for kept in self.social_place_records_of_group(account, uri)? {
+            self.remove_kept_social_place(&kept)?;
         }
         self.social_remove(GROUP, KEY, &scoped(account, uri))?;
         Ok(())
