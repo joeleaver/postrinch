@@ -234,3 +234,18 @@ fn a_fresh_channel_that_is_not_a_call_channel_is_as_given() {
     fresh.as_object_mut().unwrap().remove("call");
     assert_eq!(carried(&kept, fresh.clone()), fresh);
 }
+
+#[test]
+fn a_start_that_does_not_say_when_forgets_when_the_last_began() {
+    let mut channel = call_channel();
+    assert!(apply(&mut channel, &started("jane@a.com")));
+    let bob = CallChange::Started {
+        by: actor("bob@b.com"),
+        at: None,
+    };
+    assert!(apply(&mut channel, &bob));
+    assert_eq!(
+        channel["call"],
+        json!({"active": true, "participants": ["bob@b.com"], "startedBy": "bob@b.com"})
+    );
+}
