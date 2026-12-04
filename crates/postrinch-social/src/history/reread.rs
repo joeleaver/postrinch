@@ -19,7 +19,7 @@ use super::pages::Asking;
 use super::sides::{At, Side};
 use crate::live::held_at;
 use crate::locks::PassingLocks;
-use crate::paging::Walked;
+use crate::paging::{PAGE_LIMIT, Walked};
 use crate::sync::message::kept_id;
 use crate::{Social, SocialResult, parse_actor};
 
@@ -123,7 +123,7 @@ impl Asking<'_> {
         let holder = self.side.holder.to_string();
         // Its own limit stops it short of the most a walk may go.
         let mut walked = Walked::new(&holder, &self.at.place.id, MAX_WALK);
-        let mut request = PageRequest::newest().limit(100);
+        let mut request = PageRequest::newest().limit(PAGE_LIMIT);
         for _ in 0..MAX_WALK {
             let MessagesPage { items, page } = self.fetch(&request).await?;
             for item in items {
@@ -142,7 +142,7 @@ impl Asking<'_> {
                 Some(next) => {
                     // One that goes round is no beginning.
                     walked.follow(&next)?;
-                    request = PageRequest::after(next, Direction::Backward).limit(100);
+                    request = PageRequest::after(next, Direction::Backward).limit(PAGE_LIMIT);
                 }
                 // Its beginning: nothing older is there.
                 None => {
