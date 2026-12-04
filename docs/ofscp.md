@@ -285,7 +285,13 @@ provider**, not by provider or group.
       five minutes, so a slow host holds nothing up for long. A picture that cannot be drawn is a
       file's card in its box.
     - One whose address stopped working is asked for once more from the message; gone then, it
-      says so. One nothing could be reached for is tried again once a provider answers.
+      says so. One nothing could be reached for says it loads when you are online only while no
+      account is connected to a provider, and is tried again as one comes back (any account,
+      any provider not connected before); one still on its way as a provider came back is asked
+      for again rather than believed. One whose host cannot be reached while Postrinch is
+      online could not be loaded, and offers Try again. Whatever may pass (offline, could not
+      be loaded) is asked for again too when its box is made anew and comes near the screen
+      (`social_pictures_again.rs`).
     - Postrinch's own state drawings are `design/mockups/ofscp-media.html`.
   - A video plays in place through `rinch-video` (libmpv carried by Postrinch), in its box
     under the message with its file card below, after a click on Play and not before
