@@ -111,9 +111,26 @@ fn civil(d: Day) -> Option<jiff::civil::Date> {
     jiff::civil::Date::new(d.year, d.month, d.day).ok()
 }
 
-/// Now, in the person's time zone.
+/// Now, in the person's time zone; in a test, the moment it set with
+/// [`set_now`], so it can let midnight pass with the window open.
 pub fn now() -> Zoned {
+    #[cfg(test)]
+    if let Some(now) = TEST_NOW.with(|n| n.borrow().clone()) {
+        return now;
+    }
     Zoned::now()
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_NOW: std::cell::RefCell<Option<Zoned>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Make [`now`] answer `now` on this thread, or the clock again with
+/// `None`.
+#[cfg(test)]
+pub fn set_now(now: Option<Zoned>) {
+    TEST_NOW.with(|n| *n.borrow_mut() = now);
 }
 
 fn zoned(at: Timestamp, tz: &TimeZone) -> Option<Zoned> {

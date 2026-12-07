@@ -67,18 +67,31 @@ pub fn read_aside(mut item: SocialItem) -> SocialItem {
     item
 }
 
-/// One line of a stream: a day's heading, or a message, `cont` when it
-/// goes on a run of its author's and so shows no name or face.
+/// One line of a stream: a day's heading, `label` saying which day `date`
+/// is ("Today"), or a message, `cont` when it goes on a run of its
+/// author's and so shows no name or face.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Row {
-    Day(String),
-    Message { shown: Box<Shown>, cont: bool },
+    Day {
+        date: jiff::civil::Date,
+        label: String,
+    },
+    Message {
+        shown: Box<Shown>,
+        cont: bool,
+    },
 }
 
 impl Row {
+    /// A key that names what the row is, and changes when what it shows
+    /// does. A day's heading is its date: keyed by its label alone, the
+    /// heading that said "Today" last night is the one that says it this
+    /// morning, further down, and the keyed list moves it there, which can
+    /// leave later rows above it (rinch#2129). Named by its date, nothing
+    /// in a stream ever moves: a row comes, goes, or is drawn again.
     pub fn key(&self) -> String {
         match self {
-            Row::Day(day) => format!("day|{day}"),
+            Row::Day { date, label } => format!("day|{date}|{label}"),
             Row::Message { shown, cont } => format!("{}|{cont}", shown.key()),
         }
     }
@@ -99,7 +112,10 @@ pub fn rows(shown: &[Shown], now: &Zoned) -> Vec<Row> {
         };
         let new_day = last.is_none_or(|(_, d)| d != day);
         if new_day {
-            out.push(Row::Day(day_heading(day, now)));
+            out.push(Row::Day {
+                date: day,
+                label: day_heading(day, now),
+            });
         }
         let cont = !new_day
             // A reply listed apart shows by itself, under its own line.
