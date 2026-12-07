@@ -58,12 +58,38 @@ fn shown(m: SocialMessage) -> Shown {
 fn conts(rows: &[Row]) -> Vec<String> {
     rows.iter()
         .map(|r| match r {
-            Row::Day(d) => format!("[{d}]"),
+            Row::Day { label, .. } => format!("[{label}]"),
             Row::Message { shown, cont } => {
                 format!("{}{}", shown.message().id, if *cont { "+" } else { "" })
             }
         })
         .collect()
+}
+
+/// The keys of `rows`, in order.
+fn keys(rows: &[Row]) -> Vec<String> {
+    rows.iter().map(Row::key).collect()
+}
+
+#[test]
+fn no_row_moves_when_midnight_passes() {
+    // A message last night, shown under "Today"; this morning another
+    // after it, and the first is under "Yesterday".
+    let night = now().checked_add(jiff::Span::new().hours(11)).unwrap();
+    let morning = night.checked_add(jiff::Span::new().hours(10)).unwrap();
+    let first = shown(message("a", "seth@far.example", at(&night, 5)));
+    let second = shown(message("b", "ada@groups.example", at(&morning, 1)));
+    let before = keys(&rows(std::slice::from_ref(&first), &night));
+    let after = keys(&rows(&[first, second], &morning));
+    // What both show, they show in the same order: a keyed list then has
+    // nothing to move, only rows to put in and take out.
+    let kept: Vec<&String> = before.iter().filter(|k| after.contains(k)).collect();
+    let still: Vec<&String> = after.iter().filter(|k| before.contains(k)).collect();
+    assert_eq!(kept, still);
+    assert!(
+        !after.contains(&before[0]),
+        "last night's heading is drawn again: {before:?} {after:?}"
+    );
 }
 
 #[test]

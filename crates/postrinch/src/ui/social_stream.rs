@@ -198,7 +198,7 @@ fn row_node(
     inline: bool,
 ) -> NodeHandle {
     match row {
-        Row::Day(day) => rsx! { div { class: "sday", {day} } },
+        Row::Day { label, .. } => rsx! { div { class: "sday", {label} } },
         Row::Message { shown, cont } => {
             let context = Context {
                 may_react: untracked(|| may_react(&places.get(), &shown)),
@@ -398,7 +398,7 @@ fn read_aside_all(shown: Vec<Shown>) -> Vec<Shown> {
 /// Changes whenever what a row shows or offers does.
 fn row_key(row: &Row, places: &[SocialPlaceInfo], inline: bool) -> String {
     match row {
-        Row::Day(_) => row.key(),
+        Row::Day { .. } => row.key(),
         Row::Message { shown, .. } => format!(
             "{}|{}|{}|{inline}",
             row.key(),
@@ -438,7 +438,7 @@ fn place_of<'a>(places: &'a [SocialPlaceInfo], shown: &Shown) -> Option<&'a Soci
 /// A message's row's element id; a day's has none.
 pub(super) fn row_id(row: &Row) -> String {
     match row {
-        Row::Day(_) => String::new(),
+        Row::Day { .. } => String::new(),
         Row::Message { shown, .. } => anchor(&lasting(&shown.item)),
     }
 }
@@ -470,3 +470,7 @@ pub const CSS: &str = r#"
 #[cfg(test)]
 #[path = "social_stream_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "social_stream_days_tests.rs"]
+mod days_tests;
