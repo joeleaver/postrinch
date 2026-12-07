@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Social Calls</title>
+<!--
+  Mockup: voice and video calls in Postrinch's Social mode (docs/ofscp.md, a later wave).
+  The window, sidebar, header and call channel are ofscp-social.html's; this file adds
+  getting ready, the call itself, the call away from its channel, incoming calls and failures.
+  What the wire allows (OFSCP §9): calls live in call channels only; start, join, leave and end
+  through the provider, which hands out ICE servers and relays SDP and ICE; media is a mesh
+  between peers. Mute is seen from the far side's muted track (rinch's on_mute), so it needs no
+  spec change. Who is speaking needs audio levels, which rinch doesn't give yet: Postrinch (or rinch)
+  must measure them from each person's received audio before the ring, the speaker view and
+  "speaking" on the call card can work. Ringing a person, calls in private conversations,
+  participant state (deafened, camera, sharing), moderator actions and a provider saying which it runs
+  (today's mesh, or an SFU that forwards media) are not in the spec yet; they are proposed to it (Joe, 2026-12-07), and the states
+  that need them say so. People and addresses are made up.
+-->
+<style>
+:root {
+  --surface:#fff; --panel:#f4f5f7; --rail:#e9ebef; --ink:#16181d; --ink-2:#3a3f4a; --muted:#5b6170; --faint:#8a909c;
+  --line:#dfe2e7; --line-soft:#eceef1; --field:#d4d8de; --hover:#eaecef; --accent:#2456b8; --accent-tint:#e6eefb; --accent-ink:#173d84;
+  --warn-bg:#fdf4e3; --warn-line:#f0cf96; --trouble:#7a3f06; --live:#2f8a55; --stop:#c23a32; --stage:#14161b;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --surface:#16181d; --panel:#1d2026; --rail:#121418; --ink:#e7e9ee; --ink-2:#c4c8d0; --muted:#949aa6; --faint:#6b717d;
+  --line:#2d3139; --line-soft:#262a31; --field:#3a3f49; --hover:#2a2e36; --accent:#6f9cf0; --accent-tint:#1f2d48; --accent-ink:#b6cdf7;
+  --warn-bg:#3a2c12; --warn-line:#6b5220; --trouble:#f0b46a; --live:#4fb07a; --stop:#e0574e; --stage:#0d0f12;
+}}
+:root[data-theme="dark"] {
+  --surface:#16181d; --panel:#1d2026; --rail:#121418; --ink:#e7e9ee; --ink-2:#c4c8d0; --muted:#949aa6; --faint:#6b717d;
+  --line:#2d3139; --line-soft:#262a31; --field:#3a3f49; --hover:#2a2e36; --accent:#6f9cf0; --accent-tint:#1f2d48; --accent-ink:#b6cdf7;
+  --warn-bg:#3a2c12; --warn-line:#6b5220; --trouble:#f0b46a; --live:#4fb07a; --stop:#e0574e; --stage:#0d0f12;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--panel); color: var(--ink); font: 14px/1.45 "IBM Plex Sans", "Inter", system-ui, sans-serif; }
+.states { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.states button { font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 12px; border: 1px solid var(--field); background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.states button.on { background: var(--accent-tint); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.note { max-width: 1240px; margin: 12px auto 0; padding: 0 16px; color: var(--muted); font-size: 12.5px; }
+.window { max-width: 1240px; margin: 10px auto 40px; display: grid; grid-template-columns: 68px 230px 1fr; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 10px; overflow: hidden; height: 680px; position: relative; }
+.main { display: grid; grid-template-columns: 1fr; min-width: 0; overflow: hidden; } .main.split { grid-template-columns: 300px 1fr; }
+.rail { background: var(--rail); border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; padding: 10px 0; gap: 4px; }
+.mode { width: 56px; padding: 6px 0 5px; border-radius: 8px; display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--ink-2); font-size: 11px; position: relative; }
+.mode svg { width: 22px; height: 22px; } .mode.on { background: var(--surface); color: var(--accent-ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.mode .badge { position: absolute; top: 2px; right: 6px; } .rail .gap { flex: 1; }
+.sidebar { background: var(--panel); border-right: 1px solid var(--line); padding: 10px 8px; display: flex; flex-direction: column; gap: 1px; overflow: hidden; }
+.side-head { padding: 2px 6px 8px 10px; font-weight: 700; font-size: 15px; }
+.folder { min-height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 10px; border-radius: 6px; cursor: pointer; }
+.folder.chosen { background: var(--accent-tint); color: var(--accent-ink); font-weight: 600; }
+.name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.count { color: var(--muted); font-size: 12.5px; }
+.badge { background: var(--accent); color: #fff; border-radius: 9px; font-size: 11px; font-weight: 600; padding: 0 6px; line-height: 17px; }
+.glyph { width: 18px; color: var(--muted); text-align: center; flex-shrink: 0; font-size: 13px; }
+.section { font-size: 11.5px; font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: .05em; padding: 12px 10px 4px; }
+.sidebar .fill { flex: 1; }
+.av { width: 34px; height: 34px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.av.sq { border-radius: 5px; width: 18px; height: 18px; font-size: 10px; }
+.p1 { background: radial-gradient(circle at 50% 38%, #f3d2b3 0 26%, transparent 27%), radial-gradient(circle at 50% 100%, #c2621a 0 45%, transparent 46%), linear-gradient(#ffe3c2, #f7b37a); }
+.p2 { background: radial-gradient(circle at 50% 38%, #d9b08c 0 26%, transparent 27%), radial-gradient(circle at 50% 100%, #3a3f4a 0 45%, transparent 46%), linear-gradient(#cfe0f5, #8fb3e3); }
+.p3 { background: radial-gradient(circle at 50% 38%, #f0c9a5 0 26%, transparent 27%), radial-gradient(circle at 50% 100%, #2f8a55 0 45%, transparent 46%), linear-gradient(#e3f3d6, #a7d88c); }
+.p4 { background: radial-gradient(circle at 50% 38%, #e8bf98 0 26%, transparent 27%), radial-gradient(circle at 50% 100%, #2456b8 0 45%, transparent 46%), linear-gradient(#e6e0f7, #b5a6e8); }
+.p5 { background: radial-gradient(circle at 50% 38%, #c9946b 0 26%, transparent 27%), radial-gradient(circle at 50% 100%, #7a4fc2 0 45%, transparent 46%), linear-gradient(#f5e0ea, #e3a6c2); }
+.p6 { background: radial-gradient(circle at 50% 38%, #8d5a3b 0 26%, transparent 27%), radial-gradient(circle at 50% 100%, #b0812a 0 45%, transparent 46%), linear-gradient(#f2ecd6, #d8c78c); }
+.head { border-bottom: 1px solid var(--line-soft); padding: 10px 16px 0; }
+.head-row { display: flex; align-items: center; gap: 10px; min-height: 30px; }
+.head h2 { font-size: 16px; margin: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.head .sub { color: var(--muted); font-size: 12.5px; font-weight: 400; margin-left: 8px; }
+.tabs { display: flex; gap: 2px; margin-top: 8px; }
+.tabs span { padding: 6px 10px; font-size: 13px; color: var(--ink-2); border-bottom: 2px solid transparent; white-space: nowrap; }
+.tabs span.on { border-color: var(--accent); color: var(--ink); font-weight: 600; } .tabs span b { font-size: 11px; color: var(--accent); margin-left: 3px; }
+.tabs i.oncall { font-style: normal; font-size: 11px; color: var(--live); margin-left: 4px; }
+.filter { width: 170px; height: 30px; border: 1px solid var(--field); border-radius: 6px; padding: 0 10px; font: inherit; font-size: 13px; background: var(--surface); color: var(--ink); }
+.pane { display: flex; flex-direction: column; min-width: 0; overflow: hidden; position: relative; } .pane + .pane { border-left: 1px solid var(--line); }
+button { font: inherit; font-size: 13px; height: 32px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--field); background: var(--surface); color: var(--ink-2); cursor: pointer; }
+button.go { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.answer { background: var(--live); border-color: var(--live); color: #fff; font-weight: 600; }
+button.stop { background: var(--stop); border-color: var(--stop); color: #fff; font-weight: 600; }
+/* The call channel, outside a call */
+.call { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; color: var(--muted); }
+.call b { color: var(--ink); font-size: 15px; } .call .big { font-size: 30px; color: var(--faint); line-height: 1; }
+.live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--live); text-transform: uppercase; letter-spacing: .04em; }
+.live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--live); }
+.who { display: flex; flex-direction: column; gap: 6px; min-width: 240px; text-align: left; }
+.who div { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink); } .who .av { width: 26px; height: 26px; }
+.who .h { color: var(--faint); font-size: 12px; }
+/* Getting ready */
+.ready { display: grid; grid-template-columns: 340px 280px; gap: 22px; text-align: left; align-items: start; }
+.preview { height: 192px; border-radius: 10px; background: var(--stage); position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; color: #c4c8d0; font-size: 13px; flex-direction: column; gap: 8px; }
+.cam { position: absolute; inset: 0; } .cam.p1, .cam.p2, .cam.p3, .cam.p4, .cam.p5, .cam.p6 { background-size: 100% 100%; }
+.cam.wide.k { background-size: 34% 100%, 34% 100%, 100% 100%; }
+.cam.wide { background-size: 60% 100%, 60% 100%, 100% 100%; background-position: center; background-repeat: no-repeat; }
+.preview .over { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 6px; }
+.fields { display: flex; flex-direction: column; gap: 6px; } .fields label { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+.sel { height: 34px; border: 1px solid var(--field); border-radius: 6px; padding: 0 10px; display: flex; align-items: center; gap: 8px; background: var(--surface); color: var(--ink); font-size: 13px; }
+.sel span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sel.bad { color: var(--trouble); border-color: var(--warn-line); background: var(--warn-bg); }
+.meter { display: flex; gap: 2px; height: 6px; } .meter i { flex: 1; border-radius: 2px; background: var(--line); } .meter i.on { background: var(--live); }
+.foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; grid-column: 1 / -1; }
+.trouble { color: var(--trouble); font-size: 13px; }
+/* In a call */
+.stage { flex: 1; background: var(--stage); display: flex; flex-direction: column; min-height: 0; position: relative; }
+.tiles { flex: 1; display: grid; gap: 8px; padding: 12px; min-height: 0; align-content: center; }
+.tiles.voice { grid-template-columns: repeat(3, 180px); justify-content: center; gap: 18px; }
+.tiles.g4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.tile { border-radius: 10px; background: #23262d; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; min-height: 0; }
+.tiles.voice .tile { height: 180px; flex-direction: column; gap: 12px; background: #1d2026; }
+.tiles.voice .av { width: 84px; height: 84px; font-size: 28px; box-shadow: 0 0 0 3px transparent; }
+.tile.speaking::after { content: ""; position: absolute; inset: 0; border-radius: 10px; box-shadow: inset 0 0 0 3px var(--live); } .tiles.voice .tile.speaking::after { display: none; } .tiles.voice .speaking .av { box-shadow: 0 0 0 3px #1d2026, 0 0 0 6px var(--live); }
+.tile .tag { position: absolute; left: 8px; bottom: 8px; background: rgba(0,0,0,.55); color: #fff; font-size: 12px; border-radius: 5px; padding: 2px 7px; display: flex; gap: 5px; align-items: center; }
+.tiles.voice .tag { position: static; background: none; font-size: 13px; color: #e7e9ee; }
+.tag svg, .ctl svg, .mini svg { width: 15px; height: 15px; } .tag .off { color: #f08a83; }
+.tile .dim { position: absolute; inset: 0; background: rgba(13,15,18,.7); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #e7e9ee; font-size: 13px; }
+.spk { flex: 1; display: grid; grid-template-rows: 1fr 96px; gap: 8px; padding: 12px; min-height: 0; }
+.strip { display: flex; gap: 8px; justify-content: center; } .strip .tile { width: 150px; }
+.strip .more { width: 96px; background: #1d2026; color: #c4c8d0; font-size: 13px; }
+.screen { position: absolute; inset: 0; background: #f4f5f7; padding: 18px 22px; color: #16181d; font: 12px/1.6 "IBM Plex Mono", ui-monospace, monospace; }
+.screen i { display: block; height: 8px; border-radius: 3px; background: #d4d8de; margin: 8px 0; } .screen i.k { background: #b6cdf7; width: 40%; } .screen i.s { width: 70%; }
+.controls { display: flex; align-items: center; gap: 8px; padding: 10px 16px 14px; }
+.controls .fill { flex: 1; } .controls .clock { color: #949aa6; font-size: 12.5px; width: 120px; }
+.ctl { height: 40px; min-width: 44px; border-radius: 20px; border: 0; background: #2d3139; color: #e7e9ee; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; font-size: 13px; }
+.ctl.off { background: #e7e9ee; color: #16181d; } .ctl.on { background: var(--accent); color: #fff; } .ctl .chev { opacity: .7; font-size: 10px; margin-left: -2px; }
+.ctl.leave { background: var(--stop); color: #fff; font-weight: 600; padding: 0 18px; }
+.menu { position: absolute; bottom: 64px; left: 50%; margin-left: -250px; width: 290px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.25); padding: 6px; font-size: 13px; z-index: 2; }
+.menu .t { font-size: 11.5px; font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: .05em; padding: 8px 10px 4px; }
+.menu div:not(.t) { padding: 6px 10px; border-radius: 5px; display: flex; gap: 8px; } .menu .pick { background: var(--accent-tint); color: var(--accent-ink); font-weight: 600; }
+.tmore { position: absolute; top: 8px; right: 10px; color: #e7e9ee; background: #2d3139; border-radius: 6px; padding: 0 8px; font-size: 14px; }
+.menu .x { width: 14px; } .menu hr { border: 0; border-top: 1px solid var(--line-soft); margin: 4px 0; }
+.banner { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: var(--warn-bg); border-bottom: 1px solid var(--warn-line); font-size: 13px; color: var(--ink); }
+.banner span { flex: 1; } .banner button { height: 28px; }
+/* The call away from its channel: at the sidebar's foot, in every mode */
+.callcard { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.callcard .top { display: flex; align-items: center; gap: 8px; cursor: pointer; } .callcard .top div { flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.3; }
+.callcard .top b { display: block; font-size: 13px; color: var(--live); } .callcard .top small { color: var(--muted); }
+.callcard .vid { height: 118px; border-radius: 6px; position: relative; overflow: hidden; background: var(--stage); cursor: pointer; }
+.mini { display: flex; gap: 6px; } .mini span { flex: 1; height: 30px; border-radius: 6px; background: var(--hover); display: flex; align-items: center; justify-content: center; color: var(--ink-2); }
+.mini span.off { background: var(--ink); color: var(--surface); } .mini span.leave { background: var(--stop); color: #fff; }
+.callcard.ring { border-color: var(--live); box-shadow: 0 0 0 3px color-mix(in srgb, var(--live) 25%, transparent); }
+.callcard.ring .acts { display: flex; gap: 6px; } .callcard.ring .acts button { flex: 1; height: 30px; padding: 0; }
+/* Mail and Messages, enough to stand behind the call */
+.list .row { display: grid; grid-template-columns: 160px 1fr 60px; gap: 12px; padding: 9px 16px; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
+.list .row b { font-weight: 600; } .list .row span { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .list .row time { color: var(--faint); text-align: right; font-size: 12px; }
+.conv { display: flex; gap: 10px; align-items: center; padding: 9px 14px; border-bottom: 1px solid var(--line-soft); font-size: 13px; } .conv.on { background: var(--accent-tint); }
+.conv div { flex: 1; min-width: 0; } .conv small { display: block; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bubble { margin: 8px 16px; max-width: 70%; padding: 6px 10px; border-radius: 8px; background: var(--hover); font-size: 13px; } .bubble.own { margin-left: auto; background: var(--accent-tint); }
+.osn { position: absolute; top: 14px; right: 14px; width: 340px; background: #2a2e36; color: #e7e9ee; border-radius: 10px; padding: 12px 14px; box-shadow: 0 10px 30px rgba(0,0,0,.35); font-size: 13px; z-index: 3; }
+.osn small { color: #949aa6; display: block; margin-bottom: 4px; } .osn .acts { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
+.osn button { height: 28px; background: #3a3f49; border-color: #3a3f49; color: #e7e9ee; } .osn button.answer { background: var(--live); border-color: var(--live); }
+</style>
+</head>
+<body>
+<div class="states" id="states"></div>
+<p class="note" id="note"></p>
+<div class="window" id="window"></div>
+<script>
+const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const I = {
+  mail: svg('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>'),
+  cal: svg('<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M16 3v4M8 3v4M4 11h16"/>'),
+  social: svg('<path d="M21 14l-3-3h-7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v10"/><path d="M14 15v2a1 1 0 0 1-1 1H6l-3 3V11a1 1 0 0 1 1-1h2"/>'),
+  gear: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>'),
+  mic: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
+  micOff: svg('<path d="M15 9.3V6a3 3 0 0 0-5.7-1.3M9 9v2a3 3 0 0 0 4.6 2.5M5 11a7 7 0 0 0 11.3 5.5M19 11a7 7 0 0 1-.6 2.8M12 18v3M3 3l18 18"/>'),
+  cam: svg('<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/>'),
+  camOff: svg('<path d="M16 16v1a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h2M10 6h5a1 1 0 0 1 1 1v3l5-3v10M3 3l18 18"/>'),
+  screen: svg('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M12 13V7M9 10l3-3 3 3"/>'),
+  grid: svg('<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/>'),
+  focus: svg('<rect x="3" y="3" width="18" height="12" rx="1"/><rect x="3" y="17" width="5" height="4" rx="1"/><rect x="9.5" y="17" width="5" height="4" rx="1"/><rect x="16" y="17" width="5" height="4" rx="1"/>'),
+  hang: svg('<path d="M3 15.5c5-4.7 13-4.7 18 0l-2.4 2.4-3.6-1.6v-2.6a12 12 0 0 0-6 0v2.6L5.4 17.9z"/>'),
+  deaf: svg('<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>'),
+  deafOff: svg('<path d="M4 15v-3a8 8 0 0 1 12.6-6.5M19.4 9.5A8 8 0 0 1 20 12v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/><path d="M3 3l18 18"/>'),
+  phone: svg('<path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2"/>'),
+};
+const people = { mira: ['p1', 'Mira', '@mira@forumall.app'], tomas: ['p2', 'Tomás', '@tomas@sonic.example'], ada: ['p3', 'Ada', '@ada@ofscp.org'],
+  me: ['p4', 'You', ''], kenji: ['p5', 'Kenji', '@kenji@forumall.app'], ines: ['p6', 'Inês', '@ines@sonic.example'] };
+const av = (who, cls = '') => `<span class="av ${people[who][0]} ${cls}"></span>`;
+const rail = (mode = 'social') => `<nav class="rail">
+  <div class="mode ${mode === 'mail' ? 'on' : ''}">${I.mail}<span>Mail</span><span class="badge">12</span></div>
+  <div class="mode">${I.cal}<span>Calendar</span></div>
+  <div class="mode ${mode === 'social' ? 'on' : ''}">${I.social}<span>Social</span><span class="badge">3</span></div>
+  <div class="gap"></div><div class="mode">${I.gear}<span>Settings</span></div></nav>`;
+const g = (c) => `<span class="glyph">${c}</span>`;
+const row = (k, glyph, name, tail, chosen) => `<div class="folder ${k === chosen ? 'chosen' : ''}">${glyph}<span class="name">${name}</span>${tail || ''}</div>`;
+const sq = (l, c) => `<span class="av sq" style="background:${c}">${l}</span>`;
+const sidebar = (chosen, foot = '') => `<nav class="sidebar"><div class="side-head">Social</div>
+  ${row('home', g('⌂'), 'Home', '<span class="count">8</span>', chosen)}${row('mentions', g('@'), 'Mentions', '<span class="badge">2</span>', chosen)}
+  ${row('dms', g('✉'), 'Messages', '<span class="badge">1</span>', chosen)}${row('drafts', g('✎'), 'Drafts', '<span class="count">2</span>', chosen)}
+  <div class="section">Your views</div>
+  ${row('rust', sq('R', '#7a4fc2'), 'Rust Audio', '<span class="badge">3</span>', chosen)}${row('spec', sq('O', '#2f8a55'), 'Spec work', '<span class="count">4</span>', chosen)}
+  ${row('reading', g('▤'), 'Long reads', '<span class="count">6</span>', chosen)}${row('book', sq('B', '#c2417a'), 'Book club', '', chosen)}
+  <div class="fill"></div>${foot}</nav>`;
+const mailSidebar = (foot) => `<nav class="sidebar"><div class="side-head">Mail</div>
+  ${row('in', g('▣'), 'Inbox', '<span class="badge">12</span>', 'in')}${row('st', g('☆'), 'Starred')}${row('se', g('➤'), 'Sent')}${row('dr', g('✎'), 'Drafts', '<span class="count">1</span>')}
+  <div class="section">Your views</div>${row('re', g('◫'), 'Receipts')}${row('tr', g('◫'), 'Travel')}<div class="fill"></div>${foot}</nav>`;
+const rustHead = (n = 3, call = true) => `<div class="head"><div class="head-row"><h2>Rust Audio<span class="sub">forumall.app · 128 members</span></h2><input class="filter" placeholder="Filter Rust Audio"><button>Following ✓</button></div>
+  <div class="tabs"><span>All</span><span># general<b>3</b></span><span>▤ announcements</span><span class="on">◖ standup${n ? `<i class="oncall">● ${n}</i>` : ''}</span></div></div>`;
+const shell = (main, foot = '', chosen = 'rust') => `${rail()}${sidebar(chosen, foot)}<div class="main"><div class="pane">${main}</div></div>`;
+const inCall = (who, since) => { const [, n, h] = people[who]; return `<div>${av(who)}<span>${n}</span><span class="h">${h}</span>${since ? `<span class="h" style="margin-left:auto">${since}</span>` : ''}</div>`; };
+const meter = (lit) => `<div class="meter">${Array.from({ length: 16 }, (_, i) => `<i class="${i < lit ? 'on' : ''}"></i>`).join('')}</div>`;
+
+/* The call channel, before joining */
+const channel = (o) => shell(`${rustHead(o.live ? 3 : 0)}<div class="call">${o.live
+  ? `<span class="live">In a call · since 10:24</span><div class="who">${inCall('mira', 'started it')}${inCall('tomas')}${inCall('ada')}</div><button class="go">Join</button>`
+  : `<span class="big">◖</span><b>No call in standup right now</b>${o.ended || ''}<button class="go">Start a call</button>`}</div>`);
+
+/* Getting ready: in the channel, where Join was pressed */
+const ready = (bad, empty) => shell(`${rustHead(empty ? 0 : 3)}<div class="call">${empty ? '<b>Start a call in standup</b>' : '<span class="live">Mira, Tomás and Ada are in the call</span>'}<div class="ready">
+  <div class="preview">${bad ? `${I.camOff.replace('<svg', '<svg width="28" height="28"')}<span>Postrinch isn't allowed to use the camera.</span><button style="height:28px">Open camera settings</button>`
+    : `<div class="cam p4 wide"></div><div class="over"><span class="ctl" style="height:32px">${I.mic}</span><span class="ctl" style="height:32px">${I.cam}</span></div>`}</div>
+  <div class="fields"><label>Microphone</label>${bad ? `<div class="sel bad"><span>No microphone found</span>▾</div>` : `<div class="sel"><span>Scarlett 2i2 USB</span>▾</div>${meter(9)}`}
+    <label>Camera</label><div class="sel ${bad ? 'bad' : ''}"><span>${bad ? 'Not allowed' : 'Integrated webcam'}</span>▾</div></div>
+  <div class="foot"><button>Cancel</button><button class="go">${empty ? 'Start call' : 'Join'}</button></div></div></div>`);
+
+/* In the call */
+const tag = (who, muted, deaf) => `<span class="tag">${muted ? `<span class="off">${I.micOff}</span>` : ''}${deaf ? `<span class="off">${I.deafOff}</span>` : ''}${people[who][1]}</span>`;
+const vtile = (who, o = {}) => `<div class="tile ${o.speaking ? 'speaking' : ''}">${o.cam === false ? av(who).replace('class="av', 'style="width:72px;height:72px" class="av') : `<div class="cam ${people[who][0]} wide"></div>`}${tag(who, o.muted)}${o.dim || ''}</div>`;
+const controls = (o = {}) => `<div class="controls"><span class="clock">◖ standup · 16:02</span><span class="fill"></span>
+  <span class="ctl ${o.muted ? 'off' : ''}">${o.muted ? I.micOff : I.mic}<span class="chev">▾</span></span>
+  <span class="ctl ${o.deaf ? 'off' : ''}">${o.deaf ? I.deafOff : I.deaf}</span>
+  <span class="ctl ${o.camOff ? 'off' : ''}">${o.camOff ? I.camOff : I.cam}<span class="chev">▾</span></span>
+  <span class="ctl ${o.sharing ? 'on' : ''}">${I.screen}${o.sharing ? 'Stop sharing' : ''}</span>
+  ${o.layout ? `<span class="ctl">${o.layout === 'grid' ? I.focus : I.grid}</span>` : ''}
+  <span class="fill"></span><span class="clock"></span><span class="ctl leave">${I.hang}Leave${o.host ? '<span class="chev">▾</span>' : ''}</span></div>`;
+const voiceTile = (who, o = {}) => `<div class="tile ${o.speaking ? 'speaking' : ''}">${av(who)}${tag(who, o.muted, o.deaf)}${o.dim || ''}${o.more ? '<span class="tmore">⋯</span>' : ''}</div>`;
+const voice = (o = {}) => shell(`${rustHead(4)}${o.banner || ''}<div class="stage"><div class="tiles voice" style="grid-template-columns:repeat(2,180px);${o.banner ? 'opacity:.45' : ''}">
+  ${voiceTile('mira', { speaking: !o.peerDrop && !o.banner })}${voiceTile('tomas', { muted: !o.mod, more: o.mod })}${voiceTile('ada', { muted: !o.peerDrop, deaf: !o.peerDrop, dim: o.peerDrop ? '<div class="dim"><b>Reconnecting…</b></div>' : '' })}${voiceTile('me')}</div>
+  ${o.menu || ''}${controls({ camOff: true, host: o.host || o.mod })}</div>`);
+const video = (o = {}) => shell(`${rustHead(4)}<div class="stage"><div class="tiles g4">${vtile('mira', { speaking: true })}${vtile('tomas', { muted: true })}${vtile('ada', { cam: false })}${vtile('me')}</div>
+  ${controls({ layout: 'grid' })}</div>`);
+const speaker = () => shell(`${rustHead(9)}<div class="stage"><div class="spk">${vtile('kenji', { speaking: true }).replace('wide', 'wide k')}
+  <div class="strip">${vtile('mira')}${vtile('tomas', { muted: true })}${vtile('ada', { cam: false })}${vtile('ines', { muted: true })}${vtile('me')}<div class="tile more">+3</div></div></div>
+  ${controls({ layout: 'speaker' })}</div>`);
+const share = () => shell(`${rustHead(4)}<div class="stage"><div class="spk"><div class="tile"><div class="screen">mixer/src/graph.rs<i class="k"></i><i class="s"></i><i></i><i class="s"></i><i class="k"></i><i></i><i class="s"></i></div><span class="tag" style="left:auto;right:8px">Tomás's screen</span></div>
+  <div class="strip">${vtile('tomas', { speaking: true })}${vtile('mira')}${vtile('ada', { cam: false })}${vtile('me', { muted: true })}</div></div>${controls({ muted: true, layout: 'speaker' })}</div>`);
+const modMenu = `<div class="menu" style="left:50%;top:150px;bottom:auto;margin-left:96px;width:220px"><div class="t">Tomás</div><div>Mute for everyone</div><div>Deafen for everyone</div><div>Move to ▸</div><hr><div style="color:var(--stop)">Remove from call</div></div>`;
+const endMenu = `<div class="menu" style="left:auto;right:16px;margin:0;width:220px"><div>Leave</div><div>End for everyone</div></div>`;
+const devMenu = `<div class="menu"><div class="t">Microphone</div><div class="pick"><span class="x">✓</span>Scarlett 2i2 USB</div><div><span class="x"></span>Built-in microphone</div><div><span class="x"></span>Headset (Bluetooth)</div>
+  <hr><div class="t">Speaker</div><div class="pick"><span class="x">✓</span>System default</div></div>`;
+
+/* Elsewhere: the call at the sidebar's foot */
+const onCall = (o = {}) => `<div class="callcard">${o.vid ? `<div class="vid"><div class="cam p1 wide"></div>${tag('mira')}</div>` : ''}<div class="top"><div><b>◖ standup</b><small>Rust Audio · 16:02 · Mira speaking</small></div></div>
+  <div class="mini"><span>${I.mic}</span><span>${I.deaf}</span><span class="${o.vid ? '' : 'off'}">${o.vid ? I.cam : I.camOff}</span><span class="leave">${I.hang}</span></div></div>`;
+const generalP = (n) => `<div class="head"><div class="head-row"><h2>Rust Audio<span class="sub">forumall.app · 128 members</span></h2><input class="filter" placeholder="Filter Rust Audio"><button>Following ✓</button></div>
+  <div class="tabs"><span>All</span><span class="on"># general</span><span>▤ announcements</span><span>◖ standup<i class="oncall">● ${n}</i></span></div></div>
+  <div style="padding:14px 18px;display:flex;flex-direction:column;gap:12px;font-size:13px">${['mira:Our new rack for the meetup! Took the whole weekend.', 'tomas:Latency test with the new cpal on PipeWire, 256 frames.', 'ada:Same numbers on my laptop.'].map(s => { const [w, t] = s.split(':'); return `<div style="display:flex;gap:10px">${av(w)}<div><b>${people[w][1]}</b> <span style="color:var(--faint);font-size:12px">${people[w][2]}</span><div>${t}</div></div></div>`; }).join('')}</div>`;
+const general = generalP(4);
+const mail = `${rail('mail')}${mailSidebar(onCall({ vid: true }))}<div class="main"><div class="pane"><div class="head" style="padding-bottom:10px"><div class="head-row"><h2>Inbox</h2></div></div><div class="list">
+  ${[['Harbour Books', 'Your order has shipped', '10:12'], ['Ines Duarte', 'Slides for Thursday', '09:47'], ['City Library', 'Reminder: 2 books due Friday', '08:30'], ['Kenji Mori', 'Re: mixer benchmark numbers', 'Yesterday'], ['Railways', 'Your e-ticket', 'Yesterday']]
+    .map(([a, b, c]) => `<div class="row"><b>${a}</b><span>${b}</span><time>${c}</time></div>`).join('')}</div></div></div>`;
+
+/* Incoming */
+const ringCard = (o) => `<div class="callcard ring"><div class="top">${av(o.who)}<div><b style="color:var(--ink)">${o.title}</b><small>${o.sub}</small></div></div>
+  <div class="acts"><button>${o.no}</button><button class="answer">${o.yes}</button></div></div>`;
+const incoming = () => shell(generalP(1), ringCard({ who: 'mira', title: 'Mira started a call', sub: '◖ standup · Rust Audio', no: 'Not now', yes: 'Join' }));
+const behind = () => `<div style="position:absolute;inset:0;background:linear-gradient(135deg,#3b4a63,#1d2433);z-index:2"></div>
+  <div class="osn"><small>Postrinch</small><b>Mira started a call</b><div>◖ standup in Rust Audio</div><div class="acts"><button>Not now</button><button class="answer">Join</button></div></div>`;
+const dmPane = `<div class="pane"><div class="head" style="padding-bottom:10px"><div class="head-row"><h2>Messages</h2></div></div>
+  ${[['mira', 'Sure, call me when you have a minute', true], ['tomas', 'Sent the patch'], ['ada', 'See you Thursday']].map(([w, t, on]) => `<div class="conv ${on ? 'on' : ''}">${av(w)}<div><b>${people[w][1]}</b><small>${t}</small></div></div>`).join('')}</div>
+  <div class="pane"><div class="head" style="padding-bottom:10px"><div class="head-row"><h2>Mira<span class="sub">@mira@forumall.app</span></h2><button title="Call">${I.phone.replace('<svg', '<svg width="15" height="15"')}</button></div></div>
+  <div style="flex:1;padding-top:10px"><div class="bubble">Do you have ten minutes for the mixer numbers?</div><div class="bubble own">Sure, call me when you have a minute</div></div></div>`;
+const direct = () => `${rail()}${sidebar('dms', ringCard({ who: 'mira', title: 'Mira is calling', sub: 'Voice · @mira@forumall.app', no: 'Decline', yes: 'Answer' }))}<div class="main split">${dmPane}</div>`;
+
+/* Failures */
+const dropBanner = `<div class="banner"><span><b>Connection lost.</b> Reconnecting to the call…</span></div>`;
+const failBanner = `<div class="banner"><span><b>Couldn't rejoin the call.</b> forumall.app isn't answering.</span><button class="go">Rejoin</button></div>`;
+const states = {
+  live: { label: 'Channel, a call on', html: () => channel({ live: true }), note: 'Join is on the channel, under who is in the call. It opens Getting ready in the same place.' },
+  quiet: { label: 'Channel, quiet', html: () => channel({}), note: 'With nobody in a call, Start a call. It goes through Getting ready too; the call starts (§9.3 start) when Start call is pressed there. If someone else started one meanwhile, Join joins theirs.' },
+  ready: { label: 'Getting ready', html: () => ready(false), note: 'Camera preview (mirrored), microphone with its level, and camera. The buttons on the preview say whether you join with microphone and camera on; both off is listening only. Choices are remembered for next time.' },
+  readyStart: { label: 'Getting ready to start', html: () => ready(false, true), note: 'Starting a call in a quiet channel: the same screen, and Start call. The call starts at the provider only then.' },
+  readyBad: { label: 'No mic, camera refused', html: () => ready(true), note: 'Refused permission and missing devices say so where the device is chosen. With no microphone the call is joined listening only; Join still works. Open camera settings opens the system\'s privacy page where there is one (macOS, Windows), and is left out on Linux.' },
+  voice: { label: 'Voice call', html: () => voice(), note: 'Everyone with their camera off: a picture each. A green ring is who is speaking. That needs audio levels, which rinch doesn\'t give yet: measuring them is part of the work. Muted people show the crossed microphone, from their muted track. Ada is deafened (hears nothing, so is muted too); that needs the participant state the spec proposal adds. The headphones button beside the microphone deafens you. You are last.' },
+  devices: { label: 'Switching microphone', html: () => voice({ menu: devMenu }), note: '▾ beside the microphone switches microphone in the call without dropping it; the camera\'s ▾ does the same for cameras. Speaker lists outputs once rinch can choose one (filed); until then it is System default only.' },
+  modMenu: { label: 'Moderator actions', html: () => voice({ mod: true, menu: modMenu }), note: 'A moderator gets ⋯ on a person\'s tile: mute or deafen them for everyone, move them to another call channel, or remove them. Others see no ⋯. A moderator also has End for everyone on Leave. These come from the spec proposal (voice channels), as do the other people\'s deafened and camera states.' },
+  endAll: { label: 'Ending for everyone', html: () => voice({ host: true, menu: endMenu }), note: 'Who started the call, or a moderator, gets ▾ on Leave: Leave, or End for everyone (§9.3 end). Others only see Leave.' },
+  video: { label: 'Video, grid', html: () => video(), note: 'Up to six people share the stage evenly; who speaks is outlined (from audio levels, as in the voice call). The layout button switches to the speaker. A person with their camera off keeps their picture.' },
+  speaker: { label: 'Video, many: speaker', html: () => speaker(), note: 'From seven people, the speaker (chosen by audio level, as the ring is) fills the stage and the rest are a strip below; +3 opens the whole list. Clicking someone in the strip pins them to the stage. The layout button goes back to the grid. How many may join, and how many on video, is the provider\'s to say in the call session: a provider that forwards media (an SFU) takes one upload from each person and allows many; one that doesn\'t (a mesh, everyone sends to everyone) allows a few. Past the video cap, people join with their camera off. The mesh is today\'s spec; the SFU, and the provider saying which it runs and its caps, are proposed.' },
+  share: { label: 'Screen share', html: () => share(), note: 'A shared screen takes the stage and its sharer moves into the strip. While you share, the button reads Stop sharing. Pressing it opens the system\'s own screen and window picker (PipeWire\'s portal on Linux). Linux first: on macOS and Windows the button is not there until rinch can capture there.' },
+  elsewhere: { label: 'In another channel', html: () => shell(general, onCall(), 'rust'), note: 'Leaving the call\'s channel keeps the call. It sits at the foot of the sidebar, in every mode: the channel, how long it has run, who is speaking (once audio levels are measured), mute, deafen, camera and leave. A click on it goes back to the call.' },
+  mail: { label: 'In Mail, with video', html: () => mail, note: 'Same place in Mail. With someone\'s camera on, the speaker\'s video shows above it; a click goes back to the call.' },
+  incoming: { label: 'Call started', html: () => incoming(), note: 'Someone starts a call in a channel whose notices are on everything: a card where the call will sit. Notices on mentions and replies, or nothing: no card, only the ● on the tab. Not now closes the card; the call stays joinable from the channel. No sound: a call in a channel doesn\'t ring.' },
+  behind: { label: 'Call started, window behind', html: () => behind(), note: 'With the window behind or hidden, the same news comes as a desktop notice, under Settings › Notifications like new messages (quiet hours hold it back). Join brings the window forward on Getting ready.' },
+  direct: { label: 'Direct call (needs spec)', html: () => direct(), note: 'Not possible today: OFSCP has no calls in private conversations and no ringing; both are proposed for the spec. Once it has them, the call button on the conversation calls the person, and an incoming one rings, with a card in the same place and a desktop notice. Private conversations always notify unless muted, and a muted one doesn\'t ring.' },
+  peerDrop: { label: 'Someone\'s connection drops', html: () => voice({ peerDrop: true }), note: 'One person\'s link breaks: their tile dims and says so while it reconnects. If the provider drops them (§9.3), they leave the call.' },
+  dropped: { label: 'Your connection drops', html: () => voice({ banner: dropBanner }), note: 'Your link breaks: the call stays on screen while Postrinch rejoins on its own, faded until it is back. Leave gives up.' },
+  rejoinFail: { label: 'Couldn\'t rejoin', html: () => voice({ banner: failBanner }), note: 'After trying for a minute, it stops and says why. Rejoin tries again with the same devices; Leave, where it always is, goes back to the channel.' },
+  ended: { label: 'Call ended', html: () => channel({ ended: '<span>The call ended at 10:40, after 42 minutes</span>' }), note: 'When the host ends it, or the last person leaves, you are back in the channel, which says when it ended and how long it went. Who ended it isn\'t said: call.ended doesn\'t carry it. Leaving yourself lands on the channel with the call still on and Join under it.' },
+};
+const strip = document.getElementById('states');
+function show(name) {
+  document.getElementById('window').innerHTML = states[name].html(); document.getElementById('note').textContent = states[name].note;
+  strip.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.name === name)); history.replaceState(null, '', '#' + name);
+}
+Object.keys(states).forEach(name => { const b = document.createElement('button'); b.textContent = states[name].label; b.dataset.name = name; b.onclick = () => show(name); strip.appendChild(b); });
+show(states[location.hash.slice(1)] ? location.hash.slice(1) : 'live');
+</script>
+</body>
+</html>
