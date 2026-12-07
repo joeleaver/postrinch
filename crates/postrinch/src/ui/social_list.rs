@@ -22,8 +22,9 @@ use crate::social_list_row::{Head, ListRow, rows, unread};
 use crate::social_media_decode::Shape;
 use crate::social_stream::{Loaded, MessageAt};
 use crate::social_stream_older::Line;
-use crate::social_stream_shown::{face_color, initial};
+use crate::social_stream_shown::initial;
 use crate::state::State;
+use crate::ui::social_face::face;
 use crate::ui::social_media::picture;
 use crate::ui::social_sidebar::square;
 
@@ -101,7 +102,7 @@ fn moved(state: State, list: &OnceCell<NodeHandle>) {
 #[component]
 fn list_row(state: State, row: ListRow, unread: Memo<HashSet<MessageAt>>) -> NodeHandle {
     let (at, opened) = (row.at.clone(), row.at.clone());
-    let head = head(__scope, &row.head);
+    let head = head(__scope, state, &row.head);
     // The dot before the first of the title and the line.
     let title = row.title.clone().map(|t| {
         rsx! { div { class: "slist-title", span { class: "slist-dot" } {t} } }
@@ -147,13 +148,13 @@ fn row_class(state: State, unread: Memo<HashSet<MessageAt>>, at: &MessageAt) -> 
 }
 
 /// What a row's first line says before its time.
-fn head(__scope: &mut RenderScope, head: &Head) -> NodeHandle {
+fn head(__scope: &mut RenderScope, state: State, head: &Head) -> NodeHandle {
     match head {
         Head::Author { actor, name, kind } => {
-            let face = format!("background: {}", face_color(actor));
+            let face = face(__scope, state, actor, initial(actor), "slist-av");
             rsx! {
                 span { class: "slist-head",
-                    span { class: "slist-av", style: face, {initial(actor)} }
+                    {face}
                     b { {name.clone()} }
                     span { class: "slist-kind", {kind.name()} }
                 }

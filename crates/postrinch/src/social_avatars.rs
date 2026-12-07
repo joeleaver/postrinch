@@ -17,6 +17,7 @@ use postrinch_store::DraftMedia;
 use rinch::prelude::*;
 
 use crate::social_accounts::{SocialAccountsUi, on_engine};
+use crate::social_faces::FacesUi;
 use crate::social_profile::data_url;
 
 /// The type a picture is shown as when nothing says what it is.
@@ -104,8 +105,10 @@ impl Source {
 
 impl SocialAccountsUi {
     /// Keep `avatars` the pictures of the listed accounts: each read when
-    /// where it comes from changed, and dropped with its account.
-    pub fn load_avatars(self) {
+    /// where it comes from changed, and dropped with its account. A
+    /// picture that changed is forgotten among `faces` too, so that what
+    /// the account wrote shows the new one.
+    pub fn load_avatars(self, faces: FacesUi) {
         // Where each picture shown, or being read, comes from.
         let asked: Signal<HashMap<String, Source>> = Signal::new(HashMap::new());
         rinch::Effect::new(move || {
@@ -124,6 +127,9 @@ impl SocialAccountsUi {
                 asked.set(wanted.clone());
                 for (actor, source) in wanted {
                     if before.get(&actor) != Some(&source) {
+                        if before.contains_key(&actor) {
+                            faces.forget(&actor);
+                        }
                         self.read_avatar(asked, actor, source);
                     }
                 }

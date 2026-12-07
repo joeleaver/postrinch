@@ -23,10 +23,11 @@ use crate::social_post::PostKind;
 use crate::social_post_row::PostRow;
 use crate::social_stream::{MessageAt, OpenMenu};
 use crate::social_stream_shown::{
-    QUICK_REACTIONS, Shown, author_names, edit_until, face_color, initial, is_mine, may_delete,
-    may_ever_edit, pending_line, reaction_text, refused_change, replies_line, time_of, when_of,
+    QUICK_REACTIONS, Shown, author_names, edit_until, initial, is_mine, may_delete, may_ever_edit,
+    pending_line, reaction_text, refused_change, replies_line, time_of, when_of,
 };
 use crate::state::State;
+use crate::ui::social_face::face;
 use crate::ui::social_media;
 use crate::ui::social_post_card::{article_card, memo_opener};
 use crate::ui::social_quote::quote_line;
@@ -123,11 +124,7 @@ pub fn social_message(
             rsx! { div { class: "smsg-above", {line} } }
         })
     };
-    let (face_style, face_letter) = (
-        format!("background: {}", face_color(&m.author)),
-        initial(&m.author),
-    );
-    let face = rsx! { span { class: "smsg-av", style: face_style, {face_letter} } };
+    let face = face(__scope, state, &m.author, initial(&m.author), "smsg-av");
     let who = (!cont).then(|| {
         let place = shown
             .place

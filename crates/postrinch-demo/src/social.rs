@@ -275,6 +275,7 @@ pub fn put(store: &Store, commands: &Commands, now: &Zoned) -> DemoResult<usize>
         store.put_social_message(&message, spec.text)?;
     }
     crate::social_general::put(store, now)?;
+    crate::avatars::put(store, now_ms)?;
     let views = own_views();
     for view in &views {
         commands.save_social_view(view)?;

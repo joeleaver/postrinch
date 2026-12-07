@@ -18,8 +18,9 @@ use crate::social_invites_shown::{
     ago, channel_choices, invite_about, invite_title, panel_key, role_choices,
 };
 use crate::social_shown::uri_provider;
-use crate::social_stream_shown::{author_names, face_color, initial};
+use crate::social_stream_shown::{author_names, initial};
 use crate::state::State;
+use crate::ui::social_face::face;
 use crate::ui::social_leave::{group_foot, standing_part};
 
 /// The panel, while it is open.
@@ -118,8 +119,13 @@ fn request_row(state: State, request: PendingRequest) -> NodeHandle {
     let busy = state.social.join.invites.busy;
     let (name, address) = author_names(&request.user);
     let (name, address) = (name_for_window(&name), name_for_window(&address));
-    let face = format!("background: {}", face_color(&request.user));
-    let letter = initial(&request.user);
+    let face = face(
+        __scope,
+        state,
+        &request.user,
+        initial(&request.user),
+        "smsg-av",
+    );
     let when = format!(
         "{address} \u{b7} {}",
         ago(request.requested_at, &crate::dates::now())
@@ -131,7 +137,7 @@ fn request_row(state: State, request: PendingRequest) -> NodeHandle {
     let (refuses, approves) = (request.id.clone(), request.id.clone());
     rsx! {
         div { class: "sinv-request",
-            span { class: "smsg-av", style: face, aria-hidden: "true", {letter} }
+            {face}
             div { class: "sinv-who",
                 div { b { {name} } " " span { class: "sinv-when", {when} } }
                 {said}

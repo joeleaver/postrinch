@@ -45,6 +45,7 @@ pub(crate) fn window_css() -> String {
         super::social_person::CSS,
         super::social_stream::CSS,
         super::social_message::CSS,
+        super::social_face::CSS,
         super::social_media::CSS,
         super::social_video::CSS,
         super::social_lightbox::CSS,

@@ -4894,6 +4894,7 @@ name = "postrinch-demo"
 version = "0.1.43"
 dependencies = [
  "base64 0.22.1",
+ "image",
  "jiff",
  "postrinch-commands",
  "postrinch-model",

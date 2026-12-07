@@ -167,7 +167,7 @@ impl State {
     /// state or profile.
     pub fn load_accounts(self, ask: impl Fn(Request) + 'static) {
         let reload = self.social.accounts.reload;
-        self.social.accounts.load_avatars();
+        self.social.accounts.load_avatars(self.social.faces);
         self.social.pictures.follow(self.social.accounts.connected);
         rinch::Effect::new(move || {
             self.revision.get();

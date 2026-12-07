@@ -271,3 +271,30 @@ fn the_social_account_has_its_views_places_and_counts() {
             .all(|p| p.place.account == postrinch_demo::SAM_SOCIAL)
     );
 }
+
+/// Some people have a picture, kept as the engine keeps an avatar it
+/// fetched; the others have none.
+#[test]
+fn some_of_the_social_people_have_a_picture_cached() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("postrinch");
+    seed(&root, &now()).unwrap();
+    let store = Store::open(&root).unwrap();
+    let sam = "sam@forumall.example";
+    let mira = store
+        .social_media(sam, "forumall.example", "@mira")
+        .unwrap()
+        .expect("Mira's picture");
+    assert!(mira.fetched.is_some());
+    let bytes = store
+        .cached_social_media_bytes(mira.blob.as_deref().unwrap())
+        .unwrap()
+        .expect("its bytes");
+    assert!(bytes.starts_with(b"\x89PNG"), "a PNG");
+    assert!(
+        store
+            .social_media(sam, "sonic.example", "@lena")
+            .unwrap()
+            .is_none()
+    );
+}

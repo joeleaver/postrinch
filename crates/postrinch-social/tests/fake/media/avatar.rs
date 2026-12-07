@@ -123,6 +123,33 @@ async fn an_avatar_is_fetched_from_the_profile_and_cached() {
     assert!(store.cached_social_media_bytes(new).unwrap().is_none());
 }
 
+/// The window asks for the picture of whoever wrote a message, not as a
+/// given account: one of the accounts here reads it.
+#[tokio::test]
+async fn a_users_avatar_is_read_by_an_account_here() {
+    let h = home().await;
+    let (cleo, client) = user(&h, "cleo").await;
+    let cleo = cleo.to_string();
+    // No account here yet to read it with.
+    assert!(h.social.fetch_avatar_seen(&cleo).await.unwrap().is_none());
+
+    h.add().await;
+    assert!(h.social.fetch_avatar_seen(&cleo).await.unwrap().is_none());
+    let picture = bytes(4, 2048);
+    let media = uploaded(&client, "me.png", picture.clone()).await;
+    set_avatar(&client, Patch::Set(media.url.clone())).await;
+    let seen = h.social.fetch_avatar_seen(&cleo).await.unwrap();
+    assert_eq!(seen.expect("a picture").bytes, picture);
+    // Kept as the account's that read it, as fetch_avatar keeps it.
+    let kept = h
+        .social
+        .fetch_avatar(&h.account(), &cleo)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(kept.from_cache);
+}
+
 #[tokio::test]
 async fn a_picture_changed_on_another_device_replaces_the_cached_one_at_the_next_sync() {
     let h = home().await;

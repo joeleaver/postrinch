@@ -12,8 +12,9 @@ use rinch::prelude::*;
 
 use crate::social_media::{Kind, Media};
 use crate::social_post::{PostPiece, ShownPost};
-use crate::social_stream_shown::{author_names, face_color, initial, when_of};
+use crate::social_stream_shown::{author_names, initial, when_of};
 use crate::state::State;
+use crate::ui::social_face::face;
 use crate::ui::social_media::{show_full, social_media};
 
 #[component]
@@ -49,8 +50,13 @@ pub fn post_view(state: State, post: ShownPost) -> NodeHandle {
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join(" \u{b7} ");
-        let face = format!("background: {}", face_color(&post.author));
-        let letter = initial(&post.author);
+        let face = face(
+            __scope,
+            state,
+            &post.author,
+            initial(&post.author),
+            "spost-av",
+        );
         let tags: Vec<NodeHandle> = post
             .tags
             .iter()
@@ -58,7 +64,7 @@ pub fn post_view(state: State, post: ShownPost) -> NodeHandle {
             .collect();
         rsx! {
             div { class: "spost-byline",
-                span { class: "spost-av", style: face, {letter} }
+                {face}
                 span { b { {handle} } " " span { class: "spost-said", {said} } }
                 {tags}
             }

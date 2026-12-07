@@ -8,8 +8,9 @@
 use rinch::prelude::*;
 
 use crate::social_call::{Call, call_on, is_call_channel};
-use crate::social_stream_shown::{author_names, face_color, initial};
+use crate::social_stream_shown::{author_names, initial};
 use crate::state::State;
+use crate::ui::social_face::face;
 
 /// Whether what is open is a call channel, shown on its own.
 pub fn shows_call(state: State) -> bool {
@@ -73,14 +74,14 @@ fn person(
     user: String,
     started_by: Memo<Option<String>>,
 ) -> NodeHandle {
-    let face = format!("background: {}", face_color(&user));
+    let face = face(__scope, state, &user, initial(&user), "scall-av");
     let address = postrinch_model::name_for_window(&author_names(&user).1);
     let (named, starter) = (user.clone(), user.clone());
     let started =
         Memo::new(move || (started_by.get()).is_some_and(|s| s.eq_ignore_ascii_case(&starter)));
     rsx! {
         div { class: "scall-person",
-            span { class: "scall-av", style: face, {initial(&user)} }
+            {face}
             span { class: "scall-name", {move || state.person_name(&account.get(), &named)} }
             span { class: "scall-h", {address} }
             span {

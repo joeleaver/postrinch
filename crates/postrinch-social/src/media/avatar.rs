@@ -8,6 +8,7 @@
 //! the picture fetched again only if the profile names another.
 
 use postrinch_ofscp::ofscp_core::Actor;
+use postrinch_store::{SocialAccount, SocialAccountState};
 
 use super::fetch::{CachedMedia, MediaRef, fetch_key};
 use super::now_ms;
@@ -78,6 +79,37 @@ impl Social {
 }
 
 impl Social {
+    /// `user`'s avatar as the window shows it beside what they wrote,
+    /// read as one of the accounts here sees it ([`looks_at`]); `None`
+    /// when their profile has none, or there is no account here to look
+    /// with. A user's base profile, avatar and all, is given to every
+    /// viewer (§6.2), so whichever account looks sees the same picture.
+    pub async fn fetch_avatar_seen(&self, user: &str) -> SocialResult<Option<CachedMedia>> {
+        let user = parse_actor(user)?;
+        let accounts = self.blocking(|store| store.social_accounts()).await?;
+        let Some(account) = looks_at(&accounts, &user) else {
+            return Ok(None);
+        };
+        self.fetch_avatar(&account, &user.to_string()).await
+    }
+}
+
+/// Which of `accounts` reads `user`'s avatar: always the same one, so that
+/// it is cached once. One that can sign, at `user`'s own provider (a
+/// request that stays there) before one elsewhere; else one that cannot
+/// sign now, which still serves the picture it cached.
+fn looks_at(accounts: &[SocialAccount], user: &Actor) -> Option<String> {
+    let at_home = |a: &&SocialAccount| {
+        Actor::canonicalize(&a.actor).is_ok_and(|me| me.domain() == user.domain())
+    };
+    let active = |a: &&SocialAccount| a.state == SocialAccountState::Active;
+    let account = (accounts.iter().filter(active).find(at_home))
+        .or_else(|| accounts.iter().find(active))
+        .or_else(|| accounts.first())?;
+    Some(account.actor.clone())
+}
+
+impl Social {
     /// Forget `user`'s cached avatar as `account` sees it, so the next
     /// [`Social::fetch_avatar`] reads their profile again rather than
     /// serving a picture it no longer names (once the account changed its
@@ -105,5 +137,53 @@ fn avatar_ref(user: &Actor, url: String) -> MediaRef {
         height: None,
         duration_ms: None,
         poster: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn account(actor: &str, state: SocialAccountState) -> SocialAccount {
+        SocialAccount {
+            actor: actor.into(),
+            state,
+            profile: None,
+            settings: None,
+            key_id: None,
+            added: None,
+            read_guessed: Default::default(),
+            keeps_read_markers: false,
+        }
+    }
+
+    fn looks(accounts: &[SocialAccount], user: &str) -> Option<String> {
+        looks_at(accounts, &Actor::canonicalize(user).unwrap())
+    }
+
+    #[test]
+    fn an_account_that_signs_at_the_users_provider_looks_first() {
+        use SocialAccountState::{Active, NeedsSignIn};
+        let accounts = [
+            account("ann@a.example", Active),
+            account("bea@b.example", NeedsSignIn),
+            account("cyd@b.example", Active),
+        ];
+        assert_eq!(
+            looks(&accounts, "tom@b.example").as_deref(),
+            Some("cyd@b.example")
+        );
+        // None at their provider: the first that signs.
+        assert_eq!(
+            looks(&accounts, "tom@c.example").as_deref(),
+            Some("ann@a.example")
+        );
+        // None that signs: one that still serves what it cached.
+        let signed_out = [account("bea@b.example", NeedsSignIn)];
+        assert_eq!(
+            looks(&signed_out, "tom@c.example").as_deref(),
+            Some("bea@b.example")
+        );
+        assert_eq!(looks(&[], "tom@c.example"), None);
     }
 }

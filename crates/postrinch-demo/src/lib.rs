@@ -13,6 +13,7 @@
 //! current whenever it is made.
 
 mod accounts;
+mod avatars;
 mod calendar;
 mod clock;
 mod content_home;
@@ -54,6 +55,8 @@ pub enum DemoError {
     Command(#[from] CommandError),
     #[error("a demo time: {0}")]
     Time(#[from] jiff::Error),
+    #[error("a demo picture: {0}")]
+    Picture(#[from] image::ImageError),
 }
 
 pub type DemoResult<T> = Result<T, DemoError>;
