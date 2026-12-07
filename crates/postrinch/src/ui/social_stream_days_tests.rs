@@ -41,6 +41,26 @@ fn said(id: &str, author: &str, at: &str, posted: bool) -> Shown {
     }
 }
 
+/// The test's clock, given back when the test ends, however it ends.
+struct Clock;
+
+impl Clock {
+    fn at(at: &str) -> Self {
+        set_now(Some(local(at)));
+        Self
+    }
+
+    fn go_to(&self, at: &str) {
+        set_now(Some(local(at)));
+    }
+}
+
+impl Drop for Clock {
+    fn drop(&mut self) {
+        set_now(None);
+    }
+}
+
 fn y(w: &Window, s: &Shown) -> f32 {
     let row = Row::Message {
         shown: Box::new(s.clone()),
@@ -54,11 +74,11 @@ fn y(w: &Window, s: &Shown) -> f32 {
 /// much while it was being sent as once its provider had it.
 #[test]
 fn what_is_written_the_morning_after_comes_after_what_came_overnight() {
-    set_now(Some(local("2026-12-05T21:30")));
+    let clock = Clock::at("2026-12-05T21:30");
     let before = said("m1", SETH, "2026-12-03T21:14", true);
     let overnight = said("m2", SETH, "2026-12-05T21:24", true);
     let mut w = Window::open(vec![before.clone(), overnight.clone()]);
-    set_now(Some(local("2026-12-07T07:08")));
+    clock.go_to("2026-12-07T07:08");
     let sending = said("c1", ADA, "2026-12-07T07:07", false);
     w.show(vec![before.clone(), overnight.clone(), sending.clone()]);
     assert!(
@@ -75,5 +95,4 @@ fn what_is_written_the_morning_after_comes_after_what_came_overnight() {
         y(&w, &posted),
         y(&w, &overnight)
     );
-    set_now(None);
 }
