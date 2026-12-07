@@ -53,17 +53,31 @@ pub enum Body {
 /// A file sent with a message.
 #[derive(Debug, Clone)]
 pub struct Attachment {
-    pub name: &'static str,
+    pub name: String,
     pub mime: &'static str,
     pub bytes: Vec<u8>,
+    /// The `Content-ID` an HTML body names it by (`cid:`), for a picture
+    /// sent inline in the body rather than as a file to open.
+    pub content_id: Option<String>,
 }
 
 impl Attachment {
-    pub fn new(name: &'static str, mime: &'static str, bytes: &[u8]) -> Self {
+    pub fn new(name: &str, mime: &'static str, bytes: &[u8]) -> Self {
         Self {
-            name,
+            name: name.to_owned(),
             mime,
             bytes: bytes.to_vec(),
+            content_id: None,
+        }
+    }
+
+    /// A picture the HTML body shows inline, as `cid:<content_id>`.
+    pub fn inline(name: &str, mime: &'static str, bytes: Vec<u8>, content_id: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            mime,
+            bytes,
+            content_id: Some(content_id.to_owned()),
         }
     }
 }
@@ -160,6 +174,26 @@ pub fn put_all(
     }
     Ok(stored)
 }
+
+/// [`put_all`] over conversations made one at a time, each of which may
+/// fail to be made (the bulk store's, which writes pictures as it goes).
+/// Message numbers continue from the demo's own, so ids stay unique.
+pub fn put_all_fallible(
+    store: &Store,
+    clock: &Clock,
+    threads: impl IntoIterator<Item = DemoResult<ThreadSpec>>,
+) -> DemoResult<Stored> {
+    let mut stored = Stored::default();
+    for spec in threads {
+        stored.messages += put_thread(store, clock, &spec?, BULK_SEQ + stored.messages)?;
+        stored.threads += 1;
+    }
+    Ok(stored)
+}
+
+/// Where the bulk store's message numbers start: past any the demo's own
+/// conversations use.
+const BULK_SEQ: usize = 1 << 20;
 
 /// Store one conversation's messages, oldest first. `seq` numbers
 /// messages across the whole store. Returns how many were stored.

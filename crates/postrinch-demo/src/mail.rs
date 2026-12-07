@@ -46,11 +46,16 @@ pub fn render(out: &Outgoing) -> Vec<u8> {
 
     let mut boundaries = Boundaries(0);
     let body = body_part(spec, &mut boundaries);
-    let whole = if spec.attachments.is_empty() {
+    let files: Vec<_> = spec
+        .attachments
+        .iter()
+        .filter(|f| f.content_id.is_none())
+        .collect();
+    let whole = if files.is_empty() {
         body
     } else {
         let mut parts = vec![body];
-        for file in &spec.attachments {
+        for file in files {
             parts.push(Part::leaf(
                 &format!("{}; name=\"{}\"", file.mime, file.name),
                 Some(&format!("attachment; filename=\"{}\"", file.name)),
@@ -70,7 +75,9 @@ pub fn render(out: &Outgoing) -> Vec<u8> {
 fn body_part(spec: &MessageSpec, boundaries: &mut Boundaries) -> Part {
     let mut parts = match &spec.body {
         Body::Text(text) => vec![Part::text("plain", text)],
-        Body::Html { text, html } => vec![Part::text("plain", text), Part::text("html", html)],
+        Body::Html { text, html } => {
+            vec![Part::text("plain", text), html_part(spec, html, boundaries)]
+        }
     };
     if let Some(ics) = &spec.invitation {
         parts.push(Part::leaf(
@@ -83,6 +90,30 @@ fn body_part(spec: &MessageSpec, boundaries: &mut Boundaries) -> Part {
         1 => parts.remove(0),
         _ => Part::multipart("alternative", parts, boundaries),
     }
+}
+
+/// The HTML part, and the pictures it shows inline (`cid:`) beside it in a
+/// `multipart/related`, as mail programs send them (RFC 2387).
+fn html_part(spec: &MessageSpec, html: &str, boundaries: &mut Boundaries) -> Part {
+    let inline: Vec<_> = spec
+        .attachments
+        .iter()
+        .filter_map(|f| f.content_id.as_deref().map(|cid| (f, cid)))
+        .collect();
+    if inline.is_empty() {
+        return Part::text("html", html);
+    }
+    let mut parts = vec![Part::text("html", html)];
+    for (file, cid) in inline {
+        let mut part = Part::leaf(
+            &format!("{}; name=\"{}\"", file.mime, file.name),
+            Some(&format!("inline; filename=\"{}\"", file.name)),
+            &file.bytes,
+        );
+        header(&mut part.head, "Content-ID", &format!("<{cid}>"));
+        parts.push(part);
+    }
+    Part::multipart("related", parts, boundaries)
 }
 
 /// A MIME part: its own headers, then its body.
@@ -291,6 +322,29 @@ mod tests {
         assert_eq!(message.headers.from[0].name.as_deref(), Some(INES.name));
         assert_eq!(message.headers.to.len(), 3);
         assert_eq!(message.headers.to[1].address, INES.email());
+    }
+
+    #[test]
+    fn inline_pictures_render_in_the_html() {
+        let png = [0x89, b'P', b'N', b'G', 0, 1, 2, 3];
+        let spec = msg(PRIYA, &[SAM_WORK], ago(5), "See the plan.")
+            .html("<p>The plan:</p><img src=\"cid:plan@demo\">")
+            .attach(Attachment::inline(
+                "plan.png",
+                "image/png",
+                png.to_vec(),
+                "plan@demo",
+            ));
+        let text = String::from_utf8(raw(&spec, "Plan", &[])).unwrap();
+        assert!(text.contains("multipart/related"));
+        assert!(text.contains("Content-ID: <plan@demo>"));
+        let rendered = postrinch_render::render(text.as_bytes(), Default::default()).unwrap();
+        assert!(
+            rendered.html.contains("data:image/png;base64,"),
+            "{}",
+            rendered.html
+        );
+        assert!(!rendered.html.contains("cid:"));
     }
 
     #[test]
