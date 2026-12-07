@@ -94,10 +94,30 @@ fn a_face_read_again_keeps_its_picture_until_the_new_one_is_here() {
 }
 
 #[test]
-fn a_face_forgotten_lets_its_picture_go() {
+fn a_face_forgotten_is_read_again_at_once() {
     let faces = FacesUi::new();
+    // Never read: nothing to read again.
+    faces.forget(BOB);
+    assert_eq!(stands(faces), None);
+    // Read: read again now. No engine in a test, so it is let go of, its
+    // picture with it, for the next place made to ask again.
     shown(faces, BOB, "face-test-forgotten");
     faces.forget(BOB);
     assert_eq!(stands(faces), None);
     assert!(!unregister_rgba("face-test-forgotten"));
+}
+
+#[test]
+fn a_face_forgotten_while_it_is_read_takes_only_the_new_read() {
+    let faces = FacesUi::new();
+    let old = picture("face-test-before");
+    faces.set(&key(), Some(old.clone()), Stands::Reading(3));
+    // Read again (forgotten) as read 4: read 3 comes back late.
+    faces.set(&key(), Some(old.clone()), Stands::Reading(4));
+    faces.answered(key(), 3, Ok(Some(picture("face-test-stale"))));
+    assert_eq!(faces.src(BOB), Some(old.src));
+    assert!(!unregister_rgba("face-test-stale"));
+    let new = picture("face-test-after");
+    faces.answered(key(), 4, Ok(Some(new.clone())));
+    assert_eq!(faces.src(BOB), Some(new.src));
 }

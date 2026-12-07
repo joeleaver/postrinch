@@ -102,9 +102,14 @@ impl FacesUi {
         if had.as_ref().is_some_and(|face| !face.stands.stale()) {
             return;
         }
+        self.read(key, user, had.and_then(|face| face.picture));
+    }
+
+    /// Read the face of `user` (keyed `key`) now, showing `picture`, the one
+    /// read before, until the new one is here.
+    fn read(self, key: String, user: &str, picture: Option<Picture>) {
         let n = untracked(|| self.reads.get()) + 1;
         self.reads.set(n);
-        let picture = had.and_then(|face| face.picture);
         self.set(&key, picture, Stands::Reading(n));
         let (user, name) = (user.to_owned(), format!("face|{key}|{n}"));
         let answered = key.clone();
@@ -113,10 +118,8 @@ impl FacesUi {
             move |answer| self.answered(answered, n, answer.and_then(|read| read)),
         );
         if !started {
-            // Asked for again by the next place made.
-            self.faces.update(|f| {
-                f.remove(&key);
-            });
+            // No engine: asked for again by the next place made.
+            self.drop_face(&key);
         }
     }
 
@@ -146,19 +149,25 @@ impl FacesUi {
         self.set(&key, picture, stands);
     }
 
-    /// Forget `user`'s face, so that the next place showing them reads it
-    /// again: their picture changed.
+    /// `user`'s picture changed: a face of theirs read before is read again
+    /// now, the places showing it keeping the old picture until the new one
+    /// is here.
     pub fn forget(self, user: &str) {
         let key = social_account_key(user);
-        let gone = untracked(|| self.faces.with(|f| f.get(&key).cloned()));
-        let Some(gone) = gone else {
-            return;
-        };
-        if let Some(picture) = gone.picture {
+        let had = untracked(|| self.faces.with(|f| f.get(&key).cloned()));
+        if let Some(had) = had {
+            self.read(key, user, had.picture);
+        }
+    }
+
+    /// Let go of `key`'s face and its picture.
+    fn drop_face(self, key: &str) {
+        let gone = untracked(|| self.faces.with(|f| f.get(key).cloned()));
+        if let Some(picture) = gone.and_then(|face| face.picture) {
             unregister_rgba(&picture.name);
         }
         self.faces.update(|f| {
-            f.remove(&key);
+            f.remove(key);
         });
     }
 

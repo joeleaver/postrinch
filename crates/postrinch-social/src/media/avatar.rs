@@ -8,7 +8,7 @@
 //! the picture fetched again only if the profile names another.
 
 use postrinch_ofscp::ofscp_core::Actor;
-use postrinch_store::{SocialAccount, SocialAccountState};
+use postrinch_store::{SocialAccount, SocialAccountState, social_account_key};
 
 use super::fetch::{CachedMedia, MediaRef, fetch_key};
 use super::now_ms;
@@ -95,15 +95,21 @@ impl Social {
 }
 
 /// Which of `accounts` reads `user`'s avatar: always the same one, so that
-/// it is cached once. One that can sign, at `user`'s own provider (a
-/// request that stays there) before one elsewhere; else one that cannot
-/// sign now, which still serves the picture it cached.
+/// it is cached once. `user`'s own account first while it can sign: its
+/// cached picture is the one forgotten when it changes (a profile sent,
+/// or one changed on another device, [`Social::forget_avatar`]). Then one
+/// that can sign at `user`'s own provider (a request that stays there),
+/// before one elsewhere; else one that cannot sign now, which still
+/// serves the picture it cached.
 fn looks_at(accounts: &[SocialAccount], user: &Actor) -> Option<String> {
-    let at_home = |a: &&SocialAccount| {
-        Actor::canonicalize(&a.actor).is_ok_and(|me| me.domain() == user.domain())
-    };
+    let parsed = |a: &SocialAccount| Actor::canonicalize(&a.actor).ok();
+    // In any spelling, as the store keys accounts.
+    let user_key = social_account_key(&user.to_string());
+    let own = |a: &&SocialAccount| social_account_key(&a.actor) == user_key;
+    let at_home = |a: &&SocialAccount| parsed(a).is_some_and(|me| me.domain() == user.domain());
     let active = |a: &&SocialAccount| a.state == SocialAccountState::Active;
-    let account = (accounts.iter().filter(active).find(at_home))
+    let account = (accounts.iter().filter(active).find(own))
+        .or_else(|| accounts.iter().filter(active).find(at_home))
         .or_else(|| accounts.iter().find(active))
         .or_else(|| accounts.first())?;
     Some(account.actor.clone())
@@ -185,5 +191,25 @@ mod tests {
             Some("bea@b.example")
         );
         assert_eq!(looks(&[], "tom@c.example"), None);
+    }
+
+    /// The account whose own picture changed forgets it as itself; another
+    /// account at its provider, listed first, would serve the old one.
+    #[test]
+    fn a_users_own_account_reads_their_avatar_while_it_signs() {
+        use SocialAccountState::{Active, NeedsSignIn};
+        let mut accounts = vec![
+            account("ann@b.example", Active),
+            account("Bob@b.example", Active),
+        ];
+        assert_eq!(
+            looks(&accounts, "bob@b.example").as_deref(),
+            Some("Bob@b.example")
+        );
+        accounts[1].state = NeedsSignIn;
+        assert_eq!(
+            looks(&accounts, "bob@b.example").as_deref(),
+            Some("ann@b.example")
+        );
     }
 }
