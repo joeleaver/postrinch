@@ -10,8 +10,10 @@
   getting ready, the call itself, the call away from its channel, incoming calls and failures.
   What the wire allows (OFSCP §9): calls live in call channels only; start, join, leave and end
   through the provider, which hands out ICE servers and relays SDP and ICE; media is a mesh
-  between peers. Mute is seen from the far side's muted track, speaking from audio levels
-  measured here, so neither needs the spec. Ringing a person is not in the spec: the
+  between peers. Mute is seen from the far side's muted track (rinch's on_mute), so it needs no
+  spec change. Who is speaking needs audio levels, which rinch doesn't give yet: Postrinch (or rinch)
+  must measure them from each person's received audio before the ring, the speaker view and
+  "speaking" on the call card can work. Ringing a person is not in the spec: the
   "Direct call" state is what it would look like if it were. People and addresses are made up.
 -->
 <style>
@@ -25,6 +27,11 @@
   --line:#2d3139; --line-soft:#262a31; --field:#3a3f49; --hover:#2a2e36; --accent:#6f9cf0; --accent-tint:#1f2d48; --accent-ink:#b6cdf7;
   --warn-bg:#3a2c12; --warn-line:#6b5220; --trouble:#f0b46a; --live:#4fb07a; --stop:#e0574e; --stage:#0d0f12;
 }}
+:root[data-theme="dark"] {
+  --surface:#16181d; --panel:#1d2026; --rail:#121418; --ink:#e7e9ee; --ink-2:#c4c8d0; --muted:#949aa6; --faint:#6b717d;
+  --line:#2d3139; --line-soft:#262a31; --field:#3a3f49; --hover:#2a2e36; --accent:#6f9cf0; --accent-tint:#1f2d48; --accent-ink:#b6cdf7;
+  --warn-bg:#3a2c12; --warn-line:#6b5220; --trouble:#f0b46a; --live:#4fb07a; --stop:#e0574e; --stage:#0d0f12;
+}
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--panel); color: var(--ink); font: 14px/1.45 "IBM Plex Sans", "Inter", system-ui, sans-serif; }
 .states { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface); }
@@ -64,6 +71,7 @@ body { margin: 0; background: var(--panel); color: var(--ink); font: 14px/1.45 "
 .tabs span { padding: 6px 10px; font-size: 13px; color: var(--ink-2); border-bottom: 2px solid transparent; white-space: nowrap; }
 .tabs span.on { border-color: var(--accent); color: var(--ink); font-weight: 600; } .tabs span b { font-size: 11px; color: var(--accent); margin-left: 3px; }
 .tabs i.oncall { font-style: normal; font-size: 11px; color: var(--live); margin-left: 4px; }
+.filter { width: 170px; height: 30px; border: 1px solid var(--field); border-radius: 6px; padding: 0 10px; font: inherit; font-size: 13px; background: var(--surface); color: var(--ink); }
 .pane { display: flex; flex-direction: column; min-width: 0; overflow: hidden; position: relative; } .pane + .pane { border-left: 1px solid var(--line); }
 button { font: inherit; font-size: 13px; height: 32px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--field); background: var(--surface); color: var(--ink-2); cursor: pointer; }
 button.go { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
@@ -181,7 +189,7 @@ const sidebar = (chosen, foot = '') => `<nav class="sidebar"><div class="side-he
 const mailSidebar = (foot) => `<nav class="sidebar"><div class="side-head">Mail</div>
   ${row('in', g('▣'), 'Inbox', '<span class="badge">12</span>', 'in')}${row('st', g('☆'), 'Starred')}${row('se', g('➤'), 'Sent')}${row('dr', g('✎'), 'Drafts', '<span class="count">1</span>')}
   <div class="section">Your views</div>${row('re', g('◫'), 'Receipts')}${row('tr', g('◫'), 'Travel')}<div class="fill"></div>${foot}</nav>`;
-const rustHead = (n = 3, call = true) => `<div class="head"><div class="head-row"><h2>Rust Audio<span class="sub">forumall.app · 128 members</span></h2><button>Following ✓</button></div>
+const rustHead = (n = 3, call = true) => `<div class="head"><div class="head-row"><h2>Rust Audio<span class="sub">forumall.app · 128 members</span></h2><input class="filter" placeholder="Filter Rust Audio"><button>Following ✓</button></div>
   <div class="tabs"><span>All</span><span># general<b>3</b></span><span>▤ announcements</span><span class="on">◖ standup${n ? `<i class="oncall">● ${n}</i>` : ''}</span></div></div>`;
 const shell = (main, foot = '', chosen = 'rust') => `${rail()}${sidebar(chosen, foot)}<div class="main"><div class="pane">${main}</div></div>`;
 const inCall = (who, since) => { const [, n, h] = people[who]; return `<div>${av(who)}<span>${n}</span><span class="h">${h}</span>${since ? `<span class="h" style="margin-left:auto">${since}</span>` : ''}</div>`; };
@@ -189,30 +197,30 @@ const meter = (lit) => `<div class="meter">${Array.from({ length: 16 }, (_, i) =
 
 /* The call channel, before joining */
 const channel = (o) => shell(`${rustHead(o.live ? 3 : 0)}<div class="call">${o.live
-  ? `<span class="live">In a call · since 09:58</span><div class="who">${inCall('mira', 'started it')}${inCall('tomas')}${inCall('ada')}</div><button class="go">Join</button>`
+  ? `<span class="live">In a call · since 10:24</span><div class="who">${inCall('mira', 'started it')}${inCall('tomas')}${inCall('ada')}</div><button class="go">Join</button>`
   : `<span class="big">◖</span><b>No call in standup right now</b>${o.ended || ''}<button class="go">Start a call</button>`}</div>`);
 
 /* Getting ready: in the channel, where Join was pressed */
-const ready = (bad) => shell(`${rustHead()}<div class="call"><span class="live">Mira, Tomás and Ada are in the call</span><div class="ready">
+const ready = (bad, empty) => shell(`${rustHead(empty ? 0 : 3)}<div class="call">${empty ? '<b>Start a call in standup</b>' : '<span class="live">Mira, Tomás and Ada are in the call</span>'}<div class="ready">
   <div class="preview">${bad ? `${I.camOff.replace('<svg', '<svg width="28" height="28"')}<span>Postrinch isn't allowed to use the camera.</span><button style="height:28px">Open camera settings</button>`
     : `<div class="cam p4 wide"></div><div class="over"><span class="ctl" style="height:32px">${I.mic}</span><span class="ctl" style="height:32px">${I.cam}</span></div>`}</div>
   <div class="fields"><label>Microphone</label>${bad ? `<div class="sel bad"><span>No microphone found</span>▾</div>` : `<div class="sel"><span>Scarlett 2i2 USB</span>▾</div>${meter(9)}`}
     <label>Camera</label><div class="sel ${bad ? 'bad' : ''}"><span>${bad ? 'Not allowed' : 'Integrated webcam'}</span>▾</div></div>
-  <div class="foot"><button>Cancel</button><button class="go">Join</button></div></div></div>`);
+  <div class="foot"><button>Cancel</button><button class="go">${empty ? 'Start call' : 'Join'}</button></div></div></div>`);
 
 /* In the call */
 const tag = (who, muted) => `<span class="tag">${muted ? `<span class="off">${I.micOff}</span>` : ''}${people[who][1]}</span>`;
 const vtile = (who, o = {}) => `<div class="tile ${o.speaking ? 'speaking' : ''}">${o.cam === false ? av(who).replace('class="av', 'style="width:72px;height:72px" class="av') : `<div class="cam ${people[who][0]} wide"></div>`}${tag(who, o.muted)}${o.dim || ''}</div>`;
-const controls = (o = {}) => `<div class="controls"><span class="clock">◖ standup · 14:02</span><span class="fill"></span>
+const controls = (o = {}) => `<div class="controls"><span class="clock">◖ standup · 16:02</span><span class="fill"></span>
   <span class="ctl ${o.muted ? 'off' : ''}">${o.muted ? I.micOff : I.mic}<span class="chev">▾</span></span>
   <span class="ctl ${o.camOff ? 'off' : ''}">${o.camOff ? I.camOff : I.cam}<span class="chev">▾</span></span>
   <span class="ctl ${o.sharing ? 'on' : ''}">${I.screen}${o.sharing ? 'Stop sharing' : ''}</span>
   ${o.layout ? `<span class="ctl">${o.layout === 'grid' ? I.focus : I.grid}</span>` : ''}
-  <span class="fill"></span><span class="clock"></span><span class="ctl leave">${I.hang}Leave</span></div>`;
+  <span class="fill"></span><span class="clock"></span><span class="ctl leave">${I.hang}Leave${o.host ? '<span class="chev">▾</span>' : ''}</span></div>`;
 const voiceTile = (who, o = {}) => `<div class="tile ${o.speaking ? 'speaking' : ''}">${av(who)}${tag(who, o.muted)}${o.dim || ''}</div>`;
 const voice = (o = {}) => shell(`${rustHead(4)}${o.banner || ''}<div class="stage"><div class="tiles voice" style="grid-template-columns:repeat(2,180px);${o.banner ? 'opacity:.45' : ''}">
   ${voiceTile('mira', { speaking: !o.peerDrop && !o.banner })}${voiceTile('tomas', { muted: true })}${voiceTile('ada', { dim: o.peerDrop ? '<div class="dim"><b>Reconnecting…</b></div>' : '' })}${voiceTile('me')}</div>
-  ${o.menu || ''}${controls({ camOff: true })}</div>`);
+  ${o.menu || ''}${controls({ camOff: true, host: o.host })}</div>`);
 const video = (o = {}) => shell(`${rustHead(4)}<div class="stage"><div class="tiles g4">${vtile('mira', { speaking: true })}${vtile('tomas', { muted: true })}${vtile('ada', { cam: false })}${vtile('me')}</div>
   ${controls({ layout: 'grid' })}</div>`);
 const speaker = () => shell(`${rustHead(9)}<div class="stage"><div class="spk">${vtile('kenji', { speaking: true }).replace('wide', 'wide k')}
@@ -220,13 +228,14 @@ const speaker = () => shell(`${rustHead(9)}<div class="stage"><div class="spk">$
   ${controls({ layout: 'speaker' })}</div>`);
 const share = () => shell(`${rustHead(4)}<div class="stage"><div class="spk"><div class="tile"><div class="screen">mixer/src/graph.rs<i class="k"></i><i class="s"></i><i></i><i class="s"></i><i class="k"></i><i></i><i class="s"></i></div><span class="tag" style="left:auto;right:8px">Tomás's screen</span></div>
   <div class="strip">${vtile('tomas', { speaking: true })}${vtile('mira')}${vtile('ada', { cam: false })}${vtile('me', { muted: true })}</div></div>${controls({ muted: true, layout: 'speaker' })}</div>`);
+const endMenu = `<div class="menu" style="left:auto;right:16px;margin:0;width:220px"><div>Leave</div><div>End for everyone</div></div>`;
 const devMenu = `<div class="menu"><div class="t">Microphone</div><div class="pick"><span class="x">✓</span>Scarlett 2i2 USB</div><div><span class="x"></span>Built-in microphone</div><div><span class="x"></span>Headset (Bluetooth)</div>
   <hr><div class="t">Speaker</div><div class="pick"><span class="x">✓</span>System default</div></div>`;
 
 /* Elsewhere: the call at the sidebar's foot */
-const onCall = (o = {}) => `<div class="callcard">${o.vid ? `<div class="vid"><div class="cam p1 wide"></div>${tag('mira')}</div>` : ''}<div class="top"><div><b>◖ standup</b><small>Rust Audio · 14:02 · Mira speaking</small></div></div>
+const onCall = (o = {}) => `<div class="callcard">${o.vid ? `<div class="vid"><div class="cam p1 wide"></div>${tag('mira')}</div>` : ''}<div class="top"><div><b>◖ standup</b><small>Rust Audio · 16:02 · Mira speaking</small></div></div>
   <div class="mini"><span>${I.mic}</span><span class="${o.vid ? '' : 'off'}">${o.vid ? I.cam : I.camOff}</span><span class="leave">${I.hang}</span></div></div>`;
-const generalP = (n) => `<div class="head"><div class="head-row"><h2>Rust Audio<span class="sub">forumall.app · 128 members</span></h2><button>Following ✓</button></div>
+const generalP = (n) => `<div class="head"><div class="head-row"><h2>Rust Audio<span class="sub">forumall.app · 128 members</span></h2><input class="filter" placeholder="Filter Rust Audio"><button>Following ✓</button></div>
   <div class="tabs"><span>All</span><span class="on"># general</span><span>▤ announcements</span><span>◖ standup<i class="oncall">● ${n}</i></span></div></div>
   <div style="padding:14px 18px;display:flex;flex-direction:column;gap:12px;font-size:13px">${['mira:Our new rack for the meetup! Took the whole weekend.', 'tomas:Latency test with the new cpal on PipeWire, 256 frames.', 'ada:Same numbers on my laptop.'].map(s => { const [w, t] = s.split(':'); return `<div style="display:flex;gap:10px">${av(w)}<div><b>${people[w][1]}</b> <span style="color:var(--faint);font-size:12px">${people[w][2]}</span><div>${t}</div></div></div>`; }).join('')}</div>`;
 const general = generalP(4);
@@ -251,15 +260,17 @@ const dropBanner = `<div class="banner"><span><b>Connection lost.</b> Reconnecti
 const failBanner = `<div class="banner"><span><b>Couldn't rejoin the call.</b> forumall.app isn't answering.</span><button class="go">Rejoin</button></div>`;
 const states = {
   live: { label: 'Channel, a call on', html: () => channel({ live: true }), note: 'Join is on the channel, under who is in the call. It opens Getting ready in the same place.' },
-  quiet: { label: 'Channel, quiet', html: () => channel({}), note: 'With nobody in a call, Start a call. It goes through Getting ready too; the call starts (§9.3 start) when Join is pressed there. If someone else started one meanwhile, Join joins theirs.' },
+  quiet: { label: 'Channel, quiet', html: () => channel({}), note: 'With nobody in a call, Start a call. It goes through Getting ready too; the call starts (§9.3 start) when Start call is pressed there. If someone else started one meanwhile, Join joins theirs.' },
   ready: { label: 'Getting ready', html: () => ready(false), note: 'Camera preview (mirrored), microphone with its level, and camera. The buttons on the preview say whether you join with microphone and camera on; both off is listening only. Choices are remembered for next time.' },
+  readyStart: { label: 'Getting ready to start', html: () => ready(false, true), note: 'Starting a call in a quiet channel: the same screen, and Start call. The call starts at the provider only then.' },
   readyBad: { label: 'No mic, camera refused', html: () => ready(true), note: 'Refused permission and missing devices say so where the device is chosen. With no microphone the call is joined listening only; Join still works. Open camera settings opens the system\'s privacy page where there is one (macOS, Windows), and is left out on Linux.' },
-  voice: { label: 'Voice call', html: () => voice(), note: 'Everyone with their camera off: a picture each. A green ring is who is speaking (measured here from their audio). Muted people show the crossed microphone, from their muted track. You are last.' },
+  voice: { label: 'Voice call', html: () => voice(), note: 'Everyone with their camera off: a picture each. A green ring is who is speaking. That needs audio levels, which rinch doesn\'t give yet: measuring them is part of the work. Muted people show the crossed microphone, from their muted track. You are last.' },
   devices: { label: 'Switching microphone', html: () => voice({ menu: devMenu }), note: '▾ beside the microphone switches microphone in the call without dropping it; the camera\'s ▾ does the same for cameras. Speaker shows System default only: rinch can\'t choose an output yet.' },
+  endAll: { label: 'Ending for everyone', html: () => voice({ host: true, menu: endMenu }), note: 'Who started the call, or a moderator, gets ▾ on Leave: Leave, or End for everyone (§9.3 end). Others only see Leave.' },
   video: { label: 'Video, grid', html: () => video(), note: 'Up to six people share the stage evenly; who speaks is outlined. The layout button switches to the speaker. A person with their camera off keeps their picture.' },
-  speaker: { label: 'Video, many: speaker', html: () => speaker(), note: 'From seven people, the speaker fills the stage and the rest are a strip below; +3 opens the whole list. The layout button goes back to the grid.' },
-  share: { label: 'Screen share', html: () => share(), note: 'A shared screen takes the stage and its sharer moves into the strip. While you share, the button reads Stop sharing. rinch captures screens on Linux only so far: on macOS and Windows the button is not there yet (question for Joe).' },
-  elsewhere: { label: 'In another channel', html: () => shell(general, onCall(), 'rust'), note: 'Leaving the call\'s channel keeps the call. It sits at the foot of the sidebar, in every mode: the channel, how long, who is speaking, mute, camera and leave. A click on it goes back to the call.' },
+  speaker: { label: 'Video, many: speaker', html: () => speaker(), note: 'From seven people, the speaker (chosen by audio level, as the ring is) fills the stage and the rest are a strip below; +3 opens the whole list. Clicking someone in the strip pins them to the stage. The layout button goes back to the grid. A mesh sends your video to everyone, so nine on video may be too much for home connections: how many to allow is a question for Joe.' },
+  share: { label: 'Screen share', html: () => share(), note: 'A shared screen takes the stage and its sharer moves into the strip. While you share, the button reads Stop sharing. Pressing it opens the system\'s own screen and window picker (PipeWire\'s portal on Linux). rinch captures screens on Linux only so far: on macOS and Windows the button is not there yet (question for Joe).' },
+  elsewhere: { label: 'In another channel', html: () => shell(general, onCall(), 'rust'), note: 'Leaving the call\'s channel keeps the call. It sits at the foot of the sidebar, in every mode: the channel, how long it has run, who is speaking, mute, camera and leave. A click on it goes back to the call.' },
   mail: { label: 'In Mail, with video', html: () => mail, note: 'Same place in Mail. With someone\'s camera on, the speaker\'s video shows above it; a click goes back to the call.' },
   incoming: { label: 'Call started', html: () => incoming(), note: 'Someone starts a call in a channel whose notices are on everything: a card where the call will sit. Notices on mentions and replies, or nothing: no card, only the ● on the tab. Not now closes the card; the call stays joinable from the channel. No sound: a call in a channel doesn\'t ring.' },
   behind: { label: 'Call started, window behind', html: () => behind(), note: 'With the window behind or hidden, the same news comes as a desktop notice, under Settings › Notifications like new messages (quiet hours hold it back). Join brings the window forward on Getting ready.' },
