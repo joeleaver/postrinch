@@ -70,6 +70,8 @@ pub struct SocialUi {
     pub join: crate::social_join::JoinUi,
     /// The pictures of messages (social_pictures.rs).
     pub pictures: crate::social_pictures::PicturesUi,
+    /// People's faces (social_faces.rs).
+    pub faces: crate::social_faces::FacesUi,
     /// Messages' files on their way here (social_files.rs).
     pub files: crate::social_files::FilesUi,
     /// How far the files of messages being sent are up: bytes sent of all,
@@ -126,6 +128,7 @@ impl SocialUi {
             accounts: crate::social_accounts::SocialAccountsUi::new(),
             join: crate::social_join::JoinUi::new(),
             pictures: crate::social_pictures::PicturesUi::new(),
+            faces: crate::social_faces::FacesUi::new(),
             files: crate::social_files::FilesUi::new(),
             sending: Signal::new(HashMap::new()),
             full: Signal::new(None),

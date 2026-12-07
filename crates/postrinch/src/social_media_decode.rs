@@ -23,13 +23,15 @@ const MAX_BYTES: u64 = MAX_PIXELS * 4;
 /// The most a decoder may ask for beside the pixels themselves.
 const MAX_ALLOC: u64 = 512 * 1024 * 1024;
 
-/// How a picture is shown: alone, beside another, or full size. The sizes
+/// How a picture is shown: alone, beside another, full size, or as a
+/// person's face (`social_faces.rs`). The sizes
 /// are the boxes' (ui/social_media.rs), for a screen of twice the pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Shape {
     Single,
     Pair,
     Full,
+    Face,
 }
 
 impl Shape {
@@ -39,6 +41,8 @@ impl Shape {
             Shape::Single => Some((920, 440)),
             Shape::Pair => Some((456, 320)),
             Shape::Full => None,
+            // The largest face, the person's card (ui/social_person.rs).
+            Shape::Face => Some((152, 152)),
         }
     }
 }

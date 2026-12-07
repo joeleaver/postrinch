@@ -84,6 +84,7 @@ mod social_drafts_open;
 mod social_edit;
 mod social_edit_window;
 mod social_engine;
+mod social_faces;
 mod social_files;
 mod social_invites;
 mod social_invites_shown;

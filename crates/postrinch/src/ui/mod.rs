@@ -79,6 +79,7 @@ mod social_delete;
 mod social_directory;
 mod social_discard_ask;
 mod social_drafts;
+mod social_face;
 mod social_head;
 mod social_invites;
 mod social_join;

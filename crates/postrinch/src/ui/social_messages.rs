@@ -12,10 +12,11 @@ use crate::social_messages::{
     Awaited, head_line, last_line, presence_class, presence_word, row_to,
 };
 use crate::social_new_message::off_line;
-use crate::social_stream_shown::{author_names, face_color, initial};
+use crate::social_stream_shown::{author_names, initial};
 use crate::social_ui::{is_place, place_ref};
 use crate::state::State;
 use crate::ui::icons::{Icon, icon};
+use crate::ui::social_face;
 
 /// The list of people.
 #[component]
@@ -214,11 +215,10 @@ pub fn composer_off(state: State, to: PlaceRef) -> NodeHandle {
 pub fn face(__scope: &mut RenderScope, state: State, account: &str, with: &str) -> NodeHandle {
     let (account, user) = (account.to_owned(), with.to_owned());
     let class = Memo::new(move || presence_class(presence(state, &account, &user)));
-    let style = format!("background: {}", face_color(with));
-    let letter = initial(with);
+    let picture = social_face::face(__scope, state, with, initial(with), "smsg-av");
     rsx! {
         span { class: "sdm-face",
-            span { class: "smsg-av", style: style, {letter} }
+            {picture}
             span { class: {move || class.get()} }
         }
     }

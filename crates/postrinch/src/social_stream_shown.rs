@@ -192,7 +192,8 @@ pub fn author_names(actor: &str) -> (String, String) {
     (handle.to_owned(), format!("@{actor}"))
 }
 
-/// The letter on an author's face, until avatars come in.
+/// The letter on an author's face where it shows no picture
+/// (ui/social_face.rs).
 pub fn initial(actor: &str) -> String {
     author_names(actor)
         .0

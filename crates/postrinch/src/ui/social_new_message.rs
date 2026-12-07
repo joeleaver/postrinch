@@ -7,8 +7,9 @@ use rinch::prelude::*;
 
 use crate::social_add_flow::shown_actor;
 use crate::social_new_message::Offer;
-use crate::social_stream_shown::{face_color, initial};
+use crate::social_stream_shown::initial;
 use crate::state::State;
+use crate::ui::social_face::face;
 
 #[component]
 pub fn social_new_message(state: State) -> NodeHandle {
@@ -131,8 +132,7 @@ fn untracked_accounts(state: State) -> Vec<String> {
 #[component]
 fn row(state: State, offer: Offer, to: Memo<Option<String>>) -> NodeHandle {
     let Offer { user, name, group } = offer;
-    let style = format!("background: {}", face_color(&user));
-    let letter = initial(&name);
+    let face = face(__scope, state, &user, initial(&name), "smsg-av");
     let address = shown_actor(&user);
     let title = user.clone();
     let mut under = name_for_window(&address);
@@ -151,7 +151,7 @@ fn row(state: State, offer: Offer, to: Memo<Option<String>>) -> NodeHandle {
             aria-selected: {move || if on.get() { "true" } else { "false" }},
             title: title,
             onclick: move || state.type_message_to(address.clone()),
-            span { class: "smsg-av", style: style, {letter} }
+            {face}
             b { {name} }
             span { class: "snew-address", {under} }
         }

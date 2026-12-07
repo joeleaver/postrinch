@@ -668,7 +668,11 @@ when an account is deleted.
   served without fetching, and concurrent asks fetch once. An avatar is kept as the user's
   `@handle` at their home and served for `MediaOptions::avatar_ttl` (24 h) before the
   profile is read again; the picture is fetched again only when the profile names
-  another. `postrinch-cli ofscp send` and `ofscp avatar` drive both from the command line.
+  another. The window asks for a person's picture as it shows them (`social_faces.rs`):
+  the engine reads it as one of the accounts here, one at the person's own provider
+  first (`Social::fetch_avatar_seen`), and the window draws it at face size, keeping
+  the letter on their colour until it comes and where there is none.
+  `postrinch-cli ofscp send` and `ofscp avatar` drive both from the command line.
   - The profile is sent home, its new picture uploaded first (row 14). Notices settings are queued but not sent yet (row 22).
 - **Private messages:** sending goes to the recipient's provider, then the pointer is written
   at home (best effort). A reply whose parent is held by the other side names that provider

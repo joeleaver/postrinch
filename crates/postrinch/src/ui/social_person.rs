@@ -7,8 +7,9 @@ use rinch::prelude::*;
 
 use crate::social_add_flow::shown_actor;
 use crate::social_messages::{presence_class, presence_word};
-use crate::social_stream_shown::{face_color, initial};
+use crate::social_stream_shown::initial;
 use crate::state::State;
+use crate::ui::social_face::face;
 use crate::ui::social_messages::presence;
 
 #[component]
@@ -35,8 +36,13 @@ fn both_in(groups: &[String]) -> String {
 
 #[component]
 fn about(state: State, account: String, user: String) -> NodeHandle {
-    let face = format!("background: {}", face_color(&user));
-    let letter = initial(&user);
+    let face = face(
+        __scope,
+        state,
+        &user,
+        initial(&user),
+        "smsg-av sperson-face",
+    );
     let address = shown_actor(&user);
     let copies = address.clone();
     let address = name_for_window(&address);
@@ -64,7 +70,7 @@ fn about(state: State, account: String, user: String) -> NodeHandle {
             div { class: "sperson-top",
                 button { class: "sperson-close", title: "Close the profile", onclick: move || state.social.messages.profile.set(false), "\u{2715}" }
             }
-            span { class: "smsg-av sperson-face", style: face, {letter} }
+            {face}
             h3 { {move || name.get()} }
             p { {address} }
             p { class: "sperson-presence", style: {move || shown(presence_word(now.get()).to_owned())},
