@@ -252,12 +252,13 @@ impl State {
         }
     }
 
-    /// Whether a pending action takes `row` out of what is listed.
-    pub fn pending_removal(self, row: &RowId) -> bool {
-        let listing = self.listing();
+    /// Whether a pending action takes `row` out of a list that shows
+    /// `listing` ([`listing`](Self::listing), worked out once for all the
+    /// rows asked about).
+    pub(crate) fn pending_removal(self, listing: &Listing, row: &RowId) -> bool {
         self.pending.with(|p| {
             p.iter().filter(|c| c.covers(row)).fold(false, |gone, c| {
-                if removes(&c.action, &listing) {
+                if removes(&c.action, listing) {
                     true
                 } else if restores(&c.action) {
                     false
