@@ -51,6 +51,14 @@ impl Fields {
             .ok_or_else(|| self.wrong(name, "String"))
     }
 
+    pub(crate) fn opt_bool(&self, name: &str) -> StoreResult<Option<bool>> {
+        match self.value(name) {
+            Value::Null => Ok(None),
+            Value::Bool(b) => Ok(Some(*b)),
+            _ => Err(self.wrong(name, "Bool")),
+        }
+    }
+
     pub(crate) fn bool(&self, name: &str) -> StoreResult<bool> {
         match self.value(name) {
             Value::Bool(b) => Ok(*b),
@@ -84,6 +92,14 @@ impl Fields {
         match self.value(name) {
             Value::I64(n) => Ok(*n),
             _ => Err(self.wrong(name, "i64")),
+        }
+    }
+
+    pub(crate) fn opt_f64(&self, name: &str) -> StoreResult<Option<f64>> {
+        match self.value(name) {
+            Value::Null => Ok(None),
+            Value::F64(n) => Ok(Some(*n)),
+            _ => Err(self.wrong(name, "f64")),
         }
     }
 
@@ -156,6 +172,11 @@ impl FieldsBuilder {
 
     pub(crate) fn i64(mut self, name: &str, value: i64) -> Self {
         self.0.insert(name.into(), Value::I64(value));
+        self
+    }
+
+    pub(crate) fn f64(mut self, name: &str, value: f64) -> Self {
+        self.0.insert(name.into(), Value::F64(value));
         self
     }
 

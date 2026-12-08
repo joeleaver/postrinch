@@ -1,0 +1,493 @@
+// Postrinch's store schema.
+//
+// `@on_delete` on a relation field says what happens to objects of THIS type
+// when the object they point at is deleted: deleting an Account cascades to
+// its labels and threads, and a thread to its messages; deleting a Label or
+// a Person only drops the links to it.
+//
+// Changing this file changes the store's format: see format.rs.
+//
+// Objects that a provider identifies within an account carry a `key`,
+// "<account address key>\u001f<provider id>", unique across the store.
+
+type Account {
+    // EmailAddress::key(); `address` keeps it as written.
+    key: String @unique
+    address: String
+    display_name: String
+    provider: String
+    state: Json
+    // ImapSettings for an IMAP account (no secrets); null for Google.
+    imap: Json
+    // The provider's sync position (Gmail's historyId), written only after
+    // everything before it has been stored.
+    sync_cursor: String
+    // What sends have shown about whether an IMAP account's provider files
+    // sent mail in Sent itself (sent_filing.rs); null until a send has.
+    sent_filing: Json
+    // A random number no other account has, nor the same one added another
+    // time, by which a removal's record names it (removal_record.rs). Null
+    // in one from before they had them, until it is removed.
+    mark: u64
+    // The mark of the account it was before, when what the window kept for
+    // that one was not cleared when this was added; null once it is.
+    untidied: u64
+    labels: [Label] @inverse(Label.account)
+    threads: [Thread] @inverse(Thread.account)
+    imap_folders: [ImapFolder] @inverse(ImapFolder.account)
+}
+
+type Label {
+    key: String @unique
+    account: Account @on_delete(cascade)
+    provider_id: String
+    name: String
+    kind: Json
+    // LabelVisibility and Option<LabelColor>, as the provider has them.
+    visibility: Json
+    color: Json
+    // LabelPrefs: what the person changed here. Sync never writes it.
+    prefs: Json
+    messages: [Message] @inverse(Message.labels)
+}
+
+type Thread {
+    key: String @unique
+    account: Account @on_delete(cascade)
+    provider_id: String
+    // When its latest message arrived, so a mailbox lists in order without
+    // reading every message (threads.rs). Null in a store written before
+    // threads kept it, until the thread is next listed or added to.
+    latest: DateTime
+    // When its latest message that is not a draft arrived, and whether that
+    // message is the account's answer (answered.rs). Null until worked out.
+    last_message: DateTime
+    replied_last: Bool
+    messages: [Message] @inverse(Message.thread)
+}
+
+type Person {
+    // EmailAddress::key(): the address, lowercased.
+    address: String @unique
+    name: String
+    sent: [Message] @inverse(Message.from)
+    received: [Message] @inverse(Message.recipients)
+}
+
+// rhypedb copies an object into the reverse entry of a link whenever the
+// object has a to-one relation besides that link, and into the index of
+// every @indexed field. A message has eight-odd links and several indexed
+// fields, so Message holds only what is small, and what a message says is
+// in its MessageContent. Its account is reached through its thread.
+// `schema_keeps_message_small` guards both.
+type Message {
+    key: String @unique
+    thread: Thread @on_delete(cascade)
+    labels: [Label] @on_delete(remove)
+    from: [Person] @on_delete(remove)
+    recipients: [Person] @on_delete(remove)
+    provider_id: String
+    rfc_message_id: String @indexed
+    subject: String
+    snippet: String
+    received: DateTime @indexed
+    unread: Bool @indexed
+    starred: Bool @indexed
+    has_attachments: Bool
+    size: u64
+    // SHA-256 of the raw message in the blob store, hex; null until fetched.
+    raw_sha256: String
+    // Whether the content's body_text and attachments are known (false:
+    // headers only).
+    downloaded: Bool @indexed
+    content: [MessageContent] @inverse(MessageContent.message)
+}
+
+// What a message says, kept apart from Message so that rhypedb's copies of
+// a message (one in the reverse entry of each of its links, one in each
+// @indexed field's index) stay small. MessageContent has one to-one
+// relation and no @indexed field, so rhypedb copies it nowhere.
+type MessageContent {
+    key: String @unique
+    message: Message @on_delete(cascade)
+    // Subject, names and addresses, then the body: what full-text search
+    // matches against, and the only copy of the body.
+    search_text: String @fulltext(analyzer: "english")
+    // Where in search_text the body begins, in bytes (messages.rs).
+    body_start: u64
+    // Null from format 6 on, when the body went to search_text alone; it
+    // held the body before. It stays in the schema because rhypedb retires
+    // a field only at the cost of every later read of the type.
+    body_text: String
+    headers: Json
+    attachments: Json
+}
+
+// What the store knows of itself, by key: its format version is the object
+// with key "store" (format.rs), and the rest are steps done or under way
+// (upkeep.rs), among them an account's removal (removal.rs).
+type StoreInfo {
+    key: String @unique
+    version: u32
+    // The last sequence number a social change took (social/outbox.rs);
+    // null before the first.
+    social_seq: u64
+    // Of an account's removal alone: the mark of the Account removed.
+    account: u64
+    // Of an account's removal alone: whom only its mail named, as
+    // [person_mark]s, for the window to clear.
+    people: Json
+}
+
+// A view the person made or changed (views.rs): `name` holds its key,
+// `settings` the whole view. `query` repeats the view's search.
+type SavedView {
+    name: String @unique
+    query: String
+    settings: Json
+}
+
+// A change made here to some messages (MessageChange), waiting to reach
+// the provider, and then kept until a sync has passed it. Every store write
+// of a message's labels and flags applies the account's entries over what
+// it writes, in `seq` order, so sync never undoes a change on its way out.
+// See outbox.rs.
+type OutboxEntry {
+    // "<account address key>\u001f<seq, 20 digits>".
+    key: String @unique
+    account: String
+    seq: u64
+    // The provider ids of the messages, a JSON list.
+    messages: Json
+    change: Json
+    created: DateTime
+    attempts: u32
+    // Why the last attempt failed; null after none has.
+    error: String
+    // When the provider took it; null while it waits.
+    sent: DateTime
+}
+
+// Mail written here on its way out: a message to send, a draft to keep with
+// the provider, or an agent's proposal waiting for the person. See
+// outgoing.rs.
+type Outgoing {
+    // "<account address key>\u001f<seq, 20 digits>".
+    key: String @unique
+    account: String
+    seq: u64
+    // OutgoingKind.
+    kind: Json
+    // The Draft.
+    draft: Json
+    created: DateTime
+    attempts: u32
+    // Why the last attempt failed; null after none has.
+    error: String
+    // Whether the provider refused it for good.
+    refused: Bool
+    // SendStage: how far an IMAP account's send got; null for queued.
+    stage: Json
+    // The recipients (EmailAddress list) the server took it for in earlier
+    // transactions of a send split by the server's limit; null for none.
+    delivered_to: Json
+    // While `stage` is data_sent: the recipients that transaction was for.
+    sending_to: Json
+    // The recipients (PutOff list) the server put off on earlier attempts
+    // (outgoing_put_off.rs); null for none.
+    put_off: Json
+}
+
+// One account's mail rules (postrinch-rules): `settings` as the account's
+// settings message holds them, shared by every computer; `local` what this
+// computer alone knows (how far its runner got, the filters made in Gmail
+// itself). Keyed by EmailAddress::key().
+type AccountRules {
+    account: String @unique
+    settings: Json
+    local: Json
+}
+
+// One of an account's calendars (calendars.rs): `info` is its
+// CalendarInfo, `sync_token` where the sync of its events got to (null
+// before the first, or after the calendar said to start again).
+type Calendar {
+    // "<account address key>\u001f<calendar id>".
+    key: String @unique
+    account: String
+    info: Json
+    sync_token: String
+}
+
+// An event as its calendar keeps it: an EventRecord (a single event, a
+// repeating series, or one changed or cancelled time of one).
+type Event {
+    // "<calendar key>\u001f<event id>".
+    key: String @unique
+    calendar: String
+    record: Json
+}
+
+// An agent's answer to an invitation, waiting for the person to give it or
+// not (answers.rs): `proposal` is the ProposedAnswer.
+type ProposedAnswer {
+    // "<account address key>\u001f<message provider id>".
+    key: String @unique
+    account: String
+    proposal: Json
+}
+
+// An agent's change to the person's calendars that would tell other
+// people, waiting for the person (answers.rs): `proposal` is the
+// EventProposal.
+type ProposedEvent {
+    // "<account address key>\u001f<id, 20 digits>".
+    key: String @unique
+    account: String
+    proposal: Json
+}
+
+// One folder of an IMAP account as sync knows it (imap_state.rs): the label
+// it is shown as, its name on the server and how far sync has read it.
+// Deleting the account deletes its folders, and a folder its places. A
+// folder has one to-one relation and no @indexed field, so rhypedb copies
+// it nowhere.
+type ImapFolder {
+    // "<account address key>\u001f<label id>".
+    key: String @unique
+    account: Account @on_delete(cascade)
+    label_id: String
+    // As the server spells it: modified UTF-7, the server's delimiter.
+    name: String
+    // Null for a flat namespace.
+    delimiter: String
+    // FolderRole, or null.
+    role: Json
+    uidvalidity: u32
+    uidnext: u32
+    // 0 for none (no CONDSTORE).
+    highest_modseq: u64
+    subscribed: Bool
+    // RFC 8474 MAILBOXID, or null where the server has none.
+    mailbox_id: String
+    places: [ImapPlace] @inverse(ImapPlace.folder)
+    attempts: [ImapCopyAttempt] @inverse(ImapCopyAttempt.folder)
+}
+
+// One copy of a message on an IMAP server: a UID in a folder
+// (imap_state.rs). Its one to-one relation is its folder, so its reverse
+// entry holds no copy of it; `message` is indexed, to find a message's
+// copies, so rhypedb copies a place's scalars into that index, and they
+// stay few and small.
+type ImapPlace {
+    // "<folder key>\u001f<uidvalidity>\u001f<uid>".
+    key: String @unique
+    folder: ImapFolder @on_delete(cascade)
+    // The folder's label id, so a place reads without its folder.
+    label_id: String
+    uidvalidity: u32
+    uid: u32
+    // "<account address key>\u001f<message provider id>".
+    message: String @indexed
+    // The copy's flags as the server has them, a JSON list.
+    flags: Json
+    // 0 for none (no CONDSTORE).
+    modseq: u64
+    // The copy's INTERNALDATE; absent when the server gave none.
+    arrived: DateTime
+}
+
+// A COPY or MOVE of a message into a folder whose copy the server has not
+// been seen to make (imap_attempts.rs): it stops the copy being made twice,
+// and is never counted as a copy. Its one to-one relation is its folder, so
+// removing the folder, or the account, removes it.
+type ImapCopyAttempt {
+    // "<folder key>\u001f<message provider id>".
+    key: String @unique
+    folder: ImapFolder @on_delete(cascade)
+    label_id: String
+    // "<account address key>\u001f<message provider id>", indexed to find
+    // a message's.
+    message: String @indexed
+    // The folder's UIDVALIDITY and UIDNEXT on the server just before the
+    // command.
+    uidvalidity: u32
+    uidnext: u32
+}
+
+// ---- Social: OFSCP groups, channels, posts and private messages ---------
+//
+// See docs/ofscp.md §"Storage (rhypedb)" and src/social/. A social account
+// is keyed by its actor ("handle@domain") lower-cased; everything of one
+// account carries that key in `account` and a `key` that starts with it,
+// "<account>\u001f<id>". Each object keeps its record (the protocol object
+// whole, as JSON, with what Postrinch knows of it) in `record`, and repeats
+// in scalar fields what is filtered or sorted on. Nothing here is a
+// relation but a message's content: removing a social account removes its
+// objects one type at a time (social/accounts.rs), as calendars are.
+
+// A social account (SocialAccount): its profile, settings and device key id.
+// The private key is in the OS keychain, the password nowhere.
+type SocialAccount {
+    // The actor, lower-cased.
+    key: String @unique
+    // SocialAccountState, by name.
+    state: String @indexed
+    record: Json
+}
+
+// What Postrinch knows of a provider (SocialProvider), shared by every
+// account that talks to it: its discovery document, capabilities and clock
+// offset.
+type SocialProvider {
+    // The provider's domain, lower-cased.
+    domain: String @unique
+    record: Json
+}
+
+// A group an account belongs to or has seen (SocialGroup).
+type SocialGroup {
+    // "<account>\u001f<group URI>".
+    key: String @unique
+    account: String @indexed
+    // The domain of the provider that holds the group.
+    provider: String @indexed
+    record: Json
+}
+
+// A channel or a private conversation (SocialPlace).
+type SocialPlace {
+    // "<account>\u001f<channel URI or dmId>".
+    key: String @unique
+    account: String @indexed
+    // The channel's group URI; null for a private conversation.
+    group: String @indexed
+    // PlaceKind, by name.
+    kind: String @indexed
+    followed: Bool @indexed
+    // When its newest message was made; null before any.
+    last_activity: DateTime @indexed
+    record: Json
+}
+
+// A view the person made (SocialView): places and groups, with filters.
+type SocialView {
+    // The view's id.
+    key: String @unique
+    // Where it sits in the sidebar, smallest first.
+    order: u64 @indexed
+    record: Json
+}
+
+// rhypedb copies an object into the index of every @indexed field (when it
+// is small enough), and a message has several, so SocialMessage holds only
+// small scalars; the message whole, its reactions and its search text are
+// in its SocialMessageContent. `schema_keeps_social_message_small` guards
+// both, as `schema_keeps_message_small` does mail's.
+type SocialMessage {
+    // "<account>\u001f<place id>\u001f<message id>".
+    key: String @unique
+    // The place's key, "<account>\u001f<place id>".
+    place: String @indexed
+    // The author's actor.
+    author: String @indexed
+    // The message's type (chat, memo, article, ...).
+    kind: String @indexed
+    created: DateTime @indexed
+    // Where it comes among its place's messages made in the same instant,
+    // least first: the order its provider gave them, else the order they
+    // were kept in (social/ties.rs).
+    seq: i64
+    // The id of the message it answers, in the same place; null for none.
+    parent: String @indexed
+    deleted: Bool @indexed
+    mentions_me: Bool @indexed
+    unread: Bool @indexed
+    content: [SocialMessageContent] @inverse(SocialMessageContent.message)
+}
+
+// What a social message says, apart from it (see SocialMessage). One
+// to-one relation and no @indexed field, so rhypedb copies it nowhere.
+type SocialMessageContent {
+    // As its message's.
+    key: String @unique
+    message: SocialMessage @on_delete(cascade)
+    // Its text and its author's name, for full-text search.
+    search_text: String @fulltext(analyzer: "english")
+    // The SocialMessage whole: the protocol message and its reactions.
+    record: Json
+}
+
+// When an account last posted in a place it keeps: the newest of the
+// messages it wrote there, replies and deleted ones included
+// (social/last_posted.rs). Kept as messages are kept, edited and removed,
+// so that it is one lookup, not a walk of what the account wrote.
+type SocialLastPosted {
+    // The place's key, "<account>\u001f<place id>".
+    key: String @unique
+    // When that message was made.
+    posted: DateTime
+    // Its key, as its SocialMessage's: when it goes, or no longer is the
+    // newest, the newest is found again.
+    message: String
+}
+
+// A picture, video or file a message carries (SocialMedia); its bytes, once
+// fetched, are in the blob store.
+type SocialMedia {
+    // "<account>\u001f<provider domain>\u001f<attachment id>".
+    key: String @unique
+    account: String @indexed
+    url: String @indexed
+    // SHA-256 of the bytes in the blob store, hex; null until fetched.
+    blob: String @indexed
+    // When the bytes were fetched; null until they are.
+    fetched: DateTime @indexed
+    record: Json
+}
+
+// A post, reply or message being written (SocialDraft).
+type SocialDraft {
+    // The draft's id.
+    key: String @unique
+    account: String @indexed
+    // The place's key; null while it has none.
+    place: String @indexed
+    updated: DateTime @indexed
+    record: Json
+}
+
+// A file of a draft uploaded before the draft is sent, or why it could
+// not be (SocialDraftUpload). Kept while the draft carries the file; Send
+// hands the uploads to the queued change.
+type SocialDraftUpload {
+    // "<draft id>\u001f<the file, as JSON>".
+    key: String @unique
+    account: String @indexed
+    // The draft's id.
+    draft: String @indexed
+    record: Json
+}
+
+// A notification from an account's home provider (SocialNotification).
+type SocialNotification {
+    // "<account>\u001f<notification id>".
+    key: String @unique
+    account: String @indexed
+    created: DateTime @indexed
+    read: Bool @indexed
+    record: Json
+}
+
+// A change made here, waiting to reach a provider (SocialOutboxEntry). The
+// pending entries are laid over every read, so sync never undoes one.
+type SocialOutbox {
+    // "<account>\u001f<client id>".
+    key: String @unique
+    account: String @indexed
+    // The place's key; null for a change of no place (the profile).
+    place: String @indexed
+    // The order changes were made in, across every account.
+    seq: u64 @indexed
+    record: Json
+}

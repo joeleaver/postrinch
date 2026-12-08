@@ -16,7 +16,7 @@ use postrinch_model::{EmailAddress, ProviderThreadId, SavedView};
 
 use crate::changes;
 use crate::notice_board::Attempt;
-use crate::state::State;
+use crate::state::{PeopleFind, State};
 
 /// The least time between two hand-backs of freed memory (`serve`).
 const RELEASE_EVERY: Duration = Duration::from_secs(30);
@@ -59,9 +59,9 @@ pub enum Request {
     /// The labels the accounts' mail can be given, for the label and move
     /// menus.
     Labels(Vec<EmailAddress>, Attempt),
-    /// People whose address or name holds this, to pick as senders or
+    /// People whose address or name holds its part, to pick as senders or
     /// recipients.
-    People(String),
+    People(PeopleFind),
     /// What to tell the person about: unread mail the `watched` views show
     /// that arrived since `since`, new social messages that get through
     /// their places' notices (when `social`), and reminders due in a
@@ -290,8 +290,8 @@ fn answer(commands: &Commands, state: State, request: Request) {
                 Err(e) => search.failed(e),
             }
         }
-        Request::People(part) => {
-            let people = commands.people(&part, PEOPLE_LIMIT);
+        Request::People(PeopleFind { part, except }) => {
+            let people = commands.people(&part, &except, PEOPLE_LIMIT);
             if let Some(people) = load_all("look people up").ended(people) {
                 state.people.send((part, people));
             }

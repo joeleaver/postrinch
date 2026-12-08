@@ -42,16 +42,23 @@ pub fn is_draft(message: &Message) -> bool {
     message.has_label(SystemLabel::Drafts.provider_id())
 }
 
+/// Whether `account` wrote `message`: it is in Sent (as mail sent from an
+/// alias is), or it is from the account's own address. A draft may be
+/// either, though it has not been sent.
+pub fn is_mine(account: &EmailAddress, message: &Message) -> bool {
+    message.has_label(SystemLabel::Sent.provider_id())
+        || message
+            .headers
+            .from
+            .iter()
+            .any(|f| f.address.key() == account.key())
+}
+
 /// Whom the account answered with `last`, if it is the account's reply or
 /// reply-all. A forward passes mail on rather than answering it, and mail
 /// only to the account itself answers no one, so neither counts.
 pub fn answered(account: &EmailAddress, last: &Message) -> Option<Vec<Mailbox>> {
-    let mine = last.has_label(SystemLabel::Sent.provider_id())
-        || last
-            .headers
-            .from
-            .iter()
-            .any(|f| f.address.key() == account.key());
+    let mine = is_mine(account, last);
     let reply = last.headers.in_reply_to.is_some() || !last.headers.references.is_empty();
     let subject = last.subject().trim_start().to_lowercase();
     let forward = subject.starts_with("fwd:") || subject.starts_with("fw:");

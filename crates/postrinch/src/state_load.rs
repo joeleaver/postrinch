@@ -113,9 +113,9 @@ impl State {
         });
         let people = ask.clone();
         Effect::new(move || {
-            let part = self.people_find.get();
-            if !part.trim().is_empty() {
-                people(Request::People(part));
+            let find = self.people_find.get();
+            if !find.part.trim().is_empty() {
+                people(Request::People(find));
             }
         });
         let labels = ask.clone();

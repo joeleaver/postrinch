@@ -245,10 +245,16 @@ impl Commands {
         Ok(message_row(&message, known, None, Some(terms)))
     }
 
-    /// People mail was from or to whose address or name holds `part`, for
-    /// choosing senders and recipients to search by.
-    pub fn people(&self, part: &str, limit: usize) -> CommandResult<Vec<PersonEntry>> {
-        Ok(self.store.find_people(part, limit)?)
+    /// People mail was from or to whose address or name holds `part`, but
+    /// those whose address is in `except`, for choosing senders and
+    /// recipients to search by or write to.
+    pub fn people(
+        &self,
+        part: &str,
+        except: &[String],
+        limit: usize,
+    ) -> CommandResult<Vec<PersonEntry>> {
+        Ok(self.store.find_people(part, except, limit)?)
     }
 
     pub(crate) fn account_chips(

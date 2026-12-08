@@ -49,6 +49,14 @@ pub enum SettingsSection {
 }
 
 /// The window's state. Every field is a signal, so this is `Copy`.
+/// What a sender or recipient picker is finding people by: the part typed,
+/// and the addresses not to offer, as those already chosen.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PeopleFind {
+    pub part: String,
+    pub except: Vec<String>,
+}
+
 #[derive(Clone, Copy)]
 pub struct State {
     /// The accounts and their labels.
@@ -76,7 +84,7 @@ pub struct State {
     /// Text narrowing the open view's list, never saved (list_bar.rs).
     pub list_filter: Signal<String>,
     /// What a sender or recipient picker is finding people by.
-    pub people_find: Signal<String>,
+    pub people_find: Signal<PeopleFind>,
     /// The people found, with what they were found by.
     pub people: Signal<(String, Vec<postrinch_commands::PersonEntry>)>,
     pub results: Signal<Option<SearchResults>>,
@@ -244,7 +252,7 @@ impl State {
             search,
             search_accounts,
             list_filter: Signal::new(String::new()),
-            people_find: Signal::new(String::new()),
+            people_find: Signal::new(PeopleFind::default()),
             people: Signal::new((String::new(), Vec::new())),
             results,
             search_error: Signal::new(None),

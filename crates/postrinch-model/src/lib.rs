@@ -44,6 +44,6 @@ pub use message::{AttachmentInfo, Flags, Message, MessageHeaders, ProviderMessag
 pub use mime::mime_for;
 pub use safe_name::{name_for_window, plain_name};
 pub use size::size_text;
-pub use thread::{ProviderThreadId, ThreadSummary, answered, is_draft};
+pub use thread::{ProviderThreadId, ThreadSummary, answered, is_draft, is_mine};
 pub use time::Timestamp;
 pub use view::{ListOrder, SavedView, ViewCount, ViewError, ViewRows};

@@ -12,6 +12,7 @@ pub(crate) fn window_css() -> String {
         postrinch_render::HOST_CSS,
         super::agents_settings::CSS,
         super::compose::CSS,
+        super::compose_recipients::CSS,
         super::search::CSS,
         super::outgoing::CSS,
         super::about::CSS,

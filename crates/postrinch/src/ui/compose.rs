@@ -1,5 +1,7 @@
 //! The compose dialog, after the Compose and Confirm mockups: From, To,
 //! Cc, Bcc, Subject and the text, with Send, Keep as draft and Discard.
+//! To, Cc and Bcc offer people as an address is typed
+//! (`compose_recipients.rs`).
 //! An agent's proposal shows its banner, its reason and who is outside
 //! the account's domain, and goes only when the person presses Send. The
 //! buttons are in the dialog's footer, which stays put as a long draft
@@ -16,6 +18,7 @@ use rinch::untracked;
 use crate::state::State;
 use crate::ui::compose_close::close_question;
 use crate::ui::compose_files::{self, attached_files};
+use crate::ui::compose_recipients::recipient_line;
 use crate::ui::icons::{Icon, icon};
 use crate::writing::Compose;
 
@@ -227,6 +230,16 @@ fn form(state: State, compose: Compose, open: Signal<Option<Form>>) -> NodeHandl
                 }
             }
         });
+    let more = rsx! {
+        span { class: "compose-mores",
+            if !show_cc.get() {
+                button { class: "compose-more", onclick: move || show_cc.set(true), "Cc" }
+            }
+            if !show_bcc.get() {
+                button { class: "compose-more", onclick: move || show_bcc.set(true), "Bcc" }
+            }
+        }
+    };
     let heading = (proposal.is_none()).then(|| {
         let title = compose.title.clone();
         rsx! { h2 { class: "dialog-title", {title} } }
@@ -253,23 +266,14 @@ fn form(state: State, compose: Compose, open: Signal<Option<Form>>) -> NodeHandl
                     span { class: "compose-label", "From" }
                     Select { data: accounts, value_fn: move || from.get(), onchange: move |v: String| from.set(v) }
                 }
-                div { class: "compose-row",
-                    span { class: "compose-label", "To" }
-                    TextInput { spellcheck: false, value_fn: move || to.get(), oninput: move |v: String| to.set(v) }
-                    if !show_cc.get() {
-                        button { class: "compose-more", onclick: move || show_cc.set(true), "Cc" }
-                    }
-                    if !show_bcc.get() {
-                        button { class: "compose-more", onclick: move || show_bcc.set(true), "Bcc" }
-                    }
-                }
+                {recipient_line(__scope, state, "To", to, [cc, bcc], Some(more))}
                 if show_cc.get() {
-                    {field(__scope, "Cc", "", false, cc)}
+                    {recipient_line(__scope, state, "Cc", cc, [to, bcc], None)}
                 }
                 if show_bcc.get() {
-                    {field(__scope, "Bcc", "", false, bcc)}
+                    {recipient_line(__scope, state, "Bcc", bcc, [to, cc], None)}
                 }
-                {field(__scope, "", "Subject", true, subject)}
+                {field(__scope, "Subject", subject)}
             }
             Textarea {
                 spellcheck: true,
@@ -292,19 +296,13 @@ fn form(state: State, compose: Compose, open: Signal<Option<Form>>) -> NodeHandl
     }
 }
 
-/// One line of the compose form. `spellcheck` is on for words people
-/// write (the subject), off for addresses.
+/// The subject's line: words people write, so spelling is checked.
 #[component]
-fn field(
-    label: &'static str,
-    placeholder: &'static str,
-    spellcheck: bool,
-    value: Signal<String>,
-) -> NodeHandle {
+fn field(placeholder: &'static str, value: Signal<String>) -> NodeHandle {
     rsx! {
         div { class: "compose-row",
-            span { class: "compose-label", {label} }
-            TextInput { spellcheck: spellcheck, placeholder: placeholder, value_fn: move || value.get(), oninput: move |v: String| value.set(v) }
+            span { class: "compose-label" }
+            TextInput { spellcheck: true, placeholder: placeholder, value_fn: move || value.get(), oninput: move |v: String| value.set(v) }
         }
     }
 }
@@ -360,6 +358,7 @@ pub const CSS: &str = r#"
     height: 32px; min-height: 32px; padding: 0 4px; border: none; border-radius: 0;
     background: transparent; font-size: 14px;
 }
+.compose-mores { display: flex; flex: none; }
 .compose-more {
     height: 24px; padding: 0 6px; border: none; border-radius: 5px;
     background: transparent; color: var(--muted); font-size: 13px; cursor: pointer;

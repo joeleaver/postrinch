@@ -373,7 +373,7 @@ fn a_shared_person_has_a_name_the_mail_that_stays_gives() {
     }
     store.remove_account(&me).unwrap();
     let names: Vec<Option<String>> = store
-        .find_people("example.net", 9)
+        .find_people("example.net", &[], 9)
         .unwrap()
         .into_iter()
         .map(|p| p.name)

@@ -1,0 +1,183 @@
+<title>Recipient Suggestions</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<!-- Mockup, for approval: people suggested under the compose form's To, Cc
+     and Bcc lines as the person types. Colours are the window's own
+     (crates/postrinch/src/ui/palette.rs); the form's lines are as
+     compose.rs draws them today. Every name and address is made up. -->
+<style>
+:root { --surface:#fff; --panel:#f4f5f7; --ink:#16181d; --ink-2:#3a3f4a; --muted:#5b6170; --line:#dfe2e7; --line-soft:#eceef1; --field:#d4d8de;
+  --accent:#2456b8; --accent-tint:#e6eefb; --accent-ink:#173d84; --trouble:#7a3f06; --warn-bg:#fdf4e3; --warn-line:#f0cf96; --on-accent:#fff; --row-hover:#f0f2f5;
+  --sans:"IBM Plex Sans","Inter",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,monospace; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --surface:#16181d; --panel:#1d2026; --ink:#e7e9ee; --ink-2:#c4c8d0; --muted:#949aa6; --line:#2d3139; --line-soft:#24272e; --field:#3a3f49;
+  --accent:#6f9cf0; --accent-tint:#1f2d48; --accent-ink:#b6cdf7; --trouble:#f0b46a; --warn-bg:#3a2c12; --warn-line:#6b5120; --on-accent:#16181d; --row-hover:#22262d; color-scheme:dark } }
+:root[data-theme="dark"] { --surface:#16181d; --panel:#1d2026; --ink:#e7e9ee; --ink-2:#c4c8d0; --muted:#949aa6; --line:#2d3139; --line-soft:#24272e; --field:#3a3f49;
+  --accent:#6f9cf0; --accent-tint:#1f2d48; --accent-ink:#b6cdf7; --trouble:#f0b46a; --warn-bg:#3a2c12; --warn-line:#6b5120; --on-accent:#16181d; --row-hover:#22262d; color-scheme:dark }
+*{box-sizing:border-box}
+body{margin:0;background:var(--panel);color:var(--ink);font:14px/1.5 var(--sans)}
+.page{max-width:880px;margin:0 auto;padding-block:32px 64px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:14px}
+.page>h1{margin:0;font-size:24px}.page>h2{margin:26px 0 0;font-size:17px}
+.page>p,.page>ul{margin:0;color:var(--muted);max-width:70ch}.page>ul{padding-left:20px}
+.board{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:20px 22px;min-width:0}
+.board h3{margin:0 0 10px;font-size:18px}
+.fields{display:flex;flex-direction:column;max-width:640px}
+.line{position:relative;display:flex;align-items:center;gap:10px;height:34px;border-bottom:1px solid var(--line-soft)}
+.line.focus{border-bottom-color:var(--accent)}
+.label{width:44px;flex:none;color:var(--muted);font-size:13px}
+.text{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;padding:0 4px}
+.text .ph{color:var(--muted)}
+.caret{display:inline-block;width:1px;height:17px;background:var(--ink);vertical-align:-3px;margin-left:1px;animation:blink 1.1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.more{color:var(--muted);font-size:13px;padding:0 6px}
+.list{position:absolute;z-index:3;left:54px;top:35px;width:min(440px,calc(100% - 54px));background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 22px #0002;padding:4px;max-height:226px;overflow-y:auto}
+.opt{display:flex;flex-direction:column;justify-content:center;height:44px;padding:0 10px;border-radius:5px;cursor:default}
+.opt:hover{background:var(--row-hover)}
+.opt.on{background:var(--accent-tint)}
+.opt .n{font-size:14px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.opt .a{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.opt.on .n{color:var(--accent-ink)}
+.opt b{font-weight:600}
+.spacer{height:200px}
+.keys{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:12px;color:var(--muted);font-size:13px}
+kbd{font:12px var(--mono);border:1px solid var(--field);border-bottom-width:2px;border-radius:4px;padding:0 5px;color:var(--ink-2);background:var(--panel)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.cap{margin:0 0 8px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.t{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13.5px}td,th{padding:8px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{color:var(--muted);font-weight:600}tr:last-child td{border:0}
+.note{border:1px solid var(--warn-line);background:var(--warn-bg);color:var(--trouble);border-radius:8px;padding:10px 14px;max-width:640px}
+#live input{flex:1;min-width:0;height:32px;border:0;background:transparent;color:var(--ink);font:14px var(--sans);padding:0 4px;outline:none}
+@media(max-width:640px){.two{grid-template-columns:1fr}.list{left:0;width:100%}}
+</style>
+<div class="page">
+<h1>Recipient Suggestions</h1>
+<p>As you type in To, Cc or Bcc, the people you have mail with are offered in a list under the line. The line itself stays plain text, as it is today: picking someone writes their name and address into it, and you can still type or paste any address.</p>
+
+<h2>Try it</h2>
+<p>A working copy of the form’s address lines, with made-up people. Type “ma”, “har” or “ok”, use the arrow keys, Enter or Tab, and Esc.</p>
+<div class="board" id="live">
+<div class="fields">
+<div class="line"><span class="label">From</span><span class="text">you@work.example</span></div>
+<div class="line" id="live-to"><span class="label">To</span><input id="to" spellcheck="false" autocomplete="off" aria-autocomplete="list" aria-controls="to-list"><span class="more">Cc</span><span class="more">Bcc</span><div class="list" id="to-list" role="listbox" hidden></div></div>
+<div class="line"><span class="label"></span><span class="text"><span class="ph">Subject</span></span></div>
+</div>
+<div class="spacer"></div>
+<div class="keys"><span><kbd>↓</kbd> <kbd>↑</kbd> move</span><span><kbd>Enter</kbd> or <kbd>Tab</kbd> pick</span><span><kbd>Esc</kbd> close the list (typing opens it again)</span><span>a click picks too</span></div>
+</div>
+
+<h2>The list under a field</h2>
+<p>It opens once you have typed a letter of the address you are on (the text after the last comma), and follows each keystroke. Each row is the person’s name over their address, with what you typed in bold; someone with no name shows their address alone. The first row is highlighted, so Enter takes the best match. People already on To, Cc or Bcc are left out.</p>
+<div class="board">
+<div class="fields">
+<div class="line"><span class="label">From</span><span class="text">you@work.example</span></div>
+<div class="line focus"><span class="label">To</span><span class="text">Ana Ruiz &lt;ana@ruiz.example&gt;, ma<span class="caret"></span></span><span class="more">Cc</span><span class="more">Bcc</span>
+<div class="list" role="listbox">
+<div class="opt on"><span class="n"><b>Ma</b>ry Okafor</span><span class="a">mary@harborcoffee.example</span></div>
+<div class="opt"><span class="n"><b>Ma</b>rcus Lindqvist</span><span class="a">marcus.l@northwind.example</span></div>
+<div class="opt"><span class="n">Ingrid <b>Ma</b>yer</span><span class="a">ingrid@mayer-design.example</span></div>
+<div class="opt"><span class="n"><b>ma</b>ilroom@printshop.example</span><span class="a">&nbsp;</span></div>
+</div></div>
+<div class="line"><span class="label"></span><span class="text"><span class="ph">Subject</span></span></div>
+</div>
+<div class="spacer"></div>
+</div>
+
+<h2>Moving with the keys</h2>
+<p><kbd>↓</kbd> and <kbd>↑</kbd> move the highlight (they stop at the ends; the list scrolls to keep it in sight). <kbd>Enter</kbd> or <kbd>Tab</kbd> picks it; <kbd>Esc</kbd> closes the list and leaves your text as typed. With the list closed, these keys do what they do now: Tab moves to the next line and Esc closes the dialog. Here ↓ was pressed twice.</p>
+<div class="board">
+<div class="fields">
+<div class="line focus"><span class="label">To</span><span class="text">ma<span class="caret"></span></span><span class="more">Cc</span><span class="more">Bcc</span>
+<div class="list" role="listbox">
+<div class="opt"><span class="n"><b>Ma</b>ry Okafor</span><span class="a">mary@harborcoffee.example</span></div>
+<div class="opt"><span class="n"><b>Ma</b>rcus Lindqvist</span><span class="a">marcus.l@northwind.example</span></div>
+<div class="opt on"><span class="n">Ingrid <b>Ma</b>yer</span><span class="a">ingrid@mayer-design.example</span></div>
+<div class="opt"><span class="n"><b>ma</b>ilroom@printshop.example</span><span class="a">&nbsp;</span></div>
+</div></div>
+</div>
+<div class="spacer"></div>
+</div>
+
+<h2>A picked person</h2>
+<p>Plain text, as the line shows addresses now: what you had typed for that address becomes <code>Name &lt;address&gt;</code>, followed by a comma and a space, so you can type the next one straight away. The list closes. (Chips, one box per person, would be a change to how all three lines work; I’d leave that for later if you want it.)</p>
+<div class="board">
+<div class="fields">
+<div class="line focus"><span class="label">To</span><span class="text">Ana Ruiz &lt;ana@ruiz.example&gt;, Ingrid Mayer &lt;ingrid@mayer-design.example&gt;, <span class="caret"></span></span><span class="more">Cc</span><span class="more">Bcc</span></div>
+</div>
+</div>
+
+<h2>Many matches</h2>
+<p>Up to 20, five rows in sight and the rest a scroll away. Typing more narrows them.</p>
+<div class="board">
+<div class="fields">
+<div class="line"><span class="label">To</span><span class="text">Ana Ruiz &lt;ana@ruiz.example&gt;</span></div>
+<div class="line focus"><span class="label">Cc</span><span class="text">a<span class="caret"></span></span>
+<div class="list" role="listbox">
+<div class="opt on"><span class="n"><b>A</b>lex Chen</span><span class="a">alex@harborcoffee.example</span></div>
+<div class="opt"><span class="n">Priya N<b>a</b>ir</span><span class="a">priya@northwind.example</span></div>
+<div class="opt"><span class="n"><b>A</b>ccounts Team</span><span class="a">accounts@printshop.example</span></div>
+<div class="opt"><span class="n"><b>A</b>ndrea Bianchi</span><span class="a">andrea.b@studio.example</span></div>
+<div class="opt"><span class="n"><b>A</b>lan Brooks</span><span class="a">alan@brooks.example</span></div>
+<div class="opt"><span class="n"><b>A</b>min Haddad</span><span class="a">amin@haddad.example</span></div>
+<div class="opt"><span class="n"><b>a</b>lerts@status.example</span><span class="a">&nbsp;</span></div>
+</div></div>
+</div>
+<div class="spacer"></div>
+</div>
+
+<h2>No match</h2>
+<p>No list at all: nothing pops up to say so. What you type stays yours, as now; an address that does not read is reported when you press Send, as today.</p>
+<div class="board">
+<div class="fields">
+<div class="line focus"><span class="label">To</span><span class="text">quentin@newclient.exa<span class="caret"></span></span><span class="more">Cc</span><span class="more">Bcc</span></div>
+<div class="line"><span class="label"></span><span class="text"><span class="ph">Subject</span></span></div>
+</div>
+</div>
+
+<h2>Pasting several addresses</h2>
+<p>A paste never opens the list. Addresses pasted with commas, semicolons or one per line (a column from a spreadsheet) are tidied into the line’s usual form, one comma and space between each. The text after the last separator still offers people if you go on typing.</p>
+<div class="two">
+<div class="board"><p class="cap">Pasted</p><pre style="margin:0;font:13px/1.6 var(--mono);color:var(--ink-2);white-space:pre-wrap">Ana Ruiz &lt;ana@ruiz.example&gt;; alex@harborcoffee.example
+priya@northwind.example
+amin@haddad.example</pre></div>
+<div class="board"><p class="cap">The To line then reads</p>
+<div class="fields"><div class="line focus"><span class="label">To</span><span class="text" style="white-space:normal;line-height:1.4">Ana Ruiz &lt;ana@ruiz.example&gt;, alex@harborcoffee.example, priya@northwind.example, amin@haddad.example<span class="caret"></span></span></div></div></div>
+</div>
+
+<h2>Who comes first</h2>
+<p>Everyone matching what you typed is found as now (their address, their name, or the start of a word of it). They are then put in this order:</p>
+<div class="board t"><table>
+<tr><th>Order</th><th>Who</th><th>Within it</th></tr>
+<tr><td>1</td><td>People you have written to</td><td>Most written to first, recent mail counting most: each message you sent them counts 1 on the day it went and half that 30 days later, a quarter after 60, and so on. So someone you mail weekly comes before someone you mailed 40 times two years ago.</td></tr>
+<tr><td>2</td><td>Everyone else you have mail from or to</td><td>Those whose address, name or a word of it starts with what you typed first, then by address (today’s order).</td></tr>
+</table></div>
+<p><b style="color:var(--ink)">The data it needs.</b> Each person in the store gains two fields: how much you have written to them (that decaying count) and when it was last brought up to date. Storing a message you sent (from any of your accounts, including mail sent from Gmail’s own site that syncs in) adds to each of its To, Cc and Bcc people. A store upgrade fills them once from the Sent mail already there; on your store that is a one-time pass when the new version first opens. Finding people stays one quick pass over them: about 4&nbsp;ms per keystroke over the 5,370 people in your store, measured on a copy, so no waiting or delay is needed.</p>
+</div>
+<script>
+const people=[
+ ["Mary Okafor","mary@harborcoffee.example",9.1],["Marcus Lindqvist","marcus.l@northwind.example",3.2],["Ingrid Mayer","ingrid@mayer-design.example",0.8],
+ [null,"mailroom@printshop.example",0],["Alex Chen","alex@harborcoffee.example",6.4],["Priya Nair","priya@northwind.example",2.2],["Accounts Team","accounts@printshop.example",0],
+ ["Andrea Bianchi","andrea.b@studio.example",0],["Alan Brooks","alan@brooks.example",0.3],["Amin Haddad","amin@haddad.example",0],["Ana Ruiz","ana@ruiz.example",4.0],
+ ["Harbor Coffee Orders","orders@harborcoffee.example",0],["Oskar Okonkwo","oskar@okonkwo.example",1.1],[null,"alerts@status.example",0]];
+const input=document.getElementById("to"),list=document.getElementById("to-list");
+let shown=[],on=0;
+const esc=s=>s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+function bold(text,part){const i=text.toLowerCase().indexOf(part);return i<0?esc(text):esc(text.slice(0,i))+"<b>"+esc(text.slice(i,i+part.length))+"</b>"+esc(text.slice(i+part.length));}
+function current(){const v=input.value,i=Math.max(v.lastIndexOf(","),v.lastIndexOf(";"));return v.slice(i+1).trim().toLowerCase();}
+function already(){return input.value.toLowerCase();}
+function find(){const part=current();if(!part){return[];}const have=already().slice(0,Math.max(0,input.value.length-part.length));
+ return people.filter(([n,a])=>(a.includes(part)||(n||"").toLowerCase().includes(part))&&!have.includes(a)).map(([n,a,w])=>{const starts=a.startsWith(part)||(n||"").toLowerCase().split(/\s+/).some(x=>x.startsWith(part));return{n,a,w,starts};})
+ .sort((x,y)=>(y.w>0)-(x.w>0)||y.w-x.w||(y.starts-x.starts)||x.a.localeCompare(y.a)).slice(0,20);}
+function draw(){list.hidden=!shown.length;const part=current();list.innerHTML=shown.map((p,i)=>`<div class="opt${i===on?" on":""}" role="option" data-i="${i}"><span class="n">${bold(p.n||p.a,part)}</span><span class="a">${p.n?bold(p.a,part):"&nbsp;"}</span></div>`).join("");
+ const el=list.children[on];if(el){el.scrollIntoView({block:"nearest"});}}
+function open(){shown=find();on=0;draw();}
+function pick(i){const p=shown[i];if(!p)return;const v=input.value,cut=Math.max(v.lastIndexOf(","),v.lastIndexOf(";"));const head=cut<0?"":v.slice(0,cut+1).replace(/;$/,",")+" ";
+ input.value=(head.trimStart()?head:"")+(p.n?`${p.n} <${p.a}>`:p.a)+", ";shown=[];draw();input.focus();}
+let pasting=false;
+input.addEventListener("paste",e=>{e.preventDefault();pasting=true;const t=(e.clipboardData||window.clipboardData).getData("text");
+ const parts=(input.value+t).split(/[,;\n]+/).map(s=>s.trim()).filter(Boolean);input.value=parts.join(", ");shown=[];draw();pasting=false;});
+input.addEventListener("input",()=>{if(!pasting)open();});
+input.addEventListener("keydown",e=>{if(list.hidden)return;
+ if(e.key==="ArrowDown"){on=Math.min(on+1,shown.length-1);draw();e.preventDefault();}
+ else if(e.key==="ArrowUp"){on=Math.max(on-1,0);draw();e.preventDefault();}
+ else if(e.key==="Enter"||e.key==="Tab"){pick(on);e.preventDefault();}
+ else if(e.key==="Escape"){shown=[];draw();e.preventDefault();}});
+list.addEventListener("mousedown",e=>{const o=e.target.closest(".opt");if(o){e.preventDefault();pick(+o.dataset.i);}});
+input.addEventListener("blur",()=>{shown=[];draw();});
+</script>

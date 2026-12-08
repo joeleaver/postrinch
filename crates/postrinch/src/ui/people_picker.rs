@@ -7,7 +7,7 @@
 use postrinch_commands::{Filters, LabelPick};
 use rinch::prelude::*;
 
-use crate::state::State;
+use crate::state::{PeopleFind, State};
 use crate::ui::chooser::{Offer, Wiring, chooser};
 use crate::ui::view_panel_mail::{change, filters};
 
@@ -91,7 +91,12 @@ pub fn people_picker(state: State, side: Side) -> NodeHandle {
                 }
             })
         },
-        finding: move |typed: String| state.people_find.set(typed),
+        finding: move |part: String| {
+            state.people_find.set(PeopleFind {
+                part,
+                except: Vec::new(),
+            })
+        },
     };
     chooser(
         __scope,

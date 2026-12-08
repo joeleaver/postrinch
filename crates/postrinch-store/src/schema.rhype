@@ -70,6 +70,11 @@ type Person {
     // EmailAddress::key(): the address, lowercased.
     address: String @unique
     name: String
+    // How much the person using Postrinch has written to them, recent mail
+    // counting most, as it was at `wrote_at` (people_written.rs). Null for
+    // someone never written to.
+    wrote: f64
+    wrote_at: DateTime
     sent: [Message] @inverse(Message.from)
     received: [Message] @inverse(Message.recipients)
 }
@@ -100,6 +105,9 @@ type Message {
     // Whether the content's body_text and attachments are known (false:
     // headers only).
     downloaded: Bool @indexed
+    // Whether the message, one the person sent, is added to how much its
+    // people were written to (people_written.rs). Null for any other.
+    wrote_counted: Bool
     content: [MessageContent] @inverse(MessageContent.message)
 }
 
