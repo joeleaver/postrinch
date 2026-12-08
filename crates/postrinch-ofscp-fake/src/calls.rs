@@ -1,22 +1,19 @@
-//! Calls (§9), as far as the fake covers them.
-//!
-//! Like re-ofscp (v31 and v32), the fake advertises no `capabilities.calls` and hosts
-//! no calls over the protocol (§9.1): a call channel is only ever seeded,
-//! its `call` summary `{"state":"inactive"}` (§9.6); the call commands are
-//! answered `bad_request` (`ws::commands`), and the call REST routes are
-//! not served (`404`).
-//!
-//! A test can still seed a call going in a call channel, as a provider that
-//! hosts calls would: started, joined, left and ended. Each change is kept
-//! in the channel's record, the call as its host holds it (§9.2) and the
-//! channel's summary of it (§9.6), and told to the channel's subscribers as
+//! Calls (§9), as seeded: a call channel, and its call starting, being
+//! joined and left, and ending. The call going in a channel is kept whole
+//! in its record (`ChannelRec::going`), and the channel's `call` summary
+//! (§9.1) follows it. Each change is told to the channel's subscribers as
 //! §9.8 says: `call.started`, `call.participant`, and `call.ended`, also
 //! when the last participant leaves.
+//!
+//! Like the live provider, the fake does not advertise
+//! `capabilities.calls`: no client can start, join or signal a call here.
+//! It answers every call command as an unsupported standard command, and
+//! serves none of the call REST routes (§9.2, §9.3). A quiet call channel's
+//! summary is `{"state": "inactive"}`.
 
-use jiff::Timestamp;
 use ofscp_core::wire::{
     Call, CallLimits, CallParticipant, CallRole, CallScope, CallScopeIds, CallState, CallSummary,
-    CallSummaryParticipant, CallTopology, ChannelType, SessionId,
+    CallSummaryParticipant, CallTopology, ChannelType, SessionId, Timestamp,
 };
 use ofscp_core::ws::{
     CallEndReason, CallEnded, CallEvent, CallParticipantEvent, Event, ParticipantChange,
@@ -29,11 +26,11 @@ use crate::random::Ids;
 use crate::state::groups::ChannelRec;
 use crate::ws::hub::To;
 
-/// The limits of every seeded call: the fake's own, as a host's topology
-/// caps would be (§9.2).
+/// The caps of a seeded call: a mesh call's, as a provider might set them
+/// (§9.2, `limits`).
 const LIMITS: CallLimits = CallLimits {
-    max_participants: 25,
-    max_video_tracks: 9,
+    max_participants: 8,
+    max_video_tracks: 4,
 };
 
 impl FakeProvider {
@@ -54,10 +51,11 @@ impl FakeProvider {
     ///
     /// # Panics
     /// If `channel` is not a call channel of `group`, or a call is going
-    /// there already.
+    /// there already (a provider answers `409`, §9.2).
     pub fn start_call(&self, by: &Actor, group: &LocalId, channel: &LocalId) {
-        let event = self.change_call(group, channel, |going, ids, now| {
-            assert!(going.is_none(), "a call is going already");
+        let now = self.inner.now();
+        let event = self.change_call(group, channel, |rec, ids| {
+            assert!(rec.going.is_none(), "a call is going already");
             let call = Call {
                 id: ids.next("call_"),
                 scope: CallScope::Channel {
@@ -65,51 +63,50 @@ impl FakeProvider {
                     channel_id: channel.clone(),
                 },
                 state: CallState::Active,
-                topology: CallTopology::Sfu,
+                topology: CallTopology::Mesh,
                 video: None,
                 started_by: by.clone(),
                 started_at: now,
                 limits: LIMITS,
-                participants: vec![participant(ids, by, now)],
+                participants: vec![participant(ids.next("cps_"), by, now)],
                 metadata: Vec::new(),
             };
-            *going = Some(call.clone());
+            rec.going = Some(call.clone());
             Event::CallStarted(CallEvent { call })
         });
-        self.tell_call(channel, &event);
+        self.tell_call(channel, event);
     }
 
-    /// `user` joins the call going in `channel`; one already in it is told
-    /// `updated`, as it stands.
+    /// `user` joins the call going in `channel`.
     ///
     /// # Panics
-    /// If `channel` is not a call channel of `group`, or no call is going.
+    /// If `channel` is not a call channel of `group`, no call is going, or
+    /// `user` is in it already.
     pub fn join_call(&self, user: &Actor, group: &LocalId, channel: &LocalId) {
-        let event = self.change_call(group, channel, |going, ids, now| {
-            let call = going.as_mut().expect("no call is going");
-            let (change, joined) = match call.participants.iter().find(|p| &p.user == user) {
-                Some(already) => (ParticipantChange::Updated, already.clone()),
-                None => {
-                    let joined = participant(ids, user, now);
-                    call.participants.push(joined.clone());
-                    (ParticipantChange::Joined, joined)
-                }
-            };
-            Event::CallParticipant(participant_event(call, change, joined, None))
+        let now = self.inner.now();
+        let event = self.change_call(group, channel, |rec, ids| {
+            let call = rec.going.as_mut().expect("no call is going");
+            assert!(
+                !call.participants.iter().any(|p| &p.user == user),
+                "already in the call"
+            );
+            let joined = participant(ids.next("cps_"), user, now);
+            call.participants.push(joined.clone());
+            told(call, ParticipantChange::Joined, joined, None)
         });
-        self.tell_call(channel, &event);
+        self.tell_call(channel, event);
     }
 
     /// `user` leaves the call going in `channel`. The last to leave ends
-    /// it (§9.8, reason `empty`).
+    /// it (§9.3, *Disconnect cleanup*).
     ///
     /// # Panics
     /// If `channel` is not a call channel of `group`, no call is going, or
     /// `user` is not in it.
     pub fn leave_call(&self, user: &Actor, group: &LocalId, channel: &LocalId) {
         let mut empty = false;
-        let event = self.change_call(group, channel, |going, _, _| {
-            let call = going.as_mut().expect("no call is going");
+        let event = self.change_call(group, channel, |rec, _| {
+            let call = rec.going.as_mut().expect("no call is going");
             let at = call
                 .participants
                 .iter()
@@ -117,21 +114,16 @@ impl FakeProvider {
                 .expect("not in the call");
             let left = call.participants.remove(at);
             empty = call.participants.is_empty();
-            Event::CallParticipant(participant_event(
-                call,
-                ParticipantChange::Left,
-                left,
-                Some(ParticipantLeftReason::Left),
-            ))
+            let reason = Some(ParticipantLeftReason::Left);
+            told(call, ParticipantChange::Left, left, reason)
         });
-        self.tell_call(channel, &event);
+        self.tell_call(channel, event);
         if empty {
             self.finish_call(group, channel, CallEndReason::Empty);
         }
     }
 
-    /// End the call going in `channel`, as a moderator would (§9.8, reason
-    /// `ended`).
+    /// End the call going in `channel`, as its host would.
     ///
     /// # Panics
     /// If `channel` is not a call channel of `group`, or no call is going.
@@ -140,9 +132,10 @@ impl FakeProvider {
     }
 
     fn finish_call(&self, group: &LocalId, channel: &LocalId, reason: CallEndReason) {
-        let event = self.change_call(group, channel, |going, _, now| {
-            let call = going.take().expect("no call is going");
-            let lasted = now.as_second() - call.started_at.as_second();
+        let now = self.inner.now();
+        let event = self.change_call(group, channel, |rec, _| {
+            let call = rec.going.take().expect("no call is going");
+            let lasted = now.duration_since(call.started_at).as_secs();
             Event::CallEnded(CallEnded {
                 call_id: call.id,
                 scope: CallScopeIds::from(&call.scope),
@@ -152,51 +145,48 @@ impl FakeProvider {
                 duration: u64::try_from(lasted).ok(),
             })
         });
-        self.tell_call(channel, &event);
+        self.tell_call(channel, event);
     }
 
-    /// Change the call going in `channel` (`None` when none is), and keep
-    /// the channel's summary of it as the change leaves it. What `change`
-    /// answers is the event telling of it.
+    /// Change the call of call channel `channel`, then its summary to
+    /// match; the event `change` makes, to be told.
     fn change_call(
         &self,
         group: &LocalId,
         channel: &LocalId,
-        change: impl FnOnce(&mut Option<Call>, &mut Ids, Timestamp) -> Event,
+        change: impl FnOnce(&mut ChannelRec, &mut Ids) -> Event,
     ) -> Event {
         let now = self.inner.now();
-        let mut guard = self.inner.state.lock().unwrap();
-        let state = &mut *guard;
+        let mut state = self.inner.state.lock().unwrap();
+        let state = &mut *state;
         let rec = state.channels.get_mut(channel).expect("no such channel");
         assert_eq!(
             &rec.channel.group_id, group,
             "the channel is of another group"
         );
         assert_eq!(rec.channel.kind, ChannelType::Call, "not a call channel");
-        let event = change(&mut rec.call, &mut state.ids, now);
-        summarize(rec);
+        let event = change(rec, &mut state.ids);
+        rec.channel.call = Some(summary(rec.going.as_ref()));
         rec.channel.updated_at = now;
         event
     }
 
     /// Tell `channel`'s subscribers of a change to its call.
-    fn tell_call(&self, channel: &LocalId, event: &Event) {
+    fn tell_call(&self, channel: &LocalId, event: Event) {
         let copies = self.inner.event_copies();
         self.inner
             .hub
-            .publish(To::Scope(channel.as_str()), event, None, copies);
+            .publish(To::Scope(channel.as_str()), &event, None, copies);
     }
 }
 
-/// A new participant in a channel call: `user`, joining at `now` with
-/// nothing muted or shared.
-fn participant(ids: &mut Ids, user: &Actor, now: Timestamp) -> CallParticipant {
-    let session = ids.next("cps_");
+/// `user`, joining a call at `at` as session `session`, with no media on.
+fn participant(session: LocalId, user: &Actor, at: Timestamp) -> CallParticipant {
     CallParticipant {
-        session: SessionId::new(session.as_str()).expect("a local id is a session id"),
+        session: SessionId::new(session.as_str()).expect("a fake id is a session id"),
         user: user.clone(),
         role: CallRole::Participant,
-        joined_at: now,
+        joined_at: at,
         muted: false,
         deafened: false,
         camera: false,
@@ -206,13 +196,14 @@ fn participant(ids: &mut Ids, user: &Actor, now: Timestamp) -> CallParticipant {
     }
 }
 
-fn participant_event(
+/// `call.participant` for `participant`, of `call`.
+fn told(
     call: &Call,
     state: ParticipantChange,
     participant: CallParticipant,
     reason: Option<ParticipantLeftReason>,
-) -> CallParticipantEvent {
-    CallParticipantEvent {
+) -> Event {
+    Event::CallParticipant(CallParticipantEvent {
         call_id: call.id.clone(),
         scope: CallScopeIds::from(&call.scope),
         state,
@@ -220,30 +211,33 @@ fn participant_event(
         reason,
         moved_to: None,
         by: None,
+    })
+}
+
+/// A call channel's summary (§9.1) of the call going there, if one is.
+fn summary(going: Option<&Call>) -> CallSummary {
+    let Some(call) = going else {
+        return CallSummary::inactive();
+    };
+    let participants = call
+        .participants
+        .iter()
+        .map(|p| CallSummaryParticipant {
+            user: p.user.clone(),
+            muted: p.muted,
+            deafened: p.deafened,
+            camera: p.camera,
+            screen: p.screen,
+        })
+        .collect();
+    CallSummary {
+        state: CallState::Active,
+        id: Some(call.id.clone()),
+        started_at: Some(call.started_at),
+        participants: Some(participants),
     }
 }
 
-/// Keep `rec`'s channel summary of its call as the call stands (§9.6).
-fn summarize(rec: &mut ChannelRec) {
-    let summary = match &rec.call {
-        None => CallSummary::inactive(),
-        Some(call) => CallSummary {
-            state: CallState::Active,
-            id: Some(call.id.clone()),
-            started_at: Some(call.started_at),
-            participants: Some(
-                call.participants
-                    .iter()
-                    .map(|p| CallSummaryParticipant {
-                        user: p.user.clone(),
-                        muted: p.muted,
-                        deafened: p.deafened,
-                        camera: p.camera,
-                        screen: p.screen,
-                    })
-                    .collect(),
-            ),
-        },
-    };
-    rec.channel.call = Some(summary);
-}
+#[cfg(test)]
+#[path = "calls_tests.rs"]
+mod tests;

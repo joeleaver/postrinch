@@ -1,13 +1,13 @@
 //! A call channel's call, as the provider last told of it in the channel's
-//! record: `call{state, id?, startedAt?, participants?}` (OFSCP §9.6, its
+//! record: `call{state, id?, startedAt?, participants?[]}` (OFSCP §9.1, its
 //! `CallSummary`). Postrinch can't join calls yet; it shows who is in one.
 //!
-//! The summary names each participant as `{user, muted, …}`. A record kept
-//! before re-ofscp v31 says `{active, participants}` instead, each
-//! participant an address, and is read too. When the call started
-//! (`startedAt`) is the summary's; who started it (`startedBy`) is kept by
-//! the engine from `call.started` when it has it. Without them the window
-//! says only that a call is on.
+//! The summary names each participant as `{user, muted, deafened, camera,
+//! screen}`; only `user` is read. Who started the call (`startedBy`) is
+//! kept by the engine from `call.started` when it saw it; without it, and
+//! without `startedAt`, the window says only that a call is on. A summary
+//! of an older protocol (`{active, …}`) has no `state` and shows no call
+//! until the engine reads the channel again.
 
 use postrinch_commands::SocialPlaceInfo;
 use postrinch_model::Timestamp;
@@ -36,11 +36,7 @@ pub fn call_on(info: &SocialPlaceInfo) -> Option<Call> {
         return None;
     }
     let call = info.place.object.get("call")?;
-    let on = match call.get("state").and_then(Value::as_str) {
-        Some(state) => state == "active",
-        None => call.get("active").and_then(Value::as_bool) == Some(true),
-    };
-    if !on {
+    if call.get("state").and_then(Value::as_str) != Some("active") {
         return None;
     }
     let mut people: Vec<String> = Vec::new();
@@ -50,9 +46,7 @@ pub fn call_on(info: &SocialPlaceInfo) -> Option<Call> {
         .into_iter()
         .flatten()
     {
-        let user = entry
-            .as_str()
-            .or_else(|| entry.get("user").and_then(Value::as_str));
+        let user = entry.get("user").and_then(Value::as_str);
         if let Some(user) = user.filter(|u| !u.is_empty())
             && !people.iter().any(|p| p.eq_ignore_ascii_case(user))
         {
@@ -122,9 +116,8 @@ mod tests {
         for object in [
             json!({"type": "call"}),
             json!({"type": "call", "call": {"state": "inactive"}}),
-            json!({"type": "call", "call": {"state": "ringing", "participants": [{"user": "ann@a.example"}]}}),
-            json!({"type": "call", "call": {"state": "inactive", "active": true}}),
-            json!({"type": "call", "call": {"active": false, "participants": ["ann@a.example"]}}),
+            // A summary of the older protocol.
+            json!({"type": "call", "call": {"active": true, "participants": ["ann@a.example"]}}),
         ] {
             let info = channel(object);
             assert!(is_call_channel(&info));
@@ -133,15 +126,18 @@ mod tests {
     }
 
     #[test]
-    fn a_call_on_lists_its_people_once_each_in_either_form() {
+    fn a_call_on_lists_its_people_once_each() {
         let info = channel(json!({"type": "call", "call": {
             "state": "active",
+            "id": "call_1",
             "participants": [
-                "mira@a.example",
-                {"user": "tomas@b.example", "muted": false, "deafened": false,
+                {"user": "mira@a.example", "muted": false, "deafened": false,
+                 "camera": false, "screen": false},
+                {"user": "tomas@b.example", "muted": true, "deafened": false,
                  "camera": true, "screen": false},
-                "MIRA@a.example",
-                "",
+                {"user": "MIRA@a.example"},
+                {"user": ""},
+                "ann@a.example",
                 7,
             ],
         }}));
@@ -154,7 +150,6 @@ mod tests {
     fn a_call_on_says_who_started_it_and_when_if_known() {
         let info = channel(json!({"type": "call", "call": {
             "state": "active",
-            "id": "call_1",
             "participants": [{"user": "mira@a.example"}],
             "startedBy": "mira@a.example",
             "startedAt": "2026-12-04T09:58:00Z",
@@ -166,14 +161,5 @@ mod tests {
             call.since,
             Some(Timestamp::from_millis(at.as_millisecond()))
         );
-    }
-
-    #[test]
-    fn a_call_kept_before_v31_still_reads() {
-        let info = channel(json!({"type": "call", "call": {
-            "active": true,
-            "participants": ["mira@a.example"],
-        }}));
-        assert_eq!(call_on(&info).unwrap().people, ["mira@a.example"]);
     }
 }

@@ -274,7 +274,8 @@ fn counts(state: &Store, inner: &Inner, user: &Actor) -> Outcome<NotificationCou
         mention: unseen(NotificationKind::Mention),
         reply: unseen(NotificationKind::Reply),
         message: Some(unseen(NotificationKind::Message)),
-        missed_call: Some(unseen(NotificationKind::MissedCall)),
+        // No calls are hosted here, so none is missed.
+        missed_call: None,
     })
 }
 

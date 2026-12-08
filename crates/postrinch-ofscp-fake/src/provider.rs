@@ -230,8 +230,8 @@ impl FakeProvider {
             topic: None,
             tags: None,
             permissions: None,
-            call_limit: None,
             call: None,
+            call_limit: None,
             created_at: now,
             updated_at: now,
             metadata: Vec::new(),
@@ -242,7 +242,7 @@ impl FakeProvider {
             ChannelRec {
                 channel,
                 timeline,
-                call: None,
+                going: None,
             },
         );
         id

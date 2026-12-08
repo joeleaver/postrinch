@@ -1,123 +1,134 @@
-//! Reading call events (§9.8) as changes to a call channel's call.
+//! Reading call events: which channel's call they change, and how.
 
 use postrinch_ofscp::ofscp_core::Actor;
-use serde::de::DeserializeOwned;
+use postrinch_ofscp::ofscp_core::ws::{Body, Event};
 use serde_json::{Value, json};
 
 use super::*;
-
-const AT: &str = "2026-01-01T12:20:00Z";
-
-/// A conversation id (§2.2): `dm_` and 64 hex digits.
-const DM: &str = "dm_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-
-fn read<T: DeserializeOwned>(data: Value) -> T {
-    serde_json::from_value(data).expect("the sample reads")
-}
 
 fn actor(s: &str) -> Actor {
     Actor::parse_canonical(s).unwrap()
 }
 
-/// A CallParticipant (§9.2) of `user`, with its camera on.
-fn participant(user: &str) -> Value {
-    json!({"session": "cps_1", "user": user, "role": "participant", "joinedAt": AT,
-           "muted": false, "deafened": false, "camera": true, "screen": false,
-           "serverMuted": false, "serverDeafened": false})
+fn id(s: &str) -> LocalId {
+    LocalId::new(s).unwrap()
 }
 
-fn summary_participant(user: &str) -> CallSummaryParticipant {
+fn event(kind: &str, data: Value) -> Event {
+    Event::decode(kind, data).expect("the event reads")
+}
+
+/// A participant as `call.json` gives one, muted.
+fn jane() -> Value {
+    json!({"session": "cps_1", "user": "jane@a.com", "role": "participant",
+           "joinedAt": "2026-01-01T12:20:00Z", "muted": true, "deafened": false,
+           "camera": false, "screen": false, "serverMuted": false,
+           "serverDeafened": false})
+}
+
+fn jane_summarized() -> CallSummaryParticipant {
     CallSummaryParticipant {
-        user: actor(user),
-        muted: false,
+        user: actor("jane@a.com"),
+        muted: true,
         deafened: false,
-        camera: true,
+        camera: false,
         screen: false,
     }
 }
 
-/// A Call (§9.2) begun by `jane@a.com`: in channel `chn_voice`, or in a
-/// conversation.
-fn call(direct: bool) -> Value {
-    let mut call = json!({"id": "call_1", "kind": "channel", "groupId": "grp_1",
-        "channelId": "chn_voice", "state": "active", "topology": "sfu",
-        "startedBy": "jane@a.com", "startedAt": AT,
-        "limits": {"maxParticipants": 25, "maxVideoTracks": 9},
-        "participants": [participant("jane@a.com")]});
-    if direct {
-        let call = call.as_object_mut().unwrap();
-        call.remove("groupId");
-        call.remove("channelId");
-        call.insert("kind".into(), json!("direct"));
-        call.insert("dmId".into(), json!(DM));
-        call.insert("state".into(), json!("ringing"));
+fn call(scope: Value) -> Value {
+    let mut call = json!({"id": "call_1", "state": "active", "topology": "mesh",
+        "startedBy": "jane@a.com", "startedAt": "2026-01-01T12:20:00Z",
+        "limits": {"maxParticipants": 8, "maxVideoTracks": 4},
+        "participants": [jane()], "metadata": []});
+    let fields = call.as_object_mut().unwrap();
+    for (k, v) in scope.as_object().unwrap() {
+        fields.insert(k.clone(), v.clone());
     }
     call
 }
 
+const CHANNEL: &str = r#"{"kind": "channel", "groupId": "grp_1", "channelId": "chn_voice"}"#;
+
+fn channel_scope() -> Value {
+    serde_json::from_str(CHANNEL).unwrap()
+}
+
+fn of_channel(change: CallChange) -> Option<CallEvent> {
+    Some(CallEvent {
+        group: id("grp_1"),
+        channel: id("chn_voice"),
+        change,
+    })
+}
+
 #[test]
-fn a_channel_call_starting_reads() {
-    let event = CallEvent::started(read(json!({"call": call(false)}))).unwrap();
-    assert_eq!(event.group.as_str(), "grp_1");
-    assert_eq!(event.channel.as_str(), "chn_voice");
+fn a_channel_call_starting_names_the_call_its_starter_and_who_is_in_it() {
+    let started = event("call.started", json!({"call": call(channel_scope())}));
     assert_eq!(
-        event.change,
-        CallChange::Started {
-            id: LocalId::new("call_1").unwrap(),
+        CallEvent::of(started),
+        of_channel(CallChange::Started {
+            id: id("call_1"),
             by: actor("jane@a.com"),
-            at: json!(AT),
-            participants: vec![summary_participant("jane@a.com")],
-        }
+            at: "2026-01-01T12:20:00Z".parse().unwrap(),
+            participants: vec![jane_summarized()],
+        })
     );
 }
 
 #[test]
-fn a_participant_joining_changing_and_leaving_reads() {
-    let event = |state: &str| {
-        let mut data = json!({"callId": "call_1", "groupId": "grp_1",
-            "channelId": "chn_voice", "state": state, "participant": participant("bob@b.com")});
-        if state == "left" {
-            data["reason"] = json!("left");
-        }
-        CallEvent::participant(read(data)).map(|e| e.change)
+fn joining_and_changing_media_are_both_joins_and_leaving_is_a_leave() {
+    let scope = json!({"callId": "call_1", "groupId": "grp_1", "channelId": "chn_voice"});
+    let with = |state: &str| {
+        let mut data = scope.clone();
+        data["state"] = json!(state);
+        data["participant"] = jane();
+        event("call.participant", data)
     };
-    let call = LocalId::new("call_1").unwrap();
-    let joined = CallChange::Joined {
-        call: call.clone(),
-        participant: summary_participant("bob@b.com"),
-    };
-    assert_eq!(event("joined"), Some(joined.clone()));
-    assert_eq!(event("updated"), Some(joined));
-    let left = CallChange::Left {
-        call,
-        user: actor("bob@b.com"),
-    };
-    assert_eq!(event("left"), Some(left));
-    // A change a later version adds says nothing this one keeps.
-    assert_eq!(event("dancing"), None);
-}
-
-#[test]
-fn a_call_ending_reads() {
-    let data = json!({"callId": "call_1", "groupId": "grp_1", "channelId": "chn_voice",
-                      "endedAt": "2026-01-01T12:40:00Z", "reason": "empty", "duration": 1200});
-    let event = CallEvent::ended(read(data)).unwrap();
-    assert_eq!(event.channel.as_str(), "chn_voice");
+    let joined = of_channel(CallChange::Joined {
+        call: id("call_1"),
+        who: jane_summarized(),
+    });
+    assert_eq!(CallEvent::of(with("joined")), joined);
+    assert_eq!(CallEvent::of(with("updated")), joined);
     assert_eq!(
-        event.change,
-        CallChange::Ended {
-            call: LocalId::new("call_1").unwrap()
-        }
+        CallEvent::of(with("left")),
+        of_channel(CallChange::Left {
+            call: id("call_1"),
+            user: actor("jane@a.com"),
+        })
+    );
+    // A change this version does not know changes nothing it keeps.
+    assert_eq!(CallEvent::of(with("teleported")), None);
+}
+
+#[test]
+fn a_channel_call_ending_names_the_call() {
+    let ended = event(
+        "call.ended",
+        json!({"callId": "call_1", "groupId": "grp_1", "channelId": "chn_voice",
+               "endedAt": "2026-01-01T12:40:00Z", "reason": "empty"}),
+    );
+    assert_eq!(
+        CallEvent::of(ended),
+        of_channel(CallChange::Ended { call: id("call_1") })
     );
 }
 
 #[test]
-fn a_direct_calls_events_are_not_followed() {
-    assert_eq!(CallEvent::started(read(json!({"call": call(true)}))), None);
-    let dm = DM;
-    let joined = json!({"callId": "call_1", "dmId": dm, "state": "joined",
-                        "participant": participant("bob@b.com")});
-    assert_eq!(CallEvent::participant(read(joined)), None);
-    let ended = json!({"callId": "call_1", "dmId": dm, "endedAt": AT, "reason": "missed"});
-    assert_eq!(CallEvent::ended(read(ended)), None);
+fn a_direct_call_is_no_channels_call() {
+    let dm = postrinch_ofscp::ofscp_core::dm_id(&actor("jane@a.com"), &actor("ada@b.com"));
+    let direct = json!({"kind": "direct", "dmId": dm});
+    let started = event("call.started", json!({"call": call(direct)}));
+    assert_eq!(CallEvent::of(started), None);
+    let ended = event(
+        "call.ended",
+        json!({"callId": "call_1", "endedAt": "2026-01-01T12:40:00Z", "reason": "missed"}),
+    );
+    assert_eq!(CallEvent::of(ended), None, "no channel named");
+}
+
+#[test]
+fn other_events_are_no_call_events() {
+    assert_eq!(CallEvent::of(event("ping", json!({}))), None);
 }

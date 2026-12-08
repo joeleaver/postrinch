@@ -109,11 +109,6 @@ impl Window {
     }
 }
 
-/// `user` as a call summary lists a participant (§9.6).
-fn person(user: &str) -> Value {
-    json!({"user": user, "muted": false, "deafened": false, "camera": false, "screen": false})
-}
-
 #[test]
 fn a_quiet_call_channel_says_nobody_is_in_a_call() {
     let win = Window::open(json!({"state": "inactive"}));
@@ -133,8 +128,7 @@ fn a_quiet_call_channel_says_nobody_is_in_a_call() {
 fn a_call_on_shows_who_is_in_it_and_follows_the_record() {
     let mut win = Window::open(json!({
         "state": "active",
-        "id": "call_1",
-        "participants": [person("mira@b.example"), person("tomas@c.example")],
+        "participants": [{"user": "mira@b.example"}, {"user": "tomas@c.example", "muted": true}],
         "startedBy": "mira@b.example",
     }));
     assert!(win.shown(".scall-live"));
@@ -162,8 +156,7 @@ fn a_call_on_shows_who_is_in_it_and_follows_the_record() {
     // Someone joins: the record says so, and the window follows.
     win.set_call(json!({
         "state": "active",
-        "id": "call_1",
-        "participants": [person("mira@b.example"), person("tomas@c.example"), person("ada@a.example")],
+        "participants": [{"user": "mira@b.example"}, {"user": "tomas@c.example"}, {"user": "ada@a.example"}],
         "startedAt": "2026-12-04T09:58:00Z",
     }));
     assert_eq!(win.app.query_all(".scall-person").len(), 3);
@@ -177,8 +170,7 @@ fn a_call_on_shows_who_is_in_it_and_follows_the_record() {
     // Mira leaves, and the record says Tomas started it.
     win.set_call(json!({
         "state": "active",
-        "id": "call_1",
-        "participants": [person("tomas@c.example"), person("ada@a.example")],
+        "participants": [{"user": "tomas@c.example"}, {"user": "ada@a.example"}],
         "startedBy": "tomas@c.example",
     }));
     let people: Vec<String> = (win.app.query_all(".scall-person").into_iter())

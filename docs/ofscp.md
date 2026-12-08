@@ -435,21 +435,34 @@ provider**, not by provider or group.
   sessions: Postrinch sessions never edit re-ofscp, but hand over a patch or file an issue.
   - Postrinch pins it by rev:
     `ofscp-core = { git = "https://github.com/joeleaver/re-ofscp", rev = "f5ed13ee38b91bee953a7cfd2cfb12e3ffd3b192" }`
-    (re-ofscp v32).
+    (re-ofscp main f5ed13e, the build the live provider runs as v32).
   - That commit holds:
     - identifiers, dmId and signing, with conforming request targets
       (`signing::target`);
     - the REST wire types, the bodies of spec #48 to #50 included, and the registry's
-      nineteen error codes, `federation_denied`, `dm_refused` and `call_full` among them
-      (`said.rs` tells each person-refusal code alike: they never say why);
-    - the call types (§9): a call channel's summary `{state, id?, startedAt?,
-      participants?}`, the call object, and the call commands and events;
-    - a notification's `subject`, a channel message or a missed direct call (§10.1), and
-      a conversation's DM `consent` (§6.9);
+      nineteen error codes, `federation_denied` and `recovery_token_invalid` among them;
     - the WebSocket frames, `ofscp_core::ws`.
-  - `ErrorCode` is an open enum: a code a later version adds reads as `Other`, and
-    `Problem::effective_code` falls back to the status's code, so no match on it is
-    exhaustive.
+  - New since v30 (ad3f34c):
+    - calls (§9): the call object, its summary on a channel, now `{state, id?, startedAt?,
+      participants?}` (it was `{active, participants}`), `capabilities.calls`, a channel's
+      `callLimit`, the signalling types, and the `call.*` commands and events, typed in
+      `Command` and `Event` (they came as `Other` before);
+    - a notification's message ids moved into its `subject`, which may instead name a missed
+      direct call; push data and the notification counts can carry a missed call;
+    - blocking and consent to private messages: `capabilities.blocking` and `dmConsent`, and a
+      conversation's `consent`;
+    - account recovery: `authentication.recoveryEndpoint` and its request bodies.
+  - New in v32 (f5ed13e):
+    - the error codes `contact_refused`, `dm_refused` and `dm_request_pending` (403) and
+      `call_full` and `video_limit` (409). `ErrorCode` is an open enum, so a code newer than
+      the pin still reads (as `Other`, its status's code standing in). `said` tells each new
+      one in words, and never says why a person refused;
+    - blocks and DM settings: `Block`, `BlocksResponse` and `DmSettings`. The live provider
+      advertises `capabilities.blocking` but answers `/api/me/dm-settings` 404, with
+      `dmConsent` off; the fake serves neither.
+  - Postrinch uses none of these yet, beyond reading a channel's call. Its fake provider, like
+    the live one, advertises no calls, blocking or consent, and answers every call command as
+    an unsupported standard command (`bad_request`).
   - Frame rules (spec #27, merged as spec main 24af593; re-ofscp decision 0016):
     - Sending: every frame is written with `id`, `type`, `ts` and `data`. A command needs a
       `ts`, which the caller supplies; `encode` refuses a frame without one.
@@ -555,22 +568,21 @@ when an account is deleted.
   - A 4003 from a provider other than home is checked with home, the only judge of the key.
     While home still accepts the key, the session retries.
 - **Calls:** joining one is a later wave, but a call channel's call is kept live
-  (`live/calls.rs`, `live/call_record.rs`). `call.started`, `call.participant` and
-  `call.ended` (§9.8) change the `call` of the channel's kept record, the channel's call
-  summary `{state, id?, startedAt?, participants?}` (§9.6), and tell `LiveEvent::Place`,
-  which the window reloads on. A start replaces whatever the record said, also when it still
-  says a call is going; a join or a change of a participant's state makes the call active
-  even when its start was missed (and forgets a call of another id, which ended unheard);
-  `call.ended` leaves `{"state": "inactive"}`. `call.started` also keeps who began the call,
-  as `startedBy` in that `call` (no summary says it), until the call ends. A channel read
-  again while the same call is going (by `id`) keeps it. A record kept before v31,
-  `{active, participants}` with addresses, is read too, and written anew when it changes.
-  Direct calls (§9.7) are not followed. re-ofscp (v31 and v32) hosts no calls yet: it advertises no
-  `capabilities.calls`, a call channel's summary is always inactive, and it sends no call
-  events. The fake answers the same (the call commands are `bad_request` and the call routes
-  `404`; it makes no channel over REST at all), but a test can seed a call going.
-  A call event is kept holding the account, as a sync is, so a sync running
-  meanwhile cannot write the channel as it was over it. Call events have no cursor, so what a socket misses is never replayed: home's
+  (`live/calls.rs` reads the events, `live/call_record.rs` keeps them). `call.started`,
+  `call.participant` and `call.ended` (§9.8), typed in ofscp-core's `Event`, change the
+  `call` of the channel's kept record, the channel's call summary `{state, id?, startedAt?,
+  participants?}` (§9.1), and tell `LiveEvent::Place`, which the window reloads on. A call
+  started replaces the call kept, unless it is that same call, whose participants are then
+  kept as they are; a join (or a participant's media changing) to a
+  call other than the one kept is of a new call, its start missed; a participant leaving, or a
+  call ending, that is not of the call kept is late word of one already over, and changes
+  nothing. `call.started` also keeps who began the call, as `startedBy` in that `call` (no
+  summary says it), until the call ends. A channel read again whose summary names the same
+  call keeps it. Direct calls (§9.7) are not kept. A summary of the older protocol
+  (`{active, participants}`, before re-ofscp a537abd) has no `state` and counts as no call
+  known, until the channel is read again. A call event is kept holding the account, as a sync
+  is, so a sync running meanwhile cannot write the channel as it was over it. Call events have
+  no cursor, so what a socket misses is never replayed: home's
   session reads every place again when it reconnects (its refresh), and any other provider's
   session `GET`s that provider's call channels kept here once it has subscribed them.
 - **Duplicates:** delivery is at least once (§7.1). An event that changes nothing that is kept

@@ -1,8 +1,7 @@
 //! A call channel's call, kept live (§9.8): `call.started`,
 //! `call.participant` and `call.ended` change the `call` of the channel's
-//! kept record ([`super::call_record`]), which the window reads. Calls in
-//! private conversations (§9.7) are not followed: Postrinch shows only who
-//! is in a call channel's call.
+//! kept record, which the window reads (`call_record`). Calls of private
+//! conversations (§9.7) are not kept here: Postrinch can't take calls yet.
 //!
 //! Call events carry no cursor, so none missed while a socket was down is
 //! replayed. Home's session reads every place again on connecting (its
@@ -11,9 +10,9 @@
 
 use postrinch_ofscp::ofscp_core::LocalId;
 use postrinch_ofscp::ofscp_core::wire::{
-    CallParticipant, CallScope, CallScopeIds, CallSummaryParticipant,
+    Call, CallParticipant, CallScope, CallScopeIds, CallSummaryParticipant,
 };
-use postrinch_ofscp::ofscp_core::ws::{self, CallEnded, CallParticipantEvent, ParticipantChange};
+use postrinch_ofscp::ofscp_core::ws::{Event, ParticipantChange};
 
 use postrinch_ofscp::http::Client;
 use postrinch_store::PlaceKind;
@@ -33,9 +32,37 @@ pub(crate) struct CallEvent {
 }
 
 impl CallEvent {
-    /// What `call.started` says; `None` for a direct call's.
-    pub(crate) fn started(event: ws::CallEvent) -> Option<Self> {
-        let call = event.call;
+    /// The change to a channel's call that `event` tells of; `None` when it
+    /// tells of none: it is no call event, is of a direct call, or is a
+    /// participant change this version does not know.
+    pub(crate) fn of(event: Event) -> Option<Self> {
+        match event {
+            Event::CallStarted(started) => Self::started(started.call),
+            Event::CallParticipant(p) => {
+                let change = match p.state {
+                    ParticipantChange::Joined | ParticipantChange::Updated => CallChange::Joined {
+                        call: p.call_id,
+                        who: summarized(&p.participant),
+                    },
+                    ParticipantChange::Left => CallChange::Left {
+                        call: p.call_id,
+                        user: p.participant.user,
+                    },
+                    _ => return None,
+                };
+                Self::in_channel(p.scope, change)
+            }
+            Event::CallEnded(ended) => Self::in_channel(
+                ended.scope,
+                CallChange::Ended {
+                    call: ended.call_id,
+                },
+            ),
+            _ => None,
+        }
+    }
+
+    fn started(call: Call) -> Option<Self> {
         let CallScope::Channel {
             group_id,
             channel_id,
@@ -43,34 +70,23 @@ impl CallEvent {
         else {
             return None;
         };
-        let at = serde_json::to_value(call.started_at).expect("a timestamp always serializes");
         Some(Self {
             group: group_id,
             channel: channel_id,
             change: CallChange::Started {
                 id: call.id,
                 by: call.started_by,
-                at,
+                at: call.started_at,
                 participants: call.participants.iter().map(summarized).collect(),
             },
         })
     }
 
-    /// What `call.participant` says; `None` for a direct call's, or for a
-    /// change this version does not know.
-    pub(crate) fn participant(event: CallParticipantEvent) -> Option<Self> {
-        let (group, channel) = channel_of(event.scope)?;
-        let call = event.call_id;
-        let change = match event.state {
-            ParticipantChange::Joined | ParticipantChange::Updated => CallChange::Joined {
-                call,
-                participant: summarized(&event.participant),
-            },
-            ParticipantChange::Left => CallChange::Left {
-                call,
-                user: event.participant.user,
-            },
-            _ => return None,
+    /// `change`, of the channel `scope` names; `None` when it names none.
+    fn in_channel(scope: CallScopeIds, change: CallChange) -> Option<Self> {
+        let (Some(group), Some(channel), None) = (scope.group_id, scope.channel_id, scope.dm_id)
+        else {
+            return None;
         };
         Some(Self {
             group,
@@ -78,34 +94,9 @@ impl CallEvent {
             change,
         })
     }
-
-    /// What `call.ended` says; `None` for a direct call's.
-    pub(crate) fn ended(event: CallEnded) -> Option<Self> {
-        let (group, channel) = channel_of(event.scope)?;
-        Some(Self {
-            group,
-            channel,
-            change: CallChange::Ended {
-                call: event.call_id,
-            },
-        })
-    }
 }
 
-/// The group and channel of a channel call's ids; `None` for a direct
-/// call's.
-fn channel_of(scope: CallScopeIds) -> Option<(LocalId, LocalId)> {
-    match scope {
-        CallScopeIds {
-            group_id: Some(group),
-            channel_id: Some(channel),
-            dm_id: None,
-        } => Some((group, channel)),
-        _ => None,
-    }
-}
-
-/// A participant as a call summary gives one (§9.6).
+/// A participant as a call summary gives one (§9.1).
 fn summarized(p: &CallParticipant) -> CallSummaryParticipant {
     CallSummaryParticipant {
         user: p.user.clone(),

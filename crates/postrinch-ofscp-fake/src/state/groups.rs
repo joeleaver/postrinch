@@ -27,10 +27,9 @@ pub(crate) struct GroupRec {
 pub(crate) struct ChannelRec {
     pub(crate) channel: Channel,
     pub(crate) timeline: Timeline,
-    /// The call going in a call channel, as its host holds it (§9.2);
-    /// `channel.call` is its summary (§9.6). Only ever seeded
-    /// (`crate::calls`).
-    pub(crate) call: Option<Call>,
+    /// The call going in a call channel, whole (§9.2); its summary is the
+    /// channel's `call`. Only seeded calls go (`crate::calls`).
+    pub(crate) going: Option<Call>,
 }
 
 /// The group permission map with the spec's defaults filled in, as a

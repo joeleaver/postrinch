@@ -59,6 +59,7 @@ impl Social {
             participants: [actor.clone(), with],
             last_message: None,
             updated_at: there.provider().clock().now(),
+            // Made here, before its provider says anything of consent.
             consent: None,
             metadata: Vec::new(),
         };
