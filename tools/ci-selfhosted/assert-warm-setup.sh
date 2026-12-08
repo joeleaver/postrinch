@@ -23,6 +23,7 @@ for v in RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
 done
 KACHE="${CI_KACHE:?set in the runner .env by install.sh}"
 [ -x "$KACHE" ] || fail "kache is not installed at $KACHE"
+command -v cargo >/dev/null || fail "cargo is not on PATH ($PATH; the runner sets it from its .path, written by install.sh)"
 command -v mold >/dev/null || fail "mold is not on PATH"
 root=$(cargo_build_root) || fail "could not read the build dir root from cargo (see above)"
 
