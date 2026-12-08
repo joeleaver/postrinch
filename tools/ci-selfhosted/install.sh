@@ -19,10 +19,6 @@ SHA256=baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40 # from t
 RUNNERS="${1:-3}"
 case "$RUNNERS" in [1-9]|[1-9][0-9]) ;; *) echo "install: RUNNERS must be 1 to 99" >&2; exit 1 ;; esac
 TRIAL="$HOME/actions-runner/trial"
-# shellcheck source=build-dir.sh
-. "$here/build-dir.sh"
-# Where cargo puts the runners' build dirs, from ~/.cargo/config.toml.
-BUILD_ROOT=$(cargo_build_root)
 UNITS="$HOME/.config/systemd/user"
 
 # 0. postrinch is public. The runner's job hook refuses forks' jobs, and as a
@@ -34,6 +30,10 @@ if [ "$policy" != all_external_contributors ]; then
 fi
 
 command -v jq >/dev/null || { echo "install: needs jq" >&2; exit 1; }
+# shellcheck source-path=SCRIPTDIR source=build-dir.sh
+. "$here/build-dir.sh"
+# Where cargo puts the runners' build dirs, from ~/.cargo/config.toml.
+BUILD_ROOT=$(cargo_build_root)
 # The runners GitHub has registered for this repository, read once.
 registered=$(gh api "repos/$REPO/actions/runners" --paginate --jq '.runners[].name')
 

@@ -13,7 +13,7 @@
 # a checkout at another path (see below).
 set -euo pipefail
 fail() { echo "warm setup check: $*" >&2; exit 1; }
-# shellcheck source=build-dir.sh
+# shellcheck source-path=SCRIPTDIR source=build-dir.sh
 . "$(dirname "$0")/build-dir.sh"
 
 for v in RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER RUSTFLAGS CARGO_ENCODED_RUSTFLAGS \

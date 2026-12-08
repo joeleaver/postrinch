@@ -18,7 +18,7 @@
 # so it stands in for Joe's own sessions: a fixed crate, its source touched,
 # checked without kache or incremental, so every run does the same work.
 set -u
-# shellcheck source=build-dir.sh
+# shellcheck source-path=SCRIPTDIR source=build-dir.sh
 . "$(dirname "$0")/build-dir.sh"
 TRIAL="$HOME/actions-runner/trial"
 DATA="$TRIAL/data"

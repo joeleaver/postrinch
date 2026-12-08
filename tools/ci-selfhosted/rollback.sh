@@ -13,7 +13,7 @@
 set -uo pipefail
 REPO=joeleaver/postrinch
 UNITS="$HOME/.config/systemd/user"
-# shellcheck source=build-dir.sh
+# shellcheck source-path=SCRIPTDIR source=build-dir.sh
 . "$(dirname "$0")/build-dir.sh"
 # Where cargo puts the runners' build dirs. Without it the rollback still
 # goes on, and says which build dirs it left.

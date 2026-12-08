@@ -5,7 +5,7 @@
 # is idle. Each instance has its own build tree, so another instance's
 # builds never count here.
 set -uo pipefail
-# shellcheck source=build-dir.sh
+# shellcheck source-path=SCRIPTDIR source=build-dir.sh
 . "$(dirname "$0")/build-dir.sh"
 TRIAL="${CI_TRIAL_DIR:?set in the runner .env by install.sh}"
 INSTANCE="${CI_RUNNER_INSTANCE:?set in the runner .env by install.sh}"

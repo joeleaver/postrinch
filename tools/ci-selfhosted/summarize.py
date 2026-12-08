@@ -145,8 +145,10 @@ def kache_section(data):
 
 
 def disk_section(data):
+    # The logger leaves build_bytes empty when it could not find the build
+    # dir root (logger.sh); those rows have no build dir sample to show.
     with open(os.path.join(data, "disk.csv")) as f:
-        rows = list(csv.DictReader(f))
+        rows = [r for r in csv.DictReader(f) if r["build_bytes"]]
     if not rows:
         return ["No disk samples yet."]
     gib = 1 << 30

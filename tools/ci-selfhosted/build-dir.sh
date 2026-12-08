@@ -40,11 +40,11 @@ cargo_build_root() {
     rm -rf -- "$tmp"
     [ -n "$bd" ] || return 1
     case "$bd" in
-        ?*"$ws/target") root="${bd%"$ws/target"}" ;;
+        ?*"$ws/target") root="${bd%"$ws/target"}"; root="${root%/}" ;;
         *) echo "build-dir: cargo's build dir for $ws is $bd, not <root>$ws/target;" \
                 "the cargo config's build-dir must be \"<root>{workspace-root}/target\"" >&2
            return 1 ;;
     esac
-    [ -d "$root" ] || { echo "build-dir: the build dir root $root does not exist" >&2; return 1; }
+    [ -n "$root" ] && [ -d "$root" ] || { echo "build-dir: the build dir root $root does not exist" >&2; return 1; }
     printf '%s\n' "$root"
 }
