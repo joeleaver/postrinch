@@ -185,6 +185,21 @@ fn said_of_problem(problem: &Problem, retry: Retry) -> String {
         );
     }
     match problem.effective_code() {
+        // A person's refusal never says why (§6.8, §6.9): a block, a
+        // declined conversation or their DM settings read alike, and so
+        // they are told alike, without the provider's words.
+        Some(ErrorCode::DmRefused) => {
+            "The person this is for does not accept this from you, so it was not done.".into()
+        }
+        Some(ErrorCode::DmRequestPending) => {
+            "Your message request has not been accepted yet, so this cannot be sent until it is."
+                .into()
+        }
+        Some(ErrorCode::ContactRefused) => "This person is not taking your contact request.".into(),
+        Some(ErrorCode::CallFull) => quoted("This call is full".into()),
+        Some(ErrorCode::VideoLimit) => {
+            quoted("This call already has as many cameras and screens on as it allows".into())
+        }
         Some(ErrorCode::Forbidden) => quoted(format!("{at} does not allow this")),
         Some(ErrorCode::NotFound) => {
             quoted(format!("{at} no longer has this; it may have been deleted"))

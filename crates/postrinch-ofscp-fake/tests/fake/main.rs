@@ -2,6 +2,7 @@
 //! in `common` are compiled once.
 
 mod auth;
+mod calls;
 mod common;
 mod federation;
 mod invites;

@@ -434,13 +434,13 @@ provider**, not by provider or group.
   Postrinch keeps no copy of it. New protocol wire types go into it, through re-ofscp's own
   sessions: Postrinch sessions never edit re-ofscp, but hand over a patch or file an issue.
   - Postrinch pins it by rev:
-    `ofscp-core = { git = "https://github.com/joeleaver/re-ofscp", rev = "a537abdf1b2fb04a1234cffdf414769cc9c88cd2" }`
-    (re-ofscp main a537abd, the build the live provider runs as v31).
+    `ofscp-core = { git = "https://github.com/joeleaver/re-ofscp", rev = "f5ed13ee38b91bee953a7cfd2cfb12e3ffd3b192" }`
+    (re-ofscp main f5ed13e, the build the live provider runs as v32).
   - That commit holds:
     - identifiers, dmId and signing, with conforming request targets
       (`signing::target`);
     - the REST wire types, the bodies of spec #48 to #50 included, and the registry's
-      fourteen error codes, `federation_denied` and `recovery_token_invalid` among them;
+      nineteen error codes, `federation_denied` and `recovery_token_invalid` among them;
     - the WebSocket frames, `ofscp_core::ws`.
   - New since v30 (ad3f34c):
     - calls (§9): the call object, its summary on a channel, now `{state, id?, startedAt?,
@@ -452,6 +452,14 @@ provider**, not by provider or group.
     - blocking and consent to private messages: `capabilities.blocking` and `dmConsent`, and a
       conversation's `consent`;
     - account recovery: `authentication.recoveryEndpoint` and its request bodies.
+  - New in v32 (f5ed13e):
+    - the error codes `contact_refused`, `dm_refused` and `dm_request_pending` (403) and
+      `call_full` and `video_limit` (409). `ErrorCode` is an open enum, so a code newer than
+      the pin still reads (as `Other`, its status's code standing in). `said` tells each new
+      one in words, and never says why a person refused;
+    - blocks and DM settings: `Block`, `BlocksResponse` and `DmSettings`. The live provider
+      advertises `capabilities.blocking` but answers `/api/me/dm-settings` 404, with
+      `dmConsent` off; the fake serves neither.
   - Postrinch uses none of these yet, beyond reading a channel's call. Its fake provider, like
     the live one, advertises no calls, blocking or consent, and answers every call command as
     an unsupported standard command (`bad_request`).

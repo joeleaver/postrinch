@@ -47,6 +47,34 @@ fn a_refusal_says_what_was_refused_in_the_provider_s_words() {
 }
 
 #[test]
+fn a_person_s_refusal_says_so_and_never_why() {
+    // Their provider's words could tell a block from their settings.
+    assert_eq!(
+        said(&answer(403, Some("dm_refused"), Some("blocked"))),
+        "The person this is for does not accept this from you, so it was not done."
+    );
+    assert!(
+        said(&answer(403, Some("dm_request_pending"), Some("x"))).contains("not been accepted")
+    );
+    assert_eq!(
+        said(&answer(403, Some("contact_refused"), Some("blocked"))),
+        "This person is not taking your contact request."
+    );
+    assert_eq!(
+        said(&answer(409, Some("call_full"), None)),
+        "This call is full."
+    );
+    assert!(said(&answer(409, Some("video_limit"), None)).contains("cameras and screens"));
+    // None reads as a plain permission refusal.
+    for code in ["dm_refused", "dm_request_pending", "contact_refused"] {
+        assert!(
+            !said(&answer(403, Some(code), None)).contains("does not allow"),
+            "{code}"
+        );
+    }
+}
+
+#[test]
 fn a_federation_refusal_is_told_apart_from_a_permission() {
     let text = said(&answer(403, Some("federation_denied"), Some("policy")));
     assert_eq!(
@@ -142,6 +170,11 @@ fn every_error_reads_as_sentences() {
         answer(400, Some("bad_request"), Some("x")),
         answer(401, Some("unauthorized"), None),
         answer(409, Some("conflict"), None),
+        answer(403, Some("dm_refused"), None),
+        answer(403, Some("dm_request_pending"), None),
+        answer(403, Some("contact_refused"), None),
+        answer(409, Some("call_full"), Some("x")),
+        answer(409, Some("video_limit"), None),
         answer(418, None, None),
         SocialError::InviteUsedUp,
         SocialError::Task("boom".into()),
