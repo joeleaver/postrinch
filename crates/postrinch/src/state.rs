@@ -85,6 +85,9 @@ pub struct State {
     pub search_error: Signal<Option<String>>,
     /// Gmail's part of the search, for mail not downloaded yet.
     pub remote: Signal<Option<crate::remote_search::RemoteSearch>>,
+    /// Where each row of the list is loaded, from `page`, or from
+    /// `results` and `remote` while searching (ui/list_index.rs).
+    pub loaded: Memo<std::sync::Arc<crate::ui::list_index::Loaded>>,
     /// Whether the sidebar shows every label, hidden ones included.
     pub show_all: Signal<bool>,
     /// Whether the sidebar lists the views hidden from it too.
@@ -221,6 +224,13 @@ impl State {
     pub fn with(settings: Settings) -> Self {
         // Social's editor tells the window's trouble too.
         let error = NoticeBoard::new();
+        let page = Signal::new(None);
+        let search = Signal::new(None);
+        let search_accounts = Signal::new(Vec::new());
+        let results = Signal::new(None);
+        let remote = Signal::new(None);
+        let loaded =
+            crate::ui::list_index::loaded_memo(page, search, results, remote, search_accounts);
         Self {
             sidebar: Signal::new(None),
             views: Signal::new(Vec::new()),
@@ -229,16 +239,17 @@ impl State {
             view_edit: Signal::new(None),
             save_due: Signal::new(0),
             shown: Signal::new(PAGE),
-            page: Signal::new(None),
+            page,
             search_draft: Signal::new(String::new()),
-            search: Signal::new(None),
-            search_accounts: Signal::new(Vec::new()),
+            search,
+            search_accounts,
             list_filter: Signal::new(String::new()),
             people_find: Signal::new(String::new()),
             people: Signal::new((String::new(), Vec::new())),
-            results: Signal::new(None),
+            results,
             search_error: Signal::new(None),
-            remote: Signal::new(None),
+            remote,
+            loaded,
             show_all: Signal::new(false),
             show_hidden: Signal::new(false),
             toggled: Signal::new(HashSet::new()),
