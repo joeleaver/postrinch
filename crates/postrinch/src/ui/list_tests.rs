@@ -204,6 +204,13 @@ fn every_row_is_as_tall_as_the_windowing_counts_on() {
             (height - ROW_HEIGHT).abs() < 0.5,
             "a row is {height} tall, not {ROW_HEIGHT}"
         );
+        // And all it shows fits in that: none of it is cut off.
+        assert!(
+            row.scroll_height() <= row.client_height() + 0.5,
+            "a row's content is {} tall in {}",
+            row.scroll_height(),
+            row.client_height()
+        );
     }
     // Under the pointer, Reply, Reply all and Forward take the date's
     // place without making the row taller.
@@ -265,6 +272,29 @@ fn the_keys_scroll_the_open_row_into_view() {
     w.app.settle();
     let row = w.app.query(".row.chosen").expect("row 1500 is built");
     assert!(w.app.text(row).contains("Subject 1500"));
+}
+
+#[test]
+fn a_write_that_keeps_the_row_to_show_does_not_pull_the_list_back() {
+    let mut w = window(2_000);
+    let listed: Vec<RowId> = (0..2_000).map(id).collect();
+    // Picked with Shift from the first row to the fourth, none open.
+    w.state
+        .picking
+        .rows
+        .update(|rows| rows.extend(&listed, Some(&id(0)), 3));
+    w.app.settle();
+    assert_eq!(w.state.picking.rows.with(|r| r.end().cloned()), Some(id(3)));
+    let top = 900.0 * ROW_HEIGHT;
+    w.scroll_to(top);
+    // A write that leaves the same far end, as a plan acted on does.
+    w.state.picking.rows.update(|_| {});
+    w.app.settle();
+    assert!(
+        (w.rows().scroll_top() - top).abs() < 1.0,
+        "scrolled back to {}",
+        w.rows().scroll_top()
+    );
 }
 
 #[test]
