@@ -62,8 +62,8 @@ pub fn thumbnails(commands: &Commands, thread: &Thread) -> HashMap<String, Strin
 /// An attached picture as its card shows it: made to fit the card's box
 /// and given as a PNG `data:` URL. The window decodes what it is given and
 /// keeps those pixels while the card shows, so the whole picture is never
-/// handed over: a phone's photo is 48 MiB of pixels, its thumbnail under
-/// 0.3 MiB. `None` for bytes that are no picture the window draws.
+/// handed over: a phone's 4032 by 3024 photo is 46.5 MiB of pixels, its
+/// thumbnail at most 0.3 MiB. `None` for bytes that are no picture the window draws.
 fn thumbnail(bytes: &[u8]) -> Option<String> {
     let pixels = crate::social_media_decode::fitted(bytes, THUMBNAIL_BOX)?;
     let mut png = Cursor::new(Vec::new());

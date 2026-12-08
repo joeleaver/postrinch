@@ -131,7 +131,7 @@ fn a_turned_picture_covers_its_box_as_one_that_was_not() {
 
 #[test]
 fn a_fitted_picture_is_all_of_it_inside_its_box() {
-    // Wider than the box: its width meets the box first.
+    // Taller for its width than the box: its height meets the box first.
     let wide = fitted(&png(1600, 1200), (432, 184)).unwrap();
     assert_eq!(wide.dimensions(), (245, 184));
     // All of it: its left edge red, its right edge blue.
