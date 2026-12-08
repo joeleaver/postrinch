@@ -92,14 +92,16 @@ impl Scrolled {
     /// A layout that moved the messages in sight may not be settled yet:
     /// rinch sends a frame's scroll events after its layout and before the
     /// effects it set off, among them the one that settles a list that
-    /// holds its place ([`Scrolled::hold`]). What was in sight is noted
-    /// again here, so the shift that layout owes is made first, on top of
-    /// whatever the person scrolled.
+    /// holds its place ([`Scrolled::hold`]). Until it has, what was in sight
+    /// is left as it was noted, so [`Scrolled::settle`] still makes that
+    /// shift, on top of whatever the person scrolled.
     pub fn moved(&self) {
-        self.make_shift();
         if let Some(list) = self.list.get() {
             let left = list.scroll_height() - list.client_height() - list.scroll_top();
             self.at_end.set(left <= NEAR_END);
+        }
+        if self.shift().is_some_and(|shift| shift != 0.0) {
+            return;
         }
         self.note_in_sight();
     }
@@ -186,9 +188,11 @@ impl Scrolled {
             self.note_in_sight();
             return;
         }
+        // At its newest it stays there, whatever moved above; read back,
+        // what was in sight stays where it was.
         let wanted = match self.shift() {
+            _ if self.at_end.get() => most,
             Some(shift) => (top + shift).clamp(0.0, most),
-            None if self.at_end.get() => most,
             None => top,
         };
         if wanted != top {
@@ -208,24 +212,6 @@ impl Scrolled {
             .top;
         self.wanted.borrow_mut().take();
         Some(top)
-    }
-
-    /// Scroll by as much as the messages in sight moved down the list since
-    /// they were noted, if they did.
-    fn make_shift(&self) {
-        let Some(list) = self.list.get() else { return };
-        if list.layout_pending() {
-            return;
-        }
-        let Some(shift) = self.shift().filter(|shift| *shift != 0.0) else {
-            return;
-        };
-        let most = (list.scroll_height() - list.client_height()).max(0.0);
-        let top = list.scroll_top();
-        let wanted = (top + shift).clamp(0.0, most);
-        if wanted != top {
-            list.set_scroll_top(wanted);
-        }
     }
 
     /// How much further down the list the first still there of the
