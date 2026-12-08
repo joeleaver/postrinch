@@ -189,7 +189,7 @@ fn said_of_problem(problem: &Problem, retry: Retry) -> String {
         // declined conversation or their DM settings read alike, and so
         // they are told alike, without the provider's words.
         Some(ErrorCode::DmRefused) => {
-            "The person this is for does not accept it from you, so it was not sent.".into()
+            "The person this is for does not accept this from you, so it was not done.".into()
         }
         Some(ErrorCode::DmRequestPending) => {
             "Your message request has not been accepted yet, so this cannot be sent until it is."

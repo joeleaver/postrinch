@@ -51,7 +51,7 @@ fn a_person_s_refusal_says_so_and_never_why() {
     // Their provider's words could tell a block from their settings.
     assert_eq!(
         said(&answer(403, Some("dm_refused"), Some("blocked"))),
-        "The person this is for does not accept it from you, so it was not sent."
+        "The person this is for does not accept this from you, so it was not done."
     );
     assert!(
         said(&answer(403, Some("dm_request_pending"), Some("x"))).contains("not been accepted")
