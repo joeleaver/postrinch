@@ -31,7 +31,7 @@ use crate::{SCHEMA, Store, StoreError, StoreResult, blobs};
 /// Format 5 gained one optional field of `SocialProvider`'s record, with no
 /// step of its own, before it was released: `sends_federation_denied`,
 /// false where it is absent.
-pub(crate) const CURRENT: u32 = 9;
+pub(crate) const CURRENT: u32 = 10;
 
 /// A step from one format to the next: what changes, and the change.
 type Upgrade = (u32, &'static str, fn(&Store) -> StoreResult<()>);
@@ -74,6 +74,11 @@ const UPGRADES: &[Upgrade] = &[
         "how far each side of a social place was read with none missed, read again",
         Store::forget_runs,
     ),
+    (
+        9,
+        "how much each person was written to, kept to offer them first",
+        Store::fill_written,
+    ),
 ];
 
 pub(crate) const INFO: &str = "StoreInfo";
@@ -113,6 +118,7 @@ pub(crate) fn open(root: &Path) -> StoreResult<Store> {
         outbox_cache: Arc::default(),
         timelines: Arc::default(),
         thread_lock: Arc::default(),
+        people_lock: Arc::default(),
         rules_lock: Arc::default(),
         account_lock: Arc::default(),
         cursor_lock: Arc::default(),

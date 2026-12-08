@@ -109,7 +109,9 @@ impl Store {
             .str("key", key.clone())
             .str("provider_id", message.id.0.clone())
             .relation("thread", thread_id);
-        let id = self.upsert(TYPE, "key", &key, create.build(), fields.build())?;
+        let id = self.writing_message(message, &key, &recipient_ids, || {
+            self.upsert(TYPE, "key", &key, create.build(), fields.build())
+        })?;
 
         self.set_links(TYPE, id, "thread", &[thread_id])?;
         self.set_links(TYPE, id, "labels", &label_ids)?;

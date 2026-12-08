@@ -7,12 +7,14 @@
 //! on every miss, so copies are merged into the oldest when the store opens
 //! ([`Store::merge_duplicate_people`]), until the engine finds them itself.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use postrinch_model::Mailbox;
 
 use crate::codec::{Fields, FieldsBuilder};
 use crate::messages::TYPE as MESSAGE;
+use crate::people_written::Wrote;
 use crate::{Store, StoreResult};
 
 pub(crate) const TYPE: &str = "Person";
@@ -25,17 +27,50 @@ pub struct PersonEntry {
     pub name: Option<String>,
 }
 
+/// A person who matched, with what orders them.
+struct Found {
+    /// How much they were written to now; `None` if never.
+    wrote: Option<f64>,
+    /// Whether their address, name or a word of it starts with what was
+    /// typed.
+    starts: bool,
+    entry: PersonEntry,
+}
+
+impl Found {
+    fn order(a: &Found, b: &Found) -> Ordering {
+        let written = |f: &Found| f.wrote.is_some();
+        written(b)
+            .cmp(&written(a))
+            .then_with(|| b.wrote.unwrap_or(0.0).total_cmp(&a.wrote.unwrap_or(0.0)))
+            .then_with(|| b.starts.cmp(&a.starts))
+            .then_with(|| a.entry.address.cmp(&b.entry.address))
+    }
+}
+
 impl Store {
-    /// People whose address or name holds `part` (any case): those whose
-    /// address, name or a word of it starts with it first, then by
-    /// address; at most `limit`.
+    /// People whose address or name holds `part` (any case), at most
+    /// `limit`: those written to first, the most written to first, recent
+    /// mail counting most (people_written.rs); then those whose address,
+    /// name or a word of it starts with `part`; then by address.
     pub fn find_people(&self, part: &str, limit: usize) -> StoreResult<Vec<PersonEntry>> {
+        self.find_people_at(part, limit, crate::outbox::now().as_millis())
+    }
+
+    /// [`Store::find_people`] as of `now`, in milliseconds since the epoch.
+    pub(crate) fn find_people_at(
+        &self,
+        part: &str,
+        limit: usize,
+        now: i64,
+    ) -> StoreResult<Vec<PersonEntry>> {
         let part = part.trim().to_lowercase();
         if part.is_empty() {
             return Ok(Vec::new());
         }
         let mut found = Vec::new();
-        for object in self.db.scan_type_projected(TYPE, &["address", "name"])? {
+        let fields = ["address", "name", "wrote", "wrote_at"];
+        for object in self.db.scan_type_projected(TYPE, &fields)? {
             let person = Fields::new(TYPE, object);
             let address = person.str("address")?;
             let name = person.opt_str("name")?;
@@ -45,14 +80,15 @@ impl Store {
             }
             let starts = address.starts_with(&part)
                 || lower.split_whitespace().any(|w| w.starts_with(&part));
-            found.push((!starts, address, name));
+            let wrote = Wrote::of(&person)?.map(|w| w.at(now));
+            found.push(Found {
+                wrote,
+                starts,
+                entry: PersonEntry { address, name },
+            });
         }
-        found.sort();
-        Ok(found
-            .into_iter()
-            .take(limit)
-            .map(|(_, address, name)| PersonEntry { address, name })
-            .collect())
+        found.sort_by(Found::order);
+        Ok(found.into_iter().take(limit).map(|f| f.entry).collect())
     }
 
     /// The store id of the person with `mailbox`'s address, created if new.

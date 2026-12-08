@@ -24,12 +24,13 @@ use crate::{
 
 /// The releases an upgrade starts from: their formats, and the schemas they
 /// wrote, kept as they were. Postrinch 0.1.38's, 0.1.39's, 0.1.40's (0.1.41
-/// wrote the same) and 0.1.42's.
-const RELEASED: [(u32, &str); 4] = [
+/// wrote the same), 0.1.42's and 0.1.43's.
+const RELEASED: [(u32, &str); 5] = [
     (3, include_str!("format_fixtures/schema-format-3.rhype")),
     (4, include_str!("format_fixtures/schema-format-4.rhype")),
     (5, include_str!("format_fixtures/schema-format-5.rhype")),
     (7, include_str!("format_fixtures/schema-format-7.rhype")),
+    (9, include_str!("format_fixtures/schema-format-9.rhype")),
 ];
 
 /// A database of `schema` and `format`, with nothing else in it.

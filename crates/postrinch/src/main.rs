@@ -50,6 +50,7 @@ mod picking_ui;
 mod pictures;
 mod reading;
 mod recent;
+mod recipient_line;
 mod remote_line;
 mod remote_mail;
 mod remote_search;

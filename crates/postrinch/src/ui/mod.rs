@@ -21,6 +21,7 @@ mod chooser;
 pub(crate) mod compose;
 mod compose_close;
 mod compose_files;
+mod compose_recipients;
 mod event_delete;
 mod event_editor;
 mod event_notes;
