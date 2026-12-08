@@ -157,6 +157,19 @@ fn leaving_another_call_than_the_one_kept_changes_nothing() {
 }
 
 #[test]
+fn the_end_of_another_call_than_the_one_kept_changes_nothing() {
+    // Call 0's end, redelivered after call 1 began.
+    let mut channel = call_channel();
+    channel["call"] = going(&["jane@a.com"]);
+    assert!(!apply(&mut channel, &ended("call_0")));
+    assert_eq!(channel["call"], going(&["jane@a.com"]));
+    // A record that does not say which call it is ends with any.
+    channel["call"] = json!({"active": true, "participants": ["jane@a.com"]});
+    assert!(apply(&mut channel, &ended("call_0")));
+    assert_eq!(channel["call"], json!({"state": "inactive"}));
+}
+
+#[test]
 fn a_channel_that_is_not_a_call_channel_is_left_alone() {
     let mut channel = call_channel();
     channel["type"] = json!("text");

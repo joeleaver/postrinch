@@ -80,27 +80,22 @@ impl FakeProvider {
     }
 
     /// `user` joins the call going in `channel`; one already in it is told
-    /// joined again, as it stands.
+    /// `updated`, as it stands.
     ///
     /// # Panics
     /// If `channel` is not a call channel of `group`, or no call is going.
     pub fn join_call(&self, user: &Actor, group: &LocalId, channel: &LocalId) {
         let event = self.change_call(group, channel, |going, ids, now| {
             let call = going.as_mut().expect("no call is going");
-            let joined = match call.participants.iter().find(|p| &p.user == user) {
-                Some(already) => already.clone(),
+            let (change, joined) = match call.participants.iter().find(|p| &p.user == user) {
+                Some(already) => (ParticipantChange::Updated, already.clone()),
                 None => {
                     let joined = participant(ids, user, now);
                     call.participants.push(joined.clone());
-                    joined
+                    (ParticipantChange::Joined, joined)
                 }
             };
-            Event::CallParticipant(participant_event(
-                call,
-                ParticipantChange::Joined,
-                joined,
-                None,
-            ))
+            Event::CallParticipant(participant_event(call, change, joined, None))
         });
         self.tell_call(channel, &event);
     }

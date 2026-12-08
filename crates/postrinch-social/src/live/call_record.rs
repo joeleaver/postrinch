@@ -114,9 +114,12 @@ fn changed(call: &mut Map<String, Value>, change: &CallChange) -> bool {
             }
             participants_mut(call).retain(|p| !is(p, user));
         }
-        // A channel holds one call at a time (§9.6): whichever ended, none
-        // is going now.
-        CallChange::Ended { .. } => {
+        // The end of another call than the one kept (one redelivered after
+        // the next began) says nothing of it.
+        CallChange::Ended { call: id } => {
+            if !is_of(call, id) {
+                return false;
+            }
             for key in [ID, STARTED_AT, PARTICIPANTS, STARTED_BY, LEGACY_ACTIVE] {
                 call.remove(key);
             }
