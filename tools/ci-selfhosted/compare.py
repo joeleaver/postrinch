@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Pairs the shadow workflow's runs with ci.yml's on the same commits.
 
-    tools/ci-selfhosted/compare.py [--since 2026-12-02] [--out pairs.jsonl]
+    tools/ci-selfhosted/compare.py [--since 2026-12-02] [--until 2026-12-08T19:14:00Z] [--out pairs.jsonl]
 
 --since takes a date or a UTC time (2026-12-04T03:00:00Z), to start a phase of
-the trial at the moment its runner setup changed.
+the trial at the moment its runner setup changed; --until (same forms) ends
+it, for a phase that is over.
 
 For every shadow run (shadow-selfhosted.yml) it finds ci.yml's run for the same
 head commit and event, and writes one JSON line: the wall time of each side's Linux
@@ -65,8 +66,9 @@ def ts(s):
     return datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
 
 
-def runs(workflow, since):
-    pages = gh(f"repos/{REPO}/actions/workflows/{workflow}/runs?per_page=100&created=>={since}")
+def runs(workflow, since, until=None):
+    created = f"{since}..{until}" if until else f">={since}"
+    pages = gh(f"repos/{REPO}/actions/workflows/{workflow}/runs?per_page=100&created={created}")
     return [r for p in pages for r in p["workflow_runs"]]
 
 
@@ -108,11 +110,12 @@ def jobs(run, names):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--since", default="2026-12-02")
+    ap.add_argument("--until", help="end of the phase: shadow runs created before it")
     ap.add_argument("--out")
     a = ap.parse_args()
-    ci = {(r["head_sha"], r["event"]): r for r in reversed(runs("ci.yml", a.since))}
+    ci = {(r["head_sha"], r["event"]): r for r in reversed(runs("ci.yml", a.since, a.until))}
     rows = []
-    for s in sorted(runs("shadow-selfhosted.yml", a.since), key=lambda r: r["created_at"]):
+    for s in sorted(runs("shadow-selfhosted.yml", a.since, a.until), key=lambda r: r["created_at"]):
         c = ci.get((s["head_sha"], s["event"]))
         sw, sj, swait, sc, sdone, ssteps = jobs(s, SHADOW_JOBS)
         cw, cj, cwait, cc, cdone, csteps = jobs(c, CI_JOBS) if c else (None, {}, {}, {}, False, [])

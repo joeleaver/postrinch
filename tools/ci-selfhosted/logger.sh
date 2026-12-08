@@ -55,7 +55,7 @@ disk() {
 
 n=0
 while true; do
-    cg=$(systemctl --user show -p ControlGroup --value postrinch-runners.slice)
+    cg=$(systemctl --user show -p ControlGroup --value builds-postrinchci.slice)
     cpu=$(awk '/^usage_usec/ {print $2}' "/sys/fs/cgroup$cg/cpu.stat" 2>/dev/null)
     mem=$(cat "/sys/fs/cgroup$cg/memory.current" 2>/dev/null)
     job=""

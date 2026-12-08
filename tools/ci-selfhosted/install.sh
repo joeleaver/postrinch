@@ -7,7 +7,7 @@
 #
 # RUNNERS (default 3) runner instances, each in ~/actions-runner/postrinch-N
 # with its own registration, work dir and warm build dir, run side by side in
-# one shared CPU and memory budget (units/postrinch-runners.slice). Running it
+# one shared CPU and memory budget (units/builds-postrinchci.slice). Running it
 # with a smaller number stops and deregisters the instances above it.
 #
 # Undo everything with tools/ci-selfhosted/rollback.sh.
@@ -151,7 +151,9 @@ install -m 644 "$here"/build-dir.sh "$TRIAL/bin/"
 # 6. The units: the slice and target, one runner unit per instance, and the
 # logger. Instances above RUNNERS left from an earlier install go.
 mkdir -p "$UNITS"
-install -m 644 "$here"/units/postrinch-runners.slice "$here"/units/postrinch-runners.target \
+# The slice was postrinch-runners.slice until it moved under builds.slice.
+rm -f -- "$UNITS/postrinch-runners.slice"
+install -m 644 "$here"/units/builds-postrinchci.slice "$here"/units/postrinch-runners.target \
     "$here"/units/postrinch-runner@.service "$here"/units/postrinch-runner-logger.service "$UNITS/"
 systemctl --user daemon-reload
 for dir in "$HOME"/actions-runner/postrinch-*; do

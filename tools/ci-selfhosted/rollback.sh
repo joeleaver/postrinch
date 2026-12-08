@@ -24,8 +24,9 @@ units=(postrinch-runners.target postrinch-runner-logger.service "${instances[@]}
 # The first layout's single runner, if still here.
 [ -f "$UNITS/postrinch-runner.service" ] && units+=(postrinch-runner.service)
 systemctl --user disable --now "${units[@]}"
-systemctl --user stop postrinch-runners.slice
-rm -f "$UNITS/postrinch-runners.target" "$UNITS/postrinch-runners.slice" \
+# postrinch-runners.slice is the slice's name before it moved under builds.slice.
+systemctl --user stop builds-postrinchci.slice postrinch-runners.slice 2>/dev/null
+rm -f "$UNITS/postrinch-runners.target" "$UNITS/builds-postrinchci.slice" "$UNITS/postrinch-runners.slice" \
     "$UNITS/postrinch-runner@.service" "$UNITS/postrinch-runner-logger.service" \
     "$UNITS/postrinch-runner.service"
 systemctl --user daemon-reload
