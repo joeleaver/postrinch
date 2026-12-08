@@ -20,7 +20,8 @@ decided after the trial. Four phases (see "Results"), each kept apart:
    2026-12-08T19:18:00Z --until 2026-12-08T22:21:02Z`). Data: `data`, up to
    22:21.
 4. **One runner on beastie**, 8 threads (from 2026-12-08 22:21 UTC;
-   `compare.py --since 2026-12-08T22:21:12Z`). Data: `data`, from 22:21.
+   `compare.py --since 2026-12-08T22:21:12Z`, and the same `--since` for
+   `summarize.py`). Data: `data`, from 22:21.
 
 Runs that failed for reasons outside the trial are listed, each with its
 reason, in `tools/ci-selfhosted/excluded-runs.txt`, and not counted.
@@ -86,9 +87,9 @@ Deliberate differences from `ci.yml`, each a possible cause of disagreement:
   priority limits.
 - **GreenMail's jar** stays in the runner's own cache folder instead of
   `actions/cache`; the script still checks it against `tools/greenmail.pin`.
-- **Three jobs at a time.** GitHub runs up to 20 of a public repository's
-  jobs side by side; the runners here run three, and further jobs wait for
-  one to come free. Wall times include that wait, as they would if the
+- **One job at a time.** GitHub runs up to 20 of a public repository's
+  jobs side by side; the runner here runs one (three in phases 2 and 3),
+  and further jobs wait for it to come free. Wall times include that wait, as they would if the
   runners did the real checks, and `compare.py` records each job's wait on
   both sides.
 - **A shared, loaded machine.** The runners share Joe's desktop with his own
@@ -184,8 +185,10 @@ push a branch to this repository and have it run here.
   records kache's hits and misses for the job's build tree. Data:
   `~/actions-runner/trial/data/{samples,jobs,kache,disk}.csv`; earlier
   phases' are kept beside it (see "Status").
-- **Tables:** `tools/ci-selfhosted/summarize.py pairs.jsonl [data dir]` prints
-  the tables for the results below. Timing counts only runs whose warm-setup
+- **Tables:** `tools/ci-selfhosted/summarize.py pairs.jsonl [data dir]
+  [--since T] [--until T]` prints the tables for the results below; give it
+  the phase's `--since` and `--until` where a data dir holds two phases
+  (3 and 4), and it leaves excluded runs' jobs out. Timing counts only runs whose warm-setup
   check passed and that didn't build the video library on a cache miss.
 
 ## Results
@@ -232,7 +235,7 @@ don't count toward timing.
 
 ### Phase 3: three runners on beastie
 
-Ended at 22:21 UTC on its first day. From 20:08 UTC the machine ran short
+Ended at 22:21 UTC on its first day. From 20:10 UTC the machine ran short
 of memory and earlyoom killed the runners' compilers and job processes;
 the five runs that failed that way are excluded (`excluded-runs.txt`).
 Written up with phase 4.

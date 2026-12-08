@@ -53,8 +53,8 @@ EXCLUDED_FILE = Path(__file__).with_name("excluded-runs.txt")
 
 
 def excluded_runs(path=EXCLUDED_FILE):
-    """Shadow run id -> why it's left out, from lines `<run id> <reason>`
-    (blank lines and # comments skipped). A line without a reason is an
+    """Shadow run id -> why it's left out, from lines `<run id> <reason>`,
+    separated by a space (blank lines and # comments skipped). A line without a reason is an
     error: every exclusion has to say why."""
     out = {}
     for n, line in enumerate(path.read_text().splitlines(), 1):

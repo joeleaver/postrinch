@@ -2,7 +2,8 @@
 """Turns the trial's measurements into the tables of docs/ci-selfhosted-trial.md.
 
     tools/ci-selfhosted/compare.py --out pairs.jsonl
-    tools/ci-selfhosted/summarize.py pairs.jsonl [~/actions-runner/trial/data]
+    tools/ci-selfhosted/summarize.py pairs.jsonl [~/actions-runner/trial/data] \
+        [--since 2026-12-08T22:21:12Z] [--until ...]
 
 Prints Markdown: every paired run, the median times (the first shadow run of
 each job counted as cold, the rest as warm), how long jobs waited for a runner
@@ -10,9 +11,15 @@ on each side, the disagreements, the machine's load and the probe's `cargo
 check` time with and without a job running, the shadow test job's time by
 the machine's load during it, and the runners' disk use.
 
+--since and --until (UTC times, as given to compare.py) keep the machine's
+samples, jobs and disk use to one phase, for a data folder that holds more
+than one. Runs that compare.py marked excluded are left out of the job
+tables (their machine samples stay: the load was real).
+
 The data folder can be an earlier phase's (one runner wrote a `job` column
 where the runners now write `jobs`).
 """
+import argparse
 import csv
 import json
 import os
@@ -88,10 +95,31 @@ def pairs_section(pairs):
     return out
 
 
-def load_section(data):
+class Window:
+    """The phase's time range, and the shadow runs to leave out."""
+
+    def __init__(self, since, until, excluded):
+        self.since = datetime.fromisoformat(since) if since else None
+        self.until = datetime.fromisoformat(until) if until else None
+        self.excluded = excluded
+
+    def has(self, when):
+        if isinstance(when, str):
+            when = datetime.fromisoformat(when)
+        return ((self.since is None or when >= self.since)
+                and (self.until is None or when <= self.until))
+
+    def keeps_job(self, job):
+        """A job id is `<run id>/<attempt>/<job>`."""
+        return job.split("/", 1)[0] not in self.excluded
+
+
+def load_section(data, w):
     busy_load, idle_load, busy_probe, idle_probe = [], [], [], []
     with open(os.path.join(data, "samples.csv")) as f:
         for row in csv.DictReader(f):
+            if not w.has(row["time"]):
+                continue
             busy = bool(row.get("jobs", row.get("job")))
             (busy_load if busy else idle_load).append(float(row["load1"]))
             if row["probe_s"] and row["probe_s"] != "fail":
@@ -104,9 +132,16 @@ def load_section(data):
     return out
 
 
-def test_by_load_section(data):
+def phase_jobs(data, w):
+    """The job ids that started inside the window, excluded runs left out."""
+    with open(os.path.join(data, "jobs.csv")) as f:
+        return {row[2] for row in csv.reader(f)
+                if row[1] == "start" and w.has(row[0]) and w.keeps_job(row[2])}
+
+
+def test_by_load_section(data, w):
     """The shadow test job's own time, by the machine's median load1 while it ran."""
-    samples = []
+    samples, mine = [], phase_jobs(data, w)
     with open(os.path.join(data, "samples.csv")) as f:
         for row in csv.DictReader(f):
             samples.append((datetime.fromisoformat(row["time"]), float(row["load1"])))
@@ -114,7 +149,7 @@ def test_by_load_section(data):
     with open(os.path.join(data, "jobs.csv")) as f:
         for row in csv.reader(f):
             when, kind, job = datetime.fromisoformat(row[0]), row[1], row[2]
-            if not job.endswith("/test"):
+            if not job.endswith("/test") or job not in mine:
                 continue
             if kind == "start":
                 starts[job] = when
@@ -130,28 +165,32 @@ def test_by_load_section(data):
         out.append(f"| {label} | {len(ms)} | {fmt(round(median(ms), 1) if ms else None)} | "
                    f"{fmt(round(min(ms), 1) if ms else None)} |")
     out.append("")
-    out.append("Includes test jobs that failed or were cancelled early; the per-job table "
-               "above counts only paired, warm runs.")
+    out.append("Includes test jobs that failed or were cancelled early (but not excluded "
+               "runs); the per-job table above counts only paired, warm runs.")
     return out
 
 
-def kache_section(data):
+def kache_section(data, w):
     path = os.path.join(data, "kache.csv")
     if not os.path.exists(path):
         return ["No kache records yet."]
+    # kache.csv has no time: a row belongs to the phase if its job started in it.
+    mine = phase_jobs(data, w)
     out = ["| Job | kache hits | misses | hit rate |", "|---|---|---|---|"]
     with open(path) as f:
         for row in csv.DictReader(f):
+            if row["job"] not in mine:
+                continue
             out.append(f"| {row['job']} | {row['local_hits'] or '–'} | {row['misses'] or '–'} | "
                        f"{row['hit_rate_pct'] or '–'}% |")
     return out
 
 
-def disk_section(data):
+def disk_section(data, w):
     # The logger leaves build_bytes empty when it could not find the build
     # dir root (logger.sh); those rows have no build dir sample to show.
     with open(os.path.join(data, "disk.csv")) as f:
-        all_rows = list(csv.DictReader(f))
+        all_rows = [r for r in csv.DictReader(f) if w.has(r["time"])]
     rows = [r for r in all_rows if r["build_bytes"]]
     skipped = len(all_rows) - len(rows)
     note = (f" {skipped} sample(s) had no build dir root and are left out."
@@ -168,14 +207,20 @@ def disk_section(data):
 
 
 def main():
-    pairs_path = sys.argv[1]
-    data = sys.argv[2] if len(sys.argv) > 2 else os.path.expanduser("~/actions-runner/trial/data")
-    with open(pairs_path) as f:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("pairs")
+    ap.add_argument("data", nargs="?", default=os.path.expanduser("~/actions-runner/trial/data"))
+    ap.add_argument("--since", help="start of the phase (UTC time)")
+    ap.add_argument("--until", help="end of the phase (UTC time)")
+    a = ap.parse_args()
+    with open(a.pairs) as f:
         pairs = [json.loads(line) for line in f if line.strip()]
-    sections = [("Paired runs", pairs_section(pairs)), ("Machine load", load_section(data)),
-                ("Shadow test job by machine load", test_by_load_section(data)),
-                ("kache per shadow job", kache_section(data)),
-                ("Disk", disk_section(data))]
+    excluded = {p["shadow_run"].rsplit("/", 1)[1] for p in pairs if p.get("excluded")}
+    w, data = Window(a.since, a.until, excluded), a.data
+    sections = [("Paired runs", pairs_section(pairs)), ("Machine load", load_section(data, w)),
+                ("Shadow test job by machine load", test_by_load_section(data, w)),
+                ("kache per shadow job", kache_section(data, w)),
+                ("Disk", disk_section(data, w))]
     for title, lines in sections:
         print(f"### {title}\n")
         print("\n".join(lines))
