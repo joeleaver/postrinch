@@ -128,3 +128,34 @@ fn a_turned_picture_covers_its_box_as_one_that_was_not() {
     let drawn = drawn(&turned, Shape::Pair).unwrap();
     assert_eq!(drawn.pixels.dimensions(), (456, 320));
 }
+
+#[test]
+fn a_fitted_picture_is_all_of_it_inside_its_box() {
+    // Taller for its width than the box: its height meets the box first.
+    let wide = fitted(&png(1600, 1200), (432, 184)).unwrap();
+    assert_eq!(wide.dimensions(), (245, 184));
+    // All of it: its left edge red, its right edge blue.
+    assert_eq!(*wide.get_pixel(0, 92), Rgba([255, 0, 0, 255]));
+    assert_eq!(*wide.get_pixel(244, 92), Rgba([0, 0, 255, 255]));
+    let long = fitted(&png(4000, 500), (432, 184)).unwrap();
+    assert_eq!(long.dimensions(), (432, 54));
+    // Inside the box already: as it is, never made larger.
+    assert_eq!(
+        fitted(&png(90, 30), (432, 184)).unwrap().dimensions(),
+        (90, 30)
+    );
+    for (w, h) in [(1, 5000), (5000, 1)] {
+        let (w, h) = fitted(&png(w, h), (432, 184)).unwrap().dimensions();
+        assert!(w > 0 && h > 0 && w <= 432 && h <= 184);
+    }
+    assert!(fitted(b"not a picture", (432, 184)).is_none());
+}
+
+#[test]
+fn a_turned_picture_fits_its_box_as_it_stands() {
+    // 1800 wide and 600 tall in the file, turned a quarter: 600 by 1800.
+    let exif: &[u8] = b"\xff\xe1\x00\x22Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+    let jpeg = encoded(DynamicImage::new_rgb8(1800, 600), ImageFormat::Jpeg);
+    let turned = [&jpeg[..2], exif, &jpeg[2..]].concat();
+    assert_eq!(fitted(&turned, (432, 184)).unwrap().dimensions(), (61, 184));
+}

@@ -5,10 +5,12 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use image::{DynamicImage, ImageFormat};
 use postrinch_commands::{Commands, Part, Thread, is_program, received_name};
 use postrinch_model::{AttachmentInfo, Message, ProviderMessageId};
 
@@ -33,8 +35,12 @@ pub fn is_picture(info: &AttachmentInfo) -> bool {
     )
 }
 
-/// The thread's attached pictures as `data:` URLs, by [`key`]. Run on the
-/// loader thread, as decoding them takes a moment.
+/// The box a thumbnail is drawn in (`.attachment-picture` in
+/// ui/attachment_cards.rs: 216 by 92), for a screen of twice the pixels.
+const THUMBNAIL_BOX: (u32, u32) = (432, 184);
+
+/// The thread's attached pictures drawn small, as `data:` URLs, by [`key`].
+/// Run on the loader thread, as decoding them takes a moment.
 pub fn thumbnails(commands: &Commands, thread: &Thread) -> HashMap<String, String> {
     let account = &thread.summary.account;
     let mut out = HashMap::new();
@@ -43,17 +49,31 @@ pub fn thumbnails(commands: &Commands, thread: &Thread) -> HashMap<String, Strin
             if info.inline || !is_picture(info) || info.size > MAX_THUMBNAIL {
                 continue;
             }
-            if let Ok(Some(part)) = commands.attachment(account, &message.id, index) {
-                let url = format!(
-                    "data:{};base64,{}",
-                    info.mime_type,
-                    STANDARD.encode(&part.bytes)
-                );
+            if let Ok(Some(part)) = commands.attachment(account, &message.id, index)
+                && let Some(url) = thumbnail(&part.bytes)
+            {
                 out.insert(key(&message.id, index), url);
             }
         }
     }
     out
+}
+
+/// An attached picture as its card shows it: made to fit the card's box
+/// and given as a PNG `data:` URL. The window decodes what it is given and
+/// keeps those pixels while the card shows, so the whole picture is never
+/// handed over: a phone's 4032 by 3024 photo is 46.5 MiB of pixels, its
+/// thumbnail at most 0.3 MiB. `None` for bytes that are no picture the window draws.
+fn thumbnail(bytes: &[u8]) -> Option<String> {
+    let pixels = crate::social_media_decode::fitted(bytes, THUMBNAIL_BOX)?;
+    let mut png = Cursor::new(Vec::new());
+    DynamicImage::from(pixels)
+        .write_to(&mut png, ImageFormat::Png)
+        .ok()?;
+    Some(format!(
+        "data:image/png;base64,{}",
+        STANDARD.encode(png.into_inner())
+    ))
 }
 
 /// The name an attachment is saved under.
@@ -187,5 +207,20 @@ mod tests {
         assert_eq!(free_path(dir.path(), "a.pdf"), dir.path().join("a (2).pdf"));
         fs::write(dir.path().join("notes"), b"x").unwrap();
         assert_eq!(free_path(dir.path(), "notes"), dir.path().join("notes (2)"));
+    }
+
+    #[test]
+    fn a_thumbnail_is_the_picture_made_to_fit_its_card() {
+        let photo = image::RgbImage::from_pixel(1600, 1200, image::Rgb([30, 90, 160]));
+        let mut jpeg = Cursor::new(Vec::new());
+        DynamicImage::from(photo)
+            .write_to(&mut jpeg, ImageFormat::Jpeg)
+            .unwrap();
+        let url = thumbnail(&jpeg.into_inner()).unwrap();
+        let png = url.strip_prefix("data:image/png;base64,").unwrap();
+        let drawn = image::load_from_memory(&STANDARD.decode(png).unwrap()).unwrap();
+        // 4:3 in a box 432 by 184: as tall as the box.
+        assert_eq!((drawn.width(), drawn.height()), (245, 184));
+        assert!(thumbnail(b"%PDF-1.7 not a picture").is_none());
     }
 }

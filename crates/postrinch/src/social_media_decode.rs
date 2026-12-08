@@ -87,6 +87,31 @@ pub fn drawn_in(turn: Turn, bytes: &[u8], shape: Shape) -> Option<Drawn> {
     Some(made)
 }
 
+/// `bytes` made to fit inside a box of `width` by `height` pixels, all of
+/// it shown (`object-fit: contain`), turned the way up it says it goes;
+/// `None` when they are no picture the window draws, or one too large to.
+/// A picture already inside the box is kept at its own size. As with
+/// [`drawn`], it is made small before it is turned, so no second copy of
+/// the whole of it is made.
+pub fn fitted(bytes: &[u8], (width, height): (u32, u32)) -> Option<RgbaImage> {
+    let _turn = Turn::wait();
+    let (picture, orientation) = decoded(bytes)?;
+    // Fitted as it will stand once turned.
+    let (width, height) = if on_its_side(orientation) {
+        (height, width)
+    } else {
+        (width, height)
+    };
+    let pixels = inside(&picture, width, height);
+    drop(picture);
+    if orientation == Orientation::NoTransforms {
+        return Some(pixels);
+    }
+    let mut pixels = DynamicImage::from(pixels);
+    pixels.apply_orientation(orientation);
+    Some(pixels.into_rgba8())
+}
+
 /// The whole of a picture, turned the way up it says it goes.
 pub fn decode(bytes: &[u8]) -> Option<DynamicImage> {
     let _turn = Turn::wait();
@@ -145,6 +170,23 @@ fn within(picture: &DynamicImage, side: u32) -> RgbaImage {
         ((of / u64::from(longest)) as u32).max(1)
     };
     shrunk(picture, scaled(w), scaled(h))
+}
+
+/// `picture` no wider than `width` and no taller than `height`, in its own
+/// proportions.
+fn inside(picture: &DynamicImage, width: u32, height: u32) -> RgbaImage {
+    let (w, h) = picture.dimensions();
+    if w <= width && h <= height {
+        return picture.to_rgba8();
+    }
+    // The side that meets the box first sets the scale.
+    let (w64, h64) = (u64::from(w), u64::from(h));
+    let (fit_w, fit_h) = if w64 * u64::from(height) > h64 * u64::from(width) {
+        (width, (h64 * u64::from(width) / w64) as u32)
+    } else {
+        ((w64 * u64::from(height) / h64) as u32, height)
+    };
+    shrunk(picture, fit_w.max(1), fit_h.max(1))
 }
 
 /// `view` made `width` by `height`, which is smaller. What is made on the
