@@ -196,7 +196,12 @@ mark { background: var(--mark); color: inherit; padding: 0 1px; border-radius: 2
     border-right: 1px solid var(--line);
 }
 .rows { flex: 1; overflow-y: auto; border-top: 1px solid var(--line-soft); }
+/* Every row is as tall as list_window.rs's ROW_HEIGHT, whatever it holds,
+   so the rows not built can be stood in for by their height. */
 .row {
+    height: 83px;
+    box-sizing: border-box;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
     gap: 3px;

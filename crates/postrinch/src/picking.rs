@@ -144,6 +144,11 @@ impl Selection {
         self.end = Some(end);
     }
 
+    /// The far end of the range Shift+arrows move, while there is one.
+    pub fn end(&self) -> Option<&RowId> {
+        self.end.as_ref().filter(|_| !self.picked.is_empty())
+    }
+
     /// Let go of every row.
     pub fn clear(&mut self) {
         *self = Self::default();
