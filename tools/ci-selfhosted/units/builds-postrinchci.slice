@@ -11,6 +11,9 @@
 #     (MemoryHigh=14G, MemoryMax=18G), which is what keeps Joe's desktop
 #     apps alive. As a child, the runners count against that same cap, so
 #     the trial can never take the desktop's memory, however many jobs run.
+#     (That cap covers builds only. On 2026-12-08 the rest of the machine was
+#     short of memory too, and earlyoom, which prefers compilers, killed the
+#     runners' processes: hence the smaller budget below.)
 #   - rustc-threads (the rustc wrapper in ~/.cargo/config.toml) moves every
 #     compile into builds.slice unless it is in builds.slice already. Outside
 #     builds.slice, the runners' compiles would leave this slice and escape
@@ -18,23 +21,27 @@
 # On a machine without builds.slice, systemd creates the parent slice with
 # no limits, and only these apply.
 #
-# Within builds.slice, the runners give way to the agents' own builds
+# Within builds.slice, the runner gives way to the agents' own builds
 # (build-jobs.service, default weight 100):
 #   CPUWeight=50: under contention, half the CPU an agent's build gets;
-#   CPUQuota=1600%: never more than 16 of the 32 threads, even when idle;
-#   MemoryHigh=10G: past this the kernel reclaims (to zram) and slows them;
-#   MemoryMax=12G, MemorySwapMax=4G: the hard ceiling. builds.slice itself
-#   starts throttling every build at 14G, so with the runners near 10G the
-#   agents' builds have about 4 GiB before that, and 6 before its 18G
-#   ceiling: they slow down, and the desktop stays safe.
-#   On the laptop one job peaked at 12 GiB with 12 cargo jobs, so each
-#   instance now runs 4 (postrinch-runner@.service).
+#   CPUQuota=800%: never more than 8 of the 32 threads, even when idle;
+#   MemoryHigh=6G: past this the kernel reclaims (to zram) and slows it;
+#   MemoryMax=8G, MemorySwapMax=2G: the hard ceiling.
+# Sized for one runner (phase 4, from 2026-12-08). With three runners
+# (phase 3: 16 threads, MemoryHigh 10G, MemoryMax 12G) the slice peaked at
+# 10.7 GiB with up to three jobs at 4 cargo jobs each, and with the machine
+# already short of memory earlyoom killed runner processes and failed five
+# runs. One job at 4 cargo jobs should stay under 6G, and leaves the
+# agents' builds about 8 GiB of builds.slice's 14G before it throttles
+# every build.
+# On the laptop one job peaked at 12 GiB with 12 cargo jobs, so the runner
+# keeps running 4 (postrinch-runner@.service).
 [Unit]
 Description=Shared CPU and memory budget of the postrinch self-hosted runners
 
 [Slice]
 CPUWeight=50
-CPUQuota=1600%
-MemoryHigh=10G
-MemoryMax=12G
-MemorySwapMax=4G
+CPUQuota=800%
+MemoryHigh=6G
+MemoryMax=8G
+MemorySwapMax=2G

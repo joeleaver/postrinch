@@ -1,0 +1,12 @@
+# Shadow runs left out of the trial's results, one per line:
+#   <shadow run id> <reason>
+# compare.py lists them with their reason and doesn't count them.
+
+# 2026-12-08, phase 3: beastie ran short of memory machine-wide and earlyoom
+# killed the runners' compilers and job processes (13:10 to 14:00 MST). The
+# failures say nothing about the runners or the code.
+48150314938 earlyoom killed runner processes (machine-wide memory shortage, 2026-12-08)
+48150377201 earlyoom killed runner processes (machine-wide memory shortage, 2026-12-08)
+48151736855 earlyoom killed runner processes (machine-wide memory shortage, 2026-12-08)
+48154212914 earlyoom killed runner processes (machine-wide memory shortage, 2026-12-08)
+48160168726 earlyoom killed runner processes (machine-wide memory shortage, 2026-12-08)

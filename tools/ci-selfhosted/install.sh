@@ -5,7 +5,7 @@
 #
 #   tools/ci-selfhosted/install.sh [RUNNERS]
 #
-# RUNNERS (default 3) runner instances, each in ~/actions-runner/postrinch-N
+# RUNNERS (default 1) runner instances, each in ~/actions-runner/postrinch-N
 # with its own registration, work dir and warm build dir, run side by side in
 # one shared CPU and memory budget (units/builds-postrinchci.slice). Running it
 # with a smaller number stops and deregisters the instances above it.
@@ -16,7 +16,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 REPO=joeleaver/postrinch
 VERSION=2.338.2
 SHA256=baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40 # from the release notes
-RUNNERS="${1:-3}"
+RUNNERS="${1:-1}"
 case "$RUNNERS" in [1-9]|[1-9][0-9]) ;; *) echo "install: RUNNERS must be 1 to 99" >&2; exit 1 ;; esac
 TRIAL="$HOME/actions-runner/trial"
 UNITS="$HOME/.config/systemd/user"

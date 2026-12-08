@@ -36,8 +36,11 @@ def pairs_section(pairs):
            "|---|---|---|---|---|---|---|---|"]
     for i, p in enumerate(pairs, 1):
         c, s = p["ci_wall_min"], p["shadow_wall_min"]
-        ratio = f"{c / s:.1f}×" if c and s else "–"
+        # A killed run's time says nothing about the runner.
+        ratio = f"{c / s:.1f}×" if c and s and not p.get("excluded") else "–"
         agree = {True: "yes", False: "**no**", None: "not counted"}[p["agree"]]
+        if p.get("excluded"):
+            agree = f"excluded: {p['excluded']}"
         warm = "yes" if p.get("warm_ok") else "**no**"
         if p.get("built_libmpv"):
             warm += " (built libmpv)"

@@ -7,7 +7,7 @@ faster, without changing their results and without slowing the desktop?
 **Status.** Running, shadow only: nothing waits on it. The shadow workflow
 is not a required check, merges and promotion read `ci.yml`'s runs only, and
 no real check runs on the runners. Whether to move any check onto them is
-decided after the trial. Three phases (see "Results"), each kept apart:
+decided after the trial. Four phases (see "Results"), each kept apart:
 
 1. **One runner** on joe-laptop (2026-12-02 to 2026-12-04 01:06 UTC), 12
    cores at most. Data: `~/actions-runner/trial/data-phase1`.
@@ -15,8 +15,15 @@ decided after the trial. Three phases (see "Results"), each kept apart:
    to 2026-12-08 19:14 UTC; `compare.py --since 2026-12-04T01:06:00Z
    --until 2026-12-08T19:14:00Z`). Data: `data-phase2-laptop`, as copied to
    beastie; the laptop's later samples stayed on the laptop.
-3. **Three runners on beastie**, the new main workstation (from 2026-12-08 19:18 UTC;
-   `compare.py --since 2026-12-08T19:18:00Z`). Data: `data`.
+3. **Three runners on beastie**, the new main workstation, sharing 16 threads
+   (2026-12-08 19:18 UTC to 22:21 UTC; `compare.py --since
+   2026-12-08T19:18:00Z --until 2026-12-08T22:21:02Z`). Data: `data`, up to
+   22:21.
+4. **One runner on beastie**, 8 threads (from 2026-12-08 22:21 UTC;
+   `compare.py --since 2026-12-08T22:21:12Z`). Data: `data`, from 22:21.
+
+Runs that failed for reasons outside the trial are listed, each with its
+reason, in `tools/ci-selfhosted/excluded-runs.txt`, and not counted.
 
 **Pass bar.** Clearly faster, zero unexplained disagreements with
 GitHub-hosted CI, and no noticeable slowdown of the desktop. And every timed
@@ -91,7 +98,7 @@ Deliberate differences from `ci.yml`, each a possible cause of disagreement:
 ## The runners
 
 Installed by `tools/ci-selfhosted/install.sh [RUNNERS]` (idempotent, default
-three), in user space:
+one), in user space:
 
 - `actions/runner` v2.338.2 from its GitHub release, sha256 checked against
   the release notes, once per instance in `~/actions-runner/postrinch-N`,
@@ -102,11 +109,13 @@ three), in user space:
 - Systemd **user** units (`tools/ci-selfhosted/units/`): the template
   `postrinch-runner@.service`, one instance per runner, all in
   `builds-postrinchci.slice`, started together by `postrinch-runners.target`.
-- **The budget, shared by all the runners** (the slice), sized for beastie
-  (32 threads, ~30 GB RAM): `CPUWeight=50`, `CPUQuota=1600%` (16 of 32
-  threads), `MemoryHigh=10G`, `MemoryMax=12G`, `MemorySwapMax=4G`. Each
-  instance also runs at `Nice=10`, `IOSchedulingClass=idle`,
-  `CARGO_BUILD_JOBS=4`.
+- **The budget, shared by all the runners** (the slice), sized for one
+  runner on beastie (32 threads, ~30 GB RAM): `CPUWeight=50`,
+  `CPUQuota=800%` (8 of 32 threads), `MemoryHigh=6G`, `MemoryMax=8G`,
+  `MemorySwapMax=2G`. Each instance also runs at `Nice=10`,
+  `IOSchedulingClass=idle`, `CARGO_BUILD_JOBS=4`. Phase 3's three runners
+  shared 16 threads, `MemoryHigh=10G`, `MemoryMax=12G` and
+  `MemorySwapMax=4G`; the slice peaked at 10.7 GiB.
 - **Why the slice nests under `builds.slice`.** On beastie, `builds.slice`
   caps the memory every build shares (`MemoryHigh=14G`, `MemoryMax=18G`);
   it is what stopped earlyoom killing Joe's desktop apps under parallel
@@ -116,9 +125,12 @@ three), in user space:
   what keeps the limits working at all: the rustc wrapper (`rustc-threads`)
   moves every compile into `builds.slice` unless it is there already, so a
   slice outside it would lose its compiles to `builds.slice`. With the
-  runners near their 10 GiB, the agents' builds have about 4 GiB before
+  runner near its 6 GiB, the agents' builds have about 8 GiB before
   `builds.slice` throttles every build: they slow down, the desktop stays
-  safe. On joe-laptop
+  safe. `builds.slice` covers builds only, though: on 2026-12-08 the rest
+  of the machine ran short of memory too, earlyoom (which prefers
+  compilers) killed the runners' processes and failed five runs, and the
+  trial dropped to one runner. On joe-laptop
   (60 GB) the slice was `postrinch-runners.slice`, 16 cores and 32 GB, with
   8 cargo jobs per runner.
 - **Isolation:** jobs get a HOME of their own (`~/actions-runner/postrinch-N/home`),
@@ -219,6 +231,13 @@ and they were deregistered at 19:14 UTC; runs that failed the warm check
 don't count toward timing.
 
 ### Phase 3: three runners on beastie
+
+Ended at 22:21 UTC on its first day. From 20:08 UTC the machine ran short
+of memory and earlyoom killed the runners' compilers and job processes;
+the five runs that failed that way are excluded (`excluded-runs.txt`).
+Written up with phase 4.
+
+### Phase 4: one runner on beastie
 
 Collecting: the aim is at least 15 paired runs. This section is filled in
 when the trial ends.

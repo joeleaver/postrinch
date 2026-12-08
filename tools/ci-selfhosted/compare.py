@@ -23,7 +23,8 @@ warm runs without that build count toward the timing.
 `agree` compares like with like: test, greenmail and video (with the libmpv
 Linux build folded into video, as the shadow does). A run still in progress
 or cancelled on either side, or whose jobs GitHub won't list (`unreadable`),
-is listed but not counted.
+is listed but not counted. So is a shadow run named in excluded-runs.txt
+(beside this script): its row carries the reason as `excluded`.
 """
 import argparse
 import json
@@ -31,6 +32,7 @@ import subprocess
 import sys
 import time
 from datetime import datetime
+from pathlib import Path
 
 REPO = "joeleaver/postrinch"
 
@@ -47,6 +49,23 @@ SHADOW_JOBS = {
     "video (self-hosted)": "video",
 }
 CHECKS = ("test", "greenmail", "video")
+EXCLUDED_FILE = Path(__file__).with_name("excluded-runs.txt")
+
+
+def excluded_runs(path=EXCLUDED_FILE):
+    """Shadow run id -> why it's left out, from lines `<run id> <reason>`
+    (blank lines and # comments skipped). A line without a reason is an
+    error: every exclusion has to say why."""
+    out = {}
+    for n, line in enumerate(path.read_text().splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        run_id, _, reason = line.partition(" ")
+        if not run_id.isdigit() or not reason.strip():
+            sys.exit(f"compare: {path.name}:{n}: expected '<run id> <reason>'")
+        out[int(run_id)] = reason.strip()
+    return out
 
 
 def gh(path, tries=4):
@@ -114,6 +133,7 @@ def main():
     ap.add_argument("--until", help="end of the phase: shadow runs created up to it (inclusive)")
     ap.add_argument("--out")
     a = ap.parse_args()
+    excluded = excluded_runs()
     ci = {(r["head_sha"], r["event"]): r for r in reversed(runs("ci.yml", a.since))}
     rows = []
     for s in sorted(runs("shadow-selfhosted.yml", a.since, a.until), key=lambda r: r["created_at"]):
@@ -126,13 +146,16 @@ def main():
         # passed in every job that ran) and didn't build the video library.
         warm_ok = bool(ssteps) and all(j.get("Check the warm setup") == "success" for j in ssteps)
         built_lib = any(j.get("Build the library (cache miss)") == "success" for j in ssteps)
-        counted = sdone and cdone and s["conclusion"] != "cancelled" and c["conclusion"] != "cancelled"
+        why_excluded = excluded.get(s["id"])
+        counted = (sdone and cdone and s["conclusion"] != "cancelled"
+                   and c["conclusion"] != "cancelled" and why_excluded is None)
         agree = all(sc.get(k) == cc.get(k) for k in CHECKS) if counted else None
         rows.append({
             "created": s["created_at"], "sha": s["head_sha"][:9], "event": s["event"],
             "branch": s["head_branch"], "ci_wall_min": cw, "shadow_wall_min": sw,
             "ci_checks": cc, "shadow_checks": sc, "agree": agree,
             "warm_ok": warm_ok, "built_libmpv": built_lib, "unreadable": unreadable,
+            "excluded": why_excluded,
             "ci_jobs_min": cj, "shadow_jobs_min": sj,
             "ci_jobs_wait_min": cwait, "shadow_jobs_wait_min": swait,
             "ci_run": c["html_url"] if c else None, "shadow_run": s["html_url"],
