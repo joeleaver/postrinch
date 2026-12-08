@@ -24,7 +24,7 @@ import csv
 import json
 import os
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from statistics import median, quantiles
 
 
@@ -95,12 +95,21 @@ def pairs_section(pairs):
     return out
 
 
+def utc(text):
+    """A --since/--until time; one without a zone (or a bare date) is UTC,
+    as compare.py reads it."""
+    if not text:
+        return None
+    t = datetime.fromisoformat(text)
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
 class Window:
-    """The phase's time range, and the shadow runs to leave out."""
+    """The phase's time range, and the shadow runs to leave out. A job
+    belongs to the phase it started in, even if it ends after --until."""
 
     def __init__(self, since, until, excluded):
-        self.since = datetime.fromisoformat(since) if since else None
-        self.until = datetime.fromisoformat(until) if until else None
+        self.since, self.until = utc(since), utc(until)
         self.excluded = excluded
 
     def has(self, when):
