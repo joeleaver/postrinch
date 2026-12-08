@@ -15,8 +15,8 @@ decided after the trial. Three phases (see "Results"), each kept apart:
    to 2026-12-08 19:14 UTC; `compare.py --since 2026-12-04T01:06:00Z
    --until 2026-12-08T19:14:00Z`). Data: `data-phase2-laptop`, as copied to
    beastie; the laptop's later samples stayed on the laptop.
-3. **Three runners on beastie**, the new main workstation (from PHASE3_START;
-   `compare.py --since PHASE3_SINCE`). Data: `data`.
+3. **Three runners on beastie**, the new main workstation (from 2026-12-08 19:18 UTC;
+   `compare.py --since 2026-12-08T19:18:00Z`). Data: `data`.
 
 **Pass bar.** Clearly faster, zero unexplained disagreements with
 GitHub-hosted CI, and no noticeable slowdown of the desktop. And every timed

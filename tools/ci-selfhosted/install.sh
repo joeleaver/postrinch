@@ -32,6 +32,8 @@ fi
 command -v jq >/dev/null || { echo "install: needs jq" >&2; exit 1; }
 # shellcheck source-path=SCRIPTDIR source=build-dir.sh
 . "$here/build-dir.sh"
+# shellcheck source-path=SCRIPTDIR source=runner-config.sh
+. "$here/runner-config.sh"
 # Where cargo puts the runners' build dirs, from ~/.cargo/config.toml.
 BUILD_ROOT=$(cargo_build_root)
 # The runners GitHub has registered for this repository, read once.
@@ -49,7 +51,7 @@ migrate_single_runner() {
         rm -f -- "$UNITS/postrinch-runner.service" || return 1
     fi
     [ -d "$old" ] || return 0
-    if [ -f "$old/.runner" ]; then
+    if runner_config "$old" >/dev/null; then
         token=$(gh api -X POST "repos/$REPO/actions/runners/remove-token" --jq .token) \
             || { echo "install: no remove token; $old is kept" >&2; return 1; }
         (cd "$old" && ./config.sh remove --token "$token") \
@@ -93,14 +95,15 @@ install_runner() {
     # Only a definite answer clears it: a failed lookup stops the install
     # (set -e) instead of looking like a missing runner.
     name="$(hostname -s)-warm-$i"
-    if [ -f "$RUNNER/.runner" ]; then
-        agent=$(jq -r '.agentName // empty' "$RUNNER/.runner")
-        [ -n "$agent" ] || { echo "install: $RUNNER/.runner names no runner" >&2; exit 1; }
+    local config
+    if config=$(runner_config "$RUNNER"); then
+        agent=$(jq -r '.agentName // empty' "$config")
+        [ -n "$agent" ] || { echo "install: $config names no runner" >&2; exit 1; }
         if ! grep -qxF -- "$agent" <<<"$registered"; then
-            rm -f -- "$RUNNER/.runner" "$RUNNER/.credentials" "$RUNNER/.credentials_rsaparams"
+            runner_forget "$RUNNER"
         fi
     fi
-    if [ ! -f "$RUNNER/.runner" ]; then
+    if ! runner_config "$RUNNER" >/dev/null; then
         token=$(gh api -X POST "repos/$REPO/actions/runners/registration-token" --jq .token)
         (cd "$RUNNER" && ./config.sh --unattended --url "https://github.com/$REPO" --token "$token" \
             --name "$name" --labels warm --work _work --replace)
@@ -131,7 +134,7 @@ ENV
 remove_runner() {
     local i="$1" RUNNER="$HOME/actions-runner/postrinch-$1" token
     systemctl --user disable --now "postrinch-runner@$i.service" 2>/dev/null || true
-    if [ -f "$RUNNER/.runner" ]; then
+    if runner_config "$RUNNER" >/dev/null; then
         token=$(gh api -X POST "repos/$REPO/actions/runners/remove-token" --jq .token) \
             || { echo "install: no remove token; $RUNNER is kept" >&2; return 1; }
         (cd "$RUNNER" && ./config.sh remove --token "$token") \

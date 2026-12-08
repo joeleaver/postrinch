@@ -15,6 +15,8 @@ REPO=joeleaver/postrinch
 UNITS="$HOME/.config/systemd/user"
 # shellcheck source-path=SCRIPTDIR source=build-dir.sh
 . "$(dirname "$0")/build-dir.sh"
+# shellcheck source-path=SCRIPTDIR source=runner-config.sh
+. "$(dirname "$0")/runner-config.sh"
 # Where cargo puts the runners' build dirs. Without it the rollback still
 # goes on, and says which build dirs it left.
 BUILD_ROOT=$(cargo_build_root) || BUILD_ROOT=""
@@ -35,7 +37,7 @@ systemctl --user daemon-reload
 # nothing left to deregister it with (it would stay listed on GitHub).
 for RUNNER in "$HOME"/actions-runner/postrinch "$HOME"/actions-runner/postrinch-*; do
     [ -d "$RUNNER" ] || continue
-    if [ -f "$RUNNER/.runner" ]; then
+    if runner_config "$RUNNER" >/dev/null; then
         token=$(gh api -X POST "repos/$REPO/actions/runners/remove-token" --jq .token) \
             || { echo "rollback: could not get a remove token; $RUNNER is kept" >&2; exit 1; }
         (cd "$RUNNER" && ./config.sh remove --token "$token") \
