@@ -1,12 +1,13 @@
 //! A call channel's call, as the provider last told of it in the channel's
-//! record: `call{active, participants[]}` (OFSCP §5.2, its `CallSummary`).
-//! Postrinch can't join calls yet; it shows who is in one.
+//! record: `call{state, id?, startedAt?, participants?[]}` (OFSCP §9.1, its
+//! `CallSummary`). Postrinch can't join calls yet; it shows who is in one.
 //!
-//! The summary names each participant by address. A call session's fuller
-//! form names them as `{user, role, media}`, and either is read. Who
-//! started the call and when (`startedBy`, `startedAt`) are kept by the
-//! engine from `call.started` when it has them; without them the window
-//! says only that a call is on.
+//! The summary names each participant as `{user, muted, deafened, camera,
+//! screen}`; only `user` is read. Who started the call (`startedBy`) is
+//! kept by the engine from `call.started` when it saw it; without it, and
+//! without `startedAt`, the window says only that a call is on. A summary
+//! of an older protocol (`{active, …}`) has no `state` and shows no call
+//! until the engine reads the channel again.
 
 use postrinch_commands::SocialPlaceInfo;
 use postrinch_model::Timestamp;
@@ -35,7 +36,7 @@ pub fn call_on(info: &SocialPlaceInfo) -> Option<Call> {
         return None;
     }
     let call = info.place.object.get("call")?;
-    if call.get("active").and_then(Value::as_bool) != Some(true) {
+    if call.get("state").and_then(Value::as_str) != Some("active") {
         return None;
     }
     let mut people: Vec<String> = Vec::new();
@@ -45,9 +46,7 @@ pub fn call_on(info: &SocialPlaceInfo) -> Option<Call> {
         .into_iter()
         .flatten()
     {
-        let user = entry
-            .as_str()
-            .or_else(|| entry.get("user").and_then(Value::as_str));
+        let user = entry.get("user").and_then(Value::as_str);
         if let Some(user) = user.filter(|u| !u.is_empty())
             && !people.iter().any(|p| p.eq_ignore_ascii_case(user))
         {
@@ -107,7 +106,7 @@ mod tests {
 
     #[test]
     fn a_text_channel_has_no_call() {
-        let info = channel(json!({"type": "text", "call": {"active": true}}));
+        let info = channel(json!({"type": "text", "call": {"state": "active"}}));
         assert!(!is_call_channel(&info));
         assert_eq!(call_on(&info), None);
     }
@@ -116,7 +115,9 @@ mod tests {
     fn a_quiet_call_channel_has_none_on() {
         for object in [
             json!({"type": "call"}),
-            json!({"type": "call", "call": {"active": false, "participants": ["ann@a.example"]}}),
+            json!({"type": "call", "call": {"state": "inactive"}}),
+            // A summary of the older protocol.
+            json!({"type": "call", "call": {"active": true, "participants": ["ann@a.example"]}}),
         ] {
             let info = channel(object);
             assert!(is_call_channel(&info));
@@ -125,14 +126,18 @@ mod tests {
     }
 
     #[test]
-    fn a_call_on_lists_its_people_once_each_in_either_form() {
+    fn a_call_on_lists_its_people_once_each() {
         let info = channel(json!({"type": "call", "call": {
-            "active": true,
+            "state": "active",
+            "id": "call_1",
             "participants": [
-                "mira@a.example",
-                {"user": "tomas@b.example", "role": "member", "media": {}},
-                "MIRA@a.example",
-                "",
+                {"user": "mira@a.example", "muted": false, "deafened": false,
+                 "camera": false, "screen": false},
+                {"user": "tomas@b.example", "muted": true, "deafened": false,
+                 "camera": true, "screen": false},
+                {"user": "MIRA@a.example"},
+                {"user": ""},
+                "ann@a.example",
                 7,
             ],
         }}));
@@ -144,8 +149,8 @@ mod tests {
     #[test]
     fn a_call_on_says_who_started_it_and_when_if_known() {
         let info = channel(json!({"type": "call", "call": {
-            "active": true,
-            "participants": ["mira@a.example"],
+            "state": "active",
+            "participants": [{"user": "mira@a.example"}],
             "startedBy": "mira@a.example",
             "startedAt": "2026-12-04T09:58:00Z",
         }}));

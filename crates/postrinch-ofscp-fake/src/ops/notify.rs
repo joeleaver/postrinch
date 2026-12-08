@@ -1,6 +1,6 @@
 //! Mentions and the notification feed (§10.1).
 
-use ofscp_core::wire::{Message, Notification, NotificationKind};
+use ofscp_core::wire::{Message, Notification, NotificationKind, NotificationSubject};
 use ofscp_core::{Actor, Authority, LocalId};
 
 use crate::state::State;
@@ -108,9 +108,11 @@ pub(crate) fn on_create(
         let notification = Notification {
             id: state.ids.next("ntf_"),
             kind,
-            source_message_id: message.id.clone(),
-            channel_id: channel.clone(),
-            group_id: group.clone(),
+            subject: NotificationSubject::Message {
+                source_message_id: message.id.clone(),
+                channel_id: channel.clone(),
+                group_id: group.clone(),
+            },
             author: message.author.clone(),
             created_at: message.created_at,
             seen_at: None,

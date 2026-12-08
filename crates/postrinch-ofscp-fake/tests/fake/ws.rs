@@ -7,7 +7,7 @@ use std::time::Duration;
 use crate::common::{Ended, Ws, user};
 use ofscp_core::LocalId;
 use ofscp_core::wire::{Content, MessageCreate};
-use ofscp_core::ws::{ChannelMessageCreate, Command, Event, Subscribe};
+use ofscp_core::ws::{CallRef, ChannelMessageCreate, Command, Event, Subscribe};
 use postrinch_ofscp_fake::FakeProvider;
 
 /// A provider with alice, owner of a group with one channel.
@@ -280,4 +280,22 @@ async fn the_challenge_expires_on_real_time_not_the_provider_clock() {
     p.faults().set_clock_offset(120);
     ws.authenticate(&p, &alice).await;
     assert!(matches!(ws.event().await.body, Event::Authenticated(_)));
+}
+
+#[tokio::test]
+async fn a_call_command_is_refused_as_calls_are_not_hosted() {
+    let (p, alice, _, _) = setup().await;
+    let mut ws = Ws::signed_in(&p, &alice).await;
+    let call = || CallRef {
+        call: LocalId::new("call_1").unwrap(),
+    };
+    for command in [Command::CallLeave(call()), Command::CallDecline(call())] {
+        let id = ws.send(command).await;
+        let answer = ws.event().await;
+        assert_eq!(answer.correlation_id.as_deref(), Some(id.as_str()));
+        match answer.body {
+            Event::Error(e) => assert_eq!(e.code.as_str(), "bad_request"),
+            other => panic!("expected an error, got {other:?}"),
+        }
+    }
 }

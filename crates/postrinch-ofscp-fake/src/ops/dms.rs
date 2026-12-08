@@ -435,6 +435,8 @@ pub(crate) fn conversation(
         participants,
         last_message,
         updated_at,
+        // No consent to private messages is asked here (§8.2).
+        consent: None,
         metadata: Vec::new(),
     })
 }

@@ -166,6 +166,13 @@ pub(super) async fn handle(conn: &mut Conn, text: &str) -> Flow {
         }
         Command::Ping(_) => Ok(Some(Event::Pong(Default::default()))),
         Command::Pong(_) => Ok(None),
+        // Calls are not advertised here, as at the live provider: every
+        // call command is an unsupported standard command (§9.1, §12).
+        Command::CallJoin(_)
+        | Command::CallLeave(_)
+        | Command::CallUpdate(_)
+        | Command::CallSignal(_)
+        | Command::CallDecline(_) => Err(Problem::bad_request("this provider hosts no calls")),
         Command::Other { .. } => Ok(None),
     };
     match outcome {

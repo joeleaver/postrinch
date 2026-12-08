@@ -222,6 +222,7 @@ fn a_private_message_is_held_by_its_recipients_home() {
         participants: [ada, erin],
         last_message: None,
         updated_at: "2026-01-01T12:00:00Z".parse().unwrap(),
+        consent: None,
         metadata: Vec::new(),
     };
     let held = |author: &str| dm_holder(&conversation, &actor(author)).map(|h| h.to_string());

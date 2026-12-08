@@ -59,6 +59,7 @@ async fn a_real_provider_speaks_with_this_client() {
                 topic: None,
                 tags: None,
                 permissions: None,
+                call_limit: None,
                 metadata: None,
             },
         )
