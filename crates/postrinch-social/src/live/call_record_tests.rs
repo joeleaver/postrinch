@@ -109,6 +109,27 @@ fn a_repeated_event_changes_nothing() {
 }
 
 #[test]
+fn a_start_repeated_after_a_join_keeps_who_joined() {
+    let mut channel = quiet();
+    apply(&mut channel, &started("call_1", "jane@a.com"));
+    apply(&mut channel, &joined("call_1", "ada@a.com"));
+    assert!(!apply(&mut channel, &started("call_1", "jane@a.com")));
+    assert_eq!(
+        channel["call"]["participants"],
+        json!([kept("jane@a.com"), kept("ada@a.com")])
+    );
+    // A start told after the channel was read keeps who the read found.
+    let mut read = given(json!({"state": "active", "id": "call_1",
+                                "participants": [kept("ada@a.com")]}));
+    assert!(apply(&mut read, &started("call_1", "jane@a.com")));
+    assert_eq!(
+        read["call"],
+        json!({"state": "active", "id": "call_1", "startedAt": AT,
+               "startedBy": "jane@a.com", "participants": [kept("ada@a.com")]})
+    );
+}
+
+#[test]
 fn a_participants_media_changing_is_kept_in_place() {
     let mut channel = quiet();
     apply(&mut channel, &started("call_1", "jane@a.com"));

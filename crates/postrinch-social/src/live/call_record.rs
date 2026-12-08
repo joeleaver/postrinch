@@ -103,7 +103,12 @@ pub(crate) fn apply(object: &mut Value, change: &CallChange) -> bool {
             at,
             participants,
         } => {
-            let mut call = going_with(id, participants.iter().map(participant).collect());
+            // Word of the start of the call kept (repeated, or after a read
+            // of the channel) says nothing newer of who is in it.
+            let mut call = match going(&kept) {
+                Some(Some(kept_id)) if kept_id == id.as_str() => kept.clone(),
+                _ => going_with(id, participants.iter().map(participant).collect()),
+            };
             call.insert("startedAt".to_owned(), json!(at));
             call.insert(STARTED_BY.to_owned(), json!(by));
             call

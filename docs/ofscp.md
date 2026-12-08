@@ -564,7 +564,8 @@ when an account is deleted.
   `call.participant` and `call.ended` (§9.8), typed in ofscp-core's `Event`, change the
   `call` of the channel's kept record, the channel's call summary `{state, id?, startedAt?,
   participants?}` (§9.1), and tell `LiveEvent::Place`, which the window reloads on. A call
-  started replaces whatever the record kept; a join (or a participant's media changing) to a
+  started replaces the call kept, unless it is that same call, whose participants are then
+  kept as they are; a join (or a participant's media changing) to a
   call other than the one kept is of a new call, its start missed; a participant leaving, or a
   call ending, that is not of the call kept is late word of one already over, and changes
   nothing. `call.started` also keeps who began the call, as `startedBy` in that `call` (no
