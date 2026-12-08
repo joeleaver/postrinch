@@ -18,10 +18,11 @@ postrinch-rules = { workspace = true }
 postrinch-store = { workspace = true }
 postrinch-sync = { workspace = true }
 base64 = "0.22"
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 jiff = "0.2"
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+postrinch-render = { workspace = true }
 tempfile = { workspace = true }

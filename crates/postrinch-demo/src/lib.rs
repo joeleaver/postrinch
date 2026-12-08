@@ -14,6 +14,9 @@
 
 mod accounts;
 mod avatars;
+mod bulk;
+mod bulk_pictures;
+mod bulk_text;
 mod calendar;
 mod clock;
 mod content_home;
@@ -34,6 +37,7 @@ use postrinch_commands::{CommandError, Commands};
 use postrinch_store::{Store, StoreError};
 use postrinch_sync::SyncError;
 
+pub use bulk::{Bulk, Generator as BulkGenerator};
 pub use people::{SAM_HOME, SAM_WORK};
 pub use social::SAM as SAM_SOCIAL;
 
@@ -78,13 +82,24 @@ pub struct Seeded {
 /// (`<data dir>/postrinch`), with times relative to `now`. `root` must be
 /// new or empty, and must not be this machine's own store.
 pub fn seed(root: &Path, now: &Zoned) -> DemoResult<Seeded> {
+    seed_with(root, now, None)
+}
+
+/// [`seed`], and with `bulk`, thousands of conversations more (bulk.rs):
+/// a store the size of a real mailbox, for measuring the window.
+pub fn seed_with(root: &Path, now: &Zoned, bulk: Option<Bulk>) -> DemoResult<Seeded> {
     check_target(root)?;
     let store = Store::open(root)?;
     let clock = clock::Clock::new(now.clone());
     let accounts = accounts::put(&store)?;
     let mut specs = content_home::threads();
     specs.extend(content_work::threads(&clock)?);
-    let stored = threads::put_all(&store, &clock, specs)?;
+    let mut stored = threads::put_all(&store, &clock, specs)?;
+    if let Some(bulk) = bulk {
+        let more = threads::put_all_fallible(&store, &clock, bulk::Generator::new(bulk))?;
+        stored.threads += more.threads;
+        stored.messages += more.messages;
+    }
     let events = calendar::put(&store, &clock)?;
     let commands = Commands::new(store.clone());
     let (views, rules) = views_rules::put(&commands, clock::timestamp(clock.now()))?;
