@@ -15,6 +15,8 @@ REPO=joeleaver/postrinch
 UNITS="$HOME/.config/systemd/user"
 # shellcheck source-path=SCRIPTDIR source=build-dir.sh
 . "$(dirname "$0")/build-dir.sh"
+# shellcheck source-path=SCRIPTDIR source=runner-config.sh
+. "$(dirname "$0")/runner-config.sh"
 # Where cargo puts the runners' build dirs. Without it the rollback still
 # goes on, and says which build dirs it left.
 BUILD_ROOT=$(cargo_build_root) || BUILD_ROOT=""
@@ -24,8 +26,9 @@ units=(postrinch-runners.target postrinch-runner-logger.service "${instances[@]}
 # The first layout's single runner, if still here.
 [ -f "$UNITS/postrinch-runner.service" ] && units+=(postrinch-runner.service)
 systemctl --user disable --now "${units[@]}"
-systemctl --user stop postrinch-runners.slice
-rm -f "$UNITS/postrinch-runners.target" "$UNITS/postrinch-runners.slice" \
+# postrinch-runners.slice is the slice's name before it moved under builds.slice.
+systemctl --user stop builds-postrinchci.slice postrinch-runners.slice 2>/dev/null
+rm -f "$UNITS/postrinch-runners.target" "$UNITS/builds-postrinchci.slice" "$UNITS/postrinch-runners.slice" \
     "$UNITS/postrinch-runner@.service" "$UNITS/postrinch-runner-logger.service" \
     "$UNITS/postrinch-runner.service"
 systemctl --user daemon-reload
@@ -34,7 +37,7 @@ systemctl --user daemon-reload
 # nothing left to deregister it with (it would stay listed on GitHub).
 for RUNNER in "$HOME"/actions-runner/postrinch "$HOME"/actions-runner/postrinch-*; do
     [ -d "$RUNNER" ] || continue
-    if [ -f "$RUNNER/.runner" ]; then
+    if runner_config "$RUNNER" >/dev/null; then
         token=$(gh api -X POST "repos/$REPO/actions/runners/remove-token" --jq .token) \
             || { echo "rollback: could not get a remove token; $RUNNER is kept" >&2; exit 1; }
         (cd "$RUNNER" && ./config.sh remove --token "$token") \

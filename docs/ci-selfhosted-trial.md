@@ -7,10 +7,16 @@ faster, without changing their results and without slowing the desktop?
 **Status.** Running, shadow only: nothing waits on it. The shadow workflow
 is not a required check, merges and promotion read `ci.yml`'s runs only, and
 no real check runs on the runners. Whether to move any check onto them is
-decided after the trial. Two phases (see "Results"):
+decided after the trial. Three phases (see "Results"), each kept apart:
 
-1. **One runner** (2026-12-02 to 2026-12-03), 12 cores at most.
-2. **Three runners** side by side, sharing 16 cores (from 2026-12-04 01:06 UTC; pair with `compare.py --since 2026-12-04T01:06:00Z`).
+1. **One runner** on joe-laptop (2026-12-02 to 2026-12-04 01:06 UTC), 12
+   cores at most. Data: `~/actions-runner/trial/data-phase1`.
+2. **Three runners** on joe-laptop, sharing 16 cores (2026-12-04 01:06 UTC
+   to 2026-12-08 19:14 UTC; `compare.py --since 2026-12-04T01:06:00Z
+   --until 2026-12-08T19:14:00Z`). Data: `data-phase2-laptop`, as copied to
+   beastie; the laptop's later samples stayed on the laptop.
+3. **Three runners on beastie**, the new main workstation (from 2026-12-08 19:18 UTC;
+   `compare.py --since 2026-12-08T19:18:00Z`). Data: `data`.
 
 **Pass bar.** Clearly faster, zero unexplained disagreements with
 GitHub-hosted CI, and no noticeable slowdown of the desktop. And every timed
@@ -95,11 +101,26 @@ three), in user space:
   kache's store.
 - Systemd **user** units (`tools/ci-selfhosted/units/`): the template
   `postrinch-runner@.service`, one instance per runner, all in
-  `postrinch-runners.slice`, started together by `postrinch-runners.target`.
-- **Priority, shared by all the runners** (the slice): `CPUWeight=20`
-  (default 100), `CPUQuota=1600%` (16 of 24 cores), `MemoryHigh=24G`,
-  `MemoryMax=32G`. Each instance also runs at `Nice=10`,
-  `IOSchedulingClass=idle`, `CARGO_BUILD_JOBS=8`.
+  `builds-postrinchci.slice`, started together by `postrinch-runners.target`.
+- **The budget, shared by all the runners** (the slice), sized for beastie
+  (32 threads, ~30 GB RAM): `CPUWeight=50`, `CPUQuota=1600%` (16 of 32
+  threads), `MemoryHigh=10G`, `MemoryMax=12G`, `MemorySwapMax=4G`. Each
+  instance also runs at `Nice=10`, `IOSchedulingClass=idle`,
+  `CARGO_BUILD_JOBS=4`.
+- **Why the slice nests under `builds.slice`.** On beastie, `builds.slice`
+  caps the memory every build shares (`MemoryHigh=14G`, `MemoryMax=18G`);
+  it is what stopped earlyoom killing Joe's desktop apps under parallel
+  builds. As its child, the runners count against that same cap, so the
+  trial can't take the desktop's memory however many jobs run, and they get
+  half the CPU weight of the agents' own builds beside them. Nesting is also
+  what keeps the limits working at all: the rustc wrapper (`rustc-threads`)
+  moves every compile into `builds.slice` unless it is there already, so a
+  slice outside it would lose its compiles to `builds.slice`. With the
+  runners near their 10 GiB, the agents' builds have about 4 GiB before
+  `builds.slice` throttles every build: they slow down, the desktop stays
+  safe. On joe-laptop
+  (60 GB) the slice was `postrinch-runners.slice`, 16 cores and 32 GB, with
+  8 cargo jobs per runner.
 - **Isolation:** jobs get a HOME of their own (`~/actions-runner/postrinch-N/home`),
   emptied before every job as a hosted runner's is (keeping only the link to
   kache's config and GreenMail's checked jar), and no `DISPLAY`, Wayland or
@@ -140,7 +161,7 @@ push a branch to this repository and have it run here.
   pairs each shadow run with `ci.yml`'s run on the same commit and event:
   wall time of the Linux jobs (from the run's creation, so queueing counts),
   each job's time, and each check's conclusion on both sides.
-  `--since` takes a UTC time, to pair one phase's runs only. Each job's wait
+  `--since` and `--until` take UTC times, to pair one phase's runs only. Each job's wait
   for a runner (run created → job started) is recorded on both sides.
 - **Machine impact:** `postrinch-runner-logger.service` starts and stops with
   the runners. Every 10 s it logs load average, the runners' combined CPU and
@@ -149,8 +170,8 @@ push a branch to this repository and have it run here.
   priority, outside the runners' slice, standing in for Joe's other
   sessions; every hour it logs the runners' disk use. The job-completed hook
   records kache's hits and misses for the job's build tree. Data:
-  `~/actions-runner/trial/data/{samples,jobs,kache,disk}.csv`; phase 1's is
-  kept in `~/actions-runner/trial/data-phase1`.
+  `~/actions-runner/trial/data/{samples,jobs,kache,disk}.csv`; earlier
+  phases' are kept beside it (see "Status").
 - **Tables:** `tools/ci-selfhosted/summarize.py pairs.jsonl [data dir]` prints
   the tables for the results below. Timing counts only runs whose warm-setup
   check passed and that didn't build the video library on a cache miss.
@@ -190,7 +211,14 @@ crates, which are kache misses), `video` 94%. Build dir 24 GiB.
 So phase 2 runs three runners, to take queueing out, with a larger shared
 CPU budget.
 
-### Phase 2: three runners
+### Phase 2: three runners on joe-laptop
+
+Written up with phase 3, from GitHub's records. By 2026-12-08 the laptop
+runners were failing most jobs at the warm check (`cargo is not on PATH`),
+and they were deregistered at 19:14 UTC; runs that failed the warm check
+don't count toward timing.
+
+### Phase 3: three runners on beastie
 
 Collecting: the aim is at least 15 paired runs. This section is filled in
 when the trial ends.

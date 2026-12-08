@@ -5,7 +5,7 @@
 # tools/ci-selfhosted/rollback.sh.
 #
 # Each instance runs one job at a time; the instances run side by side,
-# like hosted runners, sharing the budget of postrinch-runners.slice. Each
+# like hosted runners, sharing the budget of builds-postrinchci.slice. Each
 # also runs at low priority itself: Nice=10, idle I/O.
 [Unit]
 Description=GitHub Actions runner %i for postrinch (self-hosted CI trial, shadow only)
@@ -13,7 +13,7 @@ After=network-online.target
 PartOf=postrinch-runners.target
 
 [Service]
-Slice=postrinch-runners.slice
+Slice=builds-postrinchci.slice
 WorkingDirectory=%h/actions-runner/postrinch-%i
 ExecStart=%h/actions-runner/postrinch-%i/run.sh
 # The runner finishes or cancels its job on SIGTERM; whatever is left after
@@ -26,7 +26,7 @@ RestartSec=15s
 
 Nice=10
 IOSchedulingClass=idle
-Environment=CARGO_BUILD_JOBS=8
+Environment=CARGO_BUILD_JOBS=4
 
 # Jobs get a HOME of their own, like a hosted runner's throwaway one, so
 # tests never read or write Joe's real Postrinch data, config or agent
