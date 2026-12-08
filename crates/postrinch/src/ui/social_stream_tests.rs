@@ -81,6 +81,18 @@ fn what_was_scrolled_after_the_page_stays_scrolled() {
 }
 
 #[test]
+fn what_is_read_back_near_the_end_stays_when_ones_above_go() {
+    let mut w = Window::open(range(100, 140));
+    let list = w.list();
+    w.scroll_to(list.scroll_height() - list.client_height() - 100.0);
+    assert!(w.state.social.stream.reading_back.get());
+    let was = w.y(130);
+    // More goes above than was left below: layout clamps the scroll.
+    w.show(range(106, 140));
+    assert!(near(w.y(130), was), "{was}, then {}", w.y(130));
+}
+
+#[test]
 fn the_persons_own_message_goes_to_the_end() {
     let mut w = Window::open(range(100, 140));
     w.scroll_to(60.0);

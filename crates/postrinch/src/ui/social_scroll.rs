@@ -34,6 +34,8 @@ pub struct Scrolled {
     /// The messages in sight, by their rows' element ids, and how far down
     /// the list each is. None while the list is on its way to its end.
     in_sight: Rc<RefCell<Vec<(String, f64)>>>,
+    /// How far down the list was scrolled when they were noted.
+    noted_top: Rc<Cell<f64>>,
     /// The message to bring into sight, by its row's element id, once it
     /// is laid out ([`Scrolled::show`]).
     wanted: Rc<RefCell<Option<String>>>,
@@ -51,6 +53,7 @@ impl Scrolled {
             end,
             at_end: Rc::new(Cell::new(true)),
             in_sight: Rc::default(),
+            noted_top: Rc::default(),
             wanted: Rc::default(),
             marks: Signal::new(0),
         }
@@ -88,7 +91,19 @@ impl Scrolled {
     }
 
     /// The list was scrolled.
+    ///
+    /// A layout that moved the messages in sight may not be settled yet:
+    /// rinch sends a frame's scroll events after its layout and before the
+    /// effects it set off, among them the one that settles a list that
+    /// holds its place ([`Scrolled::hold`]). Until it has, what was in sight
+    /// is left as it was noted, so [`Scrolled::settle`] still makes that
+    /// shift, on top of whatever the person scrolled; and whether the list
+    /// is at its newest is left too, as layout's clamp of a list that got
+    /// shorter sends a scroll event that reads as the end.
     pub fn moved(&self) {
+        if self.shift().is_some_and(|shift| shift != 0.0) {
+            return;
+        }
         if let Some(list) = self.list.get() {
             let left = list.scroll_height() - list.client_height() - list.scroll_top();
             self.at_end.set(left <= NEAR_END);
@@ -178,9 +193,23 @@ impl Scrolled {
             self.note_in_sight();
             return;
         }
+        // At its newest it stays there, whatever moved above; read back,
+        // what was in sight stays where it was.
         let wanted = match self.shift() {
-            Some(shift) => (top + shift).clamp(0.0, most),
-            None if self.at_end.get() => most,
+            _ if self.at_end.get() => most,
+            Some(shift) => {
+                // Layout's clamp of a list that got shorter is no scroll of
+                // the person's: the shift counts from where they were.
+                let noted = self.noted_top.get();
+                let from = if top >= most - 0.5 && noted > most {
+                    noted
+                } else {
+                    top
+                };
+                let wanted = (from + shift).clamp(0.0, most);
+                self.at_end.set(most - wanted <= NEAR_END);
+                wanted
+            }
             None => top,
         };
         if wanted != top {
@@ -237,6 +266,7 @@ impl Scrolled {
             seen.rotate_left(1);
         }
         *self.in_sight.borrow_mut() = seen;
+        self.noted_top.set(top);
     }
 
     /// The rows as last laid out.
