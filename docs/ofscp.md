@@ -434,13 +434,14 @@ provider**, not by provider or group.
   Postrinch keeps no copy of it. New protocol wire types go into it, through re-ofscp's own
   sessions: Postrinch sessions never edit re-ofscp, but hand over a patch or file an issue.
   - Postrinch pins it by rev:
-    `ofscp-core = { git = "https://github.com/joeleaver/re-ofscp", rev = "a537abdf1b2fb04a1234cffdf414769cc9c88cd2" }`
-    (re-ofscp v31).
+    `ofscp-core = { git = "https://github.com/joeleaver/re-ofscp", rev = "f5ed13ee38b91bee953a7cfd2cfb12e3ffd3b192" }`
+    (re-ofscp v32).
   - That commit holds:
     - identifiers, dmId and signing, with conforming request targets
       (`signing::target`);
     - the REST wire types, the bodies of spec #48 to #50 included, and the registry's
-      fourteen error codes, `federation_denied` and `recovery_token_invalid` among them;
+      nineteen error codes, `federation_denied`, `dm_refused` and `call_full` among them
+      (`said.rs` tells each person-refusal code alike: they never say why);
     - the call types (§9): a call channel's summary `{state, id?, startedAt?,
       participants?}`, the call object, and the call commands and events;
     - a notification's `subject`, a channel message or a missed direct call (§10.1), and
@@ -564,7 +565,7 @@ when an account is deleted.
   as `startedBy` in that `call` (no summary says it), until the call ends. A channel read
   again while the same call is going (by `id`) keeps it. A record kept before v31,
   `{active, participants}` with addresses, is read too, and written anew when it changes.
-  Direct calls (§9.7) are not followed. re-ofscp v31 hosts no calls yet: it advertises no
+  Direct calls (§9.7) are not followed. re-ofscp (v31 and v32) hosts no calls yet: it advertises no
   `capabilities.calls`, a call channel's summary is always inactive, and it sends no call
   events. The fake answers the same (the call commands are `bad_request` and the call routes
   `404`; it makes no channel over REST at all), but a test can seed a call going.

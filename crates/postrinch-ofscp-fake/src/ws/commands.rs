@@ -166,7 +166,7 @@ pub(super) async fn handle(conn: &mut Conn, text: &str) -> Flow {
         }
         // Calls are not hosted here (`crate::calls`): each call command is
         // a standard command this provider does not support, which §9.1
-        // answers `bad_request`, as re-ofscp v31 does.
+        // answers `bad_request`, as re-ofscp (v31 and v32) does.
         Command::CallJoin(_)
         | Command::CallLeave(_)
         | Command::CallUpdate(_)

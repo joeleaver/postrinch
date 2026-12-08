@@ -298,3 +298,16 @@ async fn a_name_with_a_control_character_is_refused_and_one_is_trimmed() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.json);
     assert_eq!(r.json["displayName"], "Ada");
 }
+
+#[tokio::test]
+async fn dm_settings_are_not_served_as_re_ofscp_v32_does_not() {
+    let p = FakeProvider::start().await.unwrap();
+    let alice = user(&p, "alice");
+    let settings = json!({"allow": "everyone"});
+    for (method, body) in [(Method::GET, None), (Method::PUT, Some(&settings))] {
+        let r = alice
+            .send(&p, method.clone(), "/api/me/dm-settings", body)
+            .await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{method}");
+    }
+}

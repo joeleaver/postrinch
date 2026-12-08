@@ -62,10 +62,13 @@ pub(super) async fn discovery(State(inner): State<Arc<Inner>>) -> Reply {
                 realtime_delivery: Some(RealtimeDelivery::DirectWs),
             }),
             discovery: None,
-            // Like re-ofscp v31, it hosts no calls (§9.1): a call channel
-            // is seeded only, its call summary inactive, and the call
-            // commands and routes are refused (`crate::calls`). Blocking
-            // and DM consent (§6.9) are not modelled.
+            // Like re-ofscp (v31 and v32), it hosts no calls (§9.1): a
+            // call channel is seeded only, its call summary inactive, and
+            // the call commands and routes are refused (`crate::calls`).
+            // Blocking (§6.8), which re-ofscp v32 advertises, and DM
+            // consent (§6.9) are not modelled: their routes, the
+            // `/api/me/dm-settings` that v32 answers 404 among them, are
+            // not served.
             calls: None,
             blocking: None,
             dm_consent: None,

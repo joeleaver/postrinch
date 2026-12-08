@@ -16,7 +16,7 @@
 //!
 //! Groups and channels are seeded ([`FakeProvider::create_group`],
 //! [`FakeProvider::create_channel`], [`FakeProvider::create_call_channel`]),
-//! not created or changed over REST. So are calls: like re-ofscp v31, the
+//! not created or changed over REST. So are calls: like re-ofscp (v31 and v32), the
 //! fake hosts none over the protocol (§9.1), so a call channel's summary
 //! is inactive, the call commands are answered `bad_request` and the call
 //! endpoints are not served; a test seeds a call going with

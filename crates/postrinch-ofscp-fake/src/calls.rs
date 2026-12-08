@@ -1,6 +1,6 @@
 //! Calls (§9), as far as the fake covers them.
 //!
-//! Like re-ofscp v31, the fake advertises no `capabilities.calls` and hosts
+//! Like re-ofscp (v31 and v32), the fake advertises no `capabilities.calls` and hosts
 //! no calls over the protocol (§9.1): a call channel is only ever seeded,
 //! its `call` summary `{"state":"inactive"}` (§9.6); the call commands are
 //! answered `bad_request` (`ws::commands`), and the call REST routes are

@@ -1,4 +1,4 @@
-//! Calls (§9) as re-ofscp v31 answers them while it hosts none: a call
+//! Calls (§9) as re-ofscp (v31 and v32) answers them while it hosts none: a call
 //! channel's summary is inactive, the call commands are refused
 //! `bad_request` and the call routes are not found. And a call a test seeds,
 //! told as §9.8 says.
@@ -156,6 +156,12 @@ async fn a_seeded_call_is_summarized_and_told() {
         (joined.state, joined.participant.user),
         (ParticipantChange::Joined, bob.clone())
     );
+    // One already in it is told as it stands.
+    p.join_call(&bob, &group, &voice);
+    let Event::CallParticipant(again) = ws.event().await.body else {
+        panic!("call.participant");
+    };
+    assert_eq!(again.state, ParticipantChange::Updated);
     p.leave_call(&bob, &group, &voice);
     let Event::CallParticipant(left) = ws.event().await.body else {
         panic!("call.participant");
