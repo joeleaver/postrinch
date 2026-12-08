@@ -10,14 +10,19 @@
 //! without reading the others. Messages stored in any order give the same
 //! sum.
 //!
-//! Storing a new message that one of the accounts wrote, and that is not a
-//! draft, adds it to each of its To, Cc and Bcc people but the account
-//! itself ([`Store::writing_message`]). The store's upgrade to format 10 works
-//! it out once from the sent mail already stored ([`Store::fill_written`]).
+//! A message one of the accounts wrote, once it is stored and is not a
+//! draft, is added to each of its To, Cc and Bcc people but the account
+//! itself, and marked on the message as counted (`wrote_counted`), so it
+//! counts once however often it is stored ([`Store::count_written`]). It is
+//! checked against what is stored after both a message is stored and its
+//! labels change, so a draft that becomes sent by its labels alone counts
+//! too. The store's upgrade to format 10, and each account's removal, work
+//! it out again from the mail stored ([`Store::recount_written`]): a
+//! removed account's mail no longer counts.
 
 use std::collections::{HashMap, HashSet};
 
-use postrinch_model::{EmailAddress, Message, SystemLabel, is_draft, is_mine};
+use postrinch_model::{EmailAddress, Mailbox, SystemLabel};
 
 use crate::codec::{Fields, FieldsBuilder};
 use crate::keys::scoped;
@@ -62,6 +67,16 @@ impl Wrote {
         }
     }
 
+    /// Two weights as one, kept at the later of their moments: as the
+    /// messages both counted, as when two copies of a person are merged.
+    pub(crate) fn plus(self, other: Self) -> Self {
+        let at = self.at.max(other.at);
+        Self {
+            weight: self.at(at) + other.at(at),
+            at,
+        }
+    }
+
     /// The weight as it is at `now`. Mail dated later than `now` (a clock
     /// set wrong) counts as of its own date, never more.
     pub(crate) fn at(self, now: i64) -> f64 {
@@ -78,7 +93,7 @@ impl Wrote {
         )
     }
 
-    fn fields(self) -> FieldsBuilder {
+    pub(crate) fn fields(self) -> FieldsBuilder {
         FieldsBuilder::new()
             .f64("wrote", self.weight)
             .datetime("wrote_at", self.at)
@@ -90,42 +105,63 @@ fn halved(ms: i64) -> f64 {
     0.5f64.powf(ms as f64 / HALF_LIFE_MS as f64)
 }
 
+/// Whether a message with `labels` (after the outbox) from `from` may be
+/// one `account` wrote and sent: in its Sent or from its own address, and
+/// not in its Drafts. Read from what is being written, so that the store is
+/// asked ([`Store::count_written`]) only about mail that may count.
+pub(crate) fn may_count(account: &EmailAddress, labels: &[String], from: &[Mailbox]) -> bool {
+    let has = |label: SystemLabel| labels.iter().any(|l| l == label.provider_id());
+    !has(SystemLabel::Drafts)
+        && (has(SystemLabel::Sent) || from.iter().any(|f| f.address.key() == account.key()))
+}
+
 impl Store {
-    /// Write `message`'s object, whose key is `key`, with `write`, which
-    /// returns its id. If its account wrote it, it is not a draft, and it
-    /// was not stored before as anything but a draft, it is added to how
-    /// much each of `recipients` (its To, Cc and Bcc people) was written
-    /// to. Two writers storing one message at once count it once: the
-    /// check and the write are made together.
-    pub(crate) fn writing_message(
-        &self,
-        message: &Message,
-        key: &str,
-        recipients: &[u64],
-        write: impl FnOnce() -> StoreResult<u64>,
-    ) -> StoreResult<u64> {
-        let account = &message.account;
-        if !is_mine(account, message) || is_draft(message) {
-            return write();
-        }
+    /// The stored message `id` of `account`, as its labels are now: if the
+    /// account wrote it, it is not a draft and it was not counted before,
+    /// add it to how much each of its recipients was written to, and mark
+    /// it counted. Read from what is stored, after its labels are, so a
+    /// draft counts from the moment it is sent, whether it was stored again
+    /// whole or only its labels changed. Two writers count it once.
+    ///
+    /// rhypedb commits one object at a time, so a stop between adding and
+    /// marking counts the message again when it is next stored: once too
+    /// often, never lost.
+    pub(crate) fn count_written(&self, account: &EmailAddress, id: u64) -> StoreResult<()> {
         let _one_at_a_time = self.people_lock.lock().unwrap_or_else(|e| e.into_inner());
-        let counted = match self.find(MESSAGE, "key", key)? {
-            None => false,
-            Some(stored) => !self.is_draft_stored(account, stored.id())?,
+        let Some(message) = self
+            .get_many_projected(MESSAGE, &[id], &["received", "wrote_counted"])?
+            .pop()
+        else {
+            return Ok(());
         };
-        let id = write()?;
-        if !counted {
-            self.note_written(account, recipients, message.received.as_millis())?;
+        if message.opt_bool("wrote_counted")? == Some(true) || !self.wrote_stored(account, id)? {
+            return Ok(());
         }
-        Ok(id)
+        let recipients = self.links(MESSAGE, id, "recipients")?;
+        self.note_written(account, &recipients, message.datetime("received")?)?;
+        let counted = FieldsBuilder::new().bool("wrote_counted", true);
+        self.db_update(MESSAGE, id, counted.build())
     }
 
-    /// Whether the stored message `id` of `account` is a draft.
-    fn is_draft_stored(&self, account: &EmailAddress, id: u64) -> StoreResult<bool> {
-        let Some(draft) = self.find_label(account, SystemLabel::Drafts.provider_id())? else {
+    /// Whether the stored message `id` is one `account` wrote and sent: in
+    /// its Sent or from its own address, and not in its Drafts.
+    fn wrote_stored(&self, account: &EmailAddress, id: u64) -> StoreResult<bool> {
+        let labels = self.links(MESSAGE, id, "labels")?;
+        let has = |label: SystemLabel| -> StoreResult<bool> {
+            Ok(self
+                .find_label(account, label.provider_id())?
+                .is_some_and(|l| labels.contains(&l.id())))
+        };
+        if has(SystemLabel::Drafts)? {
+            return Ok(false);
+        }
+        if has(SystemLabel::Sent)? {
+            return Ok(true);
+        }
+        let Some(own) = self.find(TYPE, "address", &account.key())? else {
             return Ok(false);
         };
-        Ok(self.links(MESSAGE, id, "labels")?.contains(&draft.id()))
+        Ok(self.links(MESSAGE, id, "from")?.contains(&own.id()))
     }
 
     /// `account` wrote a message, sent at `sent`, to the people `recipients`
@@ -154,10 +190,14 @@ impl Store {
     }
 
     /// Work out how much each person was written to from every message the
-    /// accounts sent that is stored, and keep it on them. Safe to run again:
-    /// it starts from nothing each time. Run by the upgrade to format 10,
-    /// before anything else has the store.
-    pub(crate) fn fill_written(&self) -> StoreResult<()> {
+    /// accounts wrote and sent that is stored, keep it on them, and mark
+    /// those messages counted. Starts from nothing, so it is safe to run
+    /// again and anyone no stored mail was written to is written to no
+    /// more. Run by the upgrade to format 10 and after an account's mail is
+    /// removed; a message stored meanwhile waits, and then counts if this
+    /// did not count it.
+    pub(crate) fn recount_written(&self) -> StoreResult<()> {
+        let _one_at_a_time = self.people_lock.lock().unwrap_or_else(|e| e.into_inner());
         let mut wrote: HashMap<u64, Wrote> = HashMap::new();
         for account in self.accounts()? {
             let address = &account.address;
@@ -179,7 +219,8 @@ impl Store {
             let prefix = scoped(address, "");
             let mut sent: Vec<u64> = sent.into_iter().collect();
             sent.sort_unstable();
-            for message in self.get_many_projected(MESSAGE, &sent, &["key", "received"])? {
+            let fields = ["key", "received", "wrote_counted"];
+            for message in self.get_many_projected(MESSAGE, &sent, &fields)? {
                 if !message.str("key")?.starts_with(&prefix) {
                     continue;
                 }
@@ -200,6 +241,17 @@ impl Store {
                         .and_modify(|w| *w = w.and(at))
                         .or_insert_with(|| Wrote::once(at));
                 }
+                if message.opt_bool("wrote_counted")? != Some(true) {
+                    let counted = FieldsBuilder::new().bool("wrote_counted", true);
+                    self.db_update(MESSAGE, message.id(), counted.build())?;
+                }
+            }
+        }
+        for person in self.db.scan_type_projected(TYPE, &["wrote"])? {
+            let person = Fields::new(TYPE, person);
+            if person.opt_f64("wrote")?.is_some() && !wrote.contains_key(&person.id()) {
+                let none = FieldsBuilder::new().null("wrote").null("wrote_at");
+                self.db_update(TYPE, person.id(), none.build())?;
             }
         }
         for (person, wrote) in wrote {

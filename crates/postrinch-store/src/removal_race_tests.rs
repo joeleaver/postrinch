@@ -54,7 +54,7 @@ fn a_removal_stopped_at_any_write_is_finished_on_the_next_try() {
             assert!(left.is_empty(), "{type_name}");
         }
         assert_eq!(store.views().unwrap(), [view("both", &[&other])]);
-        assert_eq!(store.find_people("b@", 1).unwrap()[0].name, None);
+        assert_eq!(store.find_people("b@", &[], 1).unwrap()[0].name, None);
         assert!(files_saying(dir.path(), MARK).is_empty());
     }
 }

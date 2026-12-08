@@ -105,6 +105,9 @@ type Message {
     // Whether the content's body_text and attachments are known (false:
     // headers only).
     downloaded: Bool @indexed
+    // Whether the message, one the person sent, is added to how much its
+    // people were written to (people_written.rs). Null for any other.
+    wrote_counted: Bool
     content: [MessageContent] @inverse(MessageContent.message)
 }
 

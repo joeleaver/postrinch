@@ -1,9 +1,11 @@
 use postrinch_model::{
-    EmailAddress, Flags, Message, MessageHeaders, ProviderMessageId, ProviderThreadId, Timestamp,
+    EmailAddress, Flags, Message, MessageHeaders, ProviderMessageId, ProviderThreadId, SystemLabel,
+    Timestamp,
 };
 
 use crate::codec::{Fields, FieldsBuilder};
 use crate::keys::scoped;
+use crate::people_written::may_count;
 use crate::{Store, StoreError, StoreResult};
 
 pub(crate) const TYPE: &str = "Message";
@@ -109,14 +111,15 @@ impl Store {
             .str("key", key.clone())
             .str("provider_id", message.id.0.clone())
             .relation("thread", thread_id);
-        let id = self.writing_message(message, &key, &recipient_ids, || {
-            self.upsert(TYPE, "key", &key, create.build(), fields.build())
-        })?;
+        let id = self.upsert(TYPE, "key", &key, create.build(), fields.build())?;
 
         self.set_links(TYPE, id, "thread", &[thread_id])?;
         self.set_links(TYPE, id, "labels", &label_ids)?;
         self.set_links(TYPE, id, "from", &from_ids)?;
         self.set_links(TYPE, id, "recipients", &recipient_ids)?;
+        if may_count(account, &labels, &h.from) {
+            self.count_written(account, id)?;
+        }
 
         // What the message says, kept apart (see schema.rhype). Last of
         // the message's own writes: once it is in, the message is there.
@@ -174,7 +177,16 @@ impl Store {
             .bool("starred", flags.starred)
             .build();
         self.db_update(TYPE, message_id, fields)?;
-        self.set_links(TYPE, message_id, "labels", &label_ids)
+        self.set_links(TYPE, message_id, "labels", &label_ids)?;
+        // A draft sent may become sent by its labels alone (IMAP keeps its
+        // Message-ID): it counts from then (people_written.rs).
+        if !labels
+            .iter()
+            .any(|l| l == SystemLabel::Drafts.provider_id())
+        {
+            self.count_written(account, message_id)?;
+        }
+        Ok(())
     }
 
     pub fn message(

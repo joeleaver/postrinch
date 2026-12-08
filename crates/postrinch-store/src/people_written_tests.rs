@@ -65,6 +65,12 @@ fn wrote(store: &Store, who: &str) -> Option<Wrote> {
     Wrote::of(&person).unwrap()
 }
 
+/// The store id of `account`'s message `id`.
+fn message_id(store: &Store, account: &str, id: &str) -> u64 {
+    let key = scoped(&address(account), id);
+    store.find(MESSAGE, "key", &key).unwrap().unwrap().id()
+}
+
 fn close(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-9
 }
@@ -144,7 +150,7 @@ fn received_mail_and_drafts_do_not_count_until_a_draft_is_sent() {
 }
 
 #[test]
-fn the_fill_counts_what_storing_counts() {
+fn the_recount_counts_what_storing_counts() {
     let dir = tempfile::tempdir().unwrap();
     let store = store(dir.path());
     let messages = [
@@ -222,13 +228,21 @@ fn the_fill_counts_what_storing_counts() {
     assert!(live[0].is_some() && live[1].is_some());
     assert_eq!(&live[2..], [None, None, None]);
 
-    // Forgotten, as in a store from before format 10, and filled.
+    // Forgotten, as in a store from before format 10, and worked out again;
+    // cat@, never written to, given a weight no mail gives her.
     for person in &people {
         let id = store.find(TYPE, "address", person).unwrap().unwrap().id();
         let none = FieldsBuilder::new().null("wrote").null("wrote_at").build();
         store.db_update(TYPE, id, none).unwrap();
     }
-    store.fill_written().unwrap();
+    let cat = store
+        .find(TYPE, "address", "cat@example.org")
+        .unwrap()
+        .unwrap();
+    store
+        .db_update(TYPE, cat.id(), Wrote::once(T0).fields().build())
+        .unwrap();
+    store.recount_written().unwrap();
     for (person, live) in people.iter().zip(&live) {
         let filled = wrote(&store, person);
         assert_eq!(filled.map(|w| w.at), live.map(|w| w.at), "{person}");
@@ -241,7 +255,7 @@ fn the_fill_counts_what_storing_counts() {
         );
     }
     // Again, the same.
-    store.fill_written().unwrap();
+    store.recount_written().unwrap();
     assert_eq!(
         wrote(&store, "ada@example.org").map(|w| w.at),
         live[0].map(|w| w.at)
@@ -249,7 +263,7 @@ fn the_fill_counts_what_storing_counts() {
 }
 
 #[test]
-fn a_store_of_format_9_is_filled_when_it_opens() {
+fn a_store_of_format_9_is_counted_when_it_opens() {
     let dir = tempfile::tempdir().unwrap();
     {
         let store = store(dir.path());
@@ -269,6 +283,9 @@ fn a_store_of_format_9_is_filled_when_it_opens() {
             .id();
         let none = FieldsBuilder::new().null("wrote").null("wrote_at").build();
         store.db_update(TYPE, ada, none).unwrap();
+        let m1 = message_id(&store, "me@example.org", "m1");
+        let unmarked = FieldsBuilder::new().null("wrote_counted").build();
+        store.db_update(MESSAGE, m1, unmarked).unwrap();
         let info = || FieldsBuilder::new().str("key", INFO_KEY).u32("version", 9);
         store
             .upsert(INFO, "key", INFO_KEY, info().build(), info().build())
@@ -276,6 +293,112 @@ fn a_store_of_format_9_is_filled_when_it_opens() {
     }
     let store = Store::open(dir.path()).unwrap();
     assert_eq!(wrote(&store, "ada@example.org"), Some(Wrote::once(T0)));
+    // Marked counted: stored again, it does not count again.
+    let sent = message(
+        "me@example.org",
+        "m1",
+        "me@example.org",
+        &["ada@example.org"],
+        T0,
+        &["SENT"],
+    );
+    store.put_message(&sent, None).unwrap();
+    assert_eq!(wrote(&store, "ada@example.org"), Some(Wrote::once(T0)));
+}
+
+#[test]
+fn a_draft_sent_by_its_labels_alone_counts_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store(dir.path());
+    let me = address("me@example.org");
+    let draft = message(
+        "me@example.org",
+        "m1",
+        "me@example.org",
+        &["eve@example.org"],
+        T0,
+        &["DRAFT"],
+    );
+    store.put_message(&draft, None).unwrap();
+    let flags = Flags::default();
+    store
+        .set_message_labels(&me, &draft.id, &["DRAFT".into()], flags)
+        .unwrap();
+    assert_eq!(wrote(&store, "eve@example.org"), None, "not sent yet");
+    // Its copy in Sent seen while the one in Drafts is still there, then
+    // the one in Drafts gone, as IMAP sees a draft sent.
+    store
+        .set_message_labels(&me, &draft.id, &["DRAFT".into(), "SENT".into()], flags)
+        .unwrap();
+    assert_eq!(wrote(&store, "eve@example.org"), None, "still a draft");
+    store
+        .set_message_labels(&me, &draft.id, &["SENT".into()], flags)
+        .unwrap();
+    store
+        .set_message_labels(&me, &draft.id, &["SENT".into()], flags)
+        .unwrap();
+    assert_eq!(wrote(&store, "eve@example.org"), Some(Wrote::once(T0)));
+    // Stored again whole, as sync does: not counted again.
+    let mut sent = draft.clone();
+    sent.labels = vec!["SENT".into()];
+    store.put_message(&sent, None).unwrap();
+    assert_eq!(wrote(&store, "eve@example.org"), Some(Wrote::once(T0)));
+}
+
+/// Two copies of a person (rhypedb#27, `merge_duplicate_people`) merged
+/// keep what both were written: the engine refuses to make a copy now, so
+/// the sum is checked here.
+#[test]
+fn two_weights_together_are_their_messages_counted_as_one() {
+    let early = Wrote::once(T0).and(T0 + 10 * DAY);
+    let late = Wrote::once(T0 + 30 * DAY);
+    let all = Wrote::once(T0).and(T0 + 10 * DAY).and(T0 + 30 * DAY);
+    for both in [early.plus(late), late.plus(early)] {
+        assert_eq!(both.at, all.at);
+        assert!(close(both.weight, all.weight), "{both:?}");
+    }
+}
+
+#[test]
+fn an_account_removed_counts_no_more_and_added_again_counts_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store(dir.path());
+    let mine = message(
+        "me@example.org",
+        "m1",
+        "me@example.org",
+        &["ada@example.org"],
+        T0,
+        &["SENT"],
+    );
+    let works = message(
+        "work@example.org",
+        "w1",
+        "work@example.org",
+        &["ada@example.org"],
+        T0 + DAY,
+        &["SENT"],
+    );
+    store.put_message(&mine, None).unwrap();
+    store.put_message(&works, None).unwrap();
+    let both = wrote(&store, "ada@example.org");
+    assert_eq!(both, Some(Wrote::once(T0).and(T0 + DAY)));
+
+    let work = address("work@example.org");
+    store.remove_account(&work).unwrap();
+    assert_eq!(wrote(&store, "ada@example.org"), Some(Wrote::once(T0)));
+
+    // Added again, its mail read anew: counted once, as before.
+    store
+        .put_account(&Account::new(work.clone(), Provider::Google))
+        .unwrap();
+    let sent = SystemLabel::Sent;
+    let id = sent.provider_id();
+    store
+        .put_label(&work, &Label::new(id, id, LabelKind::System(sent)))
+        .unwrap();
+    store.put_message(&works, None).unwrap();
+    assert_eq!(wrote(&store, "ada@example.org"), both);
 }
 
 #[test]
@@ -325,7 +448,7 @@ fn people_written_to_come_first_the_most_written_to_first() {
     store.put_message(&received("r2", anne), None).unwrap();
 
     let found: Vec<String> = store
-        .find_people_at("mar", 10, now)
+        .find_people_at("mar", &[], 10, now)
         .unwrap()
         .into_iter()
         .map(|p| p.address)
@@ -341,5 +464,9 @@ fn people_written_to_come_first_the_most_written_to_first() {
             "anne@example.org",
         ]
     );
-    assert_eq!(store.find_people_at("mar", 2, now).unwrap().len(), 2);
+    assert_eq!(store.find_people_at("mar", &[], 2, now).unwrap().len(), 2);
+    // Those already chosen are left out before the limit is taken.
+    let except = ["mary@example.org".to_owned(), "mark@example.org".to_owned()];
+    let found = store.find_people_at("mar", &except, 1, now).unwrap();
+    assert_eq!(found[0].address, "marge@example.org");
 }

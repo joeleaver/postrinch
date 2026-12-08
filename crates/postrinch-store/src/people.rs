@@ -49,18 +49,25 @@ impl Found {
 }
 
 impl Store {
-    /// People whose address or name holds `part` (any case), at most
-    /// `limit`: those written to first, the most written to first, recent
+    /// People whose address or name holds `part` (any case), but those
+    /// whose address is in `except` (already chosen), at most `limit`:
+    /// those written to first, the most written to first, recent
     /// mail counting most (people_written.rs); then those whose address,
     /// name or a word of it starts with `part`; then by address.
-    pub fn find_people(&self, part: &str, limit: usize) -> StoreResult<Vec<PersonEntry>> {
-        self.find_people_at(part, limit, crate::outbox::now().as_millis())
+    pub fn find_people(
+        &self,
+        part: &str,
+        except: &[String],
+        limit: usize,
+    ) -> StoreResult<Vec<PersonEntry>> {
+        self.find_people_at(part, except, limit, crate::outbox::now().as_millis())
     }
 
     /// [`Store::find_people`] as of `now`, in milliseconds since the epoch.
     pub(crate) fn find_people_at(
         &self,
         part: &str,
+        except: &[String],
         limit: usize,
         now: i64,
     ) -> StoreResult<Vec<PersonEntry>> {
@@ -75,7 +82,7 @@ impl Store {
             let address = person.str("address")?;
             let name = person.opt_str("name")?;
             let lower = name.as_deref().unwrap_or_default().to_lowercase();
-            if !address.contains(&part) && !lower.contains(&part) {
+            if !address.contains(&part) && !lower.contains(&part) || except.contains(&address) {
                 continue;
             }
             let starts = address.starts_with(&part)
@@ -118,8 +125,9 @@ impl Store {
     }
 
     /// Merge each address's copies of a person into its oldest: the
-    /// messages they sent and received move to it, and its name is the
-    /// first known. Returns how many copies were removed.
+    /// messages they sent and received move to it, its name is the first
+    /// known, and how much it was written to is theirs together. Returns how
+    /// many copies were removed.
     pub fn merge_duplicate_people(&self) -> StoreResult<usize> {
         let mut by_address: HashMap<String, Vec<u64>> = HashMap::new();
         for object in self.db.scan_type_projected(TYPE, &["address"])? {
@@ -133,8 +141,11 @@ impl Store {
         for (_, mut copies) in by_address.into_iter().filter(|(_, c)| c.len() > 1) {
             copies.sort_unstable();
             let keep = copies.remove(0);
-            let mut name = self.get(TYPE, keep)?.opt_str("name")?;
+            let kept = self.get(TYPE, keep)?;
+            let mut name = kept.opt_str("name")?;
+            let mut wrote = Wrote::of(&kept)?;
             for copy in copies {
+                let copy_fields = self.get(TYPE, copy)?;
                 for message in self.links(TYPE, copy, "sent")? {
                     self.db_link(MESSAGE, message, "from", keep)?;
                 }
@@ -142,11 +153,16 @@ impl Store {
                     self.db_link(MESSAGE, message, "recipients", keep)?;
                 }
                 if name.is_none() {
-                    name = self.get(TYPE, copy)?.opt_str("name")?;
+                    name = copy_fields.opt_str("name")?;
                     if let Some(name) = &name {
                         let update = FieldsBuilder::new().str("name", name.clone());
                         self.db_update(TYPE, keep, update.build())?;
                     }
+                }
+                if let Some(theirs) = Wrote::of(&copy_fields)? {
+                    let both = wrote.map_or(theirs, |w| w.plus(theirs));
+                    self.db_update(TYPE, keep, both.fields().build())?;
+                    wrote = Some(both);
                 }
                 self.db_delete(TYPE, copy)?;
                 removed += 1;

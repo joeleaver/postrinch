@@ -104,8 +104,9 @@ pub struct Store {
     /// Held while a thread's latest activity is read and written, as sync
     /// stores several messages of one thread at once.
     thread_lock: Arc<Mutex<()>>,
-    /// Held while a message the person sent is stored and added to how
-    /// much its people were written to (people_written.rs).
+    /// Held while a message the person sent is added to how much its
+    /// people were written to, and while that is worked out again
+    /// (people_written.rs).
     people_lock: Arc<Mutex<()>>,
     /// Held while an account's rules are read and written back.
     rules_lock: Arc<Mutex<()>>,

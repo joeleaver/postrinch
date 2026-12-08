@@ -104,6 +104,11 @@ fn a_pasted_list_is_tidied() {
         "\"Ruiz, Ana\" <ana@ruiz.example>, Mary"
     );
     assert_eq!(tidy(""), "");
+    assert_eq!(
+        tidy("a@x.example b@y.example A@x.example"),
+        "a@x.example, b@y.example",
+        "each address once"
+    );
     // What it writes reads.
     let tidied = tidy("a@x.example b@y.example\tc@z.example");
     assert_eq!(parse_mailboxes(&tidied).unwrap().len(), 3);

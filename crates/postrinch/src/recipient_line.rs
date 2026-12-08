@@ -114,6 +114,12 @@ pub fn tidy(line: &str) -> String {
     for (&from, to) in marks.iter().zip(ends) {
         parts.extend(split_spaced(&line[from..to]));
     }
+    // An address pasted twice is kept where it first was.
+    let mut seen = std::collections::HashSet::new();
+    parts.retain(|part| match parse_mailboxes(part).as_deref() {
+        Ok([one]) => seen.insert(one.address.key()),
+        _ => true,
+    });
     parts.join(", ")
 }
 

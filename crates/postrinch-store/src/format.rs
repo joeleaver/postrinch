@@ -77,7 +77,7 @@ const UPGRADES: &[Upgrade] = &[
     (
         9,
         "how much each person was written to, kept to offer them first",
-        Store::fill_written,
+        Store::recount_written,
     ),
 ];
 

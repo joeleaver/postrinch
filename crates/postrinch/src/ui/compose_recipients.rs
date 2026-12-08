@@ -16,7 +16,7 @@ use rinch::prelude::*;
 use rinch::untracked;
 
 use crate::recipient_line::{all_on_line, on_line, pasted, pick, tidy, typing};
-use crate::state::State;
+use crate::state::{PeopleFind, State};
 
 /// How many people the list holds at most.
 const SHOWN: usize = 20;
@@ -60,8 +60,7 @@ pub(super) fn recipient_line(
         }
         let line = value.get();
         let part = typing(&line).to_owned();
-        let mut taken = on_line(&line);
-        taken.extend(others.iter().flat_map(|l| all_on_line(&l.get())));
+        let taken = taken(&line, others);
         state
             .people
             .with(|(found_by, people)| offered(&part, found_by, people, &taken))
@@ -75,7 +74,7 @@ pub(super) fn recipient_line(
             TextInput {
                 spellcheck: false,
                 value_fn: move || value.get(),
-                oninput: move |v: String| typed(state, s, value, v),
+                oninput: move |v: String| typed(state, s, value, others, v),
             }
             {more}
             div { class: "rcpt-list", role: "listbox",
@@ -134,10 +133,18 @@ pub(crate) fn offered(
         .collect()
 }
 
+/// Who is on the message already, with `line` this line: on it but the
+/// address being typed, and all on the `others`.
+fn taken(line: &str, others: Others) -> Vec<String> {
+    let mut taken = on_line(line);
+    taken.extend(others.iter().flat_map(|l| all_on_line(&l.get())));
+    taken
+}
+
 /// The field changed to `now`: a paste is tidied and opens nothing; a
 /// keystroke opens the list on its first row, and finds people for the
 /// address being typed.
-fn typed(state: State, s: Suggesting, value: Signal<String>, now: String) {
+fn typed(state: State, s: Suggesting, value: Signal<String>, others: Others, now: String) {
     let before = untracked(|| value.get());
     if pasted(&before, &now) {
         value.set(tidy(&now));
@@ -145,11 +152,14 @@ fn typed(state: State, s: Suggesting, value: Signal<String>, now: String) {
         return;
     }
     let part = typing(&now).to_owned();
+    // Those on the message are left out by the store, so they never fill
+    // the people it finds (as on a reply to everyone at a domain).
+    let except = untracked(|| taken(&now, others));
     value.set(now);
     s.on.set(0);
     s.open.set(true);
     if !part.is_empty() {
-        state.people_find.set(part);
+        state.people_find.set(PeopleFind { part, except });
     }
 }
 
@@ -232,13 +242,23 @@ fn marked(__scope: &mut RenderScope, value: Signal<String>, text: String) -> Nod
 /// changes its length (positions in the lowercased text would not be
 /// positions in `text`).
 pub(crate) fn split_at_match(text: &str, part: &str) -> (String, String, String) {
-    let (lower, part) = (text.to_lowercase(), part.to_lowercase());
-    match lower.find(&part) {
-        Some(i) if !part.is_empty() && lower.len() == text.len() => {
-            let end = i + part.len();
-            (text[..i].into(), text[i..end].into(), text[end..].into())
-        }
-        _ => (text.into(), String::new(), String::new()),
+    let part = part.to_lowercase();
+    // Found on the text's own characters: lowercasing one can change its
+    // length (İ, ẞ), so positions in the lowercased text are not the text's.
+    let found = (!part.is_empty())
+        .then(|| {
+            text.char_indices().find_map(|(i, _)| {
+                let rest = &text[i..];
+                rest.char_indices()
+                    .map(|(k, c)| i + k + c.len_utf8())
+                    .find(|&end| text[i..end].to_lowercase() == part)
+                    .map(|end| (i, end))
+            })
+        })
+        .flatten();
+    match found {
+        Some((i, end)) => (text[..i].into(), text[i..end].into(), text[end..].into()),
+        None => (text.into(), String::new(), String::new()),
     }
 }
 

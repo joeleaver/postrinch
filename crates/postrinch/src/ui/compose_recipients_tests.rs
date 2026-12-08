@@ -92,7 +92,9 @@ fn typing_offers_people_and_enter_picks_the_first() {
             "mailroom@print.example",
         ]
     );
-    assert_eq!(state.people_find.get(), "ma", "people are found for it");
+    let find = state.people_find.get();
+    assert_eq!(find.part, "ma", "people are found for it");
+    assert!(find.except.is_empty());
     assert_eq!(lit(&app).as_deref(), Some("Mary Okaformary@harbor.example"));
     app.press_key("Enter");
     app.settle();
@@ -181,6 +183,9 @@ fn people_already_on_the_message_are_not_offered() {
             "mailroom@print.example"
         ]
     );
+    // The store is told, so they never fill what it finds.
+    let except = state.people_find.get().except;
+    assert_eq!(except, ["mary@harbor.example"]);
 
     // Nor someone on Cc, though no comma follows them there.
     app.press_key("Escape");
@@ -196,6 +201,8 @@ fn people_already_on_the_message_are_not_offered() {
     state.people.set(("ma".into(), found()));
     app.settle();
     assert_eq!(offered_rows(&app), ["mailroom@print.example"]);
+    let except = state.people_find.get().except;
+    assert_eq!(except, ["mary@harbor.example", "marcus@north.example"]);
 }
 
 #[test]
@@ -252,9 +259,15 @@ fn what_was_typed_is_marked_where_it_matched() {
         parts("Mary", "zz"),
         ("Mary".into(), String::new(), String::new())
     );
-    // Lowercasing İ lengthens the text: no positions to trust.
+    // Lowercasing İ lengthens it and ẞ shortens it: found on the text's
+    // own characters, never cut inside one.
+    assert_eq!(parts("İzmir", "zm"), ("İ".into(), "zm".into(), "ir".into()));
     assert_eq!(
-        parts("İzmir", "zm"),
-        ("İzmir".into(), String::new(), String::new())
+        parts("aİẞb", "b"),
+        ("aİẞ".into(), "b".into(), String::new())
+    );
+    assert_eq!(
+        parts("Straẞe", "ße"),
+        ("Stra".into(), "ẞe".into(), String::new())
     );
 }

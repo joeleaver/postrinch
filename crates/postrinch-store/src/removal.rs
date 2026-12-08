@@ -249,6 +249,9 @@ impl Store {
         }
         self.erase_owned(ACCOUNT, "key", key)?;
         self.remove_unused_people()?;
+        // What the account wrote no longer counts for whom it wrote to
+        // (people_written.rs); a stop before this does it again.
+        self.recount_written()?;
         let files = self.collect_after_removal()?;
         self.forget_counts(key);
         self.put_info(SHED, 1)?;
