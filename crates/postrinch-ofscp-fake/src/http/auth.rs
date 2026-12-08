@@ -38,6 +38,7 @@ pub(super) async fn discovery(State(inner): State<Arc<Inner>>) -> Reply {
                 login_endpoint: "/api/auth/login".to_owned(),
                 registration_endpoint: None,
                 registration: Some(RegistrationMode::Closed),
+                recovery_endpoint: None,
             },
             public_keys: Vec::new(),
         },
@@ -61,6 +62,11 @@ pub(super) async fn discovery(State(inner): State<Arc<Inner>>) -> Reply {
                 realtime_delivery: Some(RealtimeDelivery::DirectWs),
             }),
             discovery: None,
+            // Like the live provider: no calls (§9.1), no blocking and no
+            // consent to private messages (§8.2).
+            calls: None,
+            blocking: None,
+            dm_consent: None,
         },
         endpoints: None,
     })

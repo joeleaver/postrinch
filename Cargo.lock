@@ -4276,7 +4276,7 @@ dependencies = [
 [[package]]
 name = "ofscp-core"
 version = "0.1.0"
-source = "git+https://github.com/joeleaver/re-ofscp?rev=ad3f34c464801bdc552531490172957117797b31#ad3f34c464801bdc552531490172957117797b31"
+source = "git+https://github.com/joeleaver/re-ofscp?rev=a537abdf1b2fb04a1234cffdf414769cc9c88cd2#a537abdf1b2fb04a1234cffdf414769cc9c88cd2"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -6981,8 +6981,8 @@ version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0d204abcbdf8e88729306a8d0ca01a79d8a49969fe1f84696909d6dbc4321c1a"
 dependencies = [
- "foldhash 0.2.0",
- "hashbrown 0.17.1",
+ "foldhash 0.1.5",
+ "hashbrown 0.15.5",
 ]
 
 [[package]]

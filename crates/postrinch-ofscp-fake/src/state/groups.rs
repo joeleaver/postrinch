@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use ofscp_core::Actor;
 use ofscp_core::wire::{
-    Channel, ChannelPermissions, Group, GroupPermissions, JoinPolicy, JoinRequest, Member,
+    Call, Channel, ChannelPermissions, Group, GroupPermissions, JoinPolicy, JoinRequest, Member,
     MessageType, Role, Tier,
 };
 
@@ -27,6 +27,9 @@ pub(crate) struct GroupRec {
 pub(crate) struct ChannelRec {
     pub(crate) channel: Channel,
     pub(crate) timeline: Timeline,
+    /// The call going in a call channel, whole (§9.2); its summary is the
+    /// channel's `call`. Only seeded calls go (`crate::calls`).
+    pub(crate) going: Option<Call>,
 }
 
 /// The group permission map with the spec's defaults filled in, as a

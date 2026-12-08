@@ -18,8 +18,8 @@
 //! [`FakeProvider::create_channel`], [`FakeProvider::create_call_channel`]),
 //! not created or changed over REST. So are calls: a call channel's call is
 //! started, joined, left and ended by [`FakeProvider::start_call`] and its
-//! kin, which tell the channel's subscribers (§9.3); the call endpoints and
-//! signalling are not served.
+//! kin, which tell the channel's subscribers (§9.8). No calls are advertised:
+//! every call command is refused, and the call endpoints are not served.
 //! Invites (§5.6) and join requests (§5.7) are served, and their lists
 //! are paged per §7.2: by `createdAt` and `requestedAt`, newest first,
 //! ties broken by id; invites not expired, and pending requests only. A

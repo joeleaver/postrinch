@@ -43,7 +43,7 @@ rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", branch = "
 # The OFSCP protocol core, shared with Joe's provider (docs/ofscp.md,
 # "Shared with re-ofscp"): re-ofscp v30, with `ErrorCode::FederationDenied`
 # and conforming request targets (`signing::target`).
-ofscp-core = { git = "https://github.com/joeleaver/re-ofscp", rev = "ad3f34c464801bdc552531490172957117797b31" }
+ofscp-core = { git = "https://github.com/joeleaver/re-ofscp", rev = "a537abdf1b2fb04a1234cffdf414769cc9c88cd2" }
 
 # rhypedb v0.2.1: link-peer ordering (rhypedb#52, #55) and the
 # generation-race fix for relation copies (rhypedb#54, #56). The

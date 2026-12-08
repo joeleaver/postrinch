@@ -54,6 +54,7 @@ async fn a_member_from_another_provider_takes_part() {
                 topic: None,
                 tags: None,
                 permissions: None,
+                call_limit: None,
                 metadata: None,
             },
         )
