@@ -108,22 +108,12 @@ fn reveal_open_row(
     scroll: Signal<f64>,
 ) {
     let rows = rows.clone();
-    // The row last brought into view: a write that leaves it open (a
-    // selection cleared, a plan acted on) leaves where the person scrolled
-    // to alone. One not yet listed or laid out is tried again.
-    let shown: std::cell::RefCell<Option<RowId>> = std::cell::RefCell::default();
     scope.create_effect(move || {
         let target = state
             .selected
             .get()
             .or_else(|| state.picking.rows.with(|s| s.end().cloned()));
-        let Some(target) = target else {
-            shown.replace(None);
-            return;
-        };
-        if shown.borrow().as_ref() == Some(&target) {
-            return;
-        }
+        let Some(target) = target else { return };
         untracked(|| {
             let Some(place) = ids.get().iter().position(|id| *id == target) else {
                 return;
@@ -132,7 +122,6 @@ fn reveal_open_row(
             if view <= 0.0 {
                 return;
             }
-            shown.replace(Some(target));
             if let Some(top) = list_window::reveal(place, rows.scroll_top(), view) {
                 rows.set_scroll_top(top);
                 // Built now, not after the frame's layout reports it.

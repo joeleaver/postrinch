@@ -275,29 +275,6 @@ fn the_keys_scroll_the_open_row_into_view() {
 }
 
 #[test]
-fn a_write_that_keeps_the_row_to_show_does_not_pull_the_list_back() {
-    let mut w = window(2_000);
-    let listed: Vec<RowId> = (0..2_000).map(id).collect();
-    // Picked with Shift from the first row to the fourth, none open.
-    w.state
-        .picking
-        .rows
-        .update(|rows| rows.extend(&listed, Some(&id(0)), 3));
-    w.app.settle();
-    assert_eq!(w.state.picking.rows.with(|r| r.end().cloned()), Some(id(3)));
-    let top = 900.0 * ROW_HEIGHT;
-    w.scroll_to(top);
-    // A write that leaves the same far end, as a plan acted on does.
-    w.state.picking.rows.update(|_| {});
-    w.app.settle();
-    assert!(
-        (w.rows().scroll_top() - top).abs() < 1.0,
-        "scrolled back to {}",
-        w.rows().scroll_top()
-    );
-}
-
-#[test]
 fn a_reload_keeps_the_scroll_and_the_rows_shown() {
     let mut w = window(2_000);
     let top = 800.0 * ROW_HEIGHT;
