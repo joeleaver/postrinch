@@ -103,9 +103,19 @@ impl Live<'_> {
             Event::ReadUpdated(r) if home => markers::read_updated(self.cx, r.markers).await?,
             Event::Subscribed(ack) => self.following.reached(&ack),
             Event::Unsubscribed(u) => self.unsubscribed(u),
-            Event::Other { kind, data } => {
-                if let Some(call) = CallEvent::of(&kind, data) {
-                    self.call(call?).await?;
+            Event::CallStarted(started) => {
+                if let Some(call) = CallEvent::started(started) {
+                    self.call(call).await?;
+                }
+            }
+            Event::CallParticipant(participant) => {
+                if let Some(call) = CallEvent::participant(participant) {
+                    self.call(call).await?;
+                }
+            }
+            Event::CallEnded(ended) => {
+                if let Some(call) = CallEvent::ended(ended) {
+                    self.call(call).await?;
                 }
             }
             Event::Error(error) => {

@@ -435,6 +435,9 @@ pub(crate) fn conversation(
         participants,
         last_message,
         updated_at,
+        // DM consent (§6.9) is not modelled: every conversation is
+        // accepted, which an absent `consent` says.
+        consent: None,
         metadata: Vec::new(),
     })
 }

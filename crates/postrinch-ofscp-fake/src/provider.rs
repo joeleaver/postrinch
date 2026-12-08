@@ -230,15 +230,21 @@ impl FakeProvider {
             topic: None,
             tags: None,
             permissions: None,
+            call_limit: None,
             call: None,
             created_at: now,
             updated_at: now,
             metadata: Vec::new(),
         };
         let timeline = Timeline::new(id.as_str());
-        state
-            .channels
-            .insert(id.clone(), ChannelRec { channel, timeline });
+        state.channels.insert(
+            id.clone(),
+            ChannelRec {
+                channel,
+                timeline,
+                call: None,
+            },
+        );
         id
     }
 

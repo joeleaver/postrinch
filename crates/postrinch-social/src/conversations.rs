@@ -59,6 +59,7 @@ impl Social {
             participants: [actor.clone(), with],
             last_message: None,
             updated_at: there.provider().clock().now(),
+            consent: None,
             metadata: Vec::new(),
         };
         Run::new(self, &identity)

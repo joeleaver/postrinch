@@ -37,6 +37,7 @@ pub(super) async fn discovery(State(inner): State<Arc<Inner>>) -> Reply {
             authentication: Authentication {
                 login_endpoint: "/api/auth/login".to_owned(),
                 registration_endpoint: None,
+                recovery_endpoint: None,
                 registration: Some(RegistrationMode::Closed),
             },
             public_keys: Vec::new(),
@@ -61,6 +62,13 @@ pub(super) async fn discovery(State(inner): State<Arc<Inner>>) -> Reply {
                 realtime_delivery: Some(RealtimeDelivery::DirectWs),
             }),
             discovery: None,
+            // Like re-ofscp v31, it hosts no calls (§9.1): a call channel
+            // is seeded only, its call summary inactive, and the call
+            // commands and routes are refused (`crate::calls`). Blocking
+            // and DM consent (§6.9) are not modelled.
+            calls: None,
+            blocking: None,
+            dm_consent: None,
         },
         endpoints: None,
     })

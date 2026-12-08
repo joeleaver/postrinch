@@ -164,6 +164,16 @@ pub(super) async fn handle(conn: &mut Conn, text: &str) -> Flow {
         Command::PresenceSet(p) => {
             set_presence(&inner, &actor, p.availability, p.status).map(|()| None)
         }
+        // Calls are not hosted here (`crate::calls`): each call command is
+        // a standard command this provider does not support, which §9.1
+        // answers `bad_request`, as re-ofscp v31 does.
+        Command::CallJoin(_)
+        | Command::CallLeave(_)
+        | Command::CallUpdate(_)
+        | Command::CallSignal(_)
+        | Command::CallDecline(_) => Err(Problem::bad_request(
+            "this provider hosts no calls (capabilities.calls is absent)",
+        )),
         Command::Ping(_) => Ok(Some(Event::Pong(Default::default()))),
         Command::Pong(_) => Ok(None),
         Command::Other { .. } => Ok(None),

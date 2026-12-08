@@ -3,8 +3,8 @@
 
 use std::time::Duration;
 
-use postrinch_ofscp::ofscp_core::ObjectUri;
 use postrinch_ofscp::ofscp_core::wire::GroupPointerRequest;
+use postrinch_ofscp::ofscp_core::{Actor, ObjectUri};
 use postrinch_ofscp_fake::FakeProvider;
 use postrinch_social::LiveEvent;
 use serde_json::{Value, json};
@@ -29,12 +29,25 @@ fn call(h: &Home, place: &str) -> Value {
     kept.object["call"].clone()
 }
 
-/// When the call going in `place` began, as its record keeps it.
-fn started_at(h: &Home, place: &str) -> String {
-    call(h, place)["startedAt"]
-        .as_str()
-        .expect("a call begun while live keeps when")
-        .to_owned()
+/// The record of the call going in `place`, begun by `by`, with `people`
+/// in it: its id and when it began as the record keeps them.
+fn going(h: &Home, place: &str, by: &Actor, people: &[&Actor]) -> Value {
+    let kept = call(h, place);
+    assert!(kept["id"].is_string(), "a call going says which: {kept}");
+    assert!(kept["startedAt"].is_string(), "and when it began: {kept}");
+    let people: Vec<Value> = people
+        .iter()
+        .map(|p| {
+            json!({"user": p.to_string(), "muted": false, "deafened": false,
+                        "camera": false, "screen": false})
+        })
+        .collect();
+    json!({"state": "active", "id": kept["id"], "startedAt": kept["startedAt"],
+           "startedBy": by.to_string(), "participants": people})
+}
+
+fn inactive() -> Value {
+    json!({"state": "inactive"})
 }
 
 /// How many times `place` was told changed.
@@ -49,44 +62,32 @@ async fn a_call_is_kept_as_it_starts_is_joined_and_left_and_ends() {
     let voice = h.provider.create_call_channel(&group, "voice");
     let place = channel_uri(&h.provider, &group, &voice);
     let (_social, mut told) = live(&h, 1).await;
-    assert_eq!(
-        call(&h, &place),
-        json!({"active": false, "participants": []})
-    );
-    let (bob_s, ada_s) = (bob.to_string(), h.ada.to_string());
+    assert_eq!(call(&h, &place), inactive());
 
     h.provider.start_call(&bob, &group, &voice);
     told.until("the call starting", |e| is_place(e, &place))
         .await;
-    let at = started_at(&h, &place);
-    assert_eq!(
-        call(&h, &place),
-        json!({"active": true, "participants": [bob_s],
-               "startedBy": bob_s, "startedAt": at})
-    );
+    let started = going(&h, &place, &bob, &[&bob]);
+    assert_eq!(call(&h, &place), started);
 
     h.provider.join_call(&h.ada, &group, &voice);
     told.until("Ada joining", |e| is_place(e, &place)).await;
-    assert_eq!(
-        call(&h, &place),
-        json!({"active": true, "participants": [bob_s, ada_s],
-               "startedBy": bob_s, "startedAt": at})
-    );
+    let mut want = going(&h, &place, &bob, &[&bob, &h.ada]);
+    assert_eq!(call(&h, &place), want);
 
     h.provider.leave_call(&bob, &group, &voice);
     told.until("Bob leaving", |e| is_place(e, &place)).await;
+    want["participants"] = json!([want["participants"][1]]);
+    assert_eq!(call(&h, &place), want);
     assert_eq!(
-        call(&h, &place),
-        json!({"active": true, "participants": [ada_s],
-               "startedBy": bob_s, "startedAt": at})
+        (&want["id"], &want["startedAt"]),
+        (&started["id"], &started["startedAt"]),
+        "still the call Bob began"
     );
 
     h.provider.end_call(&group, &voice);
     told.until("the call ending", |e| is_place(e, &place)).await;
-    assert_eq!(
-        call(&h, &place),
-        json!({"active": false, "participants": []})
-    );
+    assert_eq!(call(&h, &place), inactive());
 }
 
 #[tokio::test]
@@ -104,10 +105,7 @@ async fn the_last_to_leave_ends_the_call() {
     // Bob's leaving empties the call, and its end says it is over.
     told.until("Bob leaving", |e| is_place(e, &place)).await;
     told.until("the call ending", |e| is_place(e, &place)).await;
-    assert_eq!(
-        call(&h, &place),
-        json!({"active": false, "participants": []})
-    );
+    assert_eq!(call(&h, &place), inactive());
 }
 
 #[tokio::test]
@@ -126,11 +124,7 @@ async fn a_repeated_call_event_is_told_once() {
     told.until("Ada joining", |e| is_place(e, &place)).await;
     told.settle(Duration::from_millis(300)).await;
     assert_eq!(places_told(&told.seen, &place), 2);
-    assert_eq!(
-        call(&h, &place),
-        json!({"active": true, "participants": [bob.to_string(), h.ada.to_string()],
-               "startedBy": bob.to_string(), "startedAt": started_at(&h, &place)})
-    );
+    assert_eq!(call(&h, &place), going(&h, &place, &bob, &[&bob, &h.ada]));
 }
 
 /// Wait for `place` to be told changed, unless it was told since `from`.
@@ -164,11 +158,7 @@ async fn a_call_starting_while_a_sync_runs_is_not_written_over() {
     drop(hold);
     sync.await.unwrap().expect("the sync");
     place_told_since(&mut told, from, "the call starting", &place).await;
-    assert_eq!(
-        call(&h, &place),
-        json!({"active": true, "participants": [bob.to_string()],
-               "startedBy": bob.to_string(), "startedAt": started_at(&h, &place)})
-    );
+    assert_eq!(call(&h, &place), going(&h, &place, &bob, &[&bob]));
 }
 
 #[tokio::test]
@@ -236,10 +226,7 @@ async fn a_call_ended_while_another_providers_socket_was_down_is_read_again() {
         told.seen[from..].iter().any(|e| is_place(e, &place)),
         "the call is told changed"
     );
-    assert_eq!(
-        call(&h, &place),
-        json!({"active": false, "participants": []})
-    );
+    assert_eq!(call(&h, &place), inactive());
 }
 
 #[tokio::test]
@@ -252,16 +239,11 @@ async fn a_sync_while_a_call_is_going_keeps_who_began_it() {
     h.provider.start_call(&bob, &group, &voice);
     told.until("the call starting", |e| is_place(e, &place))
         .await;
-    let at = started_at(&h, &place);
     h.provider.join_call(&h.ada, &group, &voice);
     told.until("Ada joining", |e| is_place(e, &place)).await;
+    let before = going(&h, &place, &bob, &[&bob, &h.ada]);
 
     // The channel read again says who is in the call, but not who began it.
     in_time(social.sync(&h.account())).await.expect("syncs");
-    let (bob_s, ada_s) = (bob.to_string(), h.ada.to_string());
-    assert_eq!(
-        call(&h, &place),
-        json!({"active": true, "participants": [bob_s, ada_s],
-               "startedBy": bob_s, "startedAt": at})
-    );
+    assert_eq!(call(&h, &place), before);
 }
