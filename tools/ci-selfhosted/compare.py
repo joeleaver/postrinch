@@ -67,6 +67,7 @@ def ts(s):
 
 
 def runs(workflow, since, until=None):
+    # GitHub's created range A..B includes B.
     created = f"{since}..{until}" if until else f">={since}"
     pages = gh(f"repos/{REPO}/actions/workflows/{workflow}/runs?per_page=100&created={created}")
     return [r for p in pages for r in p["workflow_runs"]]
@@ -110,10 +111,10 @@ def jobs(run, names):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--since", default="2026-12-02")
-    ap.add_argument("--until", help="end of the phase: shadow runs created before it")
+    ap.add_argument("--until", help="end of the phase: shadow runs created up to it (inclusive)")
     ap.add_argument("--out")
     a = ap.parse_args()
-    ci = {(r["head_sha"], r["event"]): r for r in reversed(runs("ci.yml", a.since, a.until))}
+    ci = {(r["head_sha"], r["event"]): r for r in reversed(runs("ci.yml", a.since))}
     rows = []
     for s in sorted(runs("shadow-selfhosted.yml", a.since, a.until), key=lambda r: r["created_at"]):
         c = ci.get((s["head_sha"], s["event"]))

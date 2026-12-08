@@ -23,8 +23,10 @@
 #   CPUWeight=50: under contention, half the CPU an agent's build gets;
 #   CPUQuota=1600%: never more than 16 of the 32 threads, even when idle;
 #   MemoryHigh=10G: past this the kernel reclaims (to zram) and slows them;
-#   MemoryMax=12G, MemorySwapMax=4G: the hard ceiling. That leaves agents'
-#   builds at least 6 GiB of builds.slice's 18 even with three jobs running.
+#   MemoryMax=12G, MemorySwapMax=4G: the hard ceiling. builds.slice itself
+#   starts throttling every build at 14G, so with the runners near 10G the
+#   agents' builds have about 4 GiB before that, and 6 before its 18G
+#   ceiling: they slow down, and the desktop stays safe.
 #   On the laptop one job peaked at 12 GiB with 12 cargo jobs, so each
 #   instance now runs 4 (postrinch-runner@.service).
 [Unit]

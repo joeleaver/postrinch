@@ -115,8 +115,10 @@ three), in user space:
   half the CPU weight of the agents' own builds beside them. Nesting is also
   what keeps the limits working at all: the rustc wrapper (`rustc-threads`)
   moves every compile into `builds.slice` unless it is there already, so a
-  slice outside it would lose its compiles to `builds.slice`. The 12 GiB
-  ceiling leaves the agents' builds at least 6 of the 18. On joe-laptop
+  slice outside it would lose its compiles to `builds.slice`. With the
+  runners near their 10 GiB, the agents' builds have about 4 GiB before
+  `builds.slice` throttles every build: they slow down, the desktop stays
+  safe. On joe-laptop
   (60 GB) the slice was `postrinch-runners.slice`, 16 cores and 32 GB, with
   8 cargo jobs per runner.
 - **Isolation:** jobs get a HOME of their own (`~/actions-runner/postrinch-N/home`),
