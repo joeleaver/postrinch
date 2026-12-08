@@ -338,14 +338,44 @@ mod tests {
 
     #[test]
     fn makes_as_many_as_asked_and_the_same_each_time() {
-        let subjects = |n| {
+        // All of each thread: its words, people, dates, labels and the
+        // bytes of its files (by a checksum, as photos are large).
+        let threads = |n| {
             Generator::new(Bulk::new(n))
-                .map(|t| t.unwrap().subject)
+                .map(|t| {
+                    let t = t.unwrap();
+                    let messages: Vec<_> = t
+                        .messages
+                        .iter()
+                        .map(|m| {
+                            let files: Vec<_> = m
+                                .attachments
+                                .iter()
+                                .map(|f| (&f.name, f.mime, &f.content_id, fnv(&f.bytes)))
+                                .collect();
+                            format!(
+                                "{:?}",
+                                (&m.from, &m.to, &m.cc, &m.at, &m.body, m.unread, files)
+                            )
+                        })
+                        .collect();
+                    format!(
+                        "{:?}",
+                        (&t.account, &t.subject, &t.labels, t.starred, messages)
+                    )
+                })
                 .collect::<Vec<_>>()
         };
-        let a = subjects(40);
+        let a = threads(40);
         assert_eq!(a.len(), 40);
-        assert_eq!(a, subjects(40));
+        assert_eq!(a, threads(40));
+    }
+
+    /// FNV-1a of `bytes`.
+    fn fnv(bytes: &[u8]) -> u64 {
+        bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+            (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+        })
     }
 
     #[test]
@@ -356,6 +386,14 @@ mod tests {
         let seeded = crate::seed_with(&root, &jiff::Zoned::now(), Some(Bulk::new(60))).unwrap();
         assert_eq!(seeded.threads, plain.threads + 60);
         assert!(seeded.messages > plain.messages + 60);
+        // And they are in the store: the inboxes hold the ones not archived.
+        let inbox = |root: &std::path::Path| {
+            let commands =
+                postrinch_commands::Commands::new(postrinch_store::Store::open(root).unwrap());
+            let inbox = postrinch_commands::Folder::Everywhere(postrinch_model::SystemLabel::Inbox);
+            commands.list_threads(&inbox, None, 0, 1).unwrap().total
+        };
+        assert!(inbox(&root) > inbox(&dir.path().join("plain")) + 10);
     }
 
     #[test]

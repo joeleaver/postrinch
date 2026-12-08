@@ -2,7 +2,7 @@
 //! of newsletters and notifications, made from a seed. The prose is
 //! nonsense from a fixed vocabulary; what matters is its volume and shape:
 //! newsletters as table layouts with inline styles and pictures, as
-//! senders write them, tens of kilobytes each.
+//! senders write them, 8 KB and more each.
 
 use std::fmt::Write;
 
@@ -201,11 +201,12 @@ a{{color:{accent}}}</style></head>
 <div style="display:none;max-height:0;overflow:hidden">{preheader}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef0f3"><tr><td align="center" style="padding:24px 8px">
 <table role="presentation" class="wrap" width="600" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:6px;overflow:hidden">
-<tr><td style="padding:20px 32px;border-bottom:3px solid {accent}"><img src="{logo}" width="160" height="48" alt="{sender}" style="display:block;border:0"></td></tr>
+<tr><td style="padding:20px 32px;border-bottom:3px solid {accent}"><img src="{logo}" width="160" height="48" alt="{alt}" style="display:block;border:0"></td></tr>
 <tr><td><img src="{hero}" width="600" height="300" alt="" style="display:block;width:100%;height:auto;border:0"></td></tr>
 <tr><td style="padding:28px 32px 8px;font:700 28px/1.25 Georgia,serif;color:#1d1f23">{title}</td></tr>
 "#,
         preheader = words(rng, 14),
+        alt = escaped(sender),
         logo = logo.src(),
         hero = hero.src(),
     );
@@ -221,11 +222,10 @@ a{{color:{accent}}}</style></head>
 <td class="col" valign="top" style="font:15px/1.6 Helvetica,Arial,sans-serif;color:#3a3e45">
 <p style="margin:0 0 6px;font:700 18px/1.3 Helvetica,Arial,sans-serif;color:#1d1f23">{heading}</p>
 <p style="margin:0 0 10px">{body}</p><p style="margin:0 0 12px">{more}</p>
-<a href="https://{domain}/read/{n}" style="display:inline-block;padding:9px 14px;background:{accent};color:#ffffff;text-decoration:none;border-radius:4px;font:600 13px/1 Helvetica,Arial,sans-serif">Read more</a>
+<a href="https://newsletter.example/read/{n}" style="display:inline-block;padding:9px 14px;background:{accent};color:#ffffff;text-decoration:none;border-radius:4px;font:600 13px/1 Helvetica,Arial,sans-serif">Read more</a>
 </td></tr></table></td></tr>
 "#,
             src = picture.src(),
-            domain = "newsletter.example",
             n = rng.next() % 100_000,
         );
     }
@@ -239,6 +239,23 @@ a{{color:{accent}}}</style></head>
     );
     text.push_str("Unsubscribe: newsletter.example/unsubscribe\n");
     (html, text)
+}
+
+/// `text` as HTML text or an attribute's value: what names and letters
+/// carry (`&`, `<`, `>`, quotes) is written as entities.
+fn escaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// A short HTML notification (a receipt, an alert): a logo and a few lines.
@@ -260,7 +277,7 @@ pub fn notification(rng: &mut Rng, logo: &Picture) -> (String, String) {
 pub fn photo_letter(rng: &mut Rng, text: &str, photos: &[String]) -> String {
     let mut html = String::from(r#"<div dir="ltr">"#);
     for line in text.split("\n\n") {
-        let _ = write!(html, "<div>{line}</div><div><br></div>");
+        let _ = write!(html, "<div>{}</div><div><br></div>", escaped(line));
     }
     for cid in photos {
         let _ = write!(
@@ -294,5 +311,20 @@ mod tests {
         assert!(html.contains("cid:logo@x"));
         assert_eq!(html.matches("https://p.example/").count(), 7);
         assert!(text.starts_with("Field Notes: "));
+    }
+
+    #[test]
+    fn names_and_letters_are_escaped_in_the_html() {
+        let mut rng = Rng::new(2);
+        let (html, _) = newsletter(
+            &mut rng,
+            "Ben & \"Jo\" <news>",
+            &Picture::Inline("logo@x".into()),
+            &Picture::Web("https://p.example/hero.jpg".into()),
+            &[],
+        );
+        assert!(html.contains(r#"alt="Ben &amp; &quot;Jo&quot; &lt;news&gt;""#));
+        let letter = photo_letter(&mut rng, "Fish & chips <3", &[]);
+        assert!(letter.contains("Fish &amp; chips &lt;3"));
     }
 }

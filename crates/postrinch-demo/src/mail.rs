@@ -46,10 +46,13 @@ pub fn render(out: &Outgoing) -> Vec<u8> {
 
     let mut boundaries = Boundaries(0);
     let body = body_part(spec, &mut boundaries);
+    // Pictures an HTML body shows inline go beside it (`html_part`); a
+    // text body has nowhere to show one, so it is sent as a file.
+    let html_body = matches!(spec.body, Body::Html { .. });
     let files: Vec<_> = spec
         .attachments
         .iter()
-        .filter(|f| f.content_id.is_none())
+        .filter(|f| f.content_id.is_none() || !html_body)
         .collect();
     let whole = if files.is_empty() {
         body
@@ -113,7 +116,8 @@ fn html_part(spec: &MessageSpec, html: &str, boundaries: &mut Boundaries) -> Par
         header(&mut part.head, "Content-ID", &format!("<{cid}>"));
         parts.push(part);
     }
-    Part::multipart("related", parts, boundaries)
+    // RFC 2387 §3.1: `type` names the root part's type.
+    Part::multipart("related; type=\"text/html\"", parts, boundaries)
 }
 
 /// A MIME part: its own headers, then its body.
