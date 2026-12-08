@@ -148,16 +148,20 @@ def disk_section(data):
     # The logger leaves build_bytes empty when it could not find the build
     # dir root (logger.sh); those rows have no build dir sample to show.
     with open(os.path.join(data, "disk.csv")) as f:
-        rows = [r for r in csv.DictReader(f) if r["build_bytes"]]
+        all_rows = list(csv.DictReader(f))
+    rows = [r for r in all_rows if r["build_bytes"]]
+    skipped = len(all_rows) - len(rows)
+    note = (f" {skipped} sample(s) had no build dir root and are left out."
+            if skipped else "")
     if not rows:
-        return ["No disk samples yet."]
+        return ["No disk samples yet." if not all_rows else f"No build dir samples.{note}"]
     gib = 1 << 30
     last = rows[-1]
     peak = max(int(r["build_bytes"]) for r in rows)
     return [f"Latest ({last['time']}): work dir {int(last['work_bytes']) / gib:.1f} GiB, "
             f"build dir {int(last['build_bytes']) / gib:.1f} GiB (peak {peak / gib:.1f} GiB). "
             "`du` counts blocks the build dir shares with kache's store (XFS reflinks) in full, "
-            "so the build dir's own cost is lower."]
+            f"so the build dir's own cost is lower.{note}"]
 
 
 def main():
