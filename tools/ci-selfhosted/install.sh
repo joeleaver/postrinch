@@ -19,6 +19,10 @@ SHA256=baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40 # from t
 RUNNERS="${1:-3}"
 case "$RUNNERS" in [1-9]|[1-9][0-9]) ;; *) echo "install: RUNNERS must be 1 to 99" >&2; exit 1 ;; esac
 TRIAL="$HOME/actions-runner/trial"
+# shellcheck source=build-dir.sh
+. "$here/build-dir.sh"
+# Where cargo puts the runners' build dirs, from ~/.cargo/config.toml.
+BUILD_ROOT=$(cargo_build_root)
 UNITS="$HOME/.config/systemd/user"
 
 # 0. postrinch is public. The runner's job hook refuses forks' jobs, and as a
@@ -61,7 +65,7 @@ migrate_single_runner() {
     # the path changes, so a moved one runs test binaries that look for their
     # fixtures under the old path (assert-warm-setup.sh). kache keeps the
     # rebuild cheap.
-    rm -rf -- "/mnt/data2/cargo-build$old" || return 1
+    rm -rf -- "$BUILD_ROOT$old" || return 1
     if [ -d "$TRIAL/data" ] && [ ! -e "$TRIAL/data-phase1" ]; then
         mv -- "$TRIAL/data" "$TRIAL/data-phase1" || return 1
     fi
@@ -133,7 +137,7 @@ remove_runner() {
         (cd "$RUNNER" && ./config.sh remove --token "$token") \
             || { echo "install: deregistering $RUNNER failed; it is kept" >&2; return 1; }
     fi
-    rm -rf -- "$RUNNER" "/mnt/data2/cargo-build$RUNNER" "$TRIAL/state/$i"
+    rm -rf -- "$RUNNER" "$BUILD_ROOT$RUNNER" "$TRIAL/state/$i"
 }
 
 for i in $(seq 1 "$RUNNERS"); do install_runner "$i"; done
@@ -141,6 +145,7 @@ for i in $(seq 1 "$RUNNERS"); do install_runner "$i"; done
 # 5. The logger, its hooks and its probe crate.
 mkdir -p "$TRIAL/bin" "$TRIAL/data" "$TRIAL/state" "$TRIAL/probe/src"
 install -m 755 "$here"/logger.sh "$here"/hook-job-started.sh "$here"/hook-job-completed.sh "$TRIAL/bin/"
+install -m 644 "$here"/build-dir.sh "$TRIAL/bin/"
 "$here/make-probe.sh" "$TRIAL/probe"
 
 # 6. The units: the slice and target, one runner unit per instance, and the

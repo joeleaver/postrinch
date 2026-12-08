@@ -37,7 +37,14 @@ Each shadow job starts with `tools/ci-selfhosted/assert-warm-setup.sh`, which
 fails the job unless cargo really builds with the machine's setup: no
 environment variable overrides `~/.cargo/config.toml`, rustc runs behind
 `rustc-threads` → kache and kache records the compile, the binary is linked
-by mold, and the build dir is the shared one on `/mnt/data2`.
+by mold, and the build dir is the shared one that `~/.cargo/config.toml`'s
+`build-dir` names. The runner tools never write that path down:
+`tools/ci-selfhosted/build-dir.sh` reads the build dir root from
+`cargo metadata`, and fails unless `build-dir` has the shape
+`<root>{workspace-root}/target`. So when the data disk moved from
+`/mnt/data2` to `/mnt/data` (2026-12-07), only the cargo config changed.
+The hooks and the logger use the copy `install.sh` puts beside them in
+`~/actions-runner/trial/bin`.
 
 Before that it checks the checkout's build dir was built at the checkout's own
 path (a stamp file, `.built-for-checkout`), and empties it otherwise. Cargo
@@ -58,7 +65,7 @@ Deliberate differences from `ci.yml`, each a possible cause of disagreement:
   `apt-get`. Each job prints the versions it used.
 - **No `rust-cache`.** The build dir persists on the machine.
 - **Cargo config** is the machine's `~/.cargo/config.toml`: mold, compressed
-  debug info, `build-dir` on `/mnt/data2/cargo-build`, and the kache compiler
+  debug info, `build-dir` under `/mnt/data/cargo-build`, and the kache compiler
   cache shared with every other checkout (behind `rustc-threads`).
 - **The video library and clips** are restored from the cache `ci.yml` saves
   and never saved from here. On a miss (a change under `tools/libmpv`) the

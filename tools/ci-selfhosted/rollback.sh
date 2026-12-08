@@ -13,6 +13,11 @@
 set -uo pipefail
 REPO=joeleaver/postrinch
 UNITS="$HOME/.config/systemd/user"
+# shellcheck source=build-dir.sh
+. "$(dirname "$0")/build-dir.sh"
+# Where cargo puts the runners' build dirs. Without it the rollback still
+# goes on, and says which build dirs it left.
+BUILD_ROOT=$(cargo_build_root) || BUILD_ROOT=""
 
 mapfile -t instances < <(systemctl --user list-units --all --plain --no-legend 'postrinch-runner@*.service' | awk '{print $1}')
 units=(postrinch-runners.target postrinch-runner-logger.service "${instances[@]}")
@@ -35,7 +40,12 @@ for RUNNER in "$HOME"/actions-runner/postrinch "$HOME"/actions-runner/postrinch-
         (cd "$RUNNER" && ./config.sh remove --token "$token") \
             || { echo "rollback: deregistering $RUNNER failed (a job still running?); run this again shortly" >&2; exit 1; }
     fi
-    rm -rf -- "$RUNNER" "/mnt/data2/cargo-build$RUNNER"
+    rm -rf -- "$RUNNER"
+    if [ -n "$BUILD_ROOT" ]; then
+        rm -rf -- "$BUILD_ROOT$RUNNER"
+    else
+        echo "rollback: build dir root unknown; delete $RUNNER's build dir under it by hand" >&2
+    fi
 done
 
 gh workflow disable shadow-selfhosted.yml --repo "$REPO" || true
