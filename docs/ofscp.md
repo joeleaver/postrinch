@@ -434,8 +434,8 @@ provider**, not by provider or group.
   Postrinch keeps no copy of it. New protocol wire types go into it, through re-ofscp's own
   sessions: Postrinch sessions never edit re-ofscp, but hand over a patch or file an issue.
   - Postrinch pins it by rev:
-    `ofscp-core = { git = "https://github.com/joeleaver/re-ofscp", rev = "f5ed13ee38b91bee953a7cfd2cfb12e3ffd3b192" }`
-    (re-ofscp main f5ed13e, the build the live provider runs as v32).
+    `ofscp-core = { git = "https://github.com/joeleaver/re-ofscp", rev = "0abac08cb91f6baa3b8430aaf2dd7a67e0181d39" }`
+    (re-ofscp main 0abac08, v34).
   - That commit holds:
     - identifiers, dmId and signing, with conforming request targets
       (`signing::target`);
@@ -460,6 +460,19 @@ provider**, not by provider or group.
     - blocks and DM settings: `Block`, `BlocksResponse` and `DmSettings`. The live provider
       advertises `capabilities.blocking` but answers `/api/me/dm-settings` 404, with
       `dmConsent` off; the fake serves neither.
+  - New in v34 (0abac08):
+    - a notification reads its subject by its `type`, and an entry whose fields do not fit
+      (a type newer than the pin, say) reads as `NotificationSubject::Other` rather than
+      failing its page. Postrinch keeps every entry whole, so such an entry is kept and told
+      like any other;
+    - a call summary of the shape before v31 (`{active, participants}`) reads again, as its
+      state with no participants;
+    - `said` words `recovery_token_invalid` without saying why, as the provider does not;
+    - `call.participant` carries `resumed` on the `updated` a resume sends. It is a join like
+      any `updated`: it replaces the participant kept;
+    - a group's `avatar` (and on its create and update requests; an update leaves it out
+      unless it changes it, as `null` clears it), and `ProviderInfo.icon`. Postrinch shows
+      neither yet, and blocks no one, so a block's `409` on racing an unblock does not arise.
   - Postrinch uses none of these yet, beyond reading a channel's call. Its fake provider, like
     the live one, advertises no calls, blocking or consent, and answers every call command as
     an unsupported standard command (`bad_request`).

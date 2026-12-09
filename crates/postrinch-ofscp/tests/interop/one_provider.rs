@@ -46,6 +46,7 @@ async fn a_real_provider_speaks_with_this_client() {
             permissions: None,
             roles: None,
             metadata: None,
+            avatar: None,
         })
         .await
         .expect("a group");

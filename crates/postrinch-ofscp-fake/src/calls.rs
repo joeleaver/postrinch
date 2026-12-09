@@ -211,6 +211,7 @@ fn told(
         reason,
         moved_to: None,
         by: None,
+        resumed: false,
     })
 }
 

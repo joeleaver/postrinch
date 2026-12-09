@@ -41,6 +41,7 @@ async fn a_member_from_another_provider_takes_part() {
             permissions: None,
             roles: None,
             metadata: None,
+            avatar: None,
         })
         .await
         .expect("a group");

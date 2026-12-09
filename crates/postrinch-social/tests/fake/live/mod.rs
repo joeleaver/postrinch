@@ -5,6 +5,7 @@ mod calls;
 pub mod dms;
 mod dms_resume;
 mod faults;
+mod notices;
 mod people;
 mod state;
 mod timeline;

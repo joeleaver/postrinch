@@ -209,6 +209,13 @@ fn said_of_problem(problem: &Problem, retry: Retry) -> String {
         )),
         Some(ErrorCode::PayloadTooLarge) => quoted(format!("This is larger than {at} takes")),
         Some(ErrorCode::BadRequest) => quoted(format!("{at} could not take this as it was sent")),
+        // The provider never says why a token is unusable (§4.1.3), so
+        // neither do we: unknown, expired, used or superseded read alike.
+        Some(ErrorCode::RecoveryTokenInvalid) => {
+            "This recovery code cannot be used: it may have expired or been used already. \
+             Ask for a new one."
+                .into()
+        }
         Some(ErrorCode::RegistrationClosed) => format!("{at} is not taking new accounts."),
         Some(ErrorCode::InviteRequired) => format!("{at} takes new accounts by invite only."),
         Some(ErrorCode::Unauthorized) => {

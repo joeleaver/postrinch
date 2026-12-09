@@ -41,6 +41,7 @@ pub(super) async fn discovery(State(inner): State<Arc<Inner>>) -> Reply {
                 recovery_endpoint: None,
             },
             public_keys: Vec::new(),
+            icon: None,
         },
         capabilities: Capabilities {
             message_types: Some(vec![

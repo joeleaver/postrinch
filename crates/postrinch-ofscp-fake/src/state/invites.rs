@@ -92,6 +92,7 @@ mod tests {
             id: ofscp_core::LocalId::new("grp_1").unwrap(),
             name: "G".to_owned(),
             description: None,
+            avatar: None,
             owner: ofscp_core::Actor::parse_canonical("ann@a.example").unwrap(),
             join_policy: JoinPolicy::Invite,
             tier: Tier::Group,
