@@ -9,8 +9,8 @@ use rinch::testing::TestApp;
 
 use super::*;
 use crate::appearance::Settings;
+use crate::ui::keys;
 use crate::ui::list_window::ROW_HEIGHT;
-use crate::ui::{keys, style};
 
 const HOUR: i64 = 3_600_000;
 
@@ -59,8 +59,8 @@ struct Window {
     state: State,
 }
 
-/// The list alone in a window 700 pixels tall, with the window's keys, fonts
-/// and theme (whose line-height the rows are laid out in).
+/// The list alone in a window 700 pixels tall, with the window's keys, style
+/// sheets, fonts and theme (whose line-height the rows are laid out in).
 fn window(count: usize) -> Window {
     let state = State::with(Settings::default());
     state
@@ -69,7 +69,7 @@ fn window(count: usize) -> Window {
     let app = TestApp::builder(move |__scope| {
         let root = rsx! {
             div { class: "app", style: "flex-direction: row;",
-                style { {style::CSS} {crate::ui::row_menu::CSS} }
+                style { {crate::ui::sheets::window_css()} }
                 {thread_list(__scope, state)}
             }
         };

@@ -81,6 +81,8 @@ pub const CSS: &str = r#"
     background: var(--warn-bg);
     color: var(--trouble);
     font-size: 11px;
+    /* 16 + the 2px of padding fits the row's 20px bottom line. */
+    line-height: 16px;
     font-family: 'IBM Plex Mono', monospace;
 }
 "#;
