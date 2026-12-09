@@ -99,6 +99,11 @@ day, the Windows toolchain is checked by its checksum, sources are checked,
 and the build has no network. Two builds of the same folder give the same
 file. To update a library, change its line in `sources.txt`.
 
+The snapshot server often fails for a while with 5xx errors, so the container
+tells apt to retry each file 10 times with growing waits (`Dockerfile`). That
+setting is part of `tools/libmpv/`, so changing it changes CI's cache key and
+rebuilds the library.
+
 ## Tests
 
     tools/libmpv/test/clips.sh target/libmpv/clips
