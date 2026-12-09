@@ -29,6 +29,12 @@ fn a_wrapped_draft_grows_the_box_then_scrolls_in_it() {
     let mut heights = vec![one_line];
     // Until the paragraph is well past the box's ten lines.
     while lines_written(app) < MOST_LINES + 4.0 {
+        // Each sentence is most of a line, so fourteen lines take well under
+        // forty; more means the typing stopped reaching the box.
+        assert!(
+            heights.len() <= 40,
+            "the draft stopped growing: {heights:?}"
+        );
         app.type_text(SENTENCE);
         app.settle();
         let field = one(app, ".scomp textarea");
