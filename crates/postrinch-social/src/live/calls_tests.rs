@@ -91,6 +91,17 @@ fn joining_and_changing_media_are_both_joins_and_leaving_is_a_leave() {
     });
     assert_eq!(CallEvent::of(with("joined")), joined);
     assert_eq!(CallEvent::of(with("updated")), joined);
+    // The `updated` a resume sends (§9.3) restates who is in: a join too,
+    // which replaces the participant kept rather than adding another.
+    let mut resumed = scope.clone();
+    resumed["state"] = json!("updated");
+    resumed["participant"] = jane();
+    resumed["resumed"] = json!(true);
+    let Event::CallParticipant(read) = event("call.participant", resumed) else {
+        unreachable!("a participant event")
+    };
+    assert!(read.resumed);
+    assert_eq!(CallEvent::of(Event::CallParticipant(read)), joined);
     assert_eq!(
         CallEvent::of(with("left")),
         of_channel(CallChange::Left {

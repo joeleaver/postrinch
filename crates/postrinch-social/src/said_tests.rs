@@ -47,6 +47,20 @@ fn a_refusal_says_what_was_refused_in_the_provider_s_words() {
 }
 
 #[test]
+fn an_unusable_recovery_token_asks_for_a_new_one_and_never_says_why() {
+    // The provider's words are not quoted: the spec keeps why to itself.
+    assert_eq!(
+        said(&answer(
+            400,
+            Some("recovery_token_invalid"),
+            Some("expired")
+        )),
+        "This recovery code cannot be used: it may have expired or been used already. \
+         Ask for a new one."
+    );
+}
+
+#[test]
 fn a_person_s_refusal_says_so_and_never_why() {
     // Their provider's words could tell a block from their settings.
     assert_eq!(
