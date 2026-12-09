@@ -115,6 +115,8 @@ mod social_video;
 #[cfg(test)]
 mod social_visual_checks;
 #[cfg(test)]
+mod social_visual_composer_tests;
+#[cfg(test)]
 mod social_visual_media_tests;
 #[cfg(test)]
 mod social_visual_tests;
