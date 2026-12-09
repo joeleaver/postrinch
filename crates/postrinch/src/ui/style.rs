@@ -197,9 +197,14 @@ mark { background: var(--mark); color: inherit; padding: 0 1px; border-radius: 2
 }
 .rows { flex: 1; overflow-y: auto; border-top: 1px solid var(--line-soft); }
 /* Every row is as tall as list_window.rs's ROW_HEIGHT, whatever it holds,
-   so the rows not built can be stood in for by their height. */
+   so the rows not built can be stood in for by their height. That height is
+   the sum of what the row stacks, so each line sets its own line-height
+   rather than taking the theme's: padding 12 + 22 (who) + 3 + 22 (subject)
+   + 3 + 20 (snippet) + 12 + the 1px border = 95. No line may shrink: in a
+   fixed-height column, the subject (overflow hidden, so no minimum height)
+   would take all of any shortfall and be cut to a sliver. */
 .row {
-    height: 83px;
+    height: 95px;
     box-sizing: border-box;
     overflow: hidden;
     display: flex;
@@ -214,7 +219,8 @@ mark { background: var(--mark); color: inherit; padding: 0 1px; border-radius: 2
 .row.picked { background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--accent); }
 /* The row Shift extends from, while several are selected. */
 .row.cursor { outline: 2px solid var(--accent); outline-offset: -2px; }
-.row-top { display: flex; align-items: center; gap: 8px; }
+.row > * { flex-shrink: 0; }
+.row-top { display: flex; align-items: center; gap: 8px; line-height: 22px; }
 .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row.unread .who, .row.unread .subject { font-weight: 600; }
 /* You answered last: done with it for now, so it steps back. */
@@ -223,8 +229,8 @@ mark { background: var(--mark); color: inherit; padding: 0 1px; border-radius: 2
 .thread-count { font-size: 12px; color: var(--muted); }
 .attachment { font-size: 12px; }
 .when { flex-shrink: 0; font-size: 12px; color: var(--muted); }
-.subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row-bottom { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 22px; }
+.row-bottom { display: flex; align-items: center; gap: 6px; min-width: 0; line-height: 20px; }
 .label-chip {
     flex-shrink: 0;
     padding: 0 6px;

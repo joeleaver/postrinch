@@ -59,7 +59,8 @@ struct Window {
     state: State,
 }
 
-/// The list alone in a window 700 pixels tall, with the window's keys.
+/// The list alone in a window 700 pixels tall, with the window's keys, fonts
+/// and theme (whose line-height the rows are laid out in).
 fn window(count: usize) -> Window {
     let state = State::with(Settings::default());
     state
@@ -76,6 +77,8 @@ fn window(count: usize) -> Window {
         root
     })
     .size(600, 700)
+    .fonts(crate::fonts::FONTS)
+    .theme(crate::fonts::theme())
     .mount();
     let mut window = Window { app, state };
     window.app.settle();
@@ -204,6 +207,17 @@ fn every_row_is_as_tall_as_the_windowing_counts_on() {
             (height - ROW_HEIGHT).abs() < 0.5,
             "a row is {height} tall, not {ROW_HEIGHT}"
         );
+        // Nor is any of its lines squeezed to fit: the subject, which clips,
+        // was once cut to a sliver while the row as a whole looked full.
+        for line in row.children() {
+            assert!(
+                line.scroll_height() <= line.client_height() + 0.5,
+                "a row's {:?} line is {} tall in {}",
+                w.app.text(line.clone()),
+                line.scroll_height(),
+                line.client_height()
+            );
+        }
         // And all it shows fits in that: none of it is cut off.
         assert!(
             row.scroll_height() <= row.client_height() + 0.5,
