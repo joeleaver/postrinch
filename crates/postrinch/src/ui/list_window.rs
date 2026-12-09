@@ -7,7 +7,7 @@
 use std::ops::Range;
 
 /// A row's height, in pixels, border included: `.row` in style.rs.
-pub(crate) const ROW_HEIGHT: f64 = 83.0;
+pub(crate) const ROW_HEIGHT: f64 = 95.0;
 
 /// Rows built past each edge of the view, so a short scroll shows rows
 /// already there.
