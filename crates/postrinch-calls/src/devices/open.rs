@@ -1,0 +1,140 @@
+//! The devices themselves, through rinch-rtc: listing, opening, and
+//! choosing where sound plays.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use rinch_rtc::media::{
+    self, AudioProcessing, CameraOptions, LocalTrack, MediaTrack, MicrophoneOptions,
+};
+
+use super::{Device, DeviceLists, DeviceProblem, LevelMeter};
+
+/// What is plugged in now. Listing opens no device.
+pub async fn list() -> DeviceLists {
+    let infos = |list: Vec<media::DeviceInfo>| list.into_iter().map(Device::from_info).collect();
+    DeviceLists {
+        microphones: infos(media::audio_inputs().await),
+        cameras: infos(media::video_inputs().await),
+        speakers: infos(media::audio_outputs().await),
+    }
+}
+
+/// Call `changed` when a microphone, camera or speaker is plugged in or
+/// taken out: the moment to [`list`] again. It is kept until the component
+/// that registered it unmounts.
+pub fn on_devices_changed(changed: impl FnMut() + 'static) {
+    media::on_devices_changed(changed);
+}
+
+/// Play the call's sound on speaker `id`, or on the first the system lists
+/// with `None`. It applies to all of the call's sound, now and later.
+pub async fn set_speaker(id: Option<&str>) -> Result<(), DeviceProblem> {
+    media::set_audio_output(id)
+        .await
+        .map_err(DeviceProblem::from)
+}
+
+/// An open microphone. The device is released when the last clone drops.
+#[derive(Clone, Debug)]
+pub struct Microphone {
+    track: LocalTrack,
+}
+
+impl Microphone {
+    /// Open microphone `id` (`None`: the system's default) with echo
+    /// cancellation, noise suppression and gain control on, as a call
+    /// wants: the far side's voice from this computer's speaker is taken
+    /// out of what it sends, and so are fans and hum.
+    pub async fn open(id: Option<&str>) -> Result<Self, DeviceProblem> {
+        let options = MicrophoneOptions {
+            device: id.map(str::to_owned),
+            processing: AudioProcessing::ON,
+        };
+        let track = LocalTrack::microphone(options).await?;
+        Ok(Self { track })
+    }
+
+    /// Call `level` with the microphone's level for a meter, 0 to 1
+    /// ([`LevelMeter`]), about 20 times a second, measured on what it
+    /// sends: off, it reads quiet. Kept until the component that
+    /// registered it unmounts or the microphone closes.
+    pub fn on_level(&self, mut level: impl FnMut(f32) + 'static) {
+        let meter = Rc::new(Cell::new(LevelMeter::new()));
+        self.track.on_level(move |l| {
+            let mut m = meter.get();
+            let shown = m.feed(l.dbov);
+            meter.set(m);
+            level(shown);
+        });
+    }
+
+    /// On, or off: off sends silence and keeps the device open, so turning
+    /// it on again is instant.
+    pub fn set_on(&self, on: bool) {
+        self.track.set_enabled(on);
+    }
+
+    /// Whether it is on.
+    pub fn is_on(&self) -> bool {
+        self.track.enabled()
+    }
+
+    /// Call `ended` if the microphone goes away (unplugged).
+    pub fn on_ended(&self, ended: impl FnMut() + 'static) {
+        self.track.on_ended(ended);
+    }
+
+    /// Its track, to send in a call.
+    pub fn track(&self) -> &LocalTrack {
+        &self.track
+    }
+}
+
+/// An open camera. The device is released (its light goes out) when the
+/// last clone drops.
+#[derive(Clone, Debug)]
+pub struct Camera {
+    track: LocalTrack,
+}
+
+impl Camera {
+    /// Open camera `id` (`None`: the first the system lists) at 640×480,
+    /// 30 frames a second.
+    pub async fn open(id: Option<&str>) -> Result<Self, DeviceProblem> {
+        let options = CameraOptions {
+            device: id.map(str::to_owned),
+            ..CameraOptions::default()
+        };
+        let track = LocalTrack::camera(options).await?;
+        Ok(Self { track })
+    }
+
+    /// Call `ended` if the camera goes away (unplugged).
+    pub fn on_ended(&self, ended: impl FnMut() + 'static) {
+        self.track.on_ended(ended);
+    }
+
+    /// Its track, to send in a call.
+    pub fn track(&self) -> &LocalTrack {
+        &self.track
+    }
+
+    /// What a [`MediaView`](rinch_rtc::media::MediaView) shows it with.
+    pub fn view(&self) -> MediaTrack {
+        MediaTrack::Local(self.track.clone())
+    }
+
+    /// Its track's id: the same for every clone, and for no other camera
+    /// opened in this run.
+    pub fn id(&self) -> String {
+        self.track.id()
+    }
+}
+
+/// The same camera opened once: clones of one open are equal.
+impl PartialEq for Camera {
+    fn eq(&self, other: &Self) -> bool {
+        self.id() == other.id()
+    }
+}
