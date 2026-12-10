@@ -11,15 +11,15 @@
 //!   other participants (`mesh`) or the host's forwarding unit (`sfu`),
 //!   one's own microphone, camera, mute and deafen, and who is heard
 //!   speaking, as a [`CallMedia`] the window shows through its
-//!   [`CallView`].
-//! - [`video`]: whether this build can send video yet.
+//!   [`CallView`]. Video is H.264 and VP8, both built in.
 //!
 //! Everything here runs on the window's thread, as rinch-rtc's media does:
 //! tracks are `!Send`, and their callbacks come on that thread.
 
 pub mod call;
 pub mod devices;
-pub mod video;
+#[doc(hidden)]
+pub mod testing;
 
 pub use call::{CallMedia, CallView, CameraState, Line, Link, Notice, ParticipantView, SelfView};
 pub use devices::{

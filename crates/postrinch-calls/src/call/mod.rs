@@ -114,9 +114,8 @@ impl CallMedia {
     }
 
     /// Turn the camera on with `camera`, or switch to it while on; or off
-    /// with `None`. A camera the call has no room for, or that this build
-    /// can't send, is not turned on: the view says why
-    /// ([`Notice::VideoLimit`], [`Notice::NoVideo`]).
+    /// with `None`. A camera the call has no room for is not turned on:
+    /// the view says why ([`Notice::VideoLimit`]).
     pub fn set_camera(&self, camera: Option<Camera>) {
         self.engine.set_camera(camera);
     }

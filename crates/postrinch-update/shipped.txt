@@ -1,0 +1,22 @@
+# The files every package carries beside the three programs, by their path
+# in the repository; each is shipped and installed under its own file name.
+#
+# The one list: tools/package.sh and tools/windows/package.ps1 package these,
+# the Release workflow checks an install holds them, and postrinch-update
+# builds them into the window (build.rs), which writes them into its install
+# (`--install`, and each start of an installed window, so an update applied
+# by an older window that moved only the programs still ends with them).
+#
+# Licenses here must travel with every copy: Postrinch's own, those of the
+# fonts built into the window (IBM Plex, Noto Color Emoji), and those of
+# calls' built-in video and sound codecs (docs/calls-codecs.md): OpenH264,
+# libvpx with its patent grant, and Opus.
+README.md
+LICENSE-MIT
+LICENSE-APACHE
+crates/postrinch/assets/fonts/LICENSE-IBM-Plex.txt
+crates/postrinch/assets/fonts/LICENSE-Noto-Emoji.txt
+crates/postrinch-calls/licenses/LICENSE-OpenH264.txt
+crates/postrinch-calls/licenses/LICENSE-libvpx.txt
+crates/postrinch-calls/licenses/PATENTS-libvpx.txt
+crates/postrinch-calls/licenses/LICENSE-Opus.txt

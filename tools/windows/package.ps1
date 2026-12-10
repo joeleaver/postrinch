@@ -15,7 +15,8 @@
 # installed app updates itself from (crates/postrinch-update/src/check.rs
 # picks it by that ending): postrinch.exe, postrinch-mcp.exe and
 # postrinch-cli.exe side by side (the window finds the bridge beside itself),
-# README.md, and the licenses that travel with every copy. It also fills
+# and the README and licenses that travel with every copy
+# (crates/postrinch-update/shipped.txt). It also fills
 # <OutDir>/installer-stage with the same files and the install marker, for
 # tools/windows/postrinch.iss.
 param(
@@ -36,14 +37,17 @@ if (-not $Version) {
 $Version = $Version.TrimStart("v")
 
 $programs = "postrinch.exe", "postrinch-mcp.exe", "postrinch-cli.exe"
-$docs = "README.md", "LICENSE-MIT", "LICENSE-APACHE", "crates/postrinch/assets/fonts/LICENSE-IBM-Plex.txt", "crates/postrinch/assets/fonts/LICENSE-Noto-Emoji.txt"
+# The README and licenses every copy carries, as the one list names them
+# (the installed window writes the same files into its install).
+$docs = @(Get-Content crates/postrinch-update/shipped.txt | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith("#") })
+if ($docs.Count -eq 0) { throw "package.ps1: crates/postrinch-update/shipped.txt names no files" }
 foreach ($program in $programs) {
     if (-not (Test-Path "$BinDir/$program" -PathType Leaf)) {
         throw "package.ps1: no $BinDir/${program}: build the three programs with --release first"
     }
 }
 foreach ($doc in $docs) {
-    if (-not (Test-Path $doc -PathType Leaf)) { throw "package.ps1: no ${doc}: every package carries it" }
+    if (-not (Test-Path $doc -PathType Leaf)) { throw "package.ps1: no ${doc}: every package carries it (crates/postrinch-update/shipped.txt)" }
 }
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null

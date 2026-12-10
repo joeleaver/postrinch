@@ -8,7 +8,8 @@ name: CI
 #   suite, one job. Parallel PRs share the runners, so nothing else runs here.
 # - Per landing (every push to `develop`, and a pull request straight into
 #   `main`, docs/merging.md "Urgent fixes"): the above plus the GreenMail smoke
-#   test, the OFSCP interop test, the Linux video test and the ink sweep. A
+#   test, the OFSCP interop test, the Linux video test, the ink sweep and
+#   calls' codecs on a machine without them (`codecs`). A
 #   newer push cancels the run it supersedes.
 # - Per release (a push to `main`, which only promotion makes; tags; nightly;
 #   on demand): everything on Linux and Windows, the systems Postrinch ships
@@ -73,6 +74,9 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends \
             libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev \
             libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev libasound2-dev
+      # Calls' video codecs (postrinch-calls): libvpx, linked statically as
+      # a release links it, and nasm for OpenH264 (docs/calls-codecs.md).
+      - uses: ./.github/actions/codecs
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
@@ -285,6 +289,70 @@ jobs:
           LIBMPV_BUNDLE_DIR: ${{ runner.temp }}/libmpv-bundle
           POSTRINCH_TEST_CLIP: ${{ runner.temp }}/libmpv-clips/h264-aac.mp4
 
+  # Calls' codecs on a machine without them (docs/calls-codecs.md): the
+  # calls test programs, built with libvpx static as a release builds it,
+  # ask the system for no codec library and carry libvpx and OpenH264, and
+  # their video tests (a drawn camera encoded, sent and decoded, in `mesh`
+  # and `sfu`) pass where none is installed: on Linux in a bare Ubuntu
+  # 24.04 container, on Windows on the runner, which has none. `calls`
+  # negotiates VP8 and `calls_h264` H.264, each checking it did. Per landing
+  # and per release; Windows in the release tier only, as in `test`. Linux
+  # is pinned to Ubuntu 24.04, as releases are: the programs must be built
+  # against a glibc no newer than the container's.
+  codecs:
+    name: codecs (${{ matrix.os }})
+    if: ${{ !(github.event_name == 'pull_request' && github.base_ref != 'main') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref != 'refs/heads/develop')) && '["ubuntu-24.04","windows-latest"]' || '["ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev \
+            libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev libasound2-dev
+      - uses: ./.github/actions/codecs
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/') }}
+          key: codecs
+      - name: Build the calls tests
+        shell: bash
+        # The JSON stream carries the compiler's diagnostics too: print each
+        # one's rendered text, so a failed build shows its errors in the log.
+        run: |
+          status=0
+          cargo test --locked -p postrinch-calls --test calls --test calls_h264 --no-run --message-format json \
+            > "$RUNNER_TEMP/calls-build.json" || status=$?
+          jq -r 'select(.reason == "compiler-message") | .message.rendered' "$RUNNER_TEMP/calls-build.json" >&2
+          test "$status" -eq 0 || exit "$status"
+          jq -r 'select(.reason == "compiler-artifact" and .executable != null) | .executable' \
+            "$RUNNER_TEMP/calls-build.json" > "$RUNNER_TEMP/calls-tests"
+          cat "$RUNNER_TEMP/calls-tests"
+          test "$(wc -l < "$RUNNER_TEMP/calls-tests")" -eq 2 || { echo "expected the calls and calls_h264 test programs" >&2; exit 1; }
+      - name: Video in a container without codecs
+        if: runner.os == 'Linux'
+        run: |
+          mapfile -t programs < "$RUNNER_TEMP/calls-tests"
+          tools/codecs/clean-machine.sh ubuntu:24.04 "${programs[@]}"
+      - name: Video on Windows without codecs
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($program in Get-Content "$env:RUNNER_TEMP\calls-tests") {
+            tools/codecs/check-windows.ps1 -calls $program
+            & $program --test-threads 1 video:: | Tee-Object -Variable run
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if (-not ($run -match '^test result: ok\. [1-9][0-9]* passed')) { throw "no video test ran in $program" }
+          }
+
   # The landing tier's verdict, as a commit status named `landing` on the
   # commit it tested. `main`'s ruleset requires it, posted by GitHub Actions,
   # so `main` only moves to a commit whose landing run passed (docs/merging.md).
@@ -297,7 +365,7 @@ jobs:
   # posts `failure`.
   landing:
     name: post landing status
-    needs: [test, greenmail, ofscp-interop, libmpv, video, ink-sweep]
+    needs: [test, greenmail, ofscp-interop, libmpv, video, ink-sweep, codecs]
     if: ${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/develop') || (github.event_name == 'pull_request' && github.base_ref == 'main')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -308,8 +376,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          STATE: ${{ (needs.test.result == 'success' && needs.greenmail.result == 'success' && needs.ofscp-interop.result == 'success' && needs.libmpv.result == 'success' && needs.video.result == 'success' && needs.ink-sweep.result == 'success') && 'success' || 'failure' }}
-          RESULTS: test=${{ needs.test.result }} greenmail=${{ needs.greenmail.result }} ofscp-interop=${{ needs.ofscp-interop.result }} libmpv=${{ needs.libmpv.result }} video=${{ needs.video.result }} ink-sweep=${{ needs.ink-sweep.result }}
+          STATE: ${{ (needs.test.result == 'success' && needs.greenmail.result == 'success' && needs.ofscp-interop.result == 'success' && needs.libmpv.result == 'success' && needs.video.result == 'success' && needs.ink-sweep.result == 'success' && needs.codecs.result == 'success') && 'success' || 'failure' }}
+          RESULTS: test=${{ needs.test.result }} greenmail=${{ needs.greenmail.result }} ofscp-interop=${{ needs.ofscp-interop.result }} libmpv=${{ needs.libmpv.result }} video=${{ needs.video.result }} ink-sweep=${{ needs.ink-sweep.result }} codecs=${{ needs.codecs.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           echo "$RESULTS -> $STATE"

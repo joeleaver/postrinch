@@ -2,6 +2,12 @@
 //! carried by the fake provider (`postrinch-ofscp-fake`) and the social
 //! engine, as between real clients.
 
+/// The video codec this program's peers negotiate: VP8, which rinch-rtc
+/// offers first. `calls_h264` runs the video tests again with H.264.
+const VIDEO_CODEC: &str = "VP8";
+
+mod drawn;
+mod forward;
 mod harness;
 mod host;
 mod mesh;
@@ -12,3 +18,4 @@ mod room;
 mod sfu;
 mod sound;
 mod state;
+mod video;

@@ -59,17 +59,11 @@ ChangesEnvironment=yes
 Name: "desktopicon"; Description: "Put Postrinch on the desktop"; GroupDescription: "Shortcuts:"; Flags: unchecked
 
 [Files]
-Source: "{#Stage}\postrinch.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Stage}\postrinch-mcp.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Stage}\postrinch-cli.exe"; DestDir: "{app}"; Flags: ignoreversion
-; The marker that makes this folder a managed install: the window updates
-; itself from here on ("Restart to update").
-Source: "{#Stage}\postrinch-install.json"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Stage}\README.md"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Stage}\LICENSE-MIT"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Stage}\LICENSE-APACHE"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Stage}\LICENSE-IBM-Plex.txt"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Stage}\LICENSE-Noto-Emoji.txt"; DestDir: "{app}"; Flags: ignoreversion
+; Everything package.ps1 staged: the three programs, the README and
+; licenses that travel with every copy (crates/postrinch-update/shipped.txt,
+; the one list), and the marker that makes this folder a managed install, so
+; the window updates itself from here on ("Restart to update").
+Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 ; The entry `--install` makes the same (postrinch-update's win/shortcut.rs).

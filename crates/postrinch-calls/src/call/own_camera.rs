@@ -7,11 +7,11 @@ use std::rc::Rc;
 use postrinch_social::SelfChange;
 use tokio::sync::oneshot;
 
-use super::camera::{CameraFlow, Off, On, room_for_camera};
+use super::camera::{Off, On, room_for_camera};
 use super::engine::Engine;
 use super::pair::Work;
 use super::view::{CameraState, Notice};
-use crate::{Camera, video};
+use crate::Camera;
 
 impl Engine {
     /// Turn the camera on with `camera` (or switch to it while on), or off
@@ -33,9 +33,8 @@ impl Engine {
             let max = self.handle.call().limits.max_video_tracks;
             room_for_camera(&st.people, &st.me, max)
         };
-        let video = video::video_available();
         let mut st = self.st.borrow_mut();
-        match st.camera.turn_on(video, room) {
+        match st.camera.turn_on(room) {
             On::Ask => {
                 st.cam = Some(camera);
                 st.camera_asks += 1;
@@ -103,12 +102,15 @@ impl Engine {
 
     /// Every pair has stopped sending the camera: tell the host, unless it
     /// was asked for again meanwhile (that ask, sent already, stands, and
-    /// a `false` now would undo it), or the call is over.
+    /// a `false` now would undo it), another turn off is still stopping
+    /// frames (its end tells it), or the call is over. Until then a line
+    /// that comes back sends no `false` either (`resend_own`).
     fn camera_stopped(&self) {
+        let tell = self.st.borrow_mut().camera.stopped();
         if self.ended() {
             return;
         }
-        if self.st.borrow().camera.state() == CameraState::Off {
+        if tell {
             self.update(SelfChange {
                 camera: Some(false),
                 ..SelfChange::default()
@@ -130,7 +132,7 @@ impl Engine {
         }
         let admitted = st.me.camera;
         if st.camera.sending() && !admitted {
-            st.camera.turn_off();
+            st.camera.held_off();
             st.cam = None;
             st.notices.push(Notice::CameraStopped);
             drop(st);
@@ -140,19 +142,11 @@ impl Engine {
         if st.camera.sending() || st.cam.is_none() {
             return;
         }
-        if !admitted {
-            st.cam = None;
-            st.notices.push(Notice::VideoLimit);
-        } else if video::video_available() {
-            st.camera = CameraFlow::on();
+        if admitted {
+            st.camera.admitted();
         } else {
             st.cam = None;
-            st.notices.push(Notice::NoVideo);
-            drop(st);
-            self.update(SelfChange {
-                camera: Some(false),
-                ..SelfChange::default()
-            });
+            st.notices.push(Notice::VideoLimit);
         }
     }
 }

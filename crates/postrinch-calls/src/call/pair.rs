@@ -15,7 +15,7 @@ use std::rc::{Rc, Weak};
 
 use postrinch_ofscp::ofscp_core::wire::{Signal, SignalPeer, TrackLabel, TrackSource};
 use rinch_rtc::media::{Direction, LocalTrack, MediaKind, RemoteTrack, Transceiver};
-use rinch_rtc::{IceCandidate, Peer, PeerState};
+use rinch_rtc::{IceCandidate, Peer, PeerState, RtcError};
 
 use super::engine::Engine;
 use super::view::Link;
@@ -269,7 +269,16 @@ impl Pair {
                 remote::arrived(&pair, track);
             }
         });
-        pc.on_error(|e| tracing::debug!(error = %e, "a call's peer connection"));
+        let pair = Rc::downgrade(self);
+        pc.on_error(move |e| match e {
+            RtcError::Media(why) => {
+                tracing::warn!(error = %why, "a call's media failed");
+                if let Some(engine) = pair.upgrade().and_then(|p| p.engine.upgrade()) {
+                    engine.media_failed(why);
+                }
+            }
+            e => tracing::debug!(error = %e, "a call's peer connection"),
+        });
     }
 
     /// One of our candidates: sent once its description has gone.

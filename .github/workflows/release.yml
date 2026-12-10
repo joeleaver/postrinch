@@ -52,6 +52,10 @@ jobs:
             libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev \
             libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev libasound2-dev
 
+      # Calls' video codecs are built in (docs/calls-codecs.md): libvpx is
+      # linked statically, and OpenH264 is built with nasm.
+      - uses: ./.github/actions/codecs
+
       - uses: dtolnay/rust-toolchain@stable
 
       # Saved on `develop` only, as in ci.yml, so a tag never saves: a tag
@@ -77,6 +81,11 @@ jobs:
           fi
           cargo build --release --locked -p postrinch -p postrinch-mcp -p postrinch-cli
 
+      # No program asks the system for a codec: a machine without libvpx
+      # runs them (ci.yml's `codecs` job runs video on one).
+      - name: Check the codecs are built in
+        run: tools/codecs/check-linux.sh target/release/postrinch target/release/postrinch-mcp target/release/postrinch-cli
+
       # A tag must name the version the programs carry, or every installed
       # copy would offer the same update again after restarting into it.
       - name: Check the tag names the version
@@ -90,6 +99,26 @@ jobs:
 
       - name: Package
         run: tools/package.sh "" target/release dist
+
+      # Install from the package, as tools/install-release.sh does, into a
+      # home of its own: the programs, the README and licenses
+      # (crates/postrinch-update/shipped.txt) and the marker must be there,
+      # in the package and in the install.
+      - name: Check the package and its install
+        run: |
+          version="$(target/release/postrinch --version | awk '{print $2}')"
+          unpacked="$(mktemp -d)"
+          home="$(mktemp -d)"
+          tar -xzf "dist/postrinch-$version-linux-$(uname -m).tar.gz" -C "$unpacked"
+          HOME="$home" XDG_DATA_HOME="$home/.local/share" XDG_BIN_HOME="$home/.local/bin" "$unpacked/postrinch" --install
+          app="$home/.local/share/postrinch-app"
+          shipped="$(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' crates/postrinch-update/shipped.txt | grep -v -e '^#' -e '^$' | xargs -n1 basename)"
+          for f in postrinch postrinch-mcp postrinch-cli $shipped; do
+            [ -f "$unpacked/$f" ] || { echo "the package does not hold $f" >&2; exit 1; }
+            cmp -s "$unpacked/$f" "$app/$f" || { echo "postrinch --install did not put $f in $app" >&2; exit 1; }
+          done
+          said="$(jq -r .version "$app/postrinch-install.json")"
+          [ "$said" = "$version" ] || { echo "the install's marker says $said, not $version" >&2; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -114,6 +143,10 @@ jobs:
           name: libmpv-windows-x86_64
           path: ${{ runner.temp }}/libmpv-bundle
 
+      # Calls' video codecs, as on Linux: libvpx static (built by vcpkg),
+      # OpenH264 with nasm.
+      - uses: ./.github/actions/codecs
+
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
@@ -133,6 +166,10 @@ jobs:
             exit 1
           fi
           cargo build --release --locked -p postrinch -p postrinch-mcp -p postrinch-cli
+
+      - name: Check the codecs are built in
+        shell: pwsh
+        run: tools/codecs/check-windows.ps1 target/release/postrinch.exe target/release/postrinch-mcp.exe target/release/postrinch-cli.exe
 
       - name: Check the tag names the version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -171,6 +208,9 @@ jobs:
           . tools/windows/invoke.ps1
           $app = "$env:LOCALAPPDATA\Programs\Postrinch"
           $programs = "postrinch.exe", "postrinch-mcp.exe", "postrinch-cli.exe"
+          # The README and licenses travel with the programs (the one list).
+          $shippedFrom = @(Get-Content crates/postrinch-update/shipped.txt | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith("#") })
+          $shipped = @($shippedFrom | ForEach-Object { Split-Path $_ -Leaf })
           $lnk = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Postrinch.lnk"
           $uninstall = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall"
           $setupKey = "$uninstall\{18A87A0C-8DA8-4CF8-98D3-AE6B5E169DF9}_is1"
@@ -178,8 +218,13 @@ jobs:
           function User-Path { (Get-ItemProperty HKCU:\Environment -Name Path -ErrorAction SilentlyContinue).Path }
           function Path-Entries { @((User-Path) -split ';' | Where-Object { $_.TrimEnd('\') -ieq $app }).Count }
           function Check-Install($how, $entryKey) {
-            foreach ($f in $programs + "postrinch-install.json") {
+            foreach ($f in $programs + $shipped + "postrinch-install.json") {
               if (-not (Test-Path "$app\$f")) { throw "$how did not put $f in $app" }
+            }
+            # The README and licenses must be the repository's own bytes, as on Linux.
+            foreach ($from in $shippedFrom) {
+              $f = Split-Path $from -Leaf
+              if ((Get-FileHash "$app\$f").Hash -ne (Get-FileHash $from).Hash) { throw "$how put a $f in $app that is not the repository's" }
             }
             $marker = Get-Content "$app\postrinch-install.json" | ConvertFrom-Json
             if ($marker.version -ne $env:version) { throw "$how wrote a marker saying $($marker.version), not $env:version" }

@@ -51,7 +51,7 @@ jobs:
       - name: Toolchain and system libraries
         run: |
           rustc --version; cargo --version; cargo clippy --version; cargo fmt --version
-          pkg-config --modversion gtk+-3.0 glib-2.0 atk cairo pango gdk-pixbuf-2.0
+          pkg-config --modversion gtk+-3.0 glib-2.0 atk cairo pango gdk-pixbuf-2.0 vpx
           test -f /usr/include/xdo.h
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
