@@ -12,8 +12,9 @@ name: libmpv build
 #   can push out (GitHub keeps 10 GB in all);
 # - the store, assets of the prerelease `libmpv-builds`
 #   (tools/libmpv-store.sh), which nothing pushes out. Only an asset that
-#   libmpv-store.yml attested in a run of `develop` or `main`, under the
-#   asset's own name, is used (docs/merging.md).
+#   libmpv-store.yml attested, under the asset's own name, in a run that
+#   ci.yml started for a push to `develop` or `main`, is used
+#   (docs/merging.md).
 # A change under tools/libmpv changes the hash, so neither has it and the
 # landing run builds it afresh: the build is still proven on every change.
 #

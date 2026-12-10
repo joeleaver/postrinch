@@ -3,7 +3,8 @@ name: libmpv store
 # Puts the video libraries that libmpv-build.yml left as `libmpv-store-<system>`
 # artifacts into the store (tools/libmpv-store.sh, docs/merging.md), each with
 # a build-provenance attestation that names the asset. Only ci.yml calls it,
-# on a push to `develop` or `main`, in a job that no verdict waits on: the
+# on a push to `develop` or `main`, and libmpv-store.sh refuses an asset
+# attested in any other caller's run. It runs in a job no verdict waits on: the
 # `landing` status doesn't need it, so a store that fails or is cancelled
 # never makes a good commit's landing red.
 #

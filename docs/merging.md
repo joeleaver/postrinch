@@ -71,9 +71,17 @@ recently used go first. Two rules keep that from costing runs:
   - `gh attestation verify` finds an attestation whose signer is
     `.github/workflows/libmpv-store.yml` at `refs/heads/develop` or
     `refs/heads/main` of this repository, made on a GitHub-hosted runner;
-  - that attestation's subject has both the file's SHA-256 and the asset's
-    own name, so a genuine library of another hash or system, re-uploaded
-    under this name, is refused.
+  - that attestation's certificate says whose run called the store: its
+    `sourceRepositoryRef` is `refs/heads/develop` or `refs/heads/main`, its
+    `buildTrigger` is `push`, and its `buildConfigURI` is
+    `https://github.com/<repo>/.github/workflows/ci.yml@` followed by that same
+    ref. The signer alone isn't enough: any workflow on any branch, or a pull
+    request from this repository that edits `ci.yml`, can call
+    `libmpv-store.yml@develop` and so sign as it. The caller fields refuse
+    those runs, and dispatched or scheduled ones;
+  - that same attestation's subject has both the file's SHA-256 and the
+    asset's own name, so a genuine library of another hash or system,
+    re-uploaded under this name, is refused.
 
   Anything else, including an unreadable store, is a miss: the run builds the
   library, and a push to `develop` or `main` replaces the asset. Extraction

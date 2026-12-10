@@ -8,13 +8,21 @@
 # in tools/libmpv, so changing it doesn't change that hash.
 #
 # Trust (docs/merging.md): an asset is used only when GitHub's SHA-256 for it
-# matches the download and a build-provenance attestation, made by
-# libmpv-store.yml on a GitHub-hosted runner in a run of `develop` or `main`,
-# names that file by the asset's own name. Anything with a token that may
-# write the repository's contents can replace or rename an asset; nothing but
-# those runs can attest one, and an attestation binds the name the store job
-# gave the file to its contents. An asset that fails a check is a miss: the
-# caller builds the library, and a push to `develop` or `main` replaces it.
+# matches the download and one build-provenance attestation, whose
+# certificate says it was
+#   - signed by libmpv-store.yml at refs/heads/develop or refs/heads/main,
+#     on a GitHub-hosted runner (the identity of the reusable workflow), and
+#   - made in a run that ci.yml started for a push (buildTrigger `push`) to
+#     that same branch: sourceRepositoryRef is refs/heads/develop or
+#     refs/heads/main, and buildConfigURI is ci.yml at that ref,
+# names that file by the asset's own name. The second point matters because
+# any workflow of any branch may call libmpv-store.yml@develop and get its
+# identity; only the caller fields say whose run it was. Anything with a
+# token that may write the repository's contents can replace or rename an
+# asset; nothing but those runs can attest one, and an attestation binds the
+# name the store job gave the file to its contents. An asset that fails a
+# check is a miss: the caller builds the library, and a push to `develop` or
+# `main` replaces it.
 #
 # Usage:
 #   libmpv-store.sh fetch <linux|windows> <hash> <out folder>
@@ -39,9 +47,12 @@
 set -euo pipefail
 tag=libmpv-builds
 repo="${GITHUB_REPOSITORY:?set GITHUB_REPOSITORY to owner/name}"
-# The certificate of a trusted attestation: libmpv-store.yml, called from a
-# run of `develop` or `main` (a local reusable workflow runs at its caller's
-# ref, which the identity carries).
+# Goes into a jq program below, so it may hold no character jq would read.
+[[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "odd GITHUB_REPOSITORY '$repo'" >&2; exit 2; }
+# The signer of a trusted attestation: libmpv-store.yml at `develop` or
+# `main`. That is the reusable workflow's ref only, which its caller picks
+# (`uses: ...libmpv-store.yml@develop` works from any branch), so the caller
+# is checked too (caller_ok).
 signer="^https://github\\.com/${repo//./\\.}/\\.github/workflows/libmpv-store\\.yml@refs/heads/(develop|main)\$"
 # An upload in progress is named `<asset>.part-<run>-<attempt>`. One older
 # than this is a dead run's (a store job times out after 15 minutes).
@@ -90,6 +101,25 @@ assets() {
   return 1
 }
 
+# A jq condition on one `gh attestation verify --format json` result: its
+# run was ci.yml's, started by a push to `develop` or `main`, at that same
+# ref. Not a branch's run, a pull request's, a dispatched or scheduled one,
+# nor another workflow's that called libmpv-store.yml.
+caller_ok() {
+  printf '%s' '(.verificationResult.signature.certificate
+    | (.sourceRepositoryRef == "refs/heads/develop" or .sourceRepositoryRef == "refs/heads/main")
+    and .buildTrigger == "push"
+    and .buildConfigURI == "https://github.com/'"$repo"'/.github/workflows/ci.yml@" + .sourceRepositoryRef)'
+}
+
+# A jq program over `gh attestation verify --format json`: how many subjects
+# named $1 with SHA-256 $2 are in attestations whose caller is trusted. The
+# subject and the caller must be in the same attestation.
+trusted_count_jq() { # name sha
+  printf '[.[] | select(%s) | .verificationResult.statement.subject[] | select(.name == "%s" and .digest.sha256 == "%s")] | length' \
+    "$(caller_ok)" "$1" "$2"
+}
+
 # The line of the asset called $2 in listing $1, if any.
 find_asset() { awk -v n="$2" '$5 == n' <<<"$1"; }
 
@@ -118,18 +148,19 @@ download_trusted() {
     fi
     sleep $((tries * 10))
   done
-  # gh verifies the signer and that some subject has the file's digest; the
-  # subject's name must also be this asset's, or a genuine attested library
-  # of another hash or system, uploaded under this name, would pass. Both
-  # values are checked above to hold no character jq would read.
+  # gh verifies the signer and that some subject has the file's digest. The
+  # jq then keeps only attestations from ci.yml's push runs of develop or
+  # main (caller_ok), and wants a subject of this asset's own name in one of
+  # them, or a genuine attested library of another hash or system, uploaded
+  # under this name, would pass. Name and digest are checked above to hold
+  # no character jq would read.
   if ! named="$(gh attestation verify "$file" --repo "$repo" --cert-identity-regex "$signer" \
-    --deny-self-hosted-runners --format json \
-    --jq "[.[].verificationResult.statement.subject[] | select(.name == \"$name\" and .digest.sha256 == \"$sha\")] | length")"; then
+    --deny-self-hosted-runners --format json --jq "$(trusted_count_jq "$name" "$sha")")"; then
     echo "$name ($digest) has no attestation from libmpv-store.yml on develop or main" >&2
     return 1
   fi
   if [[ ! "$named" =~ ^[1-9][0-9]*$ ]]; then
-    echo "$name ($digest) is attested, but under another name: not this asset" >&2
+    echo "$name ($digest) is attested by libmpv-store.yml, but not in a push run of ci.yml on develop or main, or under another name: not this asset" >&2
     return 1
   fi
 }
