@@ -5,12 +5,15 @@
 
 use std::collections::HashSet;
 
-use postrinch_store::{PlaceKind, PlaceRef, SocialMessage, SocialUnreadFacts, social_account_key};
+use postrinch_store::{
+    PlaceKind, PlaceRef, SocialMessage, SocialPlace, SocialUnreadFacts, social_account_key,
+};
 use serde::{Deserialize, Serialize};
 
 use super::notices::{Heard, Hearer, Hearing, Notice};
 use super::places::place_name;
 use super::str_at;
+use super::told_calls::{self, Begun, CallStarted};
 use super::views_built_in::{ALL_CHANNELS, HOME, MENTIONS, MESSAGES};
 use crate::{CommandResult, Commands};
 
@@ -52,6 +55,9 @@ pub struct SocialNotices {
     pub noticed: usize,
     /// Those made at or after the moment asked about, newest first.
     pub arrived: Vec<SocialArrived>,
+    /// Calls going that someone else began, at or after that moment, in
+    /// channels heard for everything: each once, newest first.
+    pub calls: Vec<CallStarted>,
 }
 
 impl Commands {
@@ -72,6 +78,9 @@ impl Commands {
         // A channel's message heard through several accounts is told of
         // once (`super::twins`).
         let mut told = HashSet::new();
+        // Each call once, whichever account hears its channel.
+        let mut begun: Vec<(usize, Begun)> = Vec::new();
+        let mut calls_told = HashSet::new();
         for account in self.store.social_accounts()? {
             if !self.sees_social(&account.actor) {
                 continue;
@@ -80,6 +89,11 @@ impl Commands {
                 let hearing = hearer.hear(place)?;
                 if hearing.heard == Heard::Nothing {
                     continue;
+                }
+                if let Some(call) = told_calls::begun(&hearing, since, &mine)
+                    && calls_told.insert((hearing.place.id.clone(), call.call.clone()))
+                {
+                    begun.push((hearings.len(), call));
                 }
                 let (account, place) = (&hearing.place.account, &hearing.place.id);
                 for unread in self.store.social_unread_facts(account, place)? {
@@ -125,7 +139,20 @@ impl Commands {
             };
             arrived.push(self.told_of(hearing, message, notice, views)?);
         }
-        Ok(SocialNotices { noticed, arrived })
+        begun.sort_by_key(|(_, call)| std::cmp::Reverse(call.at));
+        let mut calls = Vec::new();
+        for (heard, call) in begun {
+            let views = match &mut views {
+                Some(views) => views,
+                None => views.insert(self.own_view_places()?),
+            };
+            calls.push(self.call_started(&hearings[heard], call, views)?);
+        }
+        Ok(SocialNotices {
+            noticed,
+            arrived,
+            calls,
+        })
     }
 
     /// What a notice says of `message`, and where it opens.
@@ -141,30 +168,9 @@ impl Commands {
             account: place.account.clone(),
             id: place.id.clone(),
         };
-        let group_name = match &place.group {
-            Some(uri) => self
-                .store
-                .social_group(&place.account, uri)?
-                .map(|g| str_at(&g.group, "name").unwrap_or(uri).to_owned()),
-            None => None,
-        };
+        let group_name = self.group_name(place)?;
         let conversation = place.kind == PlaceKind::Conversation;
-        let own = views
-            .iter()
-            .find(|(_, places)| places.contains(&r))
-            .map(|(id, _)| id.clone());
-        let view = own.unwrap_or_else(|| {
-            if conversation {
-                MESSAGES
-            } else if message.mentions_me {
-                MENTIONS
-            } else if place.followed {
-                HOME
-            } else {
-                ALL_CHANNELS
-            }
-            .to_owned()
-        });
+        let view = view_opened(place, &r, message.mentions_me, views);
         let snippet = self.snippet(&message)?;
         Ok(SocialArrived {
             place_name: place_name(place),
@@ -181,9 +187,21 @@ impl Commands {
         })
     }
 
+    /// The name of `place`'s group, when it is in one: its own name, else
+    /// its URI.
+    pub(super) fn group_name(&self, place: &SocialPlace) -> CommandResult<Option<String>> {
+        Ok(match &place.group {
+            Some(uri) => self
+                .store
+                .social_group(&place.account, uri)?
+                .map(|g| str_at(&g.group, "name").unwrap_or(uri).to_owned()),
+            None => None,
+        })
+    }
+
     /// The person's own views, each with the places it shows (accounts
     /// spelled as the store keys them), in the sidebar's order.
-    fn own_view_places(&self) -> CommandResult<Vec<(String, Vec<PlaceRef>)>> {
+    pub(super) fn own_view_places(&self) -> CommandResult<Vec<(String, Vec<PlaceRef>)>> {
         let mut out = Vec::new();
         for entry in self.social_views()? {
             if entry.built_in.is_some() {
@@ -211,6 +229,34 @@ impl Commands {
         let text = rinch_html::text(&rendered.html).visible;
         Ok(cut(&text.split_whitespace().collect::<Vec<_>>().join(" ")))
     }
+}
+
+/// The view a notice of `place` (`r`, as the store keys it) opens: the
+/// first of the person's own `views` that shows it, else Messages for a
+/// conversation, Mentions for what mentions the person, Home for a
+/// followed channel, All channels otherwise.
+pub(super) fn view_opened(
+    place: &SocialPlace,
+    r: &PlaceRef,
+    mentions_me: bool,
+    views: &[(String, Vec<PlaceRef>)],
+) -> String {
+    let own = views
+        .iter()
+        .find(|(_, places)| places.contains(r))
+        .map(|(id, _)| id.clone());
+    own.unwrap_or_else(|| {
+        if place.kind == PlaceKind::Conversation {
+            MESSAGES
+        } else if mentions_me {
+            MENTIONS
+        } else if place.followed {
+            HOME
+        } else {
+            ALL_CHANNELS
+        }
+        .to_owned()
+    })
 }
 
 /// `text` cut at [`SNIPPET`] characters, with an ellipsis when cut.

@@ -25,6 +25,7 @@ mod call_ready_preview;
 #[cfg(test)]
 mod call_ready_visual_tests;
 pub(crate) mod call_screen;
+mod call_started;
 mod call_tile;
 #[cfg(test)]
 mod call_visual_tests;

@@ -6,6 +6,7 @@
 //! check it without a window; a click on the card goes back to the call.
 
 use postrinch_commands::{ALL_CHANNELS, MESSAGES};
+use postrinch_store::PlaceRef;
 use rinch::batch;
 
 use crate::call_stage::{Other, Seen};
@@ -32,6 +33,12 @@ pub fn go_back(state: State) {
         (false, true) => MESSAGES,
         (false, false) => ALL_CHANNELS,
     };
+    open_on(state, view, &live.place);
+}
+
+/// Social, on `view`, on `place`'s tab, as going back to a call or to a
+/// call started goes there.
+pub fn open_on(state: State, view: &str, place: &PlaceRef) {
     // A panel can stand in front of the call screen in a narrow window,
     // so it closes first. Closing one can change the open view (a new
     // view being made is saved and opened), so what is open is read
@@ -41,7 +48,7 @@ pub fn go_back(state: State) {
     // what the view shows stays as it was, but for the writer, whose post
     // is kept as its draft.
     let listed = state.social.open.get() == view
-        && (state.social.open_places().iter()).any(|p| is_place(p, &live.place));
+        && (state.social.open_places().iter()).any(|p| is_place(p, place));
     batch(|| {
         state.view.set(View::Social);
         if listed {
@@ -49,7 +56,7 @@ pub fn go_back(state: State) {
         } else {
             state.open_social_view(view);
         }
-        state.choose_social_tab(Some(live.place.clone()));
+        state.choose_social_tab(Some(place.clone()));
     });
 }
 

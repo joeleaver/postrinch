@@ -349,6 +349,8 @@ fn answer(commands: &Commands, state: State, request: Request) {
                 match commands.social_notices(since.as_millis(), if social { 20 } else { 0 }) {
                     Ok(found) => {
                         state.social.noticed.send(found.noticed);
+                        // The calls going always: one gone from them ended.
+                        state.social.call.started.send(found.calls);
                         found.arrived
                     }
                     Err(e) => {

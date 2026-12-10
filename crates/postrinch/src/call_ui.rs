@@ -7,7 +7,7 @@
 //! what the person does to [`crate::call_join::act`]. A test fills them by
 //! hand to show any state with no call behind it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use postrinch_calls::{DeviceChoice, DeviceLists};
 use postrinch_store::PlaceRef;
@@ -116,6 +116,14 @@ pub struct CallUi {
     pub refused: Signal<Option<String>>,
     /// How the last call one was in ended, by its place.
     pub ended: Signal<HashMap<PlaceRef, String>>,
+    /// Calls someone else started in channels heard for everything, as
+    /// the last look for notices found them going, newest first
+    /// (`call_started.rs`).
+    pub started: Signal<Vec<postrinch_commands::CallStarted>>,
+    /// Those of them the person said Not now to, or joined, by
+    /// [`postrinch_commands::CallStarted::key`]: their card is not shown
+    /// again. Only calls still going are kept.
+    pub not_now: Signal<HashSet<String>>,
     /// What reaches the devices and the call: the real ones; in a test,
     /// none, with what the screen does kept to look at.
     pub reach: Signal<Reach>,
@@ -130,6 +138,8 @@ pub struct Reach {
     pub acting: fn(crate::state::State) -> crate::call_act::OnAct,
     /// Asks the host to join a place's call (`call_line.rs`).
     pub join: crate::call_line::JoinCall,
+    /// Shows a desktop notice of a call started (`call_started.rs`).
+    pub notice: fn(crate::call_started::Notice) -> Option<crate::call_started::Closer>,
 }
 
 impl Reach {
@@ -138,6 +148,7 @@ impl Reach {
         devices: real_devices,
         acting: crate::call_act::acting,
         join: crate::call_line::join_at_host,
+        notice: crate::call_started::show_notice,
     };
 }
 
@@ -153,6 +164,8 @@ impl CallUi {
             choice: Signal::new(DeviceChoice::default()),
             refused: Signal::new(None),
             ended: Signal::new(HashMap::new()),
+            started: Signal::new(Vec::new()),
+            not_now: Signal::new(HashSet::new()),
             reach: Signal::new(Reach::REAL),
         }
     }
