@@ -15,6 +15,7 @@ use rinch_rtc::media::LocalTrack;
 use super::bridge::{self, Back, Bridge, Out};
 use super::camera::CameraFlow;
 use super::ice;
+use super::mute_deafen::MuteDeafen;
 use super::own_audio::OwnAudio;
 use super::pair::{Pair, Work};
 use super::view::{Line, Notice};
@@ -59,12 +60,15 @@ impl Engine {
         runtime: &tokio::runtime::Handle,
         mic: Option<Microphone>,
         cam: Option<Camera>,
+        muted_before_deafening: Option<bool>,
     ) -> Option<Rc<Self>> {
         let id = bridge::next_id();
         let me = handle.me()?;
+        let before = muted_before_deafening.unwrap_or(me.muted);
+        let asked = MuteDeafen::new(me.muted, me.deafened, before);
         let st = State {
             topology: handle.call().topology,
-            audio: OwnAudio::new(me.muted, me.deafened, mic),
+            audio: OwnAudio::new(asked, mic),
             camera: CameraFlow::off(),
             cam,
             speaking: Rc::default(),
@@ -320,7 +324,8 @@ impl Engine {
     }
 
     /// The call is over for us: every connection closes and the devices
-    /// are let go.
+    /// are let go, also when the call ended only because the connection
+    /// did: nothing is held for joining it again, which opens them anew.
     pub(crate) fn end(&self, end: postrinch_social::CallEnd) {
         let mut st = self.st.borrow_mut();
         st.line = Line::Ended(end);

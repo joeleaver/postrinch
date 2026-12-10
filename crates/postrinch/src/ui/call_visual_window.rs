@@ -32,6 +32,8 @@ const KEPT: Reach = Reach {
     devices: |_, _| {},
     acting: |_| std::rc::Rc::new(|act| ACTS.with(|a| a.borrow_mut().push(act))),
     join: |_, _, _| false,
+    rejoin: |_, _, _, _| false,
+    camera: |_| Box::pin(async { Err(postrinch_calls::DeviceProblem::Missing) }),
     notice: |notice| {
         NOTICES.with(|n| n.borrow_mut().push(notice));
         None
@@ -83,6 +85,7 @@ impl OnStandup {
                 name: "standup".into(),
                 group: Some("Rust Audio".into()),
             },
+            lost: None,
         }));
         self.show(people);
     }

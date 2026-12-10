@@ -29,6 +29,18 @@ pub struct Live {
     pub join: u64,
     /// Where it was joined from, for the call card to go back to.
     pub from: Origin,
+    /// One's line to it was lost for good, and it is not joined now:
+    /// why, or joining it again (`call_rejoin.rs`).
+    pub lost: Option<Lost>,
+}
+
+/// A call whose connection was lost for good, as the screen says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Lost {
+    /// Coming back failed, for this reason: Rejoin tries again.
+    Failed(String),
+    /// Rejoin was pressed: joining it again.
+    Rejoining,
 }
 
 /// What the call card says of the call's place, and the view it goes
@@ -138,6 +150,11 @@ pub struct Reach {
     pub acting: fn(crate::state::State) -> crate::call_act::OnAct,
     /// Asks the host to join a place's call (`call_line.rs`).
     pub join: crate::call_line::JoinCall,
+    /// Asks the host to join a place's call again, once one's line to it
+    /// was lost (`call_line.rs`).
+    pub rejoin: crate::call_line::RejoinCall,
+    /// Opens a camera by id (`None`: the system default) for the call.
+    pub camera: fn(Option<String>) -> crate::call_line::CameraOpening,
     /// Shows a desktop notice of a call started (`call_started.rs`).
     pub notice: fn(crate::call_started::Notice) -> Option<crate::call_started::Closer>,
 }
@@ -148,6 +165,8 @@ impl Reach {
         devices: real_devices,
         acting: crate::call_act::acting,
         join: crate::call_line::join_at_host,
+        rejoin: crate::call_line::rejoin_at_host,
+        camera: crate::call_line::open_camera,
         notice: crate::call_started::show_notice,
     };
 }
@@ -304,6 +323,7 @@ mod tests {
             since: None,
             join: 1,
             from: Origin::default(),
+            lost: None,
         }));
         assert!(!ui.free());
         ui.cancel();

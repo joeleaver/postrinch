@@ -2,7 +2,10 @@
 //! and "Video, many: speaker" (`design/mockups/ofscp-calls.html`): in the
 //! call's place, under its header, the dark stage with everyone on it,
 //! what the call says about one's own camera and changes, and the
-//! controls (`call_controls.rs`).
+//! controls (`call_controls.rs`). One's own connection dropping fades the
+//! stage under a banner: "Connection lost" while it comes back, and
+//! "Couldn't rejoin" with Rejoin once it gave up ("Your connection
+//! drops", "Couldn't rejoin"; `call_rejoin.rs`).
 //!
 //! It shows the window's [`CallUi`] and hands what the person does to an
 //! [`OnAct`], so a test shows it in any state with no call behind it.
@@ -12,7 +15,7 @@ use rinch::prelude::*;
 
 use crate::call_act::{Act, OnAct};
 use crate::call_stage::{Layout, Stage, stage};
-use crate::call_ui::CallUi;
+use crate::call_ui::{CallUi, Lost};
 use crate::state::State;
 use crate::ui::call_controls::call_controls;
 use crate::ui::call_tile::call_tile;
@@ -85,7 +88,21 @@ pub fn call_screen(state: State, act: OnAct) -> NodeHandle {
     });
     let layout = Memo::new(move || screen.with_stage(|s| s.as_ref().map(|s| s.layout)));
     let said = Memo::new(move || said(ui));
+    let lost = Memo::new(move || ui.live.with(|l| l.as_ref().and_then(|l| l.lost.clone())));
+    let down = Memo::new(move || ui.view.with(|v| v.as_ref().is_some_and(|v| v.down)));
+    // Coming back: on its own while the line is down, or as Rejoin asked.
+    let coming_back = Memo::new(move || match lost.get() {
+        Some(Lost::Rejoining) => true,
+        Some(Lost::Failed(_)) => false,
+        None => down.get(),
+    });
+    let failed = Memo::new(move || match lost.get() {
+        Some(Lost::Failed(why)) => Some(why),
+        _ => None,
+    });
+    let faded = Memo::new(move || coming_back.get() || failed.get().is_some());
     let dismiss = act.clone();
+    let rejoin = act.clone();
     let (tiles_act, controls_act) = (act.clone(), act);
     rsx! {
         div { class: "cstage",
@@ -100,11 +117,26 @@ pub fn call_screen(state: State, act: OnAct) -> NodeHandle {
                     }
                 }
             }
+            if coming_back.get() {
+                div { class: "cstage-banner cstage-lost", role: "status",
+                    span { b { "Connection lost." } " Reconnecting to the call\u{2026}" }
+                }
+            }
+            for why in failed.get() {
+                div { key: why.clone(), class: "cstage-banner cstage-lost", role: "alert",
+                    span { b { "Couldn't rejoin the call." } {format!(" {why}")} }
+                    button {
+                        class: "social-btn filled cstage-rejoin",
+                        onclick: { let rejoin = rejoin.clone(); move || rejoin(Act::Rejoin) },
+                        "Rejoin"
+                    }
+                }
+            }
             for words in waiting.get() {
                 div { key: words.clone(), class: "cstage-wait", {words.clone()} }
             }
             if waiting.get().is_none() {
-                {tiles(__scope, screen, layout, tiles_act.clone())}
+                {tiles(__scope, screen, layout, faded, tiles_act.clone())}
             }
             {call_controls(__scope, screen, controls_act.clone())}
         }
@@ -132,6 +164,7 @@ fn tiles(
     __scope: &mut RenderScope,
     screen: Screen,
     layout: Memo<Option<Layout>>,
+    faded: Memo<bool>,
     act: OnAct,
 ) -> NodeHandle {
     let keys =
@@ -146,7 +179,7 @@ fn tiles(
         Memo::new(move || screen.with_stage(|s| s.as_ref().map_or(1, |s| s.columns.max(1))));
     let (grid_act, focus_act, strip_act) = (act.clone(), act.clone(), act);
     rsx! {
-        div { class: "cstage-tiles",
+        div { class: {move || if faded.get() { "cstage-tiles faded" } else { "cstage-tiles" }},
             match layout.get() {
                 Some(Layout::Speaker) => div { class: "cspk",
                     for key in focus.get() {
@@ -207,6 +240,8 @@ pub const CSS: &str = r#"
 .cstage-x:hover { background: var(--hover); color: var(--ink); }
 .cstage-wait { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 14px; color: var(--on-stage); }
 .cstage-tiles { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.cstage-tiles.faded { opacity: .45; }
+.cstage-rejoin { height: 28px; }
 .ctiles { flex: 1; min-height: 0; display: grid; gap: 8px; padding: 12px; align-content: center; }
 .ctiles.voice { flex: none; margin: auto; gap: 18px; }
 .ctiles-one, .cspk-focus, .cstrip-one { display: flex; min-width: 0; min-height: 0; }

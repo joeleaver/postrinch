@@ -32,6 +32,7 @@ pub struct Connection {
     pub(super) authority: Authority,
     pub(super) actor: Actor,
     pub(super) closed: watch::Receiver<Option<CloseReason>>,
+    pub(super) serial: u64,
 }
 
 /// Reads a connection's events, in the order the provider sent them, up
@@ -49,6 +50,14 @@ impl Events {
 }
 
 impl Connection {
+    /// Which connection this is: the same for every clone, and for no
+    /// other connection opened in this run. Frame ids ([`super::frame_order`])
+    /// count per connection, so an order is only compared with another of
+    /// the same connection.
+    pub fn serial(&self) -> u64 {
+        self.serial
+    }
+
     /// The provider.
     pub fn authority(&self) -> &Authority {
         &self.authority

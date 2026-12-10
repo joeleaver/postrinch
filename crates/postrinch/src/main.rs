@@ -33,6 +33,7 @@ mod call_line;
 mod call_own;
 mod call_ready;
 mod call_ready_devices;
+mod call_rejoin;
 mod call_stage;
 mod call_started;
 #[cfg(test)]

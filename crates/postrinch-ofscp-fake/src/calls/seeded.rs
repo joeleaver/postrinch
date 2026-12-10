@@ -11,6 +11,7 @@
 
 use ofscp_core::wire::{
     Call, CallLimits, CallRole, CallScope, CallState, CallSummary, CallTopology, ChannelType,
+    SessionId,
 };
 use ofscp_core::ws::{CallEndReason, CallEvent, Event, ParticipantChange, ParticipantLeftReason};
 use ofscp_core::{Actor, LocalId};
@@ -155,6 +156,25 @@ impl FakeProvider {
         book::summarize(&self.inner, &mut state, &place);
         let audience = book::audience(&state, &place);
         book::tell(&self.inner, &audience, &event);
+    }
+
+    /// `user`'s session in the call going in `channel`, if they are in
+    /// one there: to drop its connection
+    /// ([`FakeProvider::close_call_connection`]).
+    ///
+    /// # Panics
+    /// If `channel` is not a call channel of `group`.
+    pub fn session_in_call(
+        &self,
+        user: &Actor,
+        group: &LocalId,
+        channel: &LocalId,
+    ) -> Option<SessionId> {
+        let state = self.inner.state.lock().unwrap();
+        let place = call_channel(&state, group, channel);
+        let call = book::call_at(&state, &place)?;
+        let mine = call.participants.iter().find(|p| &p.user == user)?;
+        Some(mine.session.clone())
     }
 
     /// End the call going in `channel`, as its host would.

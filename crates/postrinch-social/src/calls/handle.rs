@@ -10,11 +10,11 @@ use postrinch_ofscp::ofscp_core::ws::{
     CallRef, CallSignal, CallTarget, CallUpdate, Command, Event,
 };
 use postrinch_ofscp::ofscp_core::{Authority, LocalId};
-use postrinch_ofscp::ws::{Connection, RequestError};
+use postrinch_ofscp::ws::{Connection, RequestError, frame_order};
 use tokio::sync::{mpsc, watch};
 
 use super::line::{self, Dial, Phase, Shared, Stop};
-use super::model::CallNews;
+use super::model::{CallNews, Sent};
 use super::place::{Resolved, offered, read_target};
 use super::rings::IncomingCall;
 use super::{JoinOptions, SelfChange, socket_error};
@@ -40,6 +40,40 @@ impl Social {
         let resolved = self.resolve_call(actor, place).await?;
         offered(&resolved.place)?;
         self.dial(resolved, options, None).await
+    }
+
+    /// Join again the call `call` of `place`, which `actor`'s account was
+    /// in until its connection dropped and did not come back
+    /// ([`CallEnd::rejoinable`](crate::CallEnd::rejoinable)): as a new
+    /// participation, since the old one is over. Only that call is joined:
+    /// with none going in `place`, or another, it is
+    /// [`SocialError::CallOver`], and a join that came to another call
+    /// meanwhile (§9.3) is left at once, as that.
+    ///
+    /// OFSCP has no join that names its call: `call.join` joins whatever
+    /// is going at the target, or starts one (a channel's) or rings (a
+    /// private conversation's, with or without `to`, §9.7 *Ringing*) when
+    /// nothing is. So the call is read first, and joined only if it is
+    /// still the one; if it ends between that read and the join, the join
+    /// starts a call in the channel, or rings the other person, before it
+    /// is left. Proposed for the spec in joeleaver/re-ofscp#160.
+    pub async fn rejoin_call(
+        &self,
+        actor: &str,
+        place: &str,
+        call: &str,
+        options: JoinOptions,
+    ) -> SocialResult<(CallHandle, CallEvents)> {
+        let call = LocalId::new(call).map_err(|_| SocialError::NotAnId(call.to_owned()))?;
+        let resolved = self.resolve_call(actor, place).await?;
+        offered(&resolved.place)?;
+        let client = self.client(&resolved.identity, &resolved.host);
+        let read = read_target(&client, &resolved.target).await;
+        let going = self.checked(&resolved.identity, &client, read).await?;
+        if going.is_none_or(|going| going.id != call) {
+            return Err(SocialError::CallOver);
+        }
+        self.dial(resolved, options, Some(call)).await
     }
 
     /// Answer `ringing`, a direct call ringing `actor`'s account (§9.7
@@ -138,6 +172,7 @@ impl Social {
             expect,
             first_backoff: live.first_backoff,
             max_backoff: live.max_backoff,
+            comeback: live.call_comeback,
         };
         let (shared, stop, news) = line::open(dial).await?;
         let handle = CallHandle {
@@ -232,7 +267,12 @@ impl CallHandle {
             .map_err(|error| socket_error(&self.line.host, error))?;
         match reply.body {
             Event::CallUpdated(updated) => {
-                self.lock().model.own(updated.participant.clone());
+                let order = (reply.correlation_id.as_deref()).and_then(frame_order);
+                let sent = Sent {
+                    connection: conn.serial(),
+                    order,
+                };
+                self.lock().model.own(updated.participant.clone(), sent);
                 Ok(updated.participant)
             }
             other => Err(SocialError::Socket(RequestError::Unexpected(
@@ -260,10 +300,17 @@ impl CallHandle {
 
     /// Leave the call (§9.3 `call.leave`). Leaving a direct call that
     /// still rings cancels it; leaving an answered one ends it (§9.7).
-    /// While the line is reconnecting, or should the connection fail
-    /// before the host answers, the line stops coming back, and the host
-    /// ends the participation when its grace runs out. Only a refusal is
-    /// an error, and leaves the line as it is.
+    ///
+    /// While the line is reconnecting, it stops coming back: at once
+    /// between tries, or once the try under way returns. A try that came
+    /// back to the participation leaves it there and then, so the host
+    /// hears the leave rather than wait out its grace; one that did not
+    /// leaves the host to end the participation when its grace runs out
+    /// (§9.3). Should the connection fail before the host answers, the
+    /// line stops coming back the same way. Either way the participation
+    /// ends as left by the user ([`CallEnd::Left`](crate::CallEnd::Left),
+    /// `left`), whatever the try came to. Only a refusal is an error, and
+    /// leaves the line as it is.
     pub async fn leave(&self) -> SocialResult<()> {
         let (conn, call) = {
             let shared = self.lock();

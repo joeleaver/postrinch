@@ -28,6 +28,8 @@ fn model() -> Model {
             "2026-12-07T16:00:00Z",
         )]),
         session: SessionId::new("cps_ann").unwrap(),
+        connection: 1,
+        answered: 0,
     }
 }
 
@@ -214,10 +216,10 @@ fn ones_own_update_is_kept_and_anothers_is_not_taken_for_it() {
         serde_json::from_value(participant("cps_ann", "ann@a.test", "2026-12-07T16:00:00Z"))
             .unwrap();
     me.camera = true;
-    m.own(me);
+    m.own(me, on(1, Some(1)));
     assert!(m.me().unwrap().camera);
     let other: CallParticipant = serde_json::from_value(bob()).unwrap();
-    m.own(other);
+    m.own(other, on(1, Some(2)));
     assert_eq!(users(&m), ["ann@a.test"]);
 }
 
@@ -237,11 +239,83 @@ fn a_late_update_answer_keeps_the_moderator_s_mute() {
     ));
     let mut late = answered;
     late.muted = true;
-    m.own(late);
+    m.own(late, on(1, Some(1)));
     let me = m.me().unwrap();
     assert!(me.muted, "her own state is the answer's");
     assert!(
         me.server_muted && me.server_deafened,
         "the moderator's stays"
     );
+}
+
+#[test]
+fn an_answer_to_an_earlier_update_applied_late_is_dropped() {
+    let mut m = model();
+    let ann = || -> CallParticipant {
+        serde_json::from_value(participant("cps_ann", "ann@a.test", "2026-12-07T16:00:00Z"))
+            .unwrap()
+    };
+    // Ann muted (frame c3), then unmuted (c4); the answer to the unmute is
+    // applied first.
+    let (mut muted, unmuted) = (ann(), ann());
+    muted.muted = true;
+    m.own(unmuted, on(1, Some(4)));
+    m.own(muted, on(1, Some(3)));
+    assert!(!m.me().unwrap().muted, "the later update's answer holds");
+    // A later one still applies, and so does one of unknown order.
+    let mut camera = ann();
+    camera.camera = true;
+    m.own(camera, on(1, Some(5)));
+    assert!(m.me().unwrap().camera);
+    m.own(ann(), on(1, None));
+    assert!(!m.me().unwrap().camera);
+}
+
+/// Sent on connection `connection`, as frame `order` there.
+fn on(connection: u64, order: Option<u64>) -> Sent {
+    Sent { connection, order }
+}
+
+#[test]
+fn an_answer_from_a_connection_since_replaced_is_dropped() {
+    let mut m = model();
+    let ann = || -> CallParticipant {
+        serde_json::from_value(participant("cps_ann", "ann@a.test", "2026-12-07T16:00:00Z"))
+            .unwrap()
+    };
+    // Ann's line came back on connection 2; her update sent as c9 on
+    // connection 1, before the drop, is answered late.
+    m.connection = 2;
+    let mut stale = ann();
+    stale.camera = true;
+    m.own(stale, on(1, Some(9)));
+    assert!(!m.me().unwrap().camera, "not from the old connection");
+    // The new connection counts from c1 again, and is not taken as stale.
+    let mut muted = ann();
+    muted.muted = true;
+    m.own(muted, on(2, Some(1)));
+    assert!(m.me().unwrap().muted, "the live connection's answer holds");
+    let mut unknown = ann();
+    unknown.camera = true;
+    m.own(unknown, on(1, None));
+    assert!(!m.me().unwrap().camera, "nor from it in any order");
+}
+
+#[test]
+fn only_an_end_that_may_leave_the_call_going_can_be_rejoined() {
+    assert!(CallEnd::Lost("forumall.app isn't answering.".into()).rejoinable());
+    assert!(CallEnd::NotBack(NotBack::Out).rejoinable());
+    let disconnected = CallEnd::Left {
+        reason: ParticipantLeftReason::Disconnected,
+        by: None,
+    };
+    assert!(disconnected.rejoinable());
+    for gone in [NotBack::CallEnded, NotBack::Elsewhere, NotBack::NoAccess] {
+        assert!(!CallEnd::NotBack(gone).rejoinable(), "{gone:?}");
+    }
+    let removed = CallEnd::Left {
+        reason: ParticipantLeftReason::Removed,
+        by: None,
+    };
+    assert!(!removed.rejoinable());
 }

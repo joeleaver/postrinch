@@ -16,6 +16,8 @@ pub struct Person {
     pub camera: bool,
     pub server_muted: bool,
     pub speaking: bool,
+    /// Their own link is being brought back.
+    pub reconnecting: bool,
 }
 
 impl Person {
@@ -55,6 +57,13 @@ impl Person {
         }
     }
 
+    pub fn reconnecting(self) -> Self {
+        Self {
+            reconnecting: true,
+            ..self
+        }
+    }
+
     /// Their session: their handle.
     pub fn session(&self) -> String {
         self.user.split('@').next().unwrap_or(self.user).to_owned()
@@ -70,6 +79,7 @@ pub fn call(people: &[Person]) -> CallView {
             session: SessionId::new("me").unwrap(),
             muted: false,
             deafened: false,
+            muted_before_deafening: false,
             microphone: MicrophoneState::Open,
             camera: CameraState::Off,
             server_muted: false,
@@ -95,7 +105,11 @@ fn participant(p: &Person) -> ParticipantView {
         speaking: p.speaking,
         video: None,
         audio: None,
-        link: Link::Connected,
+        link: if p.reconnecting {
+            Link::Reconnecting
+        } else {
+            Link::Connected
+        },
     }
 }
 

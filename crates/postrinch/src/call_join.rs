@@ -13,6 +13,8 @@
 //!   place followed when a moderator moves one to another channel.
 //! - **The end**: when the line ends, the call is let go and its place
 //!   says how it ended (`call_words::ended`). Leaving lets it go at once.
+//!   A line lost for good while the call may well go on is kept on the
+//!   screen to join again instead (`call_rejoin.rs`).
 //!
 //! The joined call lives on the window's thread, here, not in a signal: a
 //! [`CallMedia`] is neither `Clone` nor `Send`, and dropping it leaves the
@@ -23,12 +25,12 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use postrinch_calls::{Camera, CameraState, Line, MediaTrack, Microphone};
+use postrinch_calls::{Camera, CameraState, Line, MediaTrack, MicrophoneState};
 use postrinch_social::{CallEnd, JoinOptions};
 use postrinch_store::PlaceRef;
 use rinch::prelude::*;
 
-use crate::call_line::{InCall, Joined, Left};
+use crate::call_line::{Bring, InCall, Joined, Left};
 use crate::call_ready::Joining;
 use crate::call_stage::{Seen, Video, track_id};
 use crate::call_ui::{CallUi, Live, Origin, channel_beside, channel_id};
@@ -41,6 +43,13 @@ pub(crate) struct Session {
     pub media: Rc<dyn InCall>,
     /// One's own camera while it is on, for its preview.
     pub camera: RefCell<Option<Camera>>,
+    /// Whether one had a microphone in the call (open or opening), as
+    /// last seen while the line was not over: the media lets it go when
+    /// the call ends, and joining again opens the one chosen anew.
+    pub microphone: Cell<bool>,
+    /// The last ask to turn the camera on or off, counted: a camera that
+    /// finishes opening after a later ask is let go, not turned on.
+    pub camera_asks: Cell<u64>,
 }
 
 thread_local! {
@@ -62,6 +71,13 @@ pub fn track(id: &str) -> Option<MediaTrack> {
 /// The call one is in, if any.
 pub(crate) fn session() -> Option<Rc<Session>> {
     SESSION.with(|s| s.borrow().clone())
+}
+
+/// Take the call one is in from the window, with its videos: it is let
+/// go when what this gives is dropped.
+pub(crate) fn take_session() -> Option<Rc<Session>> {
+    TRACKS.with(|t| t.borrow_mut().clear());
+    SESSION.with(|s| s.borrow_mut().take())
 }
 
 /// Run `work` on this thread for the call, not for the view it was asked
@@ -102,10 +118,7 @@ pub fn join(state: State, place: PlaceRef, direct: bool, joining: Joining) {
         // One call at a time: the screen offers no Join while in one.
         return;
     }
-    let join = JOINS.with(|j| {
-        j.set(j.get() + 1);
-        j.get()
-    });
+    let join = next_join();
     ui.ready.set(None);
     ui.forget_ended(&place);
     ui.choice.set(joining.choice.clone());
@@ -116,6 +129,7 @@ pub fn join(state: State, place: PlaceRef, direct: bool, joining: Joining) {
         since: None,
         join,
         from,
+        lost: None,
     }));
     let Joining {
         microphone,
@@ -132,13 +146,27 @@ pub fn join(state: State, place: PlaceRef, direct: bool, joining: Joining) {
         place,
         options,
         Box::new(move |answer| match answer {
-            Ok(start) => joined(state, join, start, microphone, wanted_camera),
+            Ok(start) => {
+                let bring = Bring {
+                    microphone,
+                    ..Bring::default()
+                };
+                joined(state, join, start, bring, wanted_camera);
+            }
             Err(why) => not_joined(ui, join, why),
         }),
     );
     if !asked {
         not_joined(ui, join, crate::social_said::STOPPED.to_owned());
     }
+}
+
+/// A new join's id: an answer to any earlier one is not taken for it.
+pub(crate) fn next_join() -> u64 {
+    JOINS.with(|j| {
+        j.set(j.get() + 1);
+        j.get()
+    })
 }
 
 /// Join `join` was refused: back to the place, which says why. Nothing
@@ -158,7 +186,7 @@ fn not_joined(ui: CallUi, join: u64, why: String) {
 }
 
 /// The place of the call `join` is joining, while it is the window's.
-fn joining(ui: CallUi, join: u64) -> Option<PlaceRef> {
+pub(crate) fn joining(ui: CallUi, join: u64) -> Option<PlaceRef> {
     ui.live.with(|l| {
         l.as_ref()
             .filter(|l| l.join == join)
@@ -169,18 +197,12 @@ fn joining(ui: CallUi, join: u64) -> Option<PlaceRef> {
 /// The host took join `join`: start its media. Left at once (`start`
 /// dropped, and with it the participation) if the person left while it
 /// was on its way, or joined again since.
-fn joined(
-    state: State,
-    join: u64,
-    start: Joined,
-    microphone: Option<Microphone>,
-    camera: Option<Camera>,
-) {
+pub(crate) fn joined(state: State, join: u64, start: Joined, bring: Bring, camera: Option<Camera>) {
     let ui = state.social.call;
     if joining(ui, join).is_none() || session().is_some() {
         return;
     }
-    let media = match start(microphone) {
+    let media = match start(bring) {
         Ok(media) => media,
         Err(why) => return not_joined(ui, join, why),
     };
@@ -189,11 +211,14 @@ fn joined(
         join,
         media,
         camera: RefCell::new(None),
+        microphone: Cell::new(false),
+        camera_asks: Cell::new(0),
     });
     SESSION.with(|s| *s.borrow_mut() = Some(session.clone()));
     ui.live.update(|l| {
         if let Some(l) = l {
             l.since = Some(since);
+            l.lost = None;
         }
     });
     let weak = Rc::downgrade(&session);
@@ -225,9 +250,17 @@ pub(crate) fn changed(state: State, session: &Session) {
     if let Line::Ended(end) = &view.line {
         let (end, join) = (end.clone(), session.join);
         // Let the call go once the media is done telling of it.
-        detached(async move { finish(state, join, Some(end)) });
+        detached(async move {
+            if end.rejoinable() {
+                crate::call_rejoin::lost(state, join, &end);
+            } else {
+                finish(state, join, Some(end));
+            }
+        });
         return;
     }
+    let microphone = view.me.microphone != MicrophoneState::Missing;
+    session.microphone.set(microphone);
     if view.me.camera == CameraState::Off {
         session.camera.borrow_mut().take();
     }
@@ -353,8 +386,8 @@ pub(crate) fn finish(state: State, join: u64, end: Option<CallEnd>) {
     let Some(place) = joining(ui, join) else {
         return;
     };
-    let gone = SESSION.with(|s| s.borrow_mut().take());
-    TRACKS.with(|t| t.borrow_mut().clear());
+    let gone = take_session();
+    crate::call_rejoin::forget();
     ui.clear();
     let said = end.and_then(|end| crate::call_words::ended(&end, &crate::dates::now()));
     if let Some(said) = said {
@@ -369,6 +402,10 @@ pub(crate) fn finish(state: State, join: u64, end: Option<CallEnd>) {
 #[cfg(test)]
 #[path = "call_join_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "call_rejoin_tests.rs"]
+mod rejoin_tests;
 
 #[cfg(test)]
 #[path = "call_audio_tests.rs"]

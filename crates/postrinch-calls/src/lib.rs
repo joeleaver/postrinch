@@ -25,7 +25,7 @@ pub mod devices;
 pub mod testing;
 
 pub use call::{
-    CallMedia, CallView, CameraState, Leaving, Line, Link, MicrophoneState, Notice,
+    CallMedia, CallView, CameraState, Leaving, Line, Link, MicrophoneState, MuteDeafen, Notice,
     ParticipantView, SelfView,
 };
 pub use devices::{
@@ -34,4 +34,4 @@ pub use devices::{
 };
 /// What shows a camera: `MediaView { track: camera.view(), mirrored: true }`
 /// for a preview of oneself.
-pub use rinch_rtc::media::{MediaTrack, MediaView};
+pub use rinch_rtc::media::{MediaTrack, MediaView, VideoSourceOptions};

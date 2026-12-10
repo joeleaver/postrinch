@@ -20,6 +20,8 @@ mod call_card;
 mod call_controls;
 #[cfg(test)]
 mod call_controls_visual_tests;
+#[cfg(test)]
+mod call_failures_visual_tests;
 mod call_ready;
 mod call_ready_preview;
 #[cfg(test)]

@@ -37,12 +37,24 @@ const TICK: Duration = Duration::from_millis(250);
 /// Events in the channel itself; more wait in the driver's queue.
 const CHANNEL: usize = 64;
 
+/// The connections opened in this run, for [`Connection::serial`].
+static SERIALS: AtomicU64 = AtomicU64::new(0);
+
 /// Frame ids, unique within the connection (§7.1). Shared by the driver
 /// and its [`Connection`], which may take one before sending.
 #[derive(Debug, Default, Clone)]
 pub(super) struct Ids(Arc<AtomicU64>);
 
+/// Where frame `id`, one this client sent on a connection, came in the
+/// order it sent them, which is the order its host took them in (§7.1):
+/// for an answer's `correlationId`. `None` for an id not of this client's.
+pub fn frame_order(id: &str) -> Option<u64> {
+    id.strip_prefix('c')?.parse().ok()
+}
+
 impl Ids {
+    /// The next frame id: `c` and a number rising from 1, read back by
+    /// [`frame_order`].
     pub fn next(&self) -> String {
         let n = self.0.fetch_add(1, Ordering::Relaxed) + 1;
         format!("c{n}")
@@ -118,6 +130,7 @@ where
         authority: parts.authority,
         actor: parts.actor,
         closed: closed_rx,
+        serial: SERIALS.fetch_add(1, Ordering::Relaxed) + 1,
     };
     (connection, Events { rx })
 }

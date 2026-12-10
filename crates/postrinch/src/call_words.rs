@@ -69,9 +69,21 @@ pub fn ended(end: &CallEnd, now: &Zoned) -> Option<String> {
         CallEnd::NotBack(NotBack::Out) => {
             "Your connection dropped, and the call went on without you.".to_owned()
         }
+        CallEnd::NotBack(NotBack::NoAccess) => {
+            "Your connection dropped, and you can no longer see this call's channel.".to_owned()
+        }
         CallEnd::Lost(why) => format!("The connection to the call was lost: {why}"),
     };
     Some(said)
+}
+
+/// Why a call whose line was lost for good could not be come back to,
+/// after "Couldn't rejoin the call." ([`CallEnd::rejoinable`] ends).
+pub fn not_back(end: &CallEnd) -> String {
+    match end {
+        CallEnd::Lost(why) => why.clone(),
+        _ => "The call went on without you.".to_owned(),
+    }
 }
 
 /// "1 minute", "42 minutes", "2 hours 5 minutes"; `None` under a minute.
@@ -150,6 +162,21 @@ mod tests {
                 .unwrap()
                 .ends_with("refused")
         );
+    }
+
+    #[test]
+    fn a_call_not_come_back_to_says_why_as_the_mockup_does() {
+        assert_eq!(
+            not_back(&CallEnd::Lost("forumall.app isn't answering.".into())),
+            "forumall.app isn't answering."
+        );
+        assert_eq!(
+            not_back(&CallEnd::NotBack(NotBack::Out)),
+            "The call went on without you."
+        );
+        // Not offered Rejoin: the channel says why, with the call on.
+        let gone = ended(&CallEnd::NotBack(NotBack::NoAccess), &crate::dates::now());
+        assert!(gone.unwrap().contains("can no longer see"));
     }
 
     #[test]

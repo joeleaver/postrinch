@@ -6,19 +6,34 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use postrinch_calls::{CallView, Camera, DeviceProblem, Line, MicrophoneState};
+use postrinch_calls::{CallView, Camera, DeviceProblem, Line, MicrophoneState, MuteDeafen};
 use postrinch_social::{CallEnd, JoinOptions};
 use postrinch_store::PlaceRef;
 
 use tokio::sync::oneshot;
 
-use crate::call_line::{Answer, InCall, Joined, Left, Opening};
+use crate::call_line::{Answer, Bring, InCall, Joined, Left, Opening, Rejoined};
 use crate::call_ui::Reach;
 
 thread_local! {
     /// The joins asked of the host, oldest first, each waiting for its
     /// answer.
     static ASKED: RefCell<Vec<Asked>> = const { RefCell::new(Vec::new()) };
+    /// The joins again asked of the host, oldest first.
+    static REJOINS: RefCell<Vec<AskedRejoin>> = const { RefCell::new(Vec::new()) };
+    /// The cameras asked to open, by id, oldest first.
+    static CAMERAS: RefCell<Vec<Option<String>>> = const { RefCell::new(Vec::new()) };
+    /// The camera openings not yet finished, oldest first. There is no
+    /// device here: one let go without [`finish_camera`] fails.
+    static CAMERA_OPENS: RefCell<Vec<oneshot::Sender<Camera>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A join again asked of the fake host.
+pub struct AskedRejoin {
+    pub place: PlaceRef,
+    pub call: String,
+    pub options: JoinOptions,
+    pub answer: Rejoined,
 }
 
 /// A join asked of the fake host.
@@ -31,6 +46,9 @@ pub struct Asked {
 /// The real reach, but for the fake host.
 pub fn reach() -> Reach {
     ASKED.with(|a| a.borrow_mut().clear());
+    REJOINS.with(|a| a.borrow_mut().clear());
+    CAMERAS.with(|a| a.borrow_mut().clear());
+    CAMERA_OPENS.with(|a| a.borrow_mut().clear());
     Reach {
         join: |place, options, answer| {
             let asked = Asked {
@@ -41,6 +59,22 @@ pub fn reach() -> Reach {
             ASKED.with(|a| a.borrow_mut().push(asked));
             true
         },
+        rejoin: |place, call, options, answer| {
+            let asked = AskedRejoin {
+                place,
+                call,
+                options,
+                answer,
+            };
+            REJOINS.with(|a| a.borrow_mut().push(asked));
+            true
+        },
+        camera: |id| {
+            CAMERAS.with(|a| a.borrow_mut().push(id));
+            let (open, opened) = oneshot::channel();
+            CAMERA_OPENS.with(|a| a.borrow_mut().push(open));
+            Box::pin(async { opened.await.map_err(|_| DeviceProblem::Missing) })
+        },
         ..Reach::REAL
     }
 }
@@ -50,15 +84,40 @@ pub fn asked() -> Vec<Asked> {
     ASKED.with(|a| std::mem::take(&mut *a.borrow_mut()))
 }
 
+/// The joins again asked and not yet answered, oldest first.
+pub fn rejoins() -> Vec<AskedRejoin> {
+    REJOINS.with(|a| std::mem::take(&mut *a.borrow_mut()))
+}
+
+/// Finish the oldest camera opening not yet finished, with a camera that
+/// has no device behind it.
+pub fn finish_camera() {
+    let options = postrinch_calls::VideoSourceOptions {
+        width: 64,
+        height: 48,
+        fps: 30,
+    };
+    let (camera, _writer) = Camera::drawn(options).expect("a drawn camera");
+    let open = CAMERA_OPENS.with(|a| a.borrow_mut().remove(0));
+    assert!(open.send(camera).is_ok(), "the opening was still waited on");
+}
+
+/// The cameras asked to open so far, by id, oldest first.
+pub fn cameras() -> Vec<Option<String>> {
+    CAMERAS.with(|a| std::mem::take(&mut *a.borrow_mut()))
+}
+
+/// The id of every fake call at its host.
+pub const CALL_ID: &str = "c1";
+
 /// A microphone asked to open, waiting for the test to finish it.
 pub struct AskedOpen {
     pub id: Option<String>,
     finish: oneshot::Sender<Result<(), DeviceProblem>>,
 }
 
-/// A joined call's media, kept to look at. Mute and deafen are kept as
-/// asked; the media's own rules for them are `postrinch-calls`' and
-/// tested there.
+/// A joined call's media, kept to look at. Mute and deafen follow the
+/// media's own rules ([`MuteDeafen`], tested in `postrinch-calls`).
 pub struct Fake {
     pub view: RefCell<CallView>,
     /// The microphones asked to open, oldest first, not yet finished.
@@ -66,6 +125,10 @@ pub struct Fake {
     /// Whether it was left, and how.
     pub left: Cell<bool>,
     pub left_quitting: Cell<bool>,
+    /// Mute and deafen, as asked.
+    sound: Cell<MuteDeafen>,
+    /// Whether a camera is being sent, as last asked.
+    pub camera_on: Cell<bool>,
     /// The channel a moderator moved one to, if one did.
     moved_to: RefCell<Option<String>>,
     /// The host hearing the leave, once asked: the test sends it.
@@ -84,6 +147,8 @@ impl Fake {
             opens: RefCell::default(),
             left: Cell::new(false),
             left_quitting: Cell::new(false),
+            sound: Cell::new(MuteDeafen::new(true, false, true)),
+            camera_on: Cell::new(false),
             moved_to: RefCell::new(None),
             heard_leave: RefCell::new(None),
             changed: RefCell::new(None),
@@ -121,13 +186,32 @@ impl Fake {
     /// was, and it is dropped with the answer if it was not.
     pub fn joined(self: &Rc<Self>, started: Rc<Cell<bool>>) -> Joined {
         let fake = self.clone();
-        Box::new(move |microphone| {
+        Box::new(move |bring: Bring| {
             started.set(true);
-            if microphone.is_some() {
+            if bring.microphone.is_some() {
                 fake.view.borrow_mut().me.microphone = MicrophoneState::Open;
+            }
+            if let Some(before) = bring.muted_before_deafening {
+                let s = fake.sound.get();
+                fake.hear(MuteDeafen::new(s.muted(), s.deafened(), before));
             }
             Ok(fake as Rc<dyn InCall>)
         })
+    }
+
+    /// Joined muted and deafened as `options` asked, as the host admits.
+    pub fn admit(&self, options: &JoinOptions) {
+        let (muted, deafened) = (options.muted == Some(true), options.deafened == Some(true));
+        self.hear(MuteDeafen::new(muted, deafened, muted));
+    }
+
+    /// Be muted and deafened as `sound` says.
+    fn hear(&self, sound: MuteDeafen) {
+        self.sound.set(sound);
+        let mut view = self.view.borrow_mut();
+        view.me.muted = sound.muted();
+        view.me.deafened = sound.deafened();
+        view.me.muted_before_deafening = sound.muted_before_deafening();
     }
 
     pub fn muted(&self) -> bool {
@@ -137,6 +221,12 @@ impl Fake {
     /// A moderator moves one to the channel `to` of the same group.
     pub fn move_to(&self, to: &str) {
         *self.moved_to.borrow_mut() = Some(to.to_owned());
+        self.tell();
+    }
+
+    /// One's line to the host is down, or up again.
+    pub fn line_down(&self, down: bool) {
+        self.view.borrow_mut().line = if down { Line::Down } else { Line::Up };
         self.tell();
     }
 
@@ -165,16 +255,22 @@ impl InCall for Fake {
     }
 
     fn set_muted(&self, muted: bool) {
-        self.view.borrow_mut().me.muted = muted;
+        let mut sound = self.sound.get();
+        sound.set_muted(muted);
+        self.hear(sound);
         self.tell();
     }
 
     fn set_deafened(&self, deafened: bool) {
-        self.view.borrow_mut().me.deafened = deafened;
+        let mut sound = self.sound.get();
+        sound.set_deafened(deafened);
+        self.hear(sound);
         self.tell();
     }
 
-    fn set_camera(&self, _camera: Option<Camera>) {}
+    fn set_camera(&self, camera: Option<Camera>) {
+        self.camera_on.set(camera.is_some());
+    }
 
     fn use_microphone(&self, id: Option<String>) -> Opening {
         let (finish, finished) = oneshot::channel();
@@ -206,6 +302,10 @@ impl InCall for Fake {
 
     fn leave_before_quitting(&self, _wait: Duration) {
         self.left_quitting.set(true);
+    }
+
+    fn call_id(&self) -> String {
+        CALL_ID.to_owned()
     }
 }
 

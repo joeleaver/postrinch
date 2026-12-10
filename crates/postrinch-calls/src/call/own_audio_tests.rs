@@ -4,13 +4,14 @@ use postrinch_social::SelfChange;
 
 use super::{Opened, OwnAudio, Told};
 use crate::call::MicrophoneState;
+use crate::call::MuteDeafen;
 
 type Audio = OwnAudio<&'static str>;
 
 /// Joined muted with no microphone, as the window joins when none opened
 /// in time.
 fn joined_without() -> Audio {
-    OwnAudio::new(true, false, None)
+    OwnAudio::new(MuteDeafen::new(true, false, true), None)
 }
 
 fn told(muted: bool, deafened: bool) -> Told {
@@ -148,7 +149,7 @@ fn a_failed_open_mutes_only_with_no_microphone() {
     assert!(a.muted());
     assert_eq!(a.microphone(), MicrophoneState::Missing);
 
-    let mut a: Audio = OwnAudio::new(false, false, Some("a"));
+    let mut a: Audio = OwnAudio::new(MuteDeafen::new(false, false, false), Some("a"));
     let t = a.ask();
     assert_eq!(a.opened(t, Err("missing")), Opened::Failed("missing"));
     assert!(!a.muted());
@@ -171,7 +172,7 @@ fn a_failed_open_while_deafened_stays_muted_after() {
 /// Unmuting while deafened undeafens: the person asked to be heard.
 #[test]
 fn unmuting_while_deafened_undeafens() {
-    let mut a: Audio = OwnAudio::new(false, false, Some("a"));
+    let mut a: Audio = OwnAudio::new(MuteDeafen::new(false, false, false), Some("a"));
     a.set_deafened(true);
     a.set_muted(false);
     assert!(!a.deafened() && !a.muted());
@@ -219,7 +220,7 @@ fn in_use(a: &Audio) -> Option<(super::Ticket, &'static str)> {
 /// Unplugged while unmuted: let go, muted, and the host is told muted.
 #[test]
 fn a_microphone_lost_while_unmuted_mutes() {
-    let mut a = OwnAudio::new(false, false, Some("usb"));
+    let mut a = OwnAudio::new(MuteDeafen::new(false, false, false), Some("usb"));
     assert_eq!(a.told(), told(false, false));
     let (ticket, _) = in_use(&a).expect("joined with one");
     assert_eq!(a.lost(ticket), Some("usb"), "handed back to be let go");
@@ -234,7 +235,7 @@ fn a_microphone_lost_while_unmuted_mutes() {
 /// the other was switched to or opened.
 #[test]
 fn a_microphone_lost_after_it_was_replaced_changes_nothing() {
-    let mut a = OwnAudio::new(false, false, Some("usb"));
+    let mut a = OwnAudio::new(MuteDeafen::new(false, false, false), Some("usb"));
     let (first, _) = in_use(&a).unwrap();
     a.use_now("desk");
     let (switched, _) = in_use(&a).unwrap();
@@ -252,7 +253,7 @@ fn a_microphone_lost_after_it_was_replaced_changes_nothing() {
 /// finishes one stays muted, as with no microphone one asked for nothing.
 #[test]
 fn a_microphone_lost_while_another_opens_leaves_the_open_going() {
-    let mut a = OwnAudio::new(false, false, Some("usb"));
+    let mut a = OwnAudio::new(MuteDeafen::new(false, false, false), Some("usb"));
     let (ticket, _) = in_use(&a).unwrap();
     let t = a.ask();
     assert_eq!(a.lost(ticket), Some("usb"));
@@ -265,7 +266,7 @@ fn a_microphone_lost_while_another_opens_leaves_the_open_going() {
 /// Lost while deafened: undeafening leaves one muted.
 #[test]
 fn a_microphone_lost_while_deafened_stays_muted_after() {
-    let mut a = OwnAudio::new(false, false, Some("usb"));
+    let mut a = OwnAudio::new(MuteDeafen::new(false, false, false), Some("usb"));
     let (ticket, _) = in_use(&a).unwrap();
     a.set_deafened(true);
     a.lost(ticket);

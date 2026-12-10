@@ -104,3 +104,28 @@ fn the_call_runs_in_minutes_and_seconds() {
     assert_eq!(running(3727), "1:02:07");
     assert_eq!(running(-5), "0:00");
 }
+
+#[test]
+fn a_peer_reconnecting_in_a_mesh_shows_so_and_a_drop_of_ones_own_line_too() {
+    let people = vec![
+        Person::new("mira@forumall.example")
+            .speaking()
+            .reconnecting(),
+        Person::new("tomas@sonic.example"),
+    ];
+    let mut view = call(&people);
+    let (seen, _) = Seen::of(&view);
+    assert!(!seen.down);
+    let s = stage(&seen, &Choices::default());
+    let mira = s.tile("mira").unwrap();
+    assert!(mira.reconnecting && !mira.speaking, "dimmed, not ringed");
+    assert!(!s.tile("tomas").unwrap().reconnecting);
+
+    view.line = postrinch_calls::Line::Down;
+    assert!(Seen::of(&view).0.down, "one's own line down");
+
+    // In sfu every link is the forwarding unit's: one person's drop
+    // can't be told apart, so nobody is dimmed.
+    view.topology = postrinch_ofscp::ofscp_core::wire::CallTopology::Sfu;
+    assert!(!Seen::of(&view).0.others[0].reconnecting);
+}

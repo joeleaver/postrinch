@@ -8,7 +8,7 @@
 
 use std::rc::Rc;
 
-use postrinch_calls::{Camera, MicrophoneState};
+use postrinch_calls::MicrophoneState;
 use postrinch_social::Moderation;
 
 use crate::call_join::{Session, detached, session, turn_camera_on};
@@ -35,6 +35,8 @@ pub enum Act {
     Dismiss,
     /// Leave the call.
     Leave,
+    /// Join the call again, once one's line to it was lost.
+    Rejoin,
     /// End the call for everyone (`call:end`).
     EndForEveryone,
     /// Do `what` to `user`, by address (`call:mute` and the rest).
@@ -52,8 +54,12 @@ pub fn acting(state: State) -> OnAct {
 /// Do `what` in the call one is in.
 pub fn act(state: State, what: Act) {
     let ui = state.social.call;
+    if crate::call_rejoin::kept_act(state, &what) {
+        return;
+    }
     match what {
         Act::Leave => drop(crate::call_join::leave(state)),
+        Act::Rejoin => crate::call_rejoin::rejoin(state),
         Act::ListDevices => spawn_list(state),
         Act::EndForEveryone => end_for_everyone(state),
         Act::Moderate { user, what } => moderate(state, user, what),
@@ -83,6 +89,7 @@ pub fn act(state: State, what: Act) {
         }
         Act::Camera(true) => open_camera(state, ui.choice.with(|c| c.camera.clone())),
         Act::Camera(false) => with_session(|s| {
+            next_camera_ask(s);
             s.camera.borrow_mut().take();
             s.media.set_camera(None);
         }),
@@ -134,7 +141,12 @@ fn unmute(state: State) {
 /// Open the microphone `id` for the call of `session`, to be heard
 /// through it once open. If it won't open, the screen says so, starting
 /// with `said`, while the call is still the one one is in.
-fn open_microphone(state: State, session: &Session, id: Option<String>, said: &'static str) {
+pub(crate) fn open_microphone(
+    state: State,
+    session: &Session,
+    id: Option<String>,
+    said: &'static str,
+) {
     let opening = session.media.use_microphone(id);
     let join = session.join;
     detached(async move {
@@ -153,22 +165,42 @@ fn is_current(join: u64) -> bool {
     session().is_some_and(|s| s.join == join)
 }
 
-/// Open the camera `id` and turn it on, or switch to it.
-fn open_camera(state: State, id: Option<String>) {
+/// Open the camera `id` and turn it on, or switch to it, in the call one
+/// is in. It is turned on only if, once open, that call is still the one
+/// one is in and nothing has been asked of the camera since (turning it
+/// off, or another camera); otherwise it is let go. With no call, nothing
+/// opens.
+pub(crate) fn open_camera(state: State, id: Option<String>) {
+    let Some(asked_in) = session() else {
+        return;
+    };
+    let (join, ask) = (asked_in.join, next_camera_ask(&asked_in));
+    drop(asked_in);
+    let opening = (state.social.call.reach.get().camera)(id);
     detached(async move {
-        match Camera::open(id.as_deref()).await {
-            Ok(camera) => {
-                if let Some(session) = session() {
-                    turn_camera_on(state, &session, camera);
+        match opening.await {
+            Ok(camera) => match session() {
+                Some(s) if s.join == join && s.camera_asks.get() == ask => {
+                    turn_camera_on(state, &s, camera);
                 }
-            }
+                _ => drop(camera),
+            },
             Err(problem) => {
                 tracing::info!("the camera did not open: {problem}");
-                let said = format!("Your camera can't be used: {problem}");
-                state.social.call.refused.set(Some(said));
+                if is_current(join) {
+                    let said = format!("Your camera can't be used: {problem}");
+                    state.social.call.refused.set(Some(said));
+                }
             }
         }
     });
+}
+
+/// Count a new ask of the camera, so an opening asked before it is let go.
+fn next_camera_ask(session: &Session) -> u64 {
+    let ask = session.camera_asks.get() + 1;
+    session.camera_asks.set(ask);
+    ask
 }
 
 /// The call's place, as the engine names it: its account and URI.

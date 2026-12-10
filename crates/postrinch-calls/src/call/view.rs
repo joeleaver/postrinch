@@ -35,6 +35,9 @@ pub struct SelfView {
     pub muted: bool,
     /// Playing no one's audio (and muted with it).
     pub deafened: bool,
+    /// Whether undeafening leaves one muted, as one was before deafening;
+    /// while not deafened, the same as `muted`.
+    pub muted_before_deafening: bool,
     /// One's microphone: none, one opening, or one open.
     pub microphone: MicrophoneState,
     /// Sending the camera.
