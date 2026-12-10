@@ -60,7 +60,16 @@ library and print that environment:
 
 CI and releases use them through one action, `.github/actions/codecs`,
 which also installs nasm, and caches Windows' libvpx on the pin and the
-script. To link statically by hand on Linux:
+script. On Windows it installs NASM 3.01, not the newest: NASM 3.02's
+CodeView output, which a build with debug info asks for, is broken for a
+file with a `.rodata` section, as eleven of OpenH264's are. The objects come
+out empty or corrupt with no error, and the link then misses their
+functions (`unresolved external symbol WelsDecoderI16x16LumaPredPlane_sse2`
+and 134 more). The bug is
+[netwide-assembler/nasm#267](https://github.com/netwide-assembler/nasm/issues/267),
+fixed by its pull request #292 but in no release yet; move the pin to the
+first release that has the fix. Building by hand on Windows, use NASM 3.01
+too. To link statically by hand on Linux:
 
 ```bash
 set -a; . <(tools/codecs/libvpx-linux.sh target/libvpx); set +a

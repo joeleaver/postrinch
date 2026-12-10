@@ -30,13 +30,20 @@ runs:
         key: libvpx-windows-${{ hashFiles('tools/codecs/vcpkg.pin', 'tools/codecs/libvpx-windows.ps1') }}
 
     # nasm for OpenH264, which builds without it but encodes about three
-    # times slower: a release must have it.
+    # times slower: a release must have it. Pinned to 3.01: NASM 3.02's
+    # CodeView writer, used for win64 with -g (any build with debug info),
+    # writes broken objects for a file with a .rodata section, as eleven of
+    # OpenH264's are, and their functions are then missing at link
+    # (netwide-assembler/nasm#267, fixed by #292 but not yet released).
+    # Move to the first release with that fix (docs/calls-codecs.md).
     - name: libvpx and nasm (Windows)
       if: runner.os == 'Windows'
       shell: pwsh
       run: |
-        choco install nasm -y --no-progress
+        choco install nasm --version 3.1.0 -y --no-progress
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $version = & "$env:ProgramFiles\NASM\nasm.exe" -v
+        if ($version -notmatch '^NASM version 3\.01 ') { throw "expected NASM 3.01, got: $version" }
         "$env:ProgramFiles\NASM" >> $env:GITHUB_PATH
         tools/codecs/libvpx-windows.ps1 -Out "$env:RUNNER_TEMP\libvpx" >> $env:GITHUB_ENV
 
