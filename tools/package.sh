@@ -36,6 +36,9 @@ for program in postrinch postrinch-mcp postrinch-cli; do
   install -m 755 "$bin_dir/$program" "$stage/$program"
 done
 while IFS= read -r doc; do
+  # Trimmed before the comment test, as build.rs reads the list.
+  doc="${doc#"${doc%%[![:space:]]*}"}"
+  doc="${doc%"${doc##*[![:space:]]}"}"
   case "$doc" in '' | '#'*) continue ;; esac
   if [ ! -f "$doc" ]; then
     echo "package.sh: no $doc: every package carries it (crates/postrinch-update/shipped.txt)" >&2

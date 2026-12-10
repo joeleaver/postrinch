@@ -1,7 +1,7 @@
 //! The install: a folder of the person's own holding the three programs, the
-//! files shipped beside them (`shipped`) and the marker, plus its place on the desktop (`desktop`): on Linux links on
-//! the PATH and a menu entry, on Windows a Start-menu entry, the PATH and
-//! Apps & features.
+//! files shipped beside them (`shipped`) and the marker, plus its place on
+//! the desktop (`desktop`): on Linux links on the PATH and a menu entry, on
+//! Windows a Start-menu entry, the PATH and Apps & features.
 
 use std::path::{Path, PathBuf};
 

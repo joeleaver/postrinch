@@ -112,7 +112,7 @@ jobs:
           tar -xzf "dist/postrinch-$version-linux-$(uname -m).tar.gz" -C "$unpacked"
           HOME="$home" XDG_DATA_HOME="$home/.local/share" XDG_BIN_HOME="$home/.local/bin" "$unpacked/postrinch" --install
           app="$home/.local/share/postrinch-app"
-          shipped="$(grep -v -e '^#' -e '^[[:space:]]*$' crates/postrinch-update/shipped.txt | xargs -n1 basename)"
+          shipped="$(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' crates/postrinch-update/shipped.txt | grep -v -e '^#' -e '^$' | xargs -n1 basename)"
           for f in postrinch postrinch-mcp postrinch-cli $shipped; do
             [ -f "$unpacked/$f" ] || { echo "the package does not hold $f" >&2; exit 1; }
             cmp -s "$unpacked/$f" "$app/$f" || { echo "postrinch --install did not put $f in $app" >&2; exit 1; }
@@ -209,7 +209,8 @@ jobs:
           $app = "$env:LOCALAPPDATA\Programs\Postrinch"
           $programs = "postrinch.exe", "postrinch-mcp.exe", "postrinch-cli.exe"
           # The README and licenses travel with the programs (the one list).
-          $shipped = @(Get-Content crates/postrinch-update/shipped.txt | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith("#") } | ForEach-Object { Split-Path $_ -Leaf })
+          $shippedFrom = @(Get-Content crates/postrinch-update/shipped.txt | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith("#") })
+          $shipped = @($shippedFrom | ForEach-Object { Split-Path $_ -Leaf })
           $lnk = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Postrinch.lnk"
           $uninstall = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall"
           $setupKey = "$uninstall\{18A87A0C-8DA8-4CF8-98D3-AE6B5E169DF9}_is1"
@@ -219,6 +220,11 @@ jobs:
           function Check-Install($how, $entryKey) {
             foreach ($f in $programs + $shipped + "postrinch-install.json") {
               if (-not (Test-Path "$app\$f")) { throw "$how did not put $f in $app" }
+            }
+            # The README and licenses must be the repository's own bytes, as on Linux.
+            foreach ($from in $shippedFrom) {
+              $f = Split-Path $from -Leaf
+              if ((Get-FileHash "$app\$f").Hash -ne (Get-FileHash $from).Hash) { throw "$how put a $f in $app that is not the repository's" }
             }
             $marker = Get-Content "$app\postrinch-install.json" | ConvertFrom-Json
             if ($marker.version -ne $env:version) { throw "$how wrote a marker saying $($marker.version), not $env:version" }
