@@ -16,8 +16,9 @@
 //!    the call it was in and the call still holds its session. Otherwise
 //!    the participation ends [`CallEnd::NotBack`]: the call ended (none, or another
 //!    one, is going); the user is in it under another session (another
-//!    device took it over: `Elsewhere`); or neither (removed, or past the
-//!    host's grace: `Out`) (`rule::before`);
+//!    device took it over: `Elsewhere`); or neither (removed, past the
+//!    host's grace, moved, or switched to another call: `Out`)
+//!    (`rule::before`);
 //! 3. joins with `resume`, and checks what that came to (`rule::after`).
 //!    The call can still change between the read and the join: a join that
 //!    came to another call is left at once (`CallEnded`), and so is a new
@@ -29,17 +30,25 @@
 //!
 //! A host busy or unavailable for now (`too_many_requests`,
 //! `service_unavailable`) is tried again, no sooner than its `retryAfter`,
-//! and so is a host not reached; any other refusal ends the participation
-//! [`CallEnd::Lost`].
+//! and so is a host not reached. A channel's call read answered
+//! `not_found` means the channel is gone, or the user may no longer see it
+//! (§10): there is no call to come back to (`CallEnded`). Any other
+//! refusal ends the participation [`CallEnd::Lost`].
 //!
-//! What is left of the race in step 3 cannot be closed by a client: the
-//! protocol has no join that only resumes and refuses to join anew.
+//! A Leave pressed while a try is under way is acted on once the try
+//! returns: a participation it came back to is left again, without telling
+//! the window it resumed, and whatever the try came to, the participation
+//! ends as the user's own leave.
+//!
+//! What is left of the race in step 3 cannot be closed by a client: OFSCP
+//! §9.3 has no join that only resumes and refuses to join anew (proposed
+//! in joeleaver/re-ofscp#158).
 
 mod rule;
 
 use std::time::Duration;
 
-use postrinch_ofscp::ofscp_core::wire::ErrorCode;
+use postrinch_ofscp::ofscp_core::wire::{CallSession, ErrorCode};
 use postrinch_ofscp::ofscp_core::ws::{CallTarget, ParticipantLeftReason};
 use postrinch_ofscp::ws::{Connection, Events};
 use postrinch_sync_core::Backoff;
@@ -48,7 +57,7 @@ use tokio::time::Instant;
 use self::rule::{After, Before, Held, after, before};
 use super::{Line, Phase, Stop, connect, join, leave};
 use crate::calls::JoinOptions;
-use crate::calls::model::{CallEnd, CallNews, Model};
+use crate::calls::model::{CallEnd, CallNews, Model, NotBack};
 use crate::calls::place::read_target;
 use crate::{SocialError, said};
 
@@ -58,8 +67,14 @@ const COMEBACK: Duration = Duration::from_secs(30);
 
 /// How one try at coming back went.
 enum Attempt {
-    /// In the call again, on this connection.
-    Back(Connection, Events),
+    /// In the call again, on this connection: as `session`, `kept` when
+    /// the host resumed the session held.
+    Back {
+        conn: Connection,
+        events: Events,
+        session: Box<CallSession>,
+        kept: bool,
+    },
     /// There is nothing to come back to.
     Over(CallEnd),
     /// Not this time: why, and how long the host asked to be left alone.
@@ -89,12 +104,32 @@ impl Line {
                 changed = self.stop.changed() => {
                     let how = changed.map(|()| *self.stop.borrow_and_update()).unwrap_or(Stop::Leave);
                     if how != Stop::Go {
-                        return Err(CallEnd::Left { reason: ParticipantLeftReason::Left, by: None });
+                        return Err(left_by_hand());
                     }
                 }
             }
             match self.attempt().await {
-                Attempt::Back(conn, events) => return Ok((conn, events)),
+                Attempt::Back {
+                    conn,
+                    events,
+                    session,
+                    kept,
+                } => {
+                    if self.back(&conn, &session) {
+                        self.tell(CallNews::Resumed {
+                            session: session.session,
+                            kept,
+                        });
+                        return Ok((conn, events));
+                    }
+                    // Leave was pressed while the try was under way.
+                    leave(&conn, session.call.id).await;
+                    conn.close().await;
+                    return Err(left_by_hand());
+                }
+                Attempt::Over(_) | Attempt::Again { .. } if stopping(&mut self.stop) => {
+                    return Err(left_by_hand());
+                }
                 Attempt::Over(end) => return Err(end),
                 Attempt::Again { why, after } => {
                     last = why;
@@ -102,6 +137,25 @@ impl Line {
                 }
             }
         }
+    }
+
+    /// Take the line back to `conn` in `session`, unless a handle asked it
+    /// to stop meanwhile; whether it did. A handle asks under the same
+    /// lock, so a Leave pressed after this finds the line live, and leaves
+    /// on `conn`.
+    fn back(&mut self, conn: &Connection, session: &CallSession) -> bool {
+        let mut shared = self
+            .shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if stopping(&mut self.stop) {
+            return false;
+        }
+        shared.model = Model::of(session);
+        shared.ice = session.ice_servers.clone();
+        shared.phase = Phase::Live(conn.clone());
+        shared.signals.clear();
+        true
     }
 
     /// One try: connect, read the call, and resume it if it is still
@@ -136,7 +190,7 @@ impl Line {
             Ok(read) => read,
             Err(error) => {
                 conn.close().await;
-                return judged(SocialError::Transport(error));
+                return read_failed(SocialError::Transport(error), held.direct);
             }
         };
         if let Before::End(why) = before(read.as_ref(), &held) {
@@ -156,22 +210,47 @@ impl Line {
                 conn.close().await;
                 Attempt::Over(CallEnd::NotBack(why))
             }
-            After::Back { kept } => {
-                {
-                    let mut shared = self.lock();
-                    shared.model = Model::of(&session);
-                    shared.ice = session.ice_servers.clone();
-                    shared.phase = Phase::Live(conn.clone());
-                    shared.signals.clear();
-                }
-                self.tell(CallNews::Resumed {
-                    session: session.session,
-                    kept,
-                });
-                Attempt::Back(conn, events)
-            }
+            After::Back { kept } => Attempt::Back {
+                conn,
+                events,
+                session: Box::new(session),
+                kept,
+            },
         }
     }
+}
+
+/// Whether `stop` asks the line to stop: a handle pressed Leave, or none
+/// is left.
+fn stopping(stop: &mut tokio::sync::watch::Receiver<Stop>) -> bool {
+    match stop.has_changed() {
+        Ok(_) => *stop.borrow_and_update() != Stop::Go,
+        Err(_) => true,
+    }
+}
+
+/// How a participation ends when the user leaves it.
+fn left_by_hand() -> CallEnd {
+    CallEnd::Left {
+        reason: ParticipantLeftReason::Left,
+        by: None,
+    }
+}
+
+/// What a failed read of the call means for coming back. A channel's read
+/// answered `not_found` says the channel is gone or no longer visible to
+/// the user: no call to come back to. (A direct call's `not_found` is
+/// already read as no call.) Otherwise as [`judged`].
+fn read_failed(error: SocialError, direct: bool) -> Attempt {
+    if !direct
+        && let SocialError::Transport(transport) = &error
+        && transport
+            .problem()
+            .is_some_and(|p| p.is(&ErrorCode::NotFound))
+    {
+        return Attempt::Over(CallEnd::NotBack(NotBack::CallEnded));
+    }
+    judged(error)
 }
 
 /// What a failed read or join means for coming back. A host busy or

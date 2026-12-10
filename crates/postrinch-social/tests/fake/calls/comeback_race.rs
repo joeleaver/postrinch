@@ -8,6 +8,7 @@
 
 use std::time::Duration;
 
+use postrinch_ofscp::ofscp_core::ws::ParticipantLeftReason;
 use postrinch_ofscp_fake::{CallHosting, Hold};
 use postrinch_social::{CallEnd, CallEvents, CallHandle, CallNews, NotBack};
 
@@ -15,7 +16,7 @@ use super::comeback::{
     direct, dropped, ended, gone, not_back, phone, phone_joins, sessions, voice,
 };
 use super::direct::{calling, ring};
-use super::{Room, join, news, room};
+use super::{GRACE, Room, join, news, room};
 use crate::common::in_time;
 
 /// Drop `handle`'s line and hold back its read of the call, once it has
@@ -165,4 +166,57 @@ async fn a_refusal_ends_the_comeback() {
         !why.contains("did not come back"),
         "ended by the refusal: {why}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn leave_pressed_while_coming_back_leaves_without_resuming() {
+    let r = room(CallHosting::mesh()).await;
+    let (ada, mut ada_news) = join(&r.social, &r.ada, &r.voice).await;
+    let (bob, _bob_news) = join(&r.social, &r.bob, &r.voice).await;
+    let call = ada.call().id;
+    let held = ada.session();
+    // The read finds the session still there, so the join resumes it; the
+    // user leaves before that answer comes.
+    let hold = read_held(&r, &ada, &mut ada_news).await;
+    in_time(ada.leave()).await.expect("Ada leaves");
+    drop(hold);
+
+    let end = news(&mut ada_news, |n| match n {
+        CallNews::Ended(end) => Some(end),
+        CallNews::Resumed { .. } => panic!("told resumed after leaving"),
+        _ => None,
+    })
+    .await;
+    let by_hand = CallEnd::Left {
+        reason: ParticipantLeftReason::Left,
+        by: None,
+    };
+    assert_eq!(end, by_hand);
+    assert!(ada.is_over());
+    // Left at once, not by the host's grace running out.
+    let left = async {
+        while sessions(&r, &call) != [bob.session()] {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    let at_once = tokio::time::timeout(GRACE / 2, left).await;
+    assert!(
+        at_once.is_ok(),
+        "{held:?} is still in {:?}",
+        sessions(&r, &call)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_channel_gone_meanwhile_is_a_call_that_ended() {
+    let r = room(CallHosting::mesh()).await;
+    let (ada, mut ada_news) = join(&r.social, &r.ada, &r.voice).await;
+    // The channel was deleted, or Ada may no longer see it (§10).
+    r.h.provider
+        .faults()
+        .answer_ending("/call", 404, Some("not_found"));
+    assert!(r.h.provider.close_call_connection(&ada.session(), 1001));
+    dropped(&mut ada_news).await;
+
+    assert_eq!(not_back(&mut ada_news).await, NotBack::CallEnded);
 }

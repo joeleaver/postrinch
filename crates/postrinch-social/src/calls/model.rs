@@ -98,8 +98,11 @@ pub enum CallEnd {
         by: Option<Actor>,
     },
     /// The line could not come back to this participation after its
-    /// connection dropped, and did not join anything in its place: the
-    /// user may join again by hand.
+    /// connection dropped, and is in no call: the user may join again by
+    /// hand. A join that raced a change to the call came to something
+    /// else, and was left at once (see the note on the read→join race in
+    /// the comeback's module doc: OFSCP §9.3 has no join that only resumes,
+    /// proposed in joeleaver/re-ofscp#158).
     NotBack(NotBack),
     /// The connection did not come back within 30 seconds (the most grace
     /// a host gives, §9.3), the host refused the comeback, or it closed
@@ -116,9 +119,12 @@ pub enum NotBack {
     /// The user went on in the call on another device, which took this
     /// participation over (`switched`, §9.3).
     Elsewhere,
-    /// This participation ended while the call went on: a moderator
-    /// removed it (§9.6), or it was suspended past the host's grace
-    /// (§9.3), which the host does not tell apart.
+    /// The user is no longer in this call, which went on: removed by a
+    /// moderator (§9.6), past the host's grace (§9.3), moved to another
+    /// call by a moderator (§9.6), or switched to another call on another
+    /// device (§9.3 *One call at a time*), which the host does not tell
+    /// apart. For the window: the call goes on without this device, and
+    /// was not joined again.
     Out,
 }
 

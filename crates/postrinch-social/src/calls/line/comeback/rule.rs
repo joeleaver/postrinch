@@ -51,9 +51,11 @@ pub(super) enum After {
 /// 3. the call holds the user under another session: the user went on in
 ///    it on another device, which ended this session `switched` (§9.3).
 ///    Joining would switch that device out;
-/// 4. otherwise the session ended while the call went on: a moderator
-///    removed it (§9.6), or it ran past the host's grace (§9.3), which the
-///    call does not tell apart. Joining would put the user back unasked.
+/// 4. otherwise the user is no longer in this call, which went on:
+///    removed (§9.6), past the host's grace (§9.3), moved by a moderator
+///    (§9.6), or switched to another call on another device (§9.3 *One
+///    call at a time*), which the call does not tell apart. Joining would
+///    put the user back unasked, or switch that other call out.
 pub(super) fn before(read: Option<&Call>, held: &Held<'_>) -> Before {
     let Some(call) = read.filter(|call| call.id == *held.call) else {
         return Before::End(NotBack::CallEnded);
