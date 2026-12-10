@@ -16,10 +16,17 @@ mod calendar_pane;
 mod calendar_pane_asks;
 mod calendar_side;
 mod calendar_view;
+mod call_controls;
 mod call_ready;
 mod call_ready_preview;
 #[cfg(test)]
 mod call_ready_visual_tests;
+pub(crate) mod call_screen;
+mod call_tile;
+#[cfg(test)]
+mod call_visual_tests;
+#[cfg(test)]
+mod call_visual_window;
 mod category_picker;
 mod chooser;
 pub(crate) mod compose;

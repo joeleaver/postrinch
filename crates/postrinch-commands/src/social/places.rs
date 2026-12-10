@@ -9,6 +9,7 @@ use postrinch_store::{
 use serde::{Deserialize, Serialize};
 
 use super::overlay::{PlaceOutbox, SocialPending, lay_over_group};
+use super::permissions::CallPowers;
 use super::{new_id, now, same_actor, str_at};
 use crate::{CommandError, CommandResult, Commands};
 
@@ -36,6 +37,10 @@ pub struct SocialPlaceInfo {
     /// `moderate`); never in a private conversation.
     #[serde(default)]
     pub may_moderate: bool,
+    /// What it may do to a channel's call (§9.6); nothing in a private
+    /// conversation.
+    #[serde(default)]
+    pub call_powers: CallPowers,
     /// The last change to the place still on its way, if any.
     pub pending: Option<SocialPending>,
 }
@@ -316,6 +321,7 @@ impl Commands {
             may_reply_to: standing.answerable(),
             may_react: standing.may_react(),
             may_moderate: standing.may_moderate(),
+            call_powers: standing.call_powers(),
             pending,
             place,
         })

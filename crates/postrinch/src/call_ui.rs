@@ -1,0 +1,237 @@
+//! The window's call, as signals: the place getting ready for one, the
+//! call one is in and how its stage is laid out, what the places shown
+//! say about calls, and how the last call ended in each place.
+//!
+//! What fills them from the engine and the devices is `call_join.rs`; the
+//! screens (`ui::social_call`, `ui::call_screen`) only read them and hand
+//! what the person does to [`crate::call_join::act`]. A test fills them by
+//! hand to show any state with no call behind it.
+
+use std::collections::HashMap;
+
+use postrinch_calls::{DeviceChoice, DeviceLists};
+use postrinch_store::PlaceRef;
+use rinch::prelude::*;
+
+use crate::call_stage::{Choices, Layout, Seen};
+
+/// The call one is in, or joining.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Live {
+    /// Its place: a call channel, or a private conversation.
+    pub place: PlaceRef,
+    /// A private conversation's call, which rings the other person.
+    pub direct: bool,
+    /// When it started, for its clock; `None` until it is joined.
+    pub since: Option<jiff::Timestamp>,
+}
+
+/// What a place shows of the window's call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Here {
+    /// The call one is in, or joining.
+    Live,
+    /// Getting ready to join or start one.
+    Ready,
+    /// Neither.
+    Nothing,
+}
+
+/// The window's call.
+#[derive(Clone, Copy)]
+pub struct CallUi {
+    /// The place getting ready for a call, if one is.
+    pub ready: Signal<Option<PlaceRef>>,
+    /// Whether each place asked of takes calls: its host hosts calls of
+    /// its kind (`Social::call_place`).
+    pub takes: Signal<HashMap<PlaceRef, bool>>,
+    /// The call one is in, or joining.
+    pub live: Signal<Option<Live>>,
+    /// The call as it stands, once joined.
+    pub view: Signal<Option<Seen>>,
+    /// How its stage is laid out besides the call itself.
+    pub choices: Signal<Choices>,
+    /// The devices plugged in, for the device menus.
+    pub devices: Signal<DeviceLists>,
+    /// The devices in use.
+    pub choice: Signal<DeviceChoice>,
+    /// What a moderator's action or the end of the call was refused with.
+    pub refused: Signal<Option<String>>,
+    /// How the last call one was in ended, by its place.
+    pub ended: Signal<HashMap<PlaceRef, String>>,
+    /// What reaches the devices and the call: the real ones; in a test,
+    /// none, with what the screen does kept to look at.
+    pub reach: Signal<Reach>,
+}
+
+/// What the call's views reach outside the window.
+#[derive(Clone, Copy)]
+pub struct Reach {
+    /// Runs getting ready on devices while it is shown.
+    pub devices: fn(crate::state::State, crate::call_ready::Ready),
+    /// What the call screen hands what the person does to.
+    pub acting: fn(crate::state::State) -> crate::call_act::OnAct,
+}
+
+impl Reach {
+    /// The devices and the call themselves.
+    pub const REAL: Reach = Reach {
+        devices: real_devices,
+        acting: crate::call_act::acting,
+    };
+}
+
+impl CallUi {
+    pub fn new() -> Self {
+        Self {
+            ready: Signal::new(None),
+            takes: Signal::new(HashMap::new()),
+            live: Signal::new(None),
+            view: Signal::new(None),
+            choices: Signal::new(Choices::default()),
+            devices: Signal::new(DeviceLists::default()),
+            choice: Signal::new(DeviceChoice::default()),
+            refused: Signal::new(None),
+            ended: Signal::new(HashMap::new()),
+            reach: Signal::new(Reach::REAL),
+        }
+    }
+
+    /// What `place` shows of the window's call.
+    pub fn here(self, place: &PlaceRef) -> Here {
+        if self
+            .live
+            .with(|l| l.as_ref().is_some_and(|l| &l.place == place))
+        {
+            Here::Live
+        } else if self.ready.with(|r| r.as_ref() == Some(place)) {
+            Here::Ready
+        } else {
+            Here::Nothing
+        }
+    }
+
+    /// Whether `place` takes calls: `None` until asked.
+    pub fn takes_calls(self, place: &PlaceRef) -> Option<bool> {
+        self.takes.with(|t| t.get(place).copied())
+    }
+
+    /// Get ready for a call in `place`, forgetting how the last one there
+    /// ended.
+    pub fn get_ready(self, place: PlaceRef) {
+        self.ended.update(|e| {
+            e.remove(&place);
+        });
+        self.ready.set(Some(place));
+    }
+
+    /// Stop getting ready.
+    pub fn cancel(self) {
+        self.ready.set(None);
+    }
+
+    /// How the last call in `place` ended, if it said.
+    pub fn ended_in(self, place: &PlaceRef) -> Option<String> {
+        self.ended.with(|e| e.get(place).cloned())
+    }
+
+    /// Forget how the last call in `place` ended.
+    pub fn forget_ended(self, place: &PlaceRef) {
+        self.ended.update(|e| {
+            e.remove(place);
+        });
+    }
+
+    /// Pin `key` to the stage, or unpin with `None`.
+    pub fn pin(self, key: Option<String>) {
+        self.choices.update(|c| c.pinned = key);
+    }
+
+    /// Lay the stage out as `layout` from now on.
+    pub fn choose_layout(self, layout: Layout) {
+        self.choices.update(|c| c.chosen = Some(layout));
+    }
+
+    /// Clear everything of the call one was in.
+    pub fn clear(self) {
+        self.live.set(None);
+        self.view.set(None);
+        self.choices.set(Choices::default());
+        self.refused.set(None);
+    }
+}
+
+/// Getting ready on the real devices, remembering each choice.
+fn real_devices(state: crate::state::State, ready: crate::call_ready::Ready) {
+    crate::call_ready_devices::drive(ready, move |choice| {
+        crate::call_ready_devices::remember(state, choice)
+    });
+}
+
+impl Default for CallUi {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The call channel `to` names, in the URI of the channel `from` of the
+/// same group: `…/groups/<g>/channels/<to>`. `None` if `from` is no
+/// channel's URI.
+pub fn channel_beside(from: &str, to: &str) -> Option<String> {
+    let at = from.rfind("/channels/")?;
+    Some(format!("{}/channels/{to}", &from[..at]))
+}
+
+/// A channel's own id, the last part of its URI.
+pub fn channel_id(uri: &str) -> Option<&str> {
+    let at = uri.rfind("/channels/")?;
+    let id = &uri[at + "/channels/".len()..];
+    (!id.is_empty() && !id.contains('/')).then_some(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn place(id: &str) -> PlaceRef {
+        PlaceRef {
+            account: "ada@ofscp.example".into(),
+            id: id.into(),
+        }
+    }
+
+    #[test]
+    fn a_place_shows_the_call_in_it_or_getting_ready() {
+        let ui = CallUi::new();
+        let (standup, general) = (place("standup"), place("general"));
+        assert_eq!(ui.here(&standup), Here::Nothing);
+        ui.ended.update(|e| {
+            e.insert(standup.clone(), "The call ended at 10:40".into());
+        });
+        ui.get_ready(standup.clone());
+        assert_eq!(ui.here(&standup), Here::Ready);
+        assert_eq!(ui.ended_in(&standup), None, "getting ready forgets it");
+        assert_eq!(ui.here(&general), Here::Nothing);
+        ui.live.set(Some(Live {
+            place: standup.clone(),
+            direct: false,
+            since: None,
+        }));
+        ui.cancel();
+        assert_eq!(ui.here(&standup), Here::Live);
+        ui.clear();
+        assert_eq!(ui.here(&standup), Here::Nothing);
+    }
+
+    #[test]
+    fn a_move_names_the_channel_beside() {
+        let from = "https://a.example/api/groups/g/channels/standup";
+        assert_eq!(
+            channel_beside(from, "lounge").as_deref(),
+            Some("https://a.example/api/groups/g/channels/lounge")
+        );
+        assert_eq!(channel_id(from), Some("standup"));
+        assert_eq!(channel_id("https://a.example/api/dms/d1"), None);
+        assert_eq!(channel_beside("https://a.example/api/dms/d1", "x"), None);
+    }
+}

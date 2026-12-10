@@ -68,6 +68,8 @@ pub enum Heading {
     InCall(Vec<String>),
     /// Nobody is: a call starts in the channel named here.
     Start(String),
+    /// A private conversation's call, which rings the person named here.
+    Call(String),
 }
 
 impl Heading {
@@ -77,6 +79,7 @@ impl Heading {
         match self {
             Heading::InCall(names) => in_the_call(names),
             Heading::Start(channel) => format!("Start a call in {channel}"),
+            Heading::Call(person) => format!("Call {person}"),
         }
     }
 
@@ -85,6 +88,7 @@ impl Heading {
         match self {
             Heading::InCall(_) => "Join",
             Heading::Start(_) => "Start call",
+            Heading::Call(_) => "Call",
         }
     }
 }
@@ -255,6 +259,13 @@ mod tests {
         let heading = Heading::Start("standup".into());
         assert_eq!(heading.text(), "Start a call in standup");
         assert_eq!(heading.go(), "Start call");
+    }
+
+    #[test]
+    fn a_private_conversation_calls_its_person() {
+        let heading = Heading::Call("Mira".into());
+        assert_eq!(heading.text(), "Call Mira");
+        assert_eq!(heading.go(), "Call");
     }
 
     fn device(id: &str) -> Device {

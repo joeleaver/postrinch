@@ -39,6 +39,8 @@ pub const LIGHT: &str = r#"
     --green-ink: #1d5b36;
     /* A call: who is in one, a lit meter; and the dark stage it is on. */
     --live: #2f8a55;
+    /* Leaving a call, and taking someone out of one. */
+    --stop: #c23a32;
     --stage: #14161b;
     /* On the stage, in both themes: its words, its buttons, a button off. */
     --on-stage: #c4c8d0;
@@ -91,6 +93,7 @@ pub const DARK: &str = r#"
     --green-tint: #1f3d2c;
     --green-ink: #a8dcbc;
     --live: #4fb07a;
+    --stop: #e0574e;
     --stage: #0d0f12;
     --on-stage: #c4c8d0;
     --stage-control: #2d3139;

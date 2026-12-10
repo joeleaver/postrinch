@@ -5,6 +5,7 @@
 //! so the window offers only what can be done.
 
 use postrinch_store::{ContentKind, PlaceKind, SocialGroup, SocialMessage, SocialPlace};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{kind_of, same_actor, str_at, type_name};
@@ -16,6 +17,31 @@ const DEFAULT_POST: [&str; 2] = ["admin", "member"];
 const DEFAULT_MODERATE: [&str; 1] = ["admin"];
 /// The group's `manage` roles when it names none (§5.2).
 const DEFAULT_MANAGE: [&str; 1] = ["admin"];
+
+/// What an account may do to a channel's call (§9.6), each by its own
+/// call action. The provider decides in the end, and also refuses one
+/// aimed at someone who outranks the account.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallPowers {
+    /// Mute someone for everyone, or lift it (`call:mute`).
+    pub mute: bool,
+    /// Deafen someone for everyone, or lift it (`call:deafen`).
+    pub deafen: bool,
+    /// Take someone out of the call (`call:remove`).
+    pub remove: bool,
+    /// Move someone to another call channel (`call:move`).
+    pub move_out: bool,
+    /// End the call for everyone (`call:end`).
+    pub end: bool,
+}
+
+impl CallPowers {
+    /// Whether any of them is something done to a person, so their tile
+    /// offers it.
+    pub fn over_people(self) -> bool {
+        self.mute || self.deafen || self.remove || self.move_out
+    }
+}
 
 /// Where an account stands in a place.
 pub(crate) struct Standing {
@@ -155,6 +181,34 @@ impl Standing {
     pub fn may_moderate(&self) -> bool {
         !self.conversation
             && (self.owner || self.granted(&self.group, "moderate", &DEFAULT_MODERATE))
+    }
+
+    /// What the account may do to a channel's call and the people in it
+    /// (§9.6): never in a private conversation.
+    pub fn call_powers(&self) -> CallPowers {
+        if self.conversation {
+            return CallPowers::default();
+        }
+        CallPowers {
+            mute: self.may_call("call:mute"),
+            deafen: self.may_call("call:deafen"),
+            remove: self.may_call("call:remove"),
+            move_out: self.may_call("call:move"),
+            end: self.may_call("call:end"),
+        }
+    }
+
+    /// Whether the account may take the call action `action` (§5.2.1,
+    /// §9.6): as the channel says, else the group, else as it may
+    /// moderate. The group's owner may do all of them.
+    fn may_call(&self, action: &str) -> bool {
+        if self.owner {
+            return true;
+        }
+        match self.channel.get(action).or_else(|| self.group.get(action)) {
+            Some(roles) => self.listed(roles),
+            None => self.granted(&self.group, "moderate", &DEFAULT_MODERATE),
+        }
     }
 
     /// Whether the account may post a `kind` at all: as the channel's

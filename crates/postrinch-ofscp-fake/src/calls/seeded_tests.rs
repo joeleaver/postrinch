@@ -33,8 +33,10 @@ async fn a_call_channels_summary_follows_its_call() {
     provider.add_member(&group, &ada, "member");
     let voice = provider.create_call_channel(&group, "voice");
     assert_eq!(summary_of(&provider, &voice), CallSummary::inactive());
+    assert!(!provider.call_going(&voice));
 
     provider.start_call(&bob, &group, &voice);
+    assert!(provider.call_going(&voice));
     let started = summary_of(&provider, &voice);
     assert_eq!(started.state, CallState::Active);
     assert!(started.id.is_some(), "a call going is named");
@@ -55,6 +57,7 @@ async fn a_call_channels_summary_follows_its_call() {
     // The last to leave ends it.
     provider.leave_call(&ada, &group, &voice);
     assert_eq!(summary_of(&provider, &voice), CallSummary::inactive());
+    assert!(!provider.call_going(&voice));
 
     provider.start_call(&ada, &group, &voice);
     let again = summary_of(&provider, &voice);

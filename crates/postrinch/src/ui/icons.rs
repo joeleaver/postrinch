@@ -47,6 +47,18 @@ pub enum Icon {
     Camera,
     /// A video camera struck through: off, or not allowed.
     CameraOff,
+    /// A telephone handset: call someone.
+    Phone,
+    /// Headphones: hear the call.
+    Deaf,
+    /// Headphones struck through: deafened, hearing no one.
+    DeafOff,
+    /// A handset put down: leave the call.
+    HangUp,
+    /// Four squares: everyone shares the stage.
+    Grid,
+    /// One large square over three small: the speaker fills the stage.
+    Focus,
 }
 
 #[component]
@@ -151,8 +163,38 @@ pub fn icon(which: Icon) -> NodeHandle {
             "M16 16v1a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h2M10 6h5a1 1 0 0 1 1 1v3l5-3v10M3 3l18 18",
             "none",
         ),
+        Icon::Phone => one(
+            __scope,
+            "M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2",
+            "none",
+        ),
+        Icon::Deaf => two(__scope, "M4 15v-3a8 8 0 0 1 16 0v3", EARCUPS, "none"),
+        Icon::DeafOff => two(
+            __scope,
+            "M4 15v-3a8 8 0 0 1 12.6-6.5M19.4 9.5A8 8 0 0 1 20 12v3M3 3l18 18",
+            EARCUPS,
+            "none",
+        ),
+        Icon::HangUp => one(
+            __scope,
+            "M3 15.5c5-4.7 13-4.7 18 0l-2.4 2.4-3.6-1.6v-2.6a12 12 0 0 0-6 0v2.6L5.4 17.9z",
+            "none",
+        ),
+        Icon::Grid => one(
+            __scope,
+            "M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z",
+            "none",
+        ),
+        Icon::Focus => one(
+            __scope,
+            "M3 3h18v12H3zM3 17h5v4H3zM9.5 17h5v4h-5zM16 17h5v4h-5z",
+            "none",
+        ),
     }
 }
+
+/// The two ear cups of the headphones.
+const EARCUPS: &str = "M4.5 14h1A1.5 1.5 0 0 1 7 15.5v3A1.5 1.5 0 0 1 5.5 20h-1A1.5 1.5 0 0 1 3 18.5v-3A1.5 1.5 0 0 1 4.5 14zM18.5 14h1a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-1a1.5 1.5 0 0 1-1.5-1.5v-3a1.5 1.5 0 0 1 1.5-1.5z";
 
 /// The shortening lines beside the order arrows.
 const ORDER_LINES: &str = "M13 6h8M13 12h6M13 18h4";

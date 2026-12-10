@@ -50,6 +50,7 @@ pub use media::KeptMedia;
 pub use notices::{Heard, Notice, PROVIDER_DEFAULT, heard, notice};
 pub use overlay::{SocialItem, SocialPending, SocialQuote, SocialReplyAt};
 pub use pages::{SocialCursor, SocialListing, SocialMessageRef, SocialPage};
+pub use permissions::CallPowers;
 pub use places::{SocialGroupInfo, SocialPlaceInfo};
 pub use postrinch_render::social::Rendered as SocialRendered;
 pub use postrinch_store::{

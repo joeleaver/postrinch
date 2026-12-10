@@ -92,6 +92,8 @@ pub struct SocialUi {
     /// The drafts agents proposed, loaded with the lists Social shown or
     /// not (social_proposals.rs).
     pub proposals: Signal<Vec<postrinch_store::SocialDraft>>,
+    /// The window's call (call_ui.rs).
+    pub call: crate::call_ui::CallUi,
 }
 
 /// What the panel offers to put in a view.
@@ -138,6 +140,7 @@ impl SocialUi {
             reader: crate::social_reader::ReaderUi::new(),
             drafts: Signal::new(None),
             proposals: Signal::new(Vec::new()),
+            call: crate::call_ui::CallUi::new(),
         }
     }
 
@@ -257,6 +260,7 @@ mod tests {
             may_reply_to: None,
             may_react: true,
             may_moderate: false,
+            call_powers: postrinch_commands::CallPowers::default(),
             pending: None,
         }
     }

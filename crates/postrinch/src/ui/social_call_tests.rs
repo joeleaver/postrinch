@@ -119,7 +119,10 @@ fn a_quiet_call_channel_says_nobody_is_in_a_call() {
         said.contains("No call in \u{2068}general\u{2069} right now"),
         "{said}"
     );
-    assert!(said.contains("Postrinch can't join calls yet."), "{said}");
+    assert!(
+        !win.shown(".scall-go"),
+        "no Start a call until the host is known to take calls"
+    );
     assert!(!win.shown(".scall-live"));
     assert_eq!(win.tab_call(), "", "its tab counts nobody");
 }
@@ -147,9 +150,8 @@ fn a_call_on_shows_who_is_in_it_and_follows_the_record() {
         .collect();
     assert_eq!(started, [true, false], "who started it says so");
     assert!(
-        win.app
-            .text(".scall")
-            .contains("Postrinch can't join calls yet.")
+        !win.shown(".scall-go"),
+        "no Join until the host is known to take calls"
     );
     assert_eq!(win.tab_call(), "\u{25cf} 2");
 

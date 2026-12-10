@@ -67,6 +67,7 @@ fn general() -> SocialPlaceInfo {
         may_reply_to: None,
         may_react: true,
         may_moderate: false,
+        call_powers: postrinch_commands::CallPowers::default(),
         pending: None,
     }
 }
