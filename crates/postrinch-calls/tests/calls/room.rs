@@ -30,12 +30,19 @@ pub struct Room {
 /// A provider hosting calls as `hosting` says (holding a dropped
 /// participation for 15 s), with a group of `names` and its call channel.
 pub fn room(main: &Main, hosting: CallHosting, names: &[&str]) -> Room {
+    let hosting = CallHosting {
+        grace: Duration::from_secs(15),
+        ..hosting
+    };
+    room_timed(main, hosting, names, LiveOptions::default().call_comeback)
+}
+
+/// [`room`], its host's grace as `hosting` says, and its lines trying to
+/// come back for `comeback` ([`LiveOptions::call_comeback`]).
+pub fn room_timed(main: &Main, hosting: CallHosting, names: &[&str], comeback: Duration) -> Room {
     main.rt.block_on(async {
         let provider = FakeProvider::start().await.expect("the fake provider");
-        provider.host_calls(CallHosting {
-            grace: Duration::from_secs(15),
-            ..hosting
-        });
+        provider.host_calls(hosting);
         let actors: Vec<_> = names
             .iter()
             .map(|n| provider.add_user(n, PASSWORD))
@@ -52,6 +59,7 @@ pub fn room(main: &Main, hosting: CallHosting, names: &[&str]) -> Room {
             .with_live_options(LiveOptions {
                 first_backoff: Duration::from_millis(20),
                 max_backoff: Duration::from_millis(200),
+                call_comeback: comeback,
                 ..LiveOptions::default()
             });
         let people: Vec<String> = actors.iter().map(ToString::to_string).collect();

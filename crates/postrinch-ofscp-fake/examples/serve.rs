@@ -25,6 +25,10 @@
 //! - `hangup <bob|ines|tomas>`: they leave it; the last to leave ends it
 //! - `camera <bob|ines|tomas> on|off`: in the call, their camera goes on
 //!   or off (they send no picture)
+//! - `drop`: Ada's connection to the call drops, as her network failing
+//!   would, and every sign-in is refused until `back`: her line stays down
+//! - `back`: sign-ins are taken again, so her line can come back
+//! - `end`: the call in standup ends, as its host ends it
 //!
 //! It hosts calls, as a mesh (§9.4), with direct calls. Ada is the admin
 //! of Rust Audio, so may mute, deafen, remove, move to its other call
@@ -135,6 +139,21 @@ async fn main() -> std::io::Result<()> {
                     None => eprintln!("nobody called {handle}"),
                 }
             }
+            ("drop", _) => match provider.session_in_call(&ada, &audio, &standup) {
+                Some(session) => {
+                    faults.refuse_ws_auth(true);
+                    if !provider.close_call_connection(&session, 1001) {
+                        eprintln!("Ada's session is bound to no connection");
+                    }
+                }
+                None => eprintln!("Ada is not in the call"),
+            },
+            ("back", _) => faults.refuse_ws_auth(false),
+            ("end", _) if provider.call_going(&standup) => {
+                provider.end_call(&audio, &standup);
+                in_call.clear();
+            }
+            ("end", _) => eprintln!("no call is going"),
             _ => eprintln!("not a command: {line}"),
         }
     }

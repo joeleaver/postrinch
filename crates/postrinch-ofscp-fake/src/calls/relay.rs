@@ -2,6 +2,8 @@
 //! relays them: watched by a test, or held back as a slow network would,
 //! so that what two sessions send each other crosses.
 
+use std::sync::{MutexGuard, PoisonError};
+
 use ofscp_core::wire::{SessionId, Signal, SignalPeer};
 use ofscp_core::ws::{CallSignalEvent, Event};
 use ofscp_core::{Actor, LocalId};
@@ -44,14 +46,14 @@ impl FakeProvider {
     /// its addressee is suspended.
     pub fn mesh_signals(&self) -> mpsc::UnboundedReceiver<MeshSignal> {
         let (tx, rx) = mpsc::unbounded_channel();
-        self.inner.relay.lock().unwrap().watch = Some(tx);
+        relay_of(&self.inner).watch = Some(tx);
         rx
     }
 
     /// Hold the signals between sessions rather than relay them, until
     /// [`Self::release_mesh_signals`].
     pub fn hold_mesh_signals(&self) {
-        let mut relay = self.inner.relay.lock().unwrap();
+        let mut relay = relay_of(&self.inner);
         relay.held.get_or_insert_with(Vec::new);
     }
 
@@ -59,7 +61,7 @@ impl FakeProvider {
     /// once again. Each goes as if sent now: not to a session that is
     /// suspended, or has left the call.
     pub fn release_mesh_signals(&self) {
-        let held = self.inner.relay.lock().unwrap().held.take();
+        let held = relay_of(&self.inner).held.take();
         let state = self.inner.state.lock().unwrap();
         for signal in held.unwrap_or_default() {
             deliver(&self.inner, &state, signal);
@@ -67,10 +69,18 @@ impl FakeProvider {
     }
 }
 
+/// What a test asked of the relay. A panic elsewhere while it was held
+/// leaves nothing half-done in it (a sender, and a list pushed to whole),
+/// so a poisoned lock is taken as it is rather than failing every later
+/// signal of every call.
+fn relay_of(inner: &Inner) -> MutexGuard<'_, Relay> {
+    inner.relay.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Relay `signal`, its addressee checked to be in the call: to its
 /// session's one connection, unless a test holds signals.
 pub(crate) fn relay(inner: &Inner, state: &State, signal: MeshSignal) {
-    let mut relay = inner.relay.lock().unwrap();
+    let mut relay = relay_of(inner);
     if let Some(watch) = relay.watch.as_ref() {
         // A test that stopped watching drops it.
         let _ = watch.send(signal.clone());

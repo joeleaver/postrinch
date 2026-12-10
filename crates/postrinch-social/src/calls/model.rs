@@ -104,10 +104,24 @@ pub enum CallEnd {
     /// the comeback's module doc: OFSCP §9.3 has no join that only resumes,
     /// proposed in joeleaver/re-ofscp#158).
     NotBack(NotBack),
-    /// The connection did not come back within 30 seconds (the most grace
-    /// a host gives, §9.3), the host refused the comeback, or it closed
-    /// the connection for good: in words.
+    /// The connection did not come back within a minute
+    /// ([`crate::LiveOptions::call_comeback`]), the host refused the
+    /// comeback, or it closed the connection for good: in words.
     Lost(String),
+}
+
+impl CallEnd {
+    /// Whether the call may well go on without this participation, which
+    /// ended only because its connection did: the window may offer to
+    /// join it again ([`crate::Social::rejoin_call`]). Not after the call
+    /// ended, the user left or was taken out of it, or went on elsewhere.
+    pub fn rejoinable(&self) -> bool {
+        match self {
+            CallEnd::Lost(_) | CallEnd::NotBack(NotBack::Out) => true,
+            CallEnd::Left { reason, .. } => *reason == ParticipantLeftReason::Disconnected,
+            CallEnd::Ended { .. } | CallEnd::NotBack(_) => false,
+        }
+    }
 }
 
 /// Why the line did not come back to a participation after a drop.
@@ -123,8 +137,9 @@ pub enum NotBack {
     /// moderator (§9.6), past the host's grace (§9.3), moved to another
     /// call by a moderator (§9.6), or switched to another call on another
     /// device (§9.3 *One call at a time*), which the host does not tell
-    /// apart. For the window: the call goes on without this device, and
-    /// was not joined again.
+    /// apart; or the user may no longer see the call's place (§10). For
+    /// the window: the call goes on without this device, and was not
+    /// joined again.
     Out,
 }
 
@@ -147,6 +162,9 @@ pub(crate) enum Step {
 pub(crate) struct Model {
     pub call: Call,
     pub session: SessionId,
+    /// Where the answer last applied by [`Model::own`] came in the order
+    /// its update was sent on the connection.
+    pub answered: u64,
 }
 
 impl Model {
@@ -155,6 +173,7 @@ impl Model {
         Self {
             call: session.call.clone(),
             session: session.session.clone(),
+            answered: 0,
         }
     }
 
@@ -230,9 +249,21 @@ impl Model {
     /// the handle by another way than the events, and may be applied
     /// after an event the host sent later, so a moderator's
     /// `serverMuted` and `serverDeafened` are taken from the events alone.
-    pub fn own(&mut self, answered: CallParticipant) {
+    ///
+    /// Two answers may be applied out of the order their updates were
+    /// sent, from tasks of their own: `order` is where the answer's update
+    /// came on the connection ([`postrinch_ofscp::ws::frame_order`]), and
+    /// an answer to an update sent before the one applied last is stale,
+    /// so is dropped. One whose order is unknown is applied.
+    pub fn own(&mut self, answered: CallParticipant, order: Option<u64>) {
         if answered.session != self.session {
             return;
+        }
+        if let Some(order) = order {
+            if order <= self.answered {
+                return;
+            }
+            self.answered = order;
         }
         let held = self
             .call

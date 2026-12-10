@@ -8,7 +8,8 @@
 //! ring that is not this call, switch out the user's other device that took
 //! the call over (*One call at a time*), or put back a user a moderator
 //! removed (§9.6). So the line comes back to the participation it held and
-//! to nothing else. Each try, until 30 seconds have passed:
+//! to nothing else. Each try, until a minute has passed
+//! ([`crate::LiveOptions::call_comeback`]):
 //!
 //! 1. connects and authenticates, so that the read and the join below
 //!    follow each other at once;
@@ -32,8 +33,9 @@
 //! `service_unavailable`) is tried again, no sooner than its `retryAfter`,
 //! and so is a host not reached. A channel's call read answered
 //! `not_found` means the channel is gone, or the user may no longer see it
-//! (§10): there is no call to come back to (`CallEnded`). Any other
-//! refusal ends the participation [`CallEnd::Lost`].
+//! (§10): the user is out of the call (`Out`), which may go on for those
+//! who still see it. Any other refusal ends the participation
+//! [`CallEnd::Lost`], and so does a host not reached in time.
 //!
 //! A Leave pressed while a try is under way is acted on once the try
 //! returns: a participation it came back to is left again, without telling
@@ -61,10 +63,6 @@ use crate::calls::model::{CallEnd, CallNews, Model, NotBack};
 use crate::calls::place::read_target;
 use crate::{SocialError, said};
 
-/// The most grace a host gives a dropped participation (§9.3): past it,
-/// there is nothing to come back to.
-const COMEBACK: Duration = Duration::from_secs(30);
-
 /// How one try at coming back went.
 enum Attempt {
     /// In the call again, on this connection: as `session`, `kept` when
@@ -85,18 +83,20 @@ enum Attempt {
 }
 
 impl Line {
-    /// Reconnect and resume the participation, trying until the most
-    /// grace a host gives has passed. The connection back, or how the
-    /// participation ended.
+    /// Reconnect and resume the participation, trying for the line's
+    /// [`Dial::comeback`](super::Dial::comeback). The connection back, or
+    /// how the participation ended.
     pub(super) async fn come_back(&mut self) -> Result<(Connection, Events), CallEnd> {
-        let given_up = Instant::now() + COMEBACK;
+        let given_up = Instant::now() + self.dial.comeback;
         let mut backoff = Backoff::with(self.dial.first_backoff, self.dial.max_backoff);
         let mut last = String::from("the connection dropped");
         let mut wait = backoff.next_delay();
         loop {
             if Instant::now() + wait > given_up {
+                tracing::info!(provider = %self.dial.authority(), %last, "the call's line did not come back");
                 return Err(CallEnd::Lost(format!(
-                    "The call's connection did not come back ({last})."
+                    "{} isn't answering.",
+                    self.dial.authority()
                 )));
             }
             tokio::select! {
@@ -239,8 +239,9 @@ fn left_by_hand() -> CallEnd {
 
 /// What a failed read of the call means for coming back. A channel's read
 /// answered `not_found` says the channel is gone or no longer visible to
-/// the user: no call to come back to. (A direct call's `not_found` is
-/// already read as no call.) Otherwise as [`judged`].
+/// the user (§10): the user is out of its call, which goes on for those
+/// who see it, if any. (A direct call's `not_found` is already read as no
+/// call.) Otherwise as [`judged`].
 fn read_failed(error: SocialError, direct: bool) -> Attempt {
     if !direct
         && let SocialError::Transport(transport) = &error
@@ -248,7 +249,7 @@ fn read_failed(error: SocialError, direct: bool) -> Attempt {
             .problem()
             .is_some_and(|p| p.is(&ErrorCode::NotFound))
     {
-        return Attempt::Over(CallEnd::NotBack(NotBack::CallEnded));
+        return Attempt::Over(CallEnd::NotBack(NotBack::Out));
     }
     judged(error)
 }

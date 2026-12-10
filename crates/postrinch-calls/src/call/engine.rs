@@ -50,6 +50,10 @@ pub(crate) struct State {
     pub(crate) config: RtcConfig,
     /// Updates turning the camera on, sent and not yet answered.
     pub(crate) camera_asks: u32,
+    /// The microphone in use when the call ended only because its
+    /// connection did ([`CallEnd::rejoinable`](postrinch_social::CallEnd::rejoinable)),
+    /// kept open to join again with ([`super::CallMedia::take_microphone`]).
+    pub(crate) kept: Option<Microphone>,
 }
 
 impl Engine {
@@ -74,6 +78,7 @@ impl Engine {
             notices: Vec::new(),
             config: ice::config(&handle.ice_servers()),
             camera_asks: 0,
+            kept: None,
             me,
         };
         let bridge = Bridge::start(id, handle.clone(), events, runtime);
@@ -320,12 +325,17 @@ impl Engine {
     }
 
     /// The call is over for us: every connection closes and the devices
-    /// are let go.
+    /// are let go, but for the microphone of a call that ended only
+    /// because its connection did, kept to join it again with.
     pub(crate) fn end(&self, end: postrinch_social::CallEnd) {
         let mut st = self.st.borrow_mut();
+        let rejoinable = end.rejoinable();
         st.line = Line::Ended(end);
         let pairs: Vec<Rc<Pair>> = st.pairs.drain().map(|(_, p)| p).collect();
-        let mic = st.audio.end();
+        let mut mic = st.audio.end();
+        if rejoinable {
+            st.kept = mic.take();
+        }
         st.cam = None;
         st.camera = CameraFlow::off();
         drop(st);

@@ -9,6 +9,7 @@ mod direct;
 mod homes;
 mod limits;
 mod moderate;
+mod rejoin;
 
 use std::time::Duration;
 

@@ -191,6 +191,16 @@ impl CallMedia {
         self.engine.st.borrow().audio.mic().is_some()
     }
 
+    /// The microphone that was in use, once the call ended only because
+    /// its connection did ([`postrinch_social::CallEnd::rejoinable`]):
+    /// kept open, so that joining the call again
+    /// ([`postrinch_social::Social::rejoin_call`]) is heard through the same
+    /// one. Taken once; `None` otherwise. Dropped with the media if never
+    /// taken.
+    pub fn take_microphone(&self) -> Option<Microphone> {
+        self.engine.st.borrow_mut().kept.take()
+    }
+
     /// Clear the view's notices, once shown.
     pub fn dismiss(&self) {
         self.engine.dismiss();

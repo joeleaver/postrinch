@@ -19,7 +19,9 @@ use postrinch_ofscp::ofscp_core::wire::{
 use postrinch_ofscp::ofscp_core::ws::{
     CallJoin, CallRef, CallTarget, Command, Envelope, Event, ParticipantLeftReason,
 };
-use postrinch_ofscp::ws::{self, Connection, Events, Incoming, RequestError, WsOptions};
+use postrinch_ofscp::ws::{
+    self, Connection, Events, Incoming, RequestError, WsOptions, frame_order,
+};
 use tokio::sync::{mpsc, watch};
 
 use super::model::{CallEnd, CallNews, Model, Step};
@@ -33,11 +35,15 @@ pub(crate) struct Dial {
     pub options: WsOptions,
     pub target: CallTarget,
     pub join: JoinOptions,
-    /// The call the join must come to, when answering a ring (§9.7): a
-    /// join that comes to another is left at once.
+    /// The call the join must come to, when answering a ring (§9.7) or
+    /// joining a call again after a drop: a join that comes to another is
+    /// left at once.
     pub expect: Option<LocalId>,
     pub first_backoff: Duration,
     pub max_backoff: Duration,
+    /// How long a dropped line tries to come back
+    /// ([`crate::LiveOptions::call_comeback`]).
+    pub comeback: Duration,
 }
 
 impl Dial {
@@ -98,8 +104,8 @@ pub(crate) async fn open(
         .as_ref()
         .is_some_and(|call| *call != session.call.id)
     {
-        // The ring ended, and this joined a call begun since: not the
-        // one answered.
+        // The ring or the call ended, and this joined a call begun since:
+        // not the one asked for.
         leave(&conn, session.call.id).await;
         conn.close().await;
         return Err(SocialError::CallOver);
@@ -259,6 +265,7 @@ impl Line {
     /// Apply one event of the call's host; what ends the serving, if it
     /// does.
     fn event(&mut self, envelope: Envelope<Event>) -> Option<Served> {
+        let order = (envelope.correlation_id.as_deref()).and_then(frame_order);
         let step = match envelope.body {
             Event::CallParticipant(change) => self.lock().model.participant(change),
             Event::CallEnded(ended) => self.lock().model.ended(ended),
@@ -270,7 +277,7 @@ impl Line {
                 })
             }
             Event::CallUpdated(updated) => {
-                self.own(updated.participant);
+                self.own(updated.participant, order);
                 Step::Nothing
             }
             // The acknowledgement of a handle's `call.leave` (§9.3).
@@ -315,8 +322,8 @@ impl Line {
     }
 
     /// Keep this participant's state as its host answered an update.
-    fn own(&self, participant: CallParticipant) {
-        self.lock().model.own(participant);
+    fn own(&self, participant: CallParticipant, order: Option<u64>) {
+        self.lock().model.own(participant, order);
     }
 
     /// A moderator moved this participant to another call channel (§9.6):

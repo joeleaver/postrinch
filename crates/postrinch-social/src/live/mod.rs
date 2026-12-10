@@ -91,6 +91,13 @@ pub struct LiveOptions {
     /// How long a group whose member walk failed is not walked again
     /// (`sync::walks`).
     pub walk_backoff: Duration,
+    /// How long a call's line tries to come back to its participation
+    /// after its connection dropped (§9.3 *Reconnecting*) before it gives
+    /// up: a minute. A host suspends a participation only once it notices
+    /// the drop (the connection closing, or its heartbeat timing out,
+    /// §7.1), and keeps it for its grace from then (at most 30 seconds),
+    /// so a resume can still find it well past 30 seconds of the client's.
+    pub call_comeback: Duration,
 }
 
 impl Default for LiveOptions {
@@ -103,6 +110,7 @@ impl Default for LiveOptions {
             walk_pages: crate::paging::MAX_WALK_PAGES,
             member_walk_time: Duration::from_secs(60),
             walk_backoff: Duration::from_secs(6 * 60 * 60),
+            call_comeback: Duration::from_secs(60),
         }
     }
 }

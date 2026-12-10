@@ -28,6 +28,7 @@ fn model() -> Model {
             "2026-12-07T16:00:00Z",
         )]),
         session: SessionId::new("cps_ann").unwrap(),
+        answered: 0,
     }
 }
 
@@ -214,10 +215,10 @@ fn ones_own_update_is_kept_and_anothers_is_not_taken_for_it() {
         serde_json::from_value(participant("cps_ann", "ann@a.test", "2026-12-07T16:00:00Z"))
             .unwrap();
     me.camera = true;
-    m.own(me);
+    m.own(me, Some(1));
     assert!(m.me().unwrap().camera);
     let other: CallParticipant = serde_json::from_value(bob()).unwrap();
-    m.own(other);
+    m.own(other, Some(2));
     assert_eq!(users(&m), ["ann@a.test"]);
 }
 
@@ -237,11 +238,34 @@ fn a_late_update_answer_keeps_the_moderator_s_mute() {
     ));
     let mut late = answered;
     late.muted = true;
-    m.own(late);
+    m.own(late, Some(1));
     let me = m.me().unwrap();
     assert!(me.muted, "her own state is the answer's");
     assert!(
         me.server_muted && me.server_deafened,
         "the moderator's stays"
     );
+}
+
+#[test]
+fn an_answer_to_an_earlier_update_applied_late_is_dropped() {
+    let mut m = model();
+    let ann = || -> CallParticipant {
+        serde_json::from_value(participant("cps_ann", "ann@a.test", "2026-12-07T16:00:00Z"))
+            .unwrap()
+    };
+    // Ann muted (frame c3), then unmuted (c4); the answer to the unmute is
+    // applied first.
+    let (mut muted, unmuted) = (ann(), ann());
+    muted.muted = true;
+    m.own(unmuted, Some(4));
+    m.own(muted, Some(3));
+    assert!(!m.me().unwrap().muted, "the later update's answer holds");
+    // A later one still applies, and so does one of unknown order.
+    let mut camera = ann();
+    camera.camera = true;
+    m.own(camera, Some(5));
+    assert!(m.me().unwrap().camera);
+    m.own(ann(), None);
+    assert!(!m.me().unwrap().camera);
 }

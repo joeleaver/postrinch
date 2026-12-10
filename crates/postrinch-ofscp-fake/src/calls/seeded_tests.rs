@@ -103,3 +103,24 @@ async fn a_seeded_camera_shows_in_the_summary() {
     provider.set_seeded_camera(&bob, &group, &voice, false);
     assert_eq!(cameras(&provider), [(bob, false), (ada, false)]);
 }
+
+#[tokio::test]
+async fn a_participant_s_session_is_found_by_its_channel() {
+    let provider = FakeProvider::start().await.unwrap();
+    let bob = provider.add_user("bob", "password");
+    let ada = provider.add_user("ada", "password");
+    let group = provider.create_group(&bob, "G");
+    provider.add_member(&group, &ada, "member");
+    let voice = provider.create_call_channel(&group, "voice");
+    assert_eq!(provider.session_in_call(&bob, &group, &voice), None);
+
+    provider.start_call(&bob, &group, &voice);
+    let session = provider.session_in_call(&bob, &group, &voice);
+    let call = summary_of(&provider, &voice).id.expect("a call going");
+    let held = provider.call_sessions(&call);
+    assert_eq!(held.len(), 1);
+    assert_eq!(session.as_ref(), Some(&held[0].0));
+    assert_eq!(provider.session_in_call(&ada, &group, &voice), None);
+    // A seeded participant is bound to no connection: none to drop.
+    assert!(!provider.close_call_connection(&held[0].0, 1001));
+}

@@ -42,6 +42,7 @@ use ofscp_core::ws::{EncodeError, Envelope, Event, WsError};
 pub use close::CloseReason;
 pub use connect::connect;
 pub use connection::{Connection, Events};
+pub use driver::frame_order;
 
 /// Timeouts and limits of a connection. The defaults follow §7.1.
 #[derive(Debug, Clone)]
