@@ -27,7 +27,13 @@ silently).
 
 - **Linux:** `apt install libvpx-dev nasm libclang-dev`. The build links
   `libvpx.so` unless told otherwise; that is fine for working, not for
-  shipping.
+  shipping. The libclang must be LLVM 21 or older: `env-libvpx-sys` 5.1.3
+  generates its bindings with bindgen 0.68, which can't read libclang 22's
+  types, so every libvpx struct comes out opaque and rinch-rtc's VP8 code
+  fails with "no field `g_w` on type `vpx_codec_enc_cfg`". bindgen loads
+  the newest libclang installed; where that is 22 (GitHub's Ubuntu 26.04
+  runners have 20, 21 and 22), `tools/codecs/libclang-linux.sh` prints a
+  `LIBCLANG_PATH` naming an older one, and the codecs action sets it.
 - **Windows:** libvpx comes from vcpkg (below).
 - **macOS:** `brew install libvpx nasm pkg-config` (not shipped yet; the
   tests run there on a major tag).
