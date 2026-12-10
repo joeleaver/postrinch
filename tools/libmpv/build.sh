@@ -23,13 +23,27 @@ work="$(cd "$work" && pwd)"
 jobs="${JOBS:-$(nproc)}"
 jobs=$((jobs > 8 ? 8 : jobs))
 
-"$here/fetch.sh" "$work/sources"
+"$here/fetch.sh" "$here/sources.txt" "$work/sources"
+"$here/fetch.sh" "$here/packages.txt" "$work/packages"
+
+# Quiet, but a failed step's output is shown, not only its exit code.
+image_build() {
+  local log
+  log="$(mktemp)"
+  if ! docker build --progress=plain "$@" > "$log" 2>&1; then
+    cat "$log" >&2
+    rm -f "$log"
+    return 1
+  fi
+  rm -f "$log"
+}
 
 image="libmpv-build"
-docker build -q -t "$image" - < "$here/Dockerfile" > /dev/null
+# No network: the packages are the checked ones in the context.
+image_build --network none -t "$image" -f "$here/Dockerfile" "$work/packages"
 if [[ "$target" == windows ]]; then
   image+="-windows"
-  docker build -q -t "$image" - < "$here/windows/Dockerfile" > /dev/null
+  image_build -t "$image" - < "$here/windows/Dockerfile"
 fi
 
 rm -rf "$work/out" "$work/build"
