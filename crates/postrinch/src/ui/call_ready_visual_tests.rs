@@ -100,10 +100,14 @@ impl View {
         view
     }
 
-    /// A call on, everything open, and the microphone heard at `level`.
+    /// A call on, everything open, and the microphone heard at `level`:
+    /// the microphone and camera chosen, the speaker the system default,
+    /// as the mockup shows them.
     fn ready(heading: Heading, level: f32) -> Self {
         Self::open(heading, move |ready| {
-            ready.lists.set(plugged_in());
+            ready.choose_microphone(Some("mic-1".into()));
+            ready.choose_camera(Some("cam-1".into()));
+            ready.set_lists(plugged_in());
             ready.microphone.set(Status::Open);
             ready.camera.set(Status::Open);
             ready.speaker.set(Status::Open);
@@ -168,7 +172,7 @@ fn getting_ready_shows_the_call_the_preview_and_the_devices() {
         labels.push(b);
     }
     let mut shown = Vec::new();
-    for name in ["Desk microphone", "Front camera", "Speakers"] {
+    for name in ["Desk microphone", "Front camera", "System default"] {
         let b = reads_at(app, ".cready-sel .rinch-select__display", name);
         within(b, fields, name);
         shown.push(b);
@@ -240,7 +244,7 @@ fn getting_ready_to_start_says_start_call() {
 #[test]
 fn missing_and_refused_devices_say_so_where_they_are_chosen() {
     let v = View::open(in_the_call(), |ready| {
-        ready.lists.set(DeviceLists {
+        ready.set_lists(DeviceLists {
             microphones: Vec::new(),
             ..plugged_in()
         });
@@ -267,7 +271,7 @@ fn missing_and_refused_devices_say_so_where_they_are_chosen() {
             "the warning's colour: {background}"
         );
     }
-    reads_at(app, ".cready-sel .rinch-select__display", "Speakers");
+    reads_at(app, ".cready-sel .rinch-select__display", "System default");
     let preview = seen_at(app, ".cready-preview");
     let said = reads_at(
         app,
@@ -373,4 +377,73 @@ fn picking_a_microphone_chooses_it() {
     v.app.settle();
     assert_eq!(v.ready.choice.get().microphone.as_deref(), Some("mic-2"));
     reads_at(&v.app, ".cready-sel .rinch-select__display", "USB headset");
+}
+
+/// Open picker `n` and give its options, in order.
+fn open_picker(v: &mut View, n: usize) -> Vec<NodeHandle> {
+    let picker = v.app.query_all(".cready-sel").remove(n);
+    let trigger = picker.query_selector(".rinch-select__input").unwrap();
+    v.app.click_on(&trigger);
+    v.app.settle();
+    picker.query_selector_all(".rinch-select__option")
+}
+
+/// Open picker `n` and pick its option reading `name`.
+fn pick_in(v: &mut View, n: usize, name: &str) {
+    let option = open_picker(v, n)
+        .into_iter()
+        .find(|o| v.app.text(o) == name)
+        .unwrap_or_else(|| panic!("{name} offered"));
+    v.app.click_on(&option);
+    v.app.settle();
+}
+
+/// Nothing chosen: each picker shows the system default, offered first
+/// and once, and picking it after a device goes back to it.
+#[test]
+fn nothing_chosen_is_the_system_default_offered_first() {
+    let mut v = View::open(in_the_call(), |ready| {
+        ready.set_lists(plugged_in());
+        ready.microphone.set(Status::Open);
+        ready.camera.set(Status::Open);
+        ready.speaker.set(Status::Open);
+    });
+    let shown = v.app.query_all(".cready-sel .rinch-select__display");
+    assert_eq!(shown.len(), 3);
+    for display in &shown {
+        assert_eq!(v.app.text(display), "System default");
+    }
+    let options = open_picker(&mut v, 0);
+    let offered: Vec<String> = options.iter().map(|o| v.app.text(o)).collect();
+    assert_eq!(
+        offered,
+        ["System default", "Desk microphone", "USB headset"]
+    );
+    v.app.click_on(&options[2]);
+    v.app.settle();
+    assert_eq!(v.ready.choice.get().microphone.as_deref(), Some("mic-2"));
+    pick_in(&mut v, 0, "System default");
+    assert_eq!(v.ready.choice.get().microphone, None);
+    let mic = v
+        .app
+        .query_all(".cready-sel .rinch-select__display")
+        .remove(0);
+    assert_eq!(v.app.text(&mic), "System default");
+}
+
+/// The speaker chosen goes away: its picker shows the system default the
+/// call now plays on.
+#[test]
+fn a_lost_speaker_shows_the_system_default() {
+    let mut v = View::ready(in_the_call(), 0.3);
+    v.ready.choose_speaker(Some("out-1".into()));
+    v.app.settle();
+    reads_at(&v.app, ".cready-sel .rinch-select__display", "Speakers");
+    v.ready.speaker_lost("out-1".into());
+    v.app.settle();
+    let speaker = v
+        .app
+        .query_all(".cready-sel .rinch-select__display")
+        .remove(2);
+    assert_eq!(v.app.text(&speaker), "System default");
 }

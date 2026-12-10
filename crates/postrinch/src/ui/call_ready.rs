@@ -21,6 +21,13 @@ use crate::ui::call_ready_preview::call_ready_preview;
 /// The meter's segments, as the mockup draws it.
 const SEGMENTS: usize = 16;
 
+/// The system default's entry in a picker, first, as the mockup's
+/// speaker menu shows it.
+const SYSTEM_DEFAULT: &str = "System default";
+/// Its value in the picker: no device's id, which the system makes of
+/// text without a NUL.
+const SYSTEM_DEFAULT_VALUE: &str = "\0system-default";
+
 /// Which picker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -100,9 +107,9 @@ pub fn call_ready(
     }
 }
 
-/// A device picker: the devices plugged in, the one in use chosen; or, in
-/// the warning's colours, why there is none to use. Picking one with a
-/// problem tries it.
+/// A device picker: the system default, then the devices plugged in, the
+/// one in use chosen; or, in the warning's colours, why there is none to
+/// use. Picking one with a problem tries it.
 fn picker(__scope: &mut RenderScope, ready: Ready, kind: Kind) -> NodeHandle {
     let shown = Memo::new(move || {
         let lists = ready.lists.get();
@@ -122,10 +129,27 @@ fn picker(__scope: &mut RenderScope, ready: Ready, kind: Kind) -> NodeHandle {
         Kind::Camera => ready.camera_id(),
         Kind::Speaker => ready.speaker_id(),
     };
-    let choose = move |id: String| match kind {
-        Kind::Microphone => ready.choose_microphone(id),
-        Kind::Camera => ready.choose_camera(id),
-        Kind::Speaker => ready.choose_speaker(id),
+    let choose = move |value: String| {
+        let id = (value != SYSTEM_DEFAULT_VALUE).then_some(value);
+        match kind {
+            Kind::Microphone => ready.choose_microphone(id),
+            Kind::Camera => ready.choose_camera(id),
+            Kind::Speaker => ready.choose_speaker(id),
+        }
+    };
+    let options = |devices: &[Device]| {
+        let default = SelectOption::new(SYSTEM_DEFAULT_VALUE, SYSTEM_DEFAULT);
+        let devices = devices
+            .iter()
+            .map(|d| SelectOption::new(d.id.clone(), d.name.clone()));
+        std::iter::once(default).chain(devices).collect::<Vec<_>>()
+    };
+    let shown_value = move || {
+        if shown.get().trouble.is_some() {
+            String::new()
+        } else {
+            chosen().unwrap_or_else(|| SYSTEM_DEFAULT_VALUE.to_owned())
+        }
     };
     rsx! {
         div { class: "cready-pick",
@@ -134,10 +158,10 @@ fn picker(__scope: &mut RenderScope, ready: Ready, kind: Kind) -> NodeHandle {
                     key: p.key(),
                     class: if p.trouble.is_some() { "cready-sel bad" } else { "cready-sel" },
                     Select {
-                        data: p.devices.iter().map(|d| SelectOption::new(d.id.clone(), d.name.clone())).collect::<Vec<_>>(),
+                        data: options(&p.devices),
                         placeholder: p.trouble.unwrap_or(""),
-                        value_fn: move || if shown.get().trouble.is_some() { String::new() } else { chosen().unwrap_or_default() },
-                        onchange: move |id: String| choose(id),
+                        value_fn: shown_value,
+                        onchange: move |value: String| choose(value),
                     }
                 }
             }

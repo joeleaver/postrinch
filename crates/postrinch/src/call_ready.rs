@@ -9,7 +9,7 @@
 
 use std::rc::Rc;
 
-use postrinch_calls::{Camera, DeviceChoice, DeviceLists, DeviceProblem, Microphone, pick};
+use postrinch_calls::{Camera, DeviceChoice, DeviceLists, DeviceProblem, Microphone, Picked, pick};
 use rinch::prelude::*;
 
 /// Where a device stands.
@@ -37,6 +37,11 @@ pub struct Ready {
     pub speaker: Signal<Status>,
     /// The microphone's level for the meter, 0 to 1.
     pub level: Signal<f32>,
+    /// The speaker chosen that went away (`postrinch_calls::on_speaker_lost`)
+    /// while it is still listed: the call plays on the system default
+    /// then, and the picker says so until a speaker is chosen, or the lost
+    /// one is taken out (it is used again when it is back).
+    pub lost_speaker: Signal<Option<String>>,
     /// The microphone, while open: carried into the call.
     pub opened_microphone: Signal<Option<Microphone>>,
     /// The camera, while open: the preview shows it, and it is carried
@@ -122,22 +127,43 @@ impl Ready {
             camera: Signal::new(Status::Starting),
             speaker: Signal::new(Status::Starting),
             level: Signal::new(0.0),
+            lost_speaker: Signal::new(None),
             opened_microphone: Signal::new(None),
             opened_camera: Signal::new(None),
         }
     }
 
-    /// Use microphone `id`.
-    pub fn choose_microphone(self, id: String) {
-        self.choice.update(|c| c.microphone = Some(id));
+    /// Use microphone `id`, or the system default with `None`.
+    /// Likewise the camera and the speaker.
+    pub fn choose_microphone(self, id: Option<String>) {
+        self.choice.update(|c| c.microphone = id);
     }
 
-    pub fn choose_camera(self, id: String) {
-        self.choice.update(|c| c.camera = Some(id));
+    pub fn choose_camera(self, id: Option<String>) {
+        self.choice.update(|c| c.camera = id);
     }
 
-    pub fn choose_speaker(self, id: String) {
-        self.choice.update(|c| c.speaker = Some(id));
+    pub fn choose_speaker(self, id: Option<String>) {
+        self.lost_speaker.set(None);
+        self.choice.update(|c| c.speaker = id);
+    }
+
+    /// The devices plugged in now. A lost speaker that is gone from them
+    /// is forgotten, so it is used again when it is back.
+    pub fn set_lists(self, lists: DeviceLists) {
+        let lost = self.lost_speaker.get();
+        if let Some(lost) = lost
+            && !lists.speakers.iter().any(|d| d.id == lost)
+        {
+            self.lost_speaker.set(None);
+        }
+        self.lists.set(lists);
+    }
+
+    /// The speaker `id` went away, and the call plays on the system
+    /// default.
+    pub fn speaker_lost(self, id: String) {
+        self.lost_speaker.set(Some(id));
     }
 
     /// Join with the microphone on, or listening only.
@@ -150,25 +176,31 @@ impl Ready {
         self.choice.update(|c| c.camera_on = !c.camera_on);
     }
 
-    /// The microphone in use: the one chosen while it is plugged in, else
-    /// the first listed. Likewise [`camera_id`](Self::camera_id) and
-    /// [`speaker_id`](Self::speaker_id).
+    /// The microphone in use, as its picker shows it and it opens: the
+    /// one chosen while it is plugged in, else `None`, the system default
+    /// (`postrinch_calls::pick`). Likewise [`camera_id`](Self::camera_id)
+    /// and [`speaker_id`](Self::speaker_id).
     pub fn microphone_id(self) -> Option<String> {
         let chosen = self.choice.with(|c| c.microphone.clone());
         self.lists
-            .with(|l| pick(chosen.as_deref(), &l.microphones).map(|d| d.id.clone()))
+            .with(|l| owned(pick(chosen.as_deref(), &l.microphones)))
     }
 
     pub fn camera_id(self) -> Option<String> {
         let chosen = self.choice.with(|c| c.camera.clone());
         self.lists
-            .with(|l| pick(chosen.as_deref(), &l.cameras).map(|d| d.id.clone()))
+            .with(|l| owned(pick(chosen.as_deref(), &l.cameras)))
     }
 
+    /// The speaker in use: the system default, too, while the one chosen
+    /// is lost.
     pub fn speaker_id(self) -> Option<String> {
         let chosen = self.choice.with(|c| c.speaker.clone());
-        self.lists
-            .with(|l| pick(chosen.as_deref(), &l.speakers).map(|d| d.id.clone()))
+        let id = self
+            .lists
+            .with(|l| owned(pick(chosen.as_deref(), &l.speakers)));
+        let lost = self.lost_speaker.get();
+        id.filter(|id| lost.as_ref() != Some(id))
     }
 
     /// What Join hands on now.
@@ -179,6 +211,11 @@ impl Ready {
             choice: self.choice.get(),
         }
     }
+}
+
+/// The id `picked` opens with: `None` for the system default.
+fn owned(picked: Picked) -> Option<String> {
+    picked.id().map(str::to_owned)
 }
 
 #[cfg(test)]
@@ -220,6 +257,13 @@ mod tests {
         assert_eq!(heading.go(), "Start call");
     }
 
+    fn device(id: &str) -> Device {
+        Device {
+            id: id.into(),
+            name: id.into(),
+        }
+    }
+
     #[test]
     fn the_device_in_use_is_the_one_chosen_while_it_is_listed() {
         let ready = Ready::new(DeviceChoice {
@@ -227,24 +271,53 @@ mod tests {
             ..DeviceChoice::default()
         });
         assert_eq!(ready.microphone_id(), None, "nothing listed yet");
-        let device = |id: &str| Device {
-            id: id.into(),
-            name: id.into(),
-        };
-        ready.lists.set(DeviceLists {
+        ready.set_lists(DeviceLists {
             microphones: vec![device("mic-a"), device("mic-b")],
             cameras: vec![device("cam-a")],
             speakers: Vec::new(),
         });
         assert_eq!(ready.microphone_id().as_deref(), Some("mic-b"));
-        assert_eq!(ready.camera_id().as_deref(), Some("cam-a"));
+        assert_eq!(ready.camera_id(), None, "nothing chosen: the default");
         assert_eq!(ready.speaker_id(), None);
-        ready.choose_microphone("mic-gone".into());
-        assert_eq!(ready.microphone_id().as_deref(), Some("mic-a"));
+        ready.choose_microphone(Some("mic-gone".into()));
+        assert_eq!(ready.microphone_id(), None, "taken out: the default");
+        ready.choose_microphone(Some("mic-a".into()));
+        ready.choose_microphone(None);
+        assert_eq!(ready.microphone_id(), None, "the default chosen");
         ready.toggle_microphone();
         ready.toggle_camera();
         let joining = ready.joining();
         assert!(!joining.choice.microphone_on && !joining.choice.camera_on);
         assert!(joining.microphone.is_none() && joining.camera.is_none());
+    }
+
+    #[test]
+    fn a_lost_speaker_plays_on_the_default_until_it_is_back_or_chosen() {
+        let ready = Ready::new(DeviceChoice {
+            speaker: Some("out-b".into()),
+            ..DeviceChoice::default()
+        });
+        let plugged = |speakers: &[&str]| DeviceLists {
+            speakers: speakers.iter().map(|id| device(id)).collect(),
+            ..DeviceLists::default()
+        };
+        ready.set_lists(plugged(&["out-a", "out-b"]));
+        assert_eq!(ready.speaker_id().as_deref(), Some("out-b"));
+
+        // Its sound stopped while it is still listed.
+        ready.speaker_lost("out-b".into());
+        assert_eq!(ready.speaker_id(), None);
+        ready.set_lists(plugged(&["out-a", "out-b"]));
+        assert_eq!(ready.speaker_id(), None, "still lost while listed");
+        ready.choose_speaker(Some("out-b".into()));
+        assert_eq!(ready.speaker_id().as_deref(), Some("out-b"), "chosen again");
+
+        // Taken out, then plugged in again.
+        ready.speaker_lost("out-b".into());
+        ready.set_lists(plugged(&["out-a"]));
+        assert_eq!(ready.speaker_id(), None);
+        ready.set_lists(plugged(&["out-a", "out-b"]));
+        assert_eq!(ready.speaker_id().as_deref(), Some("out-b"), "back");
+        assert_eq!(ready.choice.get().speaker.as_deref(), Some("out-b"));
     }
 }

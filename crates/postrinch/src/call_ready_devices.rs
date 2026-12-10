@@ -5,12 +5,15 @@
 //!
 //! - The lists are read at once and again whenever a device is plugged in
 //!   or taken out.
+//! - A device not chosen, or chosen and taken out, is the system's
+//!   default, opened with `None`, as its picker shows.
 //! - The microphone in use (`Ready::microphone_id`) is opened, with its
 //!   level on the meter, and opened again when that changes: another
 //!   chosen, or the one chosen taken out. Off keeps it open and silent.
 //! - The camera is opened while it is on and closed while it is off, so
 //!   its light says what it does.
-//! - The speaker is where the call will play.
+//! - The speaker is where the call will play. If it goes away, the call
+//!   plays on the system default, and the picker shows that.
 //! - Each change of choice is handed to `remember`.
 //!
 //! Everything opened is held in the `Ready`'s signals, so it closes when
@@ -37,12 +40,12 @@ pub fn remember(state: crate::state::State, choice: &DeviceChoice) {
 }
 
 /// A device that is wanted: not known until the devices are listed, then
-/// the one to use, or none plugged in.
+/// the one to use (`None`: the system default), or none plugged in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Wanted {
     Unlisted,
     None,
-    Device(String),
+    Use(Option<String>),
 }
 
 /// Run `ready` on the real devices for as long as the component calling
@@ -52,22 +55,31 @@ pub fn drive(ready: Ready, remember: impl Fn(&DeviceChoice) + 'static) {
     let relist = move || {
         spawn_local(async move {
             let lists = postrinch_calls::list().await;
-            ready.lists.set(lists);
+            ready.set_lists(lists);
             listed.set(true);
         });
     };
     relist();
     postrinch_calls::on_devices_changed(relist);
+    postrinch_calls::on_speaker_lost(move |id| ready.speaker_lost(id));
 
-    let wanted = |listed: Signal<bool>, id: Option<String>| match (listed.get(), id) {
-        (false, _) => Wanted::Unlisted,
-        (true, None) => Wanted::None,
-        (true, Some(id)) => Wanted::Device(id),
+    // A microphone or speaker the system has but rinch does not list (a
+    // Bluetooth headset through PipeWire) is still its default: only
+    // opening says there is none. A camera's default is its first, so
+    // none listed is none.
+    let wanted = |listed: Signal<bool>, id: Option<String>| match listed.get() {
+        false => Wanted::Unlisted,
+        true => Wanted::Use(id),
     };
     let microphone = Memo::new(move || wanted(listed, ready.microphone_id()));
     let camera = Memo::new(move || {
         let on = ready.choice.with(|c| c.camera_on);
-        (wanted(listed, ready.camera_id()), on)
+        let none = ready.lists.with(|l| l.cameras.is_empty());
+        let wanted = match wanted(listed, ready.camera_id()) {
+            Wanted::Use(_) if none => Wanted::None,
+            wanted => wanted,
+        };
+        (wanted, on)
     });
     let speaker = Memo::new(move || wanted(listed, ready.speaker_id()));
     let microphone_on = Memo::new(move || ready.choice.with(|c| c.microphone_on));
@@ -119,7 +131,7 @@ fn not_open(wanted: &Wanted) -> Status {
 fn open_microphone(ready: Ready, wanted: Wanted, opening: &Rc<Cell<u64>>) {
     ready.opened_microphone.set(None);
     ready.level.set(0.0);
-    let Wanted::Device(id) = wanted else {
+    let Wanted::Use(id) = wanted else {
         ready.microphone.set(not_open(&wanted));
         return;
     };
@@ -128,7 +140,7 @@ fn open_microphone(ready: Ready, wanted: Wanted, opening: &Rc<Cell<u64>>) {
     opening.set(this);
     let opening = opening.clone();
     spawn_local(async move {
-        let opened = Microphone::open(Some(&id)).await;
+        let opened = Microphone::open(id.as_deref()).await;
         if opening.get() != this {
             return;
         }
@@ -164,14 +176,14 @@ fn open_camera(ready: Ready, wanted: Wanted, on: bool, opening: &Rc<Cell<u64>>) 
         ready.camera.set(Status::Off);
         return;
     }
-    let Wanted::Device(id) = wanted else {
+    let Wanted::Use(id) = wanted else {
         ready.camera.set(not_open(&wanted));
         return;
     };
     ready.camera.set(Status::Starting);
     let opening = opening.clone();
     spawn_local(async move {
-        let opened = Camera::open(Some(&id)).await;
+        let opened = Camera::open(id.as_deref()).await;
         if opening.get() != this {
             return;
         }
@@ -191,12 +203,12 @@ fn open_camera(ready: Ready, wanted: Wanted, on: bool, opening: &Rc<Cell<u64>>) 
 
 /// Play the call on the speaker `wanted`.
 fn choose_speaker(ready: Ready, wanted: Wanted) {
-    let Wanted::Device(id) = wanted else {
+    let Wanted::Use(id) = wanted else {
         ready.speaker.set(not_open(&wanted));
         return;
     };
     spawn_local(async move {
-        let status = match postrinch_calls::set_speaker(Some(&id)).await {
+        let status = match postrinch_calls::set_speaker(id.as_deref()).await {
             Ok(()) => Status::Open,
             Err(problem) => {
                 tracing::info!("the speaker was not chosen: {problem}");
