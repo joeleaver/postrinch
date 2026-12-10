@@ -1,7 +1,7 @@
 # Builds libvpx as a static library for x86_64 Windows with vcpkg at the
 # commit tools/codecs/vcpkg.pin names (triplet x64-windows-static-md: the
 # library static, the C runtime the DLL one, as Rust links it), stages it
-# in -Out, and prints the environment that makes env-libvpx-sys link it
+# in -Out, and prints the environment that makes libvpx-native-sys link it
 # statically, for $env:GITHUB_ENV: the program then needs no libvpx on the
 # machine that runs it (docs/calls-codecs.md).
 #
@@ -14,7 +14,8 @@ param([Parameter(Mandatory)][string]$Out)
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
 
-$lib = Join-Path $Out "lib\libvpx.lib"
+# libvpx-native-sys links `static=vpx`, which MSVC finds as vpx.lib.
+$lib = Join-Path $Out "lib\vpx.lib"
 $include = Join-Path $Out "include"
 $versionFile = Join-Path $Out "VERSION"
 if (-not (Test-Path $lib)) {

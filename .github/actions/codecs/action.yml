@@ -4,8 +4,7 @@ description: >
   (docs/calls-codecs.md): nasm, for OpenH264's assembly, and libvpx staged
   as a static library with the environment that links it statically, so
   that nothing built here asks the machine it runs on for libvpx. On Linux
-  the system's libvpx-dev, and LIBCLANG_PATH naming a libclang that
-  env-libvpx-sys's bindgen can read (tools/codecs/libclang-linux.sh); on Windows libvpx built by vcpkg at the commit
+  the system's libvpx-dev; on Windows libvpx built by vcpkg at the commit
   tools/codecs/vcpkg.pin names, cached on that pin and the scripts. On
   macOS, which runs the tests on a major tag but is not shipped yet,
   Homebrew's libvpx, linked dynamically.
@@ -20,7 +19,6 @@ runs:
         sudo apt-get update -qq
         sudo apt-get install -y -qq --no-install-recommends libvpx-dev nasm
         tools/codecs/libvpx-linux.sh "$RUNNER_TEMP/libvpx" >> "$GITHUB_ENV"
-        tools/codecs/libclang-linux.sh >> "$GITHUB_ENV"
 
     - name: Cache libvpx (Windows)
       if: runner.os == 'Windows'

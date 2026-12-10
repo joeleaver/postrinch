@@ -9,7 +9,7 @@ with rinch-rtc's `media` and `media-vp8` features (the workspace's
 | Codec | Where it comes from | Linked |
 |---|---|---|
 | H.264 | OpenH264, built from Cisco's C source by `openh264-sys2` | statically, always |
-| VP8 | libvpx, through `env-libvpx-sys` (bindings generated with libclang) | statically in CI and releases; a local build links the system's |
+| VP8 | libvpx, through `libvpx-native-sys` (bindings generated with libclang) | statically in CI and releases; a local build links the system's |
 | Opus | libopus, built from source by `opusic-sys` | statically, always |
 
 Building H.264 from source means Cisco's binary licence does not cover the
@@ -28,17 +28,12 @@ silently).
 
 - **Linux:** `apt install libvpx-dev nasm libclang-dev`. The build links
   `libvpx.so` unless told otherwise; that is fine for working, not for
-  shipping. The libclang must be LLVM 21 or older: `env-libvpx-sys` 5.1.3
-  generates its bindings with bindgen 0.68, which can't read libclang 22's
-  types, so every libvpx struct comes out opaque and rinch-rtc's VP8 code
-  fails with "no field `g_w` on type `vpx_codec_enc_cfg`". bindgen loads
-  the newest libclang installed; where that is 22 (GitHub's Ubuntu 26.04
-  runners have 20, 21 and 22), `tools/codecs/libclang-linux.sh` prints a
-  `LIBCLANG_PATH` naming an older one, and the codecs action sets it. With
-  no libclang 21 or older installed it fails, saying so; it never falls
-  back to 22. The pin is
-  [joeleaver/rinch#3281](https://github.com/joeleaver/rinch/issues/3281):
-  drop it, with the script, once that issue is fixed.
+  shipping. `libvpx-native-sys` generates libvpx's bindings with bindgen
+  0.72, which reads any current libclang (22 included). Its archived
+  predecessor `env-libvpx-sys` couldn't read libclang 22 and needed an
+  older one pinned
+  ([joeleaver/rinch#3281](https://github.com/joeleaver/rinch/issues/3281),
+  fixed).
 - **Windows:** libvpx comes from vcpkg (below).
 - **macOS:** `brew install libvpx nasm pkg-config` (not shipped yet; the
   tests run there on a major tag).
@@ -46,7 +41,7 @@ silently).
 ## libvpx is linked statically
 
 A program that ships must not ask the system for libvpx: most machines have
-none, and the ones that do have different versions. `env-libvpx-sys` links
+none, and the ones that do have different versions. `libvpx-native-sys` links
 it statically given `VPX_LIB_DIR` (a folder with the static library),
 `VPX_INCLUDE_DIR`, `VPX_VERSION` and `VPX_STATIC=1`. Two scripts stage the
 library and print that environment:
