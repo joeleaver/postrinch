@@ -288,3 +288,70 @@ fn a_leave_home_still_lists_says_to_leave_again_or_remove() {
     );
     assert!(listed.worth_retrying());
 }
+
+/// A refusal on a call's socket, as `socket_error` makes it.
+fn refused_on_socket(code: &str, status: u16, details: Option<serde_json::Value>) -> SocialError {
+    let refusal = postrinch_ofscp::ofscp_core::ws::WsError {
+        code: ErrorCode::from(code),
+        message: "as the host put it".into(),
+        status,
+        details,
+    };
+    let error = postrinch_ofscp::ws::RequestError::Rejected(Box::new(refusal));
+    crate::calls::socket_error("calls.example", error)
+}
+
+#[test]
+fn a_call_s_refusals_on_its_socket_read_as_over_rest() {
+    let full = said(&refused_on_socket("call_full", 409, None));
+    assert_eq!(full, "This call is full: “as the host put it”.");
+    let video = said(&refused_on_socket("video_limit", 409, None));
+    assert!(
+        video.starts_with("This call already has as many cameras"),
+        "{video}"
+    );
+    let refused = said(&refused_on_socket("dm_refused", 403, None));
+    assert_eq!(
+        refused,
+        "The person this is for does not accept this from you, so it was not done."
+    );
+    let pending = said(&refused_on_socket("dm_request_pending", 403, None));
+    assert!(
+        pending.starts_with("Your message request has not been accepted"),
+        "{pending}"
+    );
+    let busy = said(&refused_on_socket(
+        "too_many_requests",
+        429,
+        Some(serde_json::json!({"retryAfter": 600})),
+    ));
+    assert_eq!(
+        busy,
+        "calls.example is busy just now. Try again in 10 minutes."
+    );
+    let down = said(&refused_on_socket("service_unavailable", 503, None));
+    assert_eq!(
+        down,
+        "calls.example is busy just now. Try again in a while."
+    );
+    let gone = said(&refused_on_socket("not_found", 404, None));
+    assert!(
+        gone.starts_with("calls.example no longer has this"),
+        "{gone}"
+    );
+}
+
+#[test]
+fn a_provider_without_calls_says_which_calls() {
+    let direct = SocialError::NoCalls {
+        provider: "b.example".into(),
+        direct: true,
+    };
+    assert!(said(&direct).contains("this person can't be called"));
+    let channel = SocialError::NoCalls {
+        provider: "b.example".into(),
+        direct: false,
+    };
+    assert_eq!(said(&channel), "b.example doesn't host calls.");
+    assert_eq!(said(&SocialError::CallOver), "This call has ended.");
+}

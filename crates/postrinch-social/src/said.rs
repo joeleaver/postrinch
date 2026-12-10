@@ -100,6 +100,28 @@ fn said_as(error: &SocialError, retry: Retry) -> String {
             .into(),
         SocialError::NotAGroup(_) => "That is not the address of a group.".into(),
         SocialError::NotAChannel(_) => "That is not the address of a channel.".into(),
+        SocialError::NoCalls {
+            provider,
+            direct: true,
+        } => format!(
+            "{provider} doesn't host calls between two people, so this person can't be called."
+        ),
+        SocialError::NoCalls { provider, .. } => format!("{provider} doesn't host calls."),
+        SocialError::CallConnect { provider, source } => match &**source {
+            postrinch_ofscp::ws::ConnectError::Refused {
+                error: Some(refusal),
+                ..
+            } => said_of_problem(&Problem::from_ws(provider, refusal), retry),
+            _ => format!(
+                "{provider} could not be reached for the call. Check that this computer is \
+                 online.{}",
+                try_again(None, retry)
+            ),
+        },
+        SocialError::CallOver => "This call has ended.".into(),
+        SocialError::CallReconnecting => {
+            "The call is reconnecting. Try again once it is back.".into()
+        }
         SocialError::NotAnId(_) | SocialError::NotATime(_) => {
             "Postrinch could not make sense of what it was given. The log says more.".into()
         }

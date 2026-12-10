@@ -473,9 +473,11 @@ provider**, not by provider or group.
     - a group's `avatar` (and on its create and update requests; an update leaves it out
       unless it changes it, as `null` clears it), and `ProviderInfo.icon`. Postrinch shows
       neither yet, and blocks no one, so a block's `409` on racing an unblock does not arise.
-  - Postrinch uses none of these yet, beyond reading a channel's call. Its fake provider, like
-    the live one, advertises no calls, blocking or consent, and answers every call command as
-    an unsupported standard command (`bad_request`).
+  - Postrinch's engine takes part in calls with these (below, "Taking part in calls"); the
+    window doesn't yet. Blocking and consent it uses none of. Its fake provider advertises no
+    calls, blocking or consent unless a test asks (`FakeProvider::host_calls`, which hosts
+    `mesh` or `sfu` calls, rings direct calls and serves §9.6's moderation); otherwise it
+    answers every call command `bad_request`, as a provider hosting no calls.
   - Frame rules (spec #27, merged as spec main 24af593; re-ofscp decision 0016):
     - Sending: every frame is written with `id`, `type`, `ts` and `data`. A command needs a
       `ts`, which the caller supplies; `encode` refuses a frame without one.
@@ -580,7 +582,7 @@ when an account is deleted.
   - Pages are read again only for places with no cursor. The rest resume from it.
   - A 4003 from a provider other than home is checked with home, the only judge of the key.
     While home still accepts the key, the session retries.
-- **Calls:** joining one is a later wave, but a call channel's call is kept live
+- **Calls:** a call channel's call is kept live
   (`live/calls.rs` reads the events, `live/call_record.rs` keeps them). `call.started`,
   `call.participant` and `call.ended` (§9.8), typed in ofscp-core's `Event`, change the
   `call` of the channel's kept record, the channel's call summary `{state, id?, startedAt?,
@@ -589,7 +591,8 @@ when an account is deleted.
   kept as they are; a join (or a participant's media changing) to a
   call other than the one kept is of a new call, its start missed; a participant leaving, or a
   call ending, that is not of the call kept is late word of one already over, and changes
-  nothing. `call.started` also keeps who began the call, as `startedBy` in that `call` (no
+  nothing; nor does a participant leaving `ended`, as the `call.ended` that follows clears
+  the call (§9.8). `call.started` also keeps who began the call, as `startedBy` in that `call` (no
   summary says it), until the call ends. A channel read again whose summary names the same
   call keeps it. Direct calls (§9.7) are not kept. A summary of the older protocol
   (`{active, participants}`, before re-ofscp a537abd) has no `state` and counts as no call
@@ -598,6 +601,40 @@ when an account is deleted.
   no cursor, so what a socket misses is never replayed: home's
   session reads every place again when it reconnects (its refresh), and any other provider's
   session `GET`s that provider's call channels kept here once it has subscribed them.
+- **Taking part in calls** (`postrinch-social/src/calls/`, no media yet: that flows outside
+  OFSCP):
+  - Where: a call channel's call is hosted by the channel's provider; a private
+    conversation's direct call by the callee's home (§9.7). `Social::call_place` reads the
+    host's `capabilities.calls` from its discovery document each time, and `join_call` refuses
+    a host without calls, or without `directCalls` for a conversation (`SocialError::NoCalls`).
+  - The line: each participation has a socket of its own to the host (`calls/line.rs`), not
+    the account's live session, so joining a call on another provider needs no session there,
+    and a drop of one never disturbs the other. `call.join` is acknowledged before the call's
+    events (§9.3); the line reads its socket up to that acknowledgement, so nothing before it
+    is taken for this participation. A pure model (`calls/model.rs`) applies each
+    `call.participant` and `call.ended` to the snapshot `call.joined` carried, and tells
+    `CallNews`. A participant's own `left` with `ended` waits for the call's `call.ended`,
+    which says why and who; its own `left` with `moved` waits for `call.moved`.
+  - Drops: the host suspends the participation for its grace (§9.3, at most 30 s). The line
+    tells `Dropped`, reconnects with backoff, and joins again with `resume`; `Resumed { kept }`
+    says whether the host kept the session. Past 30 s, or refused (the call ended
+    meanwhile), the participation ends `Lost`. One's own state is re-sent with the join, so a
+    participation that had ended starts as it stood.
+  - `CallHandle`: `update` (deafening sends `muted` too, and unmuting while deafened
+    undeafens, as a host refuses `deafened` without `muted`, §9.5), `signal` (no answer on
+    success; a refusal arrives as `CallNews::SignalRefused`), `leave`. Dropping the last
+    handle leaves.
+  - Rings: home's live session holds each `call.ring` (`live/ringing.rs`, `calls/rings.rs`)
+    and tells `LiveEvent::Ringing`; the callee joining on any device, or the call's
+    `call.ended`, tell `LiveEvent::RingEnded` (answered, declined, cancelled, missed, gone).
+    Rings are replayed on authenticate (§9.7), and each held ring is read again after a
+    reconnect. `answer_call` joins at the ring's host; `decline_call` sends `call.decline` on
+    a socket of its own. Glare (§9.7) is the caller's: `yields_to_ring` says which side
+    gives way.
+  - Moderation (§9.6) is over REST: `moderate_call` (server mute or deafen, remove, move) and
+    `end_call`. A refusal on a call's socket reads as the same refusal over REST would
+    (`Problem::from_ws`), so `said` words `call_full`, `video_limit`, `dm_refused`,
+    `dm_request_pending`, `too_many_requests` and the rest as it does for REST.
 - **Duplicates:** delivery is at least once (§7.1). An event that changes nothing that is kept
   is neither written nor reported. A reaction event refetches the message's reactions in
   full, so a repeated one changes nothing.

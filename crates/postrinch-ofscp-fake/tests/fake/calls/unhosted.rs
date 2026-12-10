@@ -1,7 +1,7 @@
 //! Calls (§9) as re-ofscp (v31 and v32) answers them while it hosts none: a call
 //! channel's summary is inactive, the call commands are refused
 //! `bad_request` and the call routes are not found. A call a test seeds is
-//! covered beside the fake's call code (`src/calls_tests.rs`).
+//! covered beside the fake's call code (`src/calls/seeded_tests.rs`).
 
 use crate::common::{Ws, anonymous, user};
 use ofscp_core::ws::{Command, Event};

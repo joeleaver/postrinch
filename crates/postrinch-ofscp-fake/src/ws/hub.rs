@@ -53,6 +53,15 @@ pub(crate) enum To<'a> {
     Actors(&'a [Actor], Option<&'a str>),
     /// The connections following this user's presence.
     PresenceOf(&'a Actor),
+    /// A call's audience (§9.8): these connections (its participants'),
+    /// every authenticated connection of these actors (a direct call's
+    /// two parties), and the subscribers of `scope` (a channel call's
+    /// channel). Each connection gets the event once.
+    Call {
+        conns: &'a [ConnId],
+        actors: &'a [Actor],
+        scope: Option<&'a str>,
+    },
 }
 
 #[derive(Debug, Default)]
@@ -184,6 +193,15 @@ impl Hub {
                     actors.contains(actor) || scope.is_some_and(|s| c.scopes.contains(s))
                 }
                 To::PresenceOf(user) => c.presence.contains(*user),
+                To::Call {
+                    conns,
+                    actors,
+                    scope,
+                } => {
+                    conns.contains(id)
+                        || actors.contains(actor)
+                        || scope.is_some_and(|s| c.scopes.contains(s))
+                }
             };
             if !wanted {
                 continue;

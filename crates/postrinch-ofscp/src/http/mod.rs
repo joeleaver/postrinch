@@ -12,11 +12,12 @@
 //! ([`Transport::fetch_media`](crate::Transport::fetch_media)), which is
 //! not an OFSCP endpoint.
 //!
-//! Not covered, on purpose: calls (§9, a later wave), web push and webhook
+//! Not covered, on purpose: web push and webhook
 //! endpoints (§10, for browsers and servers), guest accounts (§4.8) and
 //! pre-signed uploads (§5.8, optional; `POST /api/media` is the baseline).
 
 mod auth;
+mod calls;
 mod denied;
 mod directory;
 mod dms;

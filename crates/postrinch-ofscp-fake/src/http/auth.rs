@@ -63,9 +63,10 @@ pub(super) async fn discovery(State(inner): State<Arc<Inner>>) -> Reply {
                 realtime_delivery: Some(RealtimeDelivery::DirectWs),
             }),
             discovery: None,
-            // Like the live provider: no calls (§9.1), no blocking and no
-            // consent to private messages (§8.2).
-            calls: None,
+            // Calls only when a test hosts them (§9.1); like the live
+            // provider, no blocking and no consent to private messages
+            // (§8.2).
+            calls: settings.calls.as_ref().map(|c| c.capabilities()),
             blocking: None,
             dm_consent: None,
         },

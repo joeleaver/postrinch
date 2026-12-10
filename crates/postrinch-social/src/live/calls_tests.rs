@@ -111,6 +111,12 @@ fn joining_and_changing_media_are_both_joins_and_leaving_is_a_leave() {
     );
     // A change this version does not know changes nothing it keeps.
     assert_eq!(CallEvent::of(with("teleported")), None);
+    // Nor does leaving as the call ends: its `call.ended` follows.
+    let mut ending = scope.clone();
+    ending["state"] = json!("left");
+    ending["reason"] = json!("ended");
+    ending["participant"] = jane();
+    assert_eq!(CallEvent::of(event("call.participant", ending)), None);
 }
 
 #[test]

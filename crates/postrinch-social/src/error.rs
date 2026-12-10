@@ -150,6 +150,25 @@ pub enum SocialError {
         place: String,
         why: String,
     },
+    /// The provider that would host a place's calls hosts none, or no
+    /// direct calls for a private conversation (§9.1 `capabilities.calls`).
+    #[error("{provider} hosts no {}calls", if *direct { "direct " } else { "" })]
+    NoCalls { provider: String, direct: bool },
+    /// The call's host could not be reached, or refused the socket a
+    /// call is joined on (§9.1).
+    #[error("the call's connection to {provider} failed: {source}")]
+    CallConnect {
+        provider: String,
+        #[source]
+        source: Box<postrinch_ofscp::ws::ConnectError>,
+    },
+    /// The participation is over: nothing more can be done in the call.
+    #[error("the call is over")]
+    CallOver,
+    /// The call's connection dropped and is coming back (§9.3): try again
+    /// once it has.
+    #[error("the call is reconnecting")]
+    CallReconnecting,
     /// A blocking task (the keychain, the store) did not finish.
     #[error("a background task failed: {0}")]
     Task(String),
@@ -164,7 +183,15 @@ impl SocialError {
         match self {
             Self::Transport(error) => !crate::outbox::outcome::is_refusal(error),
             Self::LeftButListed { source, .. } => source.worth_retrying(),
-            Self::Socket(_) | Self::Store(_) | Self::Keychain(_) | Self::Task(_) => true,
+            Self::Socket(_)
+            | Self::Store(_)
+            | Self::Keychain(_)
+            | Self::Task(_)
+            | Self::CallReconnecting => true,
+            Self::CallConnect { source, .. } => !matches!(
+                **source,
+                postrinch_ofscp::ws::ConnectError::Refused { error: Some(_), .. }
+            ),
             _ => false,
         }
     }

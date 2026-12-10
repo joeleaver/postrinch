@@ -218,6 +218,26 @@ impl Problem {
         }
     }
 
+    /// A WebSocket command's `error` (§7.3) from `authority`, as the
+    /// problem the same refusal over REST would be: its code, status and
+    /// message, and `details.retryAfter` as the `Retry-After`.
+    pub fn from_ws(authority: &str, error: &ofscp_core::ws::WsError) -> Self {
+        let retry_after = error
+            .details
+            .as_ref()
+            .and_then(|d| d.get("retryAfter"))
+            .and_then(serde_json::Value::as_u64)
+            .map(Duration::from_secs);
+        Self {
+            authority: authority.to_owned(),
+            status: error.status,
+            error_code: Some(error.code.clone()),
+            title: None,
+            detail: Some(error.message.clone()),
+            retry_after,
+        }
+    }
+
     /// The code to act on (§2.6): the `errorCode` when it is one this
     /// version knows, otherwise the registry's code for the status (§7.3),
     /// as the spec requires when the code is missing or not recognised.
@@ -439,5 +459,19 @@ mod tests {
         ] {
             assert!(!to(Some(location)).contains("s3cret"), "{location}");
         }
+    }
+
+    #[test]
+    fn a_socket_error_is_the_problem_rest_would_give() {
+        let error: ofscp_core::ws::WsError = serde_json::from_value(serde_json::json!({
+            "code": "too_many_requests", "message": "slow down", "status": 429,
+            "details": {"retryAfter": 7}
+        }))
+        .unwrap();
+        let p = Problem::from_ws("host.example", &error);
+        assert!(p.is(&ErrorCode::TooManyRequests));
+        assert_eq!((p.status, p.authority.as_str()), (429, "host.example"));
+        assert_eq!(p.retry_after, Some(Duration::from_secs(7)));
+        assert_eq!(p.words().as_deref(), Some("slow down"));
     }
 }

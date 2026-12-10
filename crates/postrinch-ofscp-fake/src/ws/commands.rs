@@ -166,13 +166,15 @@ pub(super) async fn handle(conn: &mut Conn, text: &str) -> Flow {
         }
         Command::Ping(_) => Ok(Some(Event::Pong(Default::default()))),
         Command::Pong(_) => Ok(None),
-        // Calls are not advertised here, as at the live provider: every
-        // call command is an unsupported standard command (§9.1, §12).
+        // Hosted when a test hosts calls; otherwise each is an
+        // unsupported standard command (§9.1, §12).
         Command::CallJoin(_)
         | Command::CallLeave(_)
         | Command::CallUpdate(_)
         | Command::CallSignal(_)
-        | Command::CallDecline(_) => Err(Problem::bad_request("this provider hosts no calls")),
+        | Command::CallDecline(_) => {
+            crate::calls::handle(&inner, conn.id, &actor, &corr, envelope.body)
+        }
         Command::Other { .. } => Ok(None),
     };
     match outcome {
@@ -234,6 +236,8 @@ async fn authenticate(conn: &mut Conn, corr: String, auth: Authenticate) -> Flow
             if first {
                 publish_presence(&inner, &verified.actor);
             }
+            // A direct call ringing for this actor rings here too (§9.7).
+            crate::calls::ring_on_authenticate(&inner, conn.id, &verified.actor);
             Flow::Continue
         }
         Err(problem) => fail_auth(conn, Some(corr), problem),
