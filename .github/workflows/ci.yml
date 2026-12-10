@@ -297,9 +297,16 @@ jobs:
           key: codecs
       - name: Build the calls tests
         shell: bash
+        # The JSON stream carries the compiler's diagnostics too: print each
+        # one's rendered text, so a failed build shows its errors in the log.
         run: |
+          status=0
           cargo test --locked -p postrinch-calls --test calls --test calls_h264 --no-run --message-format json \
-            | jq -r 'select(.reason == "compiler-artifact" and .executable != null) | .executable' > "$RUNNER_TEMP/calls-tests"
+            > "$RUNNER_TEMP/calls-build.json" || status=$?
+          jq -r 'select(.reason == "compiler-message") | .message.rendered' "$RUNNER_TEMP/calls-build.json" >&2
+          test "$status" -eq 0 || exit "$status"
+          jq -r 'select(.reason == "compiler-artifact" and .executable != null) | .executable' \
+            "$RUNNER_TEMP/calls-build.json" > "$RUNNER_TEMP/calls-tests"
           cat "$RUNNER_TEMP/calls-tests"
           test "$(wc -l < "$RUNNER_TEMP/calls-tests")" -eq 2 || { echo "expected the calls and calls_h264 test programs" >&2; exit 1; }
       - name: Video in a container without codecs
