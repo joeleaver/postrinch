@@ -16,6 +16,7 @@ mod calendar_pane;
 mod calendar_pane_asks;
 mod calendar_side;
 mod calendar_view;
+mod call_card;
 mod call_controls;
 #[cfg(test)]
 mod call_controls_visual_tests;
@@ -83,7 +84,7 @@ mod share_card;
 mod sheets;
 mod sidebar;
 mod sign_in_again;
-mod social;
+pub(crate) mod social;
 mod social_account;
 mod social_add;
 mod social_ask;

@@ -17,7 +17,7 @@ use postrinch_commands::BuiltInView;
 use rinch::prelude::*;
 use rinch::{Effect, untracked};
 
-use crate::state::State;
+use crate::state::{State, View};
 use crate::ui::{
     social_call, social_delete, social_directory, social_drafts, social_head, social_invites,
     social_list, social_messages, social_new_message, social_panel, social_person, social_reader,
@@ -42,19 +42,12 @@ pub fn social(state: State) -> NodeHandle {
         Memo::new(move || !panelled.get() && !reading.get() && shown_thread.get().is_some());
     let thread_composer = state.social.stream.thread_composer;
     let messages = state.social.messages;
-    // A panel has a narrow window to itself.
-    let beside = Memo::new(move || {
-        !state.making_social_view() && !(panelled.get() && messages.narrow.get())
-    });
+    let beside = Memo::new(move || beside(state));
     let listed = Memo::new(move || {
         let alone = messages.narrow.get() && occupied(state);
         state.in_messages() && beside.get() && (panelled.get() || !alone)
     });
-    let paned = Memo::new(move || {
-        let narrow_list = messages.narrow.get() && !occupied(state);
-        let in_messages = state.in_messages() && (panelled.get() || narrow_list);
-        beside.get() && !in_messages
-    });
+    let paned = Memo::new(move || paned(state));
     // A list of posts, with the reader or, until a post is chosen, a word
     // beside it; in a narrow window, the post alone once one is.
     let listing = Memo::new(move || paned.get() && list_shown(state));
@@ -151,6 +144,68 @@ fn not_made() -> NodeHandle {
     }
 }
 
+/// Whether what is open stands beside the list or a panel: not while a
+/// view is being made, and a panel has a narrow window to itself.
+fn beside(state: State) -> bool {
+    let narrow = state.social.messages.narrow.get();
+    !state.making_social_view() && !(state.social_panel_open() && narrow)
+}
+
+/// Whether the pane, the open view's header and what it shows, is there:
+/// beside, and not Messages' list in its place.
+fn paned(state: State) -> bool {
+    let narrow_list = state.social.messages.narrow.get() && !occupied(state);
+    let in_messages = state.in_messages() && (state.social_panel_open() || narrow_list);
+    beside(state) && !in_messages
+}
+
+/// What the pane shows under its header, in the order it is chosen.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Body {
+    /// Drafts, the writer or a new message: the header's part shows it.
+    Nothing,
+    /// No social account yet, outside Messages, which says so its own way.
+    NoAccount,
+    /// All channels' groups, no channel open.
+    Directory,
+    /// A view of no places.
+    Placeless,
+    /// The call's place: its call, getting ready, or the channel.
+    Call,
+    /// The posts: as a list, a stream, or nobody to message.
+    Posts,
+}
+
+/// What the pane shows under its header now.
+fn body(state: State) -> Body {
+    let in_drafts = state.in_drafts() && !no_accounts(state);
+    let picking = state.in_messages() && state.social.messages.picking.get();
+    if in_drafts || state.social.writer.open.get() || picking {
+        Body::Nothing
+    } else if !state.in_messages() && no_accounts(state) {
+        Body::NoAccount
+    } else if crate::social_join::browsing(state) {
+        Body::Directory
+    } else if placeless(state) {
+        Body::Placeless
+    } else if social_call::shows_call(state) {
+        Body::Call
+    } else {
+        Body::Posts
+    }
+}
+
+/// Whether the call screen is in front: Social, with its pane shown and
+/// at the call of the place shown, which is the call one is in. The call
+/// card (`call_away.rs`) shows exactly when a call is on and this is not,
+/// so the two never both hide, nor both show.
+pub fn call_screen_shown(state: State) -> bool {
+    state.view.get() == View::Social
+        && paned(state)
+        && body(state) == Body::Call
+        && social_call::live_here(state)
+}
+
 /// Whether Messages has something for the conversation's place: in a
 /// narrow window it is shown instead of the list.
 fn occupied(state: State) -> bool {
@@ -163,14 +218,10 @@ fn occupied(state: State) -> bool {
 fn pane(state: State, listing: Memo<bool>, class: Memo<&'static str>) -> NodeHandle {
     let in_messages = Memo::new(move || state.in_messages());
     let picking = Memo::new(move || state.in_messages() && state.social.messages.picking.get());
-    let browsing = Memo::new(move || crate::social_join::browsing(state));
     let stream = social_stream::shown_stream(state);
     let streams = Memo::new(move || stream.get().is_some());
     let empty = Memo::new(move || state.in_messages() && state.social.open_tab().is_none());
-    // Messages says so its own way.
-    let no_account = Memo::new(move || !state.in_messages() && no_accounts(state));
-    let placeless = Memo::new(move || placeless(state));
-    let calling = Memo::new(move || social_call::shows_call(state));
+    let body = Memo::new(move || body(state));
     let composer = state.social.stream.composer;
     let writing = Memo::new(move || state.social.writer.open.get());
     // Drafts lists them beside the editor.
@@ -188,15 +239,15 @@ fn pane(state: State, listing: Memo<bool>, class: Memo<&'static str>) -> NodeHan
             } else {
                 {social_head::social_head(__scope, state)}
             }
-            if in_drafts.get() || writing.get() || picking.get() {
+            if body.get() == Body::Nothing {
                 ""
-            } else if no_account.get() {
+            } else if body.get() == Body::NoAccount {
                 {no_account_yet(__scope, state)}
-            } else if browsing.get() {
+            } else if body.get() == Body::Directory {
                 {social_directory::social_directory(__scope, state)}
-            } else if placeless.get() {
+            } else if body.get() == Body::Placeless {
                 div { class: "social-unmade", {move || placeless_line(state)} }
-            } else if calling.get() {
+            } else if body.get() == Body::Call {
                 {social_call::social_call(__scope, state)}
             } else if listing.get() {
                 {social_list::social_list(__scope, state)}

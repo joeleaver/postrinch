@@ -1,6 +1,7 @@
 //! Social mode's sidebar, after the Social mockup: "Social" at its head,
 //! the built-in views (Home, Mentions, Messages, Drafts), "Your views",
-//! a line, All channels, and "New view…" at the foot. Each row has its
+//! a line, All channels, and "New view…"; at the foot, the call card while
+//! a call is on away from its place (`call_card.rs`). Each row has its
 //! mark, its name, its count (a badge where it calls for the person), and
 //! ✎ on hover to open the view panel, as in Mail.
 
@@ -65,6 +66,7 @@ pub fn social_sidebar(state: State) -> NodeHandle {
                     }
                 }
             }
+            {crate::ui::call_card::call_card(__scope, state)}
         }
     }
 }

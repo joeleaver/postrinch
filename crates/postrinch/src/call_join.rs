@@ -31,7 +31,7 @@ use rinch::prelude::*;
 use crate::call_line::{InCall, Joined, Left};
 use crate::call_ready::Joining;
 use crate::call_stage::{Seen, Video, track_id};
-use crate::call_ui::{CallUi, Live, channel_beside, channel_id};
+use crate::call_ui::{CallUi, Live, Origin, channel_beside, channel_id};
 use crate::state::State;
 
 /// The call one is in.
@@ -109,11 +109,13 @@ pub fn join(state: State, place: PlaceRef, direct: bool, joining: Joining) {
     ui.ready.set(None);
     ui.forget_ended(&place);
     ui.choice.set(joining.choice.clone());
+    let from = Origin::of(state, &place, direct);
     ui.live.set(Some(Live {
         place: place.clone(),
         direct,
         since: None,
         join,
+        from,
     }));
     let Joining {
         microphone,
@@ -273,9 +275,17 @@ fn follow(state: State, to: Option<String>) {
         account: from.account.clone(),
         id,
     };
+    // Named as its account knows it; one it doesn't know yet keeps the
+    // name it had rather than show its id.
+    let named = Origin::known(state, &moved, false);
     ui.live.update(|l| {
         if let Some(l) = l {
             l.place = moved.clone();
+            // Still the view it was joined in, the channel now the one moved to.
+            if let Some(named) = &named {
+                l.from.name = named.name.clone();
+                l.from.group = named.group.clone().or(l.from.group.take());
+            }
         }
     });
     let shown = state.social.shown_place();

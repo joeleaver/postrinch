@@ -2,7 +2,8 @@
 //! under it, when there are several) and its tabs, a thin
 //! line with + to make a view, the person's own views, another line, then
 //! Everything else, All mail, Sent and Drafts; and the status line at
-//! its foot.
+//! its foot, with the call card under it while a call is on
+//! (`call_card.rs`).
 
 use postrinch_commands::Place;
 use postrinch_model::{EmailAddress, SavedView};
@@ -51,6 +52,7 @@ pub fn sidebar(state: State) -> NodeHandle {
                 }
             }
             {crate::ui::status_line::status_line(__scope, state)}
+            {crate::ui::call_card::call_card(__scope, state)}
         }
     }
 }

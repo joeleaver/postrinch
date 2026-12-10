@@ -23,6 +23,8 @@
 //! - `call <bob|ines|tomas>`: they start the call in Rust Audio's call
 //!   channel standup, or join the one going there
 //! - `hangup <bob|ines|tomas>`: they leave it; the last to leave ends it
+//! - `camera <bob|ines|tomas> on|off`: in the call, their camera goes on
+//!   or off (they send no picture)
 //!
 //! It hosts calls, as a mesh (§9.4), with direct calls. Ada is the admin
 //! of Rust Audio, so may mute, deafen, remove, move to its other call
@@ -121,6 +123,16 @@ async fn main() -> std::io::Result<()> {
                 in_call.retain(|a| a != who);
                 if command == "call" {
                     in_call.push(who.clone());
+                }
+            }
+            ("camera", _) => {
+                let (handle, on) = rest.split_once(' ').unwrap_or((rest, ""));
+                match callers.iter().find(|a| a.handle() == handle) {
+                    Some(who) if in_call.contains(who) && matches!(on, "on" | "off") => {
+                        provider.set_seeded_camera(who, &audio, &standup, on == "on");
+                    }
+                    Some(_) => eprintln!("usage: camera <someone in the call> on|off"),
+                    None => eprintln!("nobody called {handle}"),
                 }
             }
             _ => eprintln!("not a command: {line}"),

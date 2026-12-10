@@ -1,7 +1,8 @@
 //! The calendar's sidebar, after the calendar mockup: a small month (a
 //! click shows that day's stretch) and each account's calendars, each with
 //! a tick to show or hide it, its colour, and its name (a click opens it
-//! in the right pane).
+//! in the right pane); the status line at its foot, with the call card
+//! under it while a call is on (`call_card.rs`).
 
 use jiff::civil::Date;
 use postrinch_model::{CalendarInfo, EmailAddress};
@@ -29,6 +30,7 @@ pub fn calendar_sidebar(state: State) -> NodeHandle {
                 }
             }
             {crate::ui::status_line::status_line(__scope, state)}
+            {crate::ui::call_card::call_card(__scope, state)}
         }
     }
 }

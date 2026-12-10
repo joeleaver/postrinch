@@ -114,6 +114,23 @@ pub(super) mod joining {
     }
 
     #[test]
+    fn moved_to_a_channel_not_known_yet_keeps_the_name_it_had() {
+        let (state, _app) = window();
+        let ui = state.social.call;
+        let fake = Fake::new();
+        in_call(state, &fake);
+        assert_eq!(ui.live.get().unwrap().from.name, "standup");
+        fake.move_to("lobby");
+        let live = ui.live.get().unwrap();
+        assert!(
+            live.place.id.ends_with("/channels/lobby"),
+            "{}",
+            live.place.id
+        );
+        assert_eq!(live.from.name, "standup", "no channel id for a name");
+    }
+
+    #[test]
     fn the_hosts_yes_starts_the_call_and_its_end_lets_it_go() {
         let (state, mut app) = window();
         let ui = state.social.call;
