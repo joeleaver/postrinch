@@ -50,16 +50,18 @@ where `Screen::SUPPORTED` is false and the window shows no Share button.
   PipeWire bindings are generated with).
 - **Running:** the `pipewire` crate links `libpipewire-0.3.so.0`
   dynamically, so a program built with `screen` won't start on a system
-  without that library. Every current desktop that has the portal also
-  has PipeWire, but the release tarball declares no dependencies, and the
-  clean-machine check (`tools/codecs/clean-machine.sh`) would need
-  `libpipewire-0.3-0` installed. Turning it on in releases is a product
-  decision that hasn't been made yet.
+  without that library. That is not acceptable for a release (decided
+  2026-12-10): the whole app would fail to launch on a machine without
+  PipeWire (minimal installs, some X11 setups, containers), for one call
+  feature. Releases turn `screen` on only once rinch-rtc loads libpipewire
+  at run time and reports screen share as unavailable without it
+  (joeleaver/rinch#3325).
 - **Not on yet:** the window can't be built with `screen`, because rinch's
   `file-dialogs` (rfd, ashpd on async-std) and `media-screen` (ashpd on
   tokio) don't compile together (joeleaver/rinch#3322). Until that's fixed,
   CI checks `postrinch-calls --features screen` alone, and the window ships
-  without the button.
+  without the button. Turning it on waits for both rinch issues (Overboard
+  card `cmxi6l2z0000xk8f4s1ykqov7`).
 
 The calls tests share a drawn screen (`Screen::drawn`), which needs no
 portal or PipeWire, so they run without the feature.
