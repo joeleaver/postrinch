@@ -92,3 +92,18 @@ async fn a_call_to_them_is_found_at_their_home() {
     let a = apart().await;
     rung_and_answered(&a, &a.ada, &a.erin, &a.away).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_at_one_home_is_found_when_the_other_fails() {
+    let a = apart().await;
+    let (calling, _news) = in_time(a.social.join_call(&a.erin, &a.dm, JoinOptions::default()))
+        .await
+        .expect("Erin rings Ada");
+    // Erin's home cannot say whether it has a call: Ada's has the ring.
+    a.away.faults().answer_ending("/call", 500, None);
+    let read = in_time(a.social.read_call(&a.ada, &a.dm)).await;
+    assert_eq!(
+        read.expect("read at Ada's home").map(|c| c.id),
+        Some(calling.call().id)
+    );
+}

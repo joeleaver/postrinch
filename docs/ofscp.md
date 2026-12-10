@@ -608,7 +608,8 @@ when an account is deleted.
     for a conversation on two providers both homes are read (`GET /api/dms/{dm}/call`): the call
     is the one going at either, joined there (at one's own home without `to`); with none, a call
     anew rings the other person at theirs; with one at each (both called at once), the active
-    one, else the one glare keeps. `Social::call_place` reads the host's `capabilities.calls`
+    one, else the one glare keeps. A home that cannot be read gives way to the other when that
+    has the call; with no call at the other, the read fails. `Social::call_place` reads the host's `capabilities.calls`
     from its discovery document each time, and `join_call` refuses a host without calls, or
     without `directCalls` for a conversation (`SocialError::NoCalls`).
   - The line: each participation has a socket of its own to the host (`calls/line.rs`), not
@@ -620,19 +621,26 @@ when an account is deleted.
     `CallNews`. A participant's own `left` with `ended` waits for the call's `call.ended`,
     which says why and who; its own `left` with `moved` waits for `call.moved`.
   - Drops: the host suspends the participation for its grace (§9.3, at most 30 s). The line
-    tells `Dropped` and comes back with backoff (`calls/line/comeback.rs`), only to the call it
-    was in: a resume naming an ended session joins anew (§9.3), which would ring the other
-    person of a direct call again (§9.7) or start a call in an empty channel. So each try
-    first reads the call over REST, and the participation ends `Lost` when that call is over,
-    or for a direct call when the call no longer holds its session (past its grace, or taken
-    over on another device). Otherwise it reconnects and joins with `resume`; should the join
-    still come to another call (it ended in between), the line leaves that at once and ends
-    `Lost`. `Resumed { kept }` says whether the host kept the session: `kept: false` is only a
-    channel's call going on without the session (past its grace, or removed by a moderator
-    meanwhile, which the line is not told), joined anew with one's own state as it stood; the
-    media layer then reads `me()` again before sending a camera (§9.5). A host busy or
+    tells `Dropped` and comes back with backoff (`calls/line/comeback.rs`) to the same
+    participation, and only that: a `resume` naming an ended session joins anew (§9.3), which
+    would start a call in an empty channel, ring the other person of a direct call again
+    (§9.7), answer a ring that is not this call, switch out the user's other device that took
+    the call over, or put back a user a moderator removed (§9.6). Each try connects and
+    authenticates first, then reads the call over REST and joins at once, so little can change
+    between the two. The rule (`comeback/rule.rs`), in order: no call or another call ends the
+    participation `CallEnd::NotBack(CallEnded)`; the call holding the session is resumed; the
+    call holding the user under another session ends it `NotBack(Elsewhere)`; otherwise
+    (removed, or past the host's grace, which the host does not tell apart) `NotBack(Out)`.
+    After the join: one that came to another call is left at once (`CallEnded`); a new session
+    in a channel's call is left (`Out`); a new session in the same direct call is kept
+    (`Resumed { kept: false }`), as there only another device of the user's ends the session
+    while the call goes on, the join took the call back in one swap that keeps role and state,
+    and leaving would end the call for the other person too. The media layer then reads `me()`
+    again before sending a camera (§9.5). Otherwise `Resumed { kept: true }`. A host busy or
     unavailable (`too_many_requests`, `service_unavailable`) is tried again after its
-    `retryAfter`; any other refusal ends `Lost`, and so does 30 s without coming back.
+    `retryAfter`; any other refusal ends `Lost`, and so does 30 s without coming back. What is
+    left of the race between the read and the join needs a join that only resumes, which OFSCP
+    does not have yet.
   - `CallHandle`: `update` (deafening sends `muted` too, and unmuting while deafened
     undeafens, as a host refuses `deafened` without `muted`, §9.5), `signal` (no answer on
     success; a refusal arrives as `CallNews::SignalRefused`, known by its `correlationId`

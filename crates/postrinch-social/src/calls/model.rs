@@ -54,25 +54,27 @@ pub enum CallNews {
     /// The connection to the host dropped. The participation is suspended
     /// there for its grace (§9.3) while the line reconnects.
     Dropped { reason: String },
-    /// The line reconnected and joined again (§9.3 *Reconnecting*). `kept`
-    /// when the host resumed the participation, keeping its session and
-    /// state; otherwise it had ended, and this is a new one in `session`.
-    /// Either way the call is read again: [`crate::CallHandle::call`].
+    /// The line reconnected and is in the call it was in again (§9.3
+    /// *Reconnecting*); the call is read again: [`crate::CallHandle::call`].
     ///
-    /// Only a channel's call is joined anew (`kept: false`), and only the
-    /// call the line was in: the session ran past its grace, or a
-    /// moderator removed it while the line was away (§9.6), which this
-    /// does not tell apart. A direct call, or a call that ended
-    /// meanwhile, is not come back to: the participation ends
-    /// [`CallEnd::Lost`].
+    /// `kept` when the host resumed the participation, keeping its session,
+    /// state and role: the only way back the line seeks. It joins with
+    /// `resume` only after reading the call and finding the session still in
+    /// it; anything else ends the participation [`CallEnd::NotBack`].
     ///
-    /// After `kept: false`, the new participation joined with the state
-    /// held before (muted, deafened, camera), but the host may have taken
-    /// less: a join past the call's `maxVideoTracks` is admitted with
-    /// `camera` off (§9.5), and a screen share is not joined with at all.
-    /// The media layer reads [`crate::CallHandle::me`] again, and sends a
-    /// camera track only while `camera` is set there (a screen only after
-    /// `screen` is set again with [`crate::CallHandle::update`]).
+    /// `kept: false` comes only in a direct call, from a race: between the
+    /// line's read and its join, another device of the user's took the
+    /// call, ending this session `switched`, and the join (as a new one,
+    /// §9.3) took the call back in one swap that keeps the role and the
+    /// mute and deafen state; that other device's participation ended
+    /// `switched`. The line stays, as leaving would end the call for the
+    /// other person too. Its camera is as joined: the host may admit it
+    /// with `camera` off past the call's `maxVideoTracks` (§9.5), and a
+    /// screen share is not joined with at all, so the media layer reads
+    /// [`crate::CallHandle::me`] again and sends a camera only while
+    /// `camera` is set there (a screen only after setting `screen` again
+    /// with [`crate::CallHandle::update`]). In a channel's call the same
+    /// race is left, and ends [`NotBack::Out`].
     Resumed { session: SessionId, kept: bool },
     /// This participation is over; nothing follows.
     Ended(CallEnd),
@@ -95,9 +97,29 @@ pub enum CallEnd {
         reason: ParticipantLeftReason,
         by: Option<Actor>,
     },
-    /// The connection did not come back, or the host would not take this
-    /// participant back: in words.
+    /// The line could not come back to this participation after its
+    /// connection dropped, and did not join anything in its place: the
+    /// user may join again by hand.
+    NotBack(NotBack),
+    /// The connection did not come back within 30 seconds (the most grace
+    /// a host gives, §9.3), the host refused the comeback, or it closed
+    /// the connection for good: in words.
     Lost(String),
+}
+
+/// Why the line did not come back to a participation after a drop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotBack {
+    /// The call ended while the connection was down. Another call may have
+    /// begun in its place; it was not joined.
+    CallEnded,
+    /// The user went on in the call on another device, which took this
+    /// participation over (`switched`, §9.3).
+    Elsewhere,
+    /// This participation ended while the call went on: a moderator
+    /// removed it (§9.6), or it was suspended past the host's grace
+    /// (§9.3), which the host does not tell apart.
+    Out,
 }
 
 /// What an event means for the line.

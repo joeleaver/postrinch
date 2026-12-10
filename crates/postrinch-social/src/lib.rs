@@ -106,7 +106,7 @@ use tokio::sync::OwnedMutexGuard;
 pub use accounts::{Added, Found, Removed, Revocation, SignInStep};
 pub use calls::{
     CallEnd, CallEvents, CallHandle, CallNews, CallPlace, IncomingCall, JoinOptions, Moderation,
-    RingEnd, SelfChange, yields_to_ring,
+    NotBack, RingEnd, SelfChange, yields_to_ring,
 };
 pub use error::{SocialError, SocialResult};
 pub use history::{OlderPage, older_below};

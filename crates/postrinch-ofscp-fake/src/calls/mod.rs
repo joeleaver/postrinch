@@ -217,6 +217,18 @@ impl FakeProvider {
             .unwrap_or_default()
     }
 
+    /// Close, with `code`, the one connection `session` is bound to, as
+    /// that device's network failing would: its other sockets, and every
+    /// other device's, stay open. Whether `session` was bound to one.
+    pub fn close_call_connection(&self, session: &SessionId, code: u16) -> bool {
+        let state = self.inner.state.lock().unwrap();
+        let Some(conn) = state.calls.seats.get(session).and_then(|s| s.conn) else {
+            return false;
+        };
+        self.inner.hub.send(conn, Outgoing::Close(code));
+        true
+    }
+
     /// Whether `session` is suspended: in a call, bound to no connection
     /// (§9.3).
     pub fn is_suspended(&self, session: &SessionId) -> bool {

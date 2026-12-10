@@ -108,12 +108,9 @@ impl Social {
     }
 
     /// Where the direct call of the conversation `dm` with `with` is
-    /// hosted, and the `to` its `call.join` names (§9.7): the home of
-    /// whichever person has a call going there, else `with`'s, where a
-    /// call anew rings them. A call at one's own home rings oneself, so it
-    /// is joined without `to`. When both homes have one (both called at
-    /// once), it is the active one, else the one glare keeps: the call
-    /// the person whose ref sorts higher started, at the other's home.
+    /// hosted, and the `to` its `call.join` names (§9.7): at either home,
+    /// as [`home_of`] chooses. A call at one's own home rings oneself, so
+    /// it is joined without `to`.
     async fn direct_host(
         &self,
         identity: &Arc<Identity>,
@@ -129,24 +126,11 @@ impl Social {
             self.direct_call_at(identity, &theirs, dm),
             self.direct_call_at(identity, &own, dm),
         );
-        let at_own_home = match (at_theirs?, at_own?) {
-            (_, None) => false,
-            (None, Some(_)) => true,
-            (Some(there), Some(here)) => match (there.state, here.state) {
-                (CallState::Active, CallState::Ringing) => false,
-                (CallState::Ringing, CallState::Active) => true,
-                // The one whose ref sorts lower is called at home by the
-                // other, whose call is kept.
-                _ => {
-                    let me = identity.actor().to_string();
-                    me.as_bytes() < with.to_string().as_bytes()
-                }
-            },
-        };
-        Ok(if at_own_home {
-            (own, None)
-        } else {
-            (theirs, Some(with))
+        let state = |read: SocialResult<Option<Call>>| read.map(|call| call.map(|c| c.state));
+        let me_lower = identity.actor().to_string().as_bytes() < with.to_string().as_bytes();
+        Ok(match home_of(state(at_theirs), state(at_own), me_lower)? {
+            Home::Own => (own, None),
+            Home::Theirs => (theirs, Some(with)),
         })
     }
 
@@ -198,6 +182,47 @@ impl Social {
     }
 }
 
+/// Which person's home a conversation's direct call is joined at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Home {
+    /// The other person's: the call going there, or a call anew, which
+    /// rings them.
+    Theirs,
+    /// One's own: the call going there rings oneself.
+    Own,
+}
+
+/// Choose the home from the state of the call each has (`None`: no call
+/// there), read at once; `me_lower` when one's own ref sorts below the
+/// other person's (§2.2, byte order).
+///
+/// - A call at one home only is joined there, even when the other could
+///   not be read: the call that answered is the one going.
+/// - A call at both (each called the other at once): the `active` one;
+///   both ringing (or both active), the one glare keeps (§9.7 *Glare*),
+///   the call the person whose ref sorts higher started, at the other's
+///   home. So the lower one joins at its own home, answering.
+/// - No call at either: a call anew, at theirs. A home that could not be
+///   read then fails the choice, as a call may be ringing there.
+fn home_of<E>(
+    theirs: Result<Option<CallState>, E>,
+    own: Result<Option<CallState>, E>,
+    me_lower: bool,
+) -> Result<Home, E> {
+    match (theirs, own) {
+        (Ok(Some(there)), Ok(Some(here))) => Ok(match (there, here) {
+            (CallState::Active, CallState::Ringing) => Home::Theirs,
+            (CallState::Ringing, CallState::Active) => Home::Own,
+            _ if me_lower => Home::Own,
+            _ => Home::Theirs,
+        }),
+        (Ok(Some(_)), Ok(None) | Err(_)) => Ok(Home::Theirs),
+        (Ok(None) | Err(_), Ok(Some(_))) => Ok(Home::Own),
+        (Ok(None), Ok(None)) => Ok(Home::Theirs),
+        (Err(error), _) | (_, Err(error)) => Err(error),
+    }
+}
+
 /// Refuse a place whose host does not take its calls.
 pub(crate) fn offered(place: &CallPlace) -> SocialResult<()> {
     if place.takes_calls() {
@@ -231,3 +256,7 @@ pub(crate) async fn read_target(
         },
     }
 }
+
+#[cfg(test)]
+#[path = "place_tests.rs"]
+mod tests;

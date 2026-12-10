@@ -8,7 +8,8 @@
 //!   socket of its own to the call's host (`line`): it hands back a
 //!   [`CallHandle`] to act with and [`CallEvents`] to read what happens.
 //!   The line reconnects by itself after a drop and resumes the
-//!   participation (§9.3 *Reconnecting*).
+//!   participation (§9.3 *Reconnecting*), and nothing else: when it
+//!   cannot, it ends [`CallEnd::NotBack`] (`line::comeback`).
 //! - Rings come on the account's live home session (§9.7): see
 //!   [`crate::LiveEvent::Ringing`] and [`crate::LiveEvent::RingEnded`],
 //!   [`crate::Social::ringing`], [`crate::Social::answer_call`] and
@@ -32,7 +33,7 @@ use postrinch_ofscp::ws::RequestError;
 use postrinch_ofscp::{Error, Problem};
 
 pub use handle::{CallEvents, CallHandle};
-pub use model::{CallEnd, CallNews};
+pub use model::{CallEnd, CallNews, NotBack};
 pub use moderation::Moderation;
 pub use place::CallPlace;
 pub use rings::{IncomingCall, RingEnd, yields_to_ring};

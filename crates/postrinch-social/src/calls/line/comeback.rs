@@ -1,32 +1,51 @@
 //! Coming back after the line's connection dropped (§9.3 *Reconnecting*).
 //!
 //! The host suspends a dropped participation for its grace, at most 30
-//! seconds: the line reconnects and joins again with `resume`, which
-//! keeps the session, its state and its role. But a resume naming a
-//! session that has ended joins anew (§9.3), and joining anew would ring
-//! the other person of a direct call again (§9.7), or start a call in a
-//! channel whose call is over. So the line comes back only to the call it
-//! was in:
+//! seconds, and a `call.join` with `resume` naming its session takes it
+//! back. But a `resume` naming a session that has ended is ignored, and the
+//! join proceeds as a new one (§9.3): it would start a call in an empty
+//! channel, ring the other person of a direct call again (§9.7), answer a
+//! ring that is not this call, switch out the user's other device that took
+//! the call over (*One call at a time*), or put back a user a moderator
+//! removed (§9.6). So the line comes back to the participation it held and
+//! to nothing else. Each try, until 30 seconds have passed:
 //!
-//! - it reads that call over REST first, and ends the participation when
-//!   the call is over (another may be going in its place), or, for a
-//!   direct call, when its session is no longer in it (it ran past its
-//!   grace, or another device took the call over);
-//! - should the join still come to another call (the call ended between
-//!   the read and the join), it leaves that one at once.
+//! 1. connects and authenticates, so that the read and the join below
+//!    follow each other at once;
+//! 2. reads the call at its target over REST, and joins only when that is
+//!    the call it was in and the call still holds its session. Otherwise
+//!    the participation ends [`CallEnd::NotBack`]: the call ended (none, or another
+//!    one, is going); the user is in it under another session (another
+//!    device took it over: `Elsewhere`); or neither (removed, or past the
+//!    host's grace: `Out`) (`rule::before`);
+//! 3. joins with `resume`, and checks what that came to (`rule::after`).
+//!    The call can still change between the read and the join: a join that
+//!    came to another call is left at once (`CallEnded`), and so is a new
+//!    session in a channel's call (`Out`). A new session in the same direct
+//!    call is kept (`Resumed { kept: false }`): there only another device
+//!    of the user's ends the session while the call goes on, the join took
+//!    the call back from it, and leaving would end the call for the other
+//!    person too.
 //!
-//! In a channel's call that goes on, a session that ran past its grace,
-//! or was removed while the line was away, joins the call anew
-//! (`Resumed { kept: false }`): the call does not say which it was.
+//! A host busy or unavailable for now (`too_many_requests`,
+//! `service_unavailable`) is tried again, no sooner than its `retryAfter`,
+//! and so is a host not reached; any other refusal ends the participation
+//! [`CallEnd::Lost`].
+//!
+//! What is left of the race in step 3 cannot be closed by a client: the
+//! protocol has no join that only resumes and refuses to join anew.
+
+mod rule;
 
 use std::time::Duration;
 
-use postrinch_ofscp::ofscp_core::wire::{Call, ErrorCode, SessionId};
+use postrinch_ofscp::ofscp_core::wire::ErrorCode;
 use postrinch_ofscp::ofscp_core::ws::{CallTarget, ParticipantLeftReason};
 use postrinch_ofscp::ws::{Connection, Events};
 use postrinch_sync_core::Backoff;
 use tokio::time::Instant;
 
+use self::rule::{After, Before, Held, after, before};
 use super::{Line, Phase, Stop, connect, join, leave};
 use crate::calls::JoinOptions;
 use crate::calls::model::{CallEnd, CallNews, Model};
@@ -36,14 +55,6 @@ use crate::{SocialError, said};
 /// The most grace a host gives a dropped participation (§9.3): past it,
 /// there is nothing to come back to.
 const COMEBACK: Duration = Duration::from_secs(30);
-
-/// How the participation ends when its call ended while the line was
-/// away.
-pub(crate) const ENDED_MEANWHILE: &str = "The call ended while its connection was down.";
-
-/// How a direct call's participation ends when the call went on without
-/// it.
-pub(crate) const WENT_ON: &str = "The call went on without this device: its place in it ended, or moved to another device, while the connection was down.";
 
 /// How one try at coming back went.
 enum Attempt {
@@ -93,8 +104,8 @@ impl Line {
         }
     }
 
-    /// Read the call, then reconnect and resume it if it is still there
-    /// to resume.
+    /// One try: connect, read the call, and resume it if it is still
+    /// there to resume (the module's steps).
     async fn attempt(&mut self) -> Attempt {
         let (call, old, options) = {
             let shared = self.lock();
@@ -105,16 +116,13 @@ impl Line {
                 rejoin_options(model),
             )
         };
-        let direct = matches!(self.dial.target, CallTarget::Direct { .. });
-        match read_target(&self.dial.client, &self.dial.target).await {
-            Ok(Some(going)) if going.id == call => {
-                if direct && !holds(&going, &old) {
-                    return Attempt::Over(CallEnd::Lost(WENT_ON.into()));
-                }
-            }
-            Ok(_) => return Attempt::Over(CallEnd::Lost(ENDED_MEANWHILE.into())),
-            Err(error) => return judged(SocialError::Transport(error)),
-        }
+        let user = self.dial.client.identity().actor().clone();
+        let held = Held {
+            call: &call,
+            session: &old,
+            user: &user,
+            direct: matches!(self.dial.target, CallTarget::Direct { .. }),
+        };
         let (conn, mut events) = match connect(&self.dial).await {
             Ok(pair) => pair,
             Err(error) => {
@@ -124,14 +132,31 @@ impl Line {
                 };
             }
         };
-        match join(&self.dial, &conn, &mut events, options, Some(old.clone())).await {
-            Ok(session) if session.call.id != call => {
+        let read = match read_target(&self.dial.client, &self.dial.target).await {
+            Ok(read) => read,
+            Err(error) => {
+                conn.close().await;
+                return judged(SocialError::Transport(error));
+            }
+        };
+        if let Before::End(why) = before(read.as_ref(), &held) {
+            conn.close().await;
+            return Attempt::Over(CallEnd::NotBack(why));
+        }
+        let session = match join(&self.dial, &conn, &mut events, options, Some(old.clone())).await {
+            Ok(session) => session,
+            Err(error) => {
+                conn.close().await;
+                return judged(error);
+            }
+        };
+        match after(&session, &held) {
+            After::Leave(why) => {
                 leave(&conn, session.call.id).await;
                 conn.close().await;
-                Attempt::Over(CallEnd::Lost(ENDED_MEANWHILE.into()))
+                Attempt::Over(CallEnd::NotBack(why))
             }
-            Ok(session) => {
-                let kept = session.session == old;
+            After::Back { kept } => {
                 {
                     let mut shared = self.lock();
                     shared.model = Model::of(&session);
@@ -145,18 +170,8 @@ impl Line {
                 });
                 Attempt::Back(conn, events)
             }
-            Err(error) => {
-                conn.close().await;
-                judged(error)
-            }
         }
     }
-}
-
-/// Whether `call` still holds the participation `session`, suspended or
-/// not (§9.3).
-fn holds(call: &Call, session: &SessionId) -> bool {
-    call.participants.iter().any(|p| p.session == *session)
 }
 
 /// What a failed read or join means for coming back. A host busy or

@@ -3,6 +3,8 @@
 
 mod channel;
 mod comeback;
+mod comeback_direct;
+mod comeback_race;
 mod direct;
 mod homes;
 mod limits;
@@ -39,8 +41,9 @@ pub struct Room {
     pub ada: String,
     pub bob: String,
     pub group: LocalId,
-    /// The call channel `voice`, as its place is named.
+    /// The call channel `voice`, as its place is named, and its id.
     pub voice: String,
+    pub voice_id: LocalId,
     /// The call channel `lounge`, and its id.
     pub lounge: String,
     pub lounge_id: LocalId,
@@ -62,6 +65,7 @@ pub async fn room(hosting: CallHosting) -> Room {
         ada: h.account(),
         bob,
         voice: channel_uri(&h.provider, &group, &voice),
+        voice_id: voice,
         lounge: channel_uri(&h.provider, &group, &lounge_id),
         lounge_id,
         group,
