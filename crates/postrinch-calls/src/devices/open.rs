@@ -1,22 +1,19 @@
 //! The devices themselves, through rinch-rtc: listing, opening, and
 //! choosing where sound plays.
 
-use std::cell::Cell;
-use std::rc::Rc;
-
 use rinch_rtc::media::{
     self, AudioProcessing, CameraOptions, LocalTrack, MediaTrack, MicrophoneOptions,
 };
 
 use super::{Device, DeviceLists, DeviceProblem, LevelMeter};
 
-/// What is plugged in now. Listing opens no device.
+/// What is plugged in now. Listing opens no device. The system's default
+/// is not among them: it is [`Picked::SystemDefault`](super::Picked::SystemDefault).
 pub async fn list() -> DeviceLists {
-    let infos = |list: Vec<media::DeviceInfo>| list.into_iter().map(Device::from_info).collect();
     DeviceLists {
-        microphones: infos(media::audio_inputs().await),
-        cameras: infos(media::video_inputs().await),
-        speakers: infos(media::audio_outputs().await),
+        microphones: Device::from_infos(media::audio_inputs().await),
+        cameras: Device::from_infos(media::video_inputs().await),
+        speakers: Device::from_infos(media::audio_outputs().await),
     }
 }
 
@@ -27,8 +24,17 @@ pub fn on_devices_changed(changed: impl FnMut() + 'static) {
     media::on_devices_changed(changed);
 }
 
-/// Play the call's sound on speaker `id`, or on the first the system lists
-/// with `None`. It applies to all of the call's sound, now and later.
+/// Call `lost` with the speaker's id when the one chosen with
+/// [`set_speaker`] goes away (taken out, or its sound stopped). By then the
+/// call's sound plays on the system default, and stays there until a
+/// speaker is chosen again. Kept until the component that registered it
+/// unmounts.
+pub fn on_speaker_lost(lost: impl FnMut(String) + 'static) {
+    media::on_audio_output_lost(lost);
+}
+
+/// Play the call's sound on speaker `id`, or on the system default with
+/// `None`. It applies to all of the call's sound, now and later.
 pub async fn set_speaker(id: Option<&str>) -> Result<(), DeviceProblem> {
     media::set_audio_output(id)
         .await
@@ -60,13 +66,8 @@ impl Microphone {
     /// sends: off, it reads quiet. Kept until the component that
     /// registered it unmounts or the microphone closes.
     pub fn on_level(&self, mut level: impl FnMut(f32) + 'static) {
-        let meter = Rc::new(Cell::new(LevelMeter::new()));
-        self.track.on_level(move |l| {
-            let mut m = meter.get();
-            let shown = m.feed(l.dbov);
-            meter.set(m);
-            level(shown);
-        });
+        let mut meter = LevelMeter::new();
+        self.track.on_level(move |l| level(meter.feed(l.dbov)));
     }
 
     /// On, or off: off sends silence and keeps the device open, so turning
@@ -99,7 +100,8 @@ pub struct Camera {
 }
 
 impl Camera {
-    /// Open camera `id` (`None`: the first the system lists) at 640×480,
+    /// Open camera `id` (`None`: the system's default, its first camera)
+    /// at 640×480,
     /// 30 frames a second.
     pub async fn open(id: Option<&str>) -> Result<Self, DeviceProblem> {
         let options = CameraOptions {

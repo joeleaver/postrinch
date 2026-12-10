@@ -5568,7 +5568,6 @@ dependencies = [
  "rinch-rtc",
  "serde",
  "serde_json",
- "tracing",
 ]
 
 [[package]]

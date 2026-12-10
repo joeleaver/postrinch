@@ -3,16 +3,18 @@
 use serde::{Deserialize, Serialize};
 
 /// The devices chosen, and whether a call is joined with the microphone
-/// and the camera on. The window keeps it in its settings file; each
-/// field reads its default when missing, so an older file still reads.
+/// and the camera on. A device left `None` is the system's default
+/// ([`Picked::SystemDefault`](super::Picked::SystemDefault)). The window
+/// keeps it in its settings file; each field reads its default when
+/// missing, so an older file still reads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DeviceChoice {
-    /// The microphone's id; `None`: the first the system lists.
+    /// The microphone's id; `None`: the system default.
     pub microphone: Option<String>,
-    /// The camera's id; `None`: the first the system lists.
+    /// The camera's id; `None`: the system default.
     pub camera: Option<String>,
-    /// The speaker's id; `None`: the first the system lists.
+    /// The speaker's id; `None`: the system default.
     pub speaker: Option<String>,
     /// Join with the microphone on. Off is joining listening only.
     pub microphone_on: bool,
@@ -21,7 +23,7 @@ pub struct DeviceChoice {
 }
 
 impl Default for DeviceChoice {
-    /// Nothing chosen yet: the system's devices, microphone and camera on,
+    /// Nothing chosen yet: the system defaults, microphone and camera on,
     /// as the getting-ready screen first shows them.
     fn default() -> Self {
         Self {
