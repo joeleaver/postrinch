@@ -1,4 +1,5 @@
-//! A seeded call's summary follows it: started, joined, left, ended.
+//! A seeded call's summary follows it: started, joined, cameras on and
+//! off, left, ended.
 
 use ofscp_core::wire::{CallState, CallSummary};
 use ofscp_core::{Actor, LocalId};
@@ -64,4 +65,41 @@ async fn a_call_channels_summary_follows_its_call() {
     assert_ne!(again.id, started.id, "another call");
     provider.end_call(&group, &voice);
     assert_eq!(summary_of(&provider, &voice), CallSummary::inactive());
+}
+
+#[tokio::test]
+async fn a_seeded_camera_shows_in_the_summary() {
+    let provider = FakeProvider::start().await.unwrap();
+    let bob = provider.add_user("bob", "password");
+    let ada = provider.add_user("ada", "password");
+    let group = provider.create_group(&bob, "G");
+    provider.add_member(&group, &ada, "member");
+    let voice = provider.create_call_channel(&group, "voice");
+    provider.start_call(&bob, &group, &voice);
+    provider.join_call(&ada, &group, &voice);
+    let cameras = |provider: &FakeProvider| -> Vec<(Actor, bool)> {
+        let summary = summary_of(provider, &voice);
+        (summary.participants.iter().flatten())
+            .map(|p| (p.user.clone(), p.camera))
+            .collect()
+    };
+    assert_eq!(
+        cameras(&provider),
+        [(bob.clone(), false), (ada.clone(), false)]
+    );
+
+    provider.set_seeded_camera(&bob, &group, &voice, true);
+    assert_eq!(
+        cameras(&provider),
+        [(bob.clone(), true), (ada.clone(), false)]
+    );
+    // Again: nothing changes.
+    provider.set_seeded_camera(&bob, &group, &voice, true);
+    assert_eq!(
+        cameras(&provider),
+        [(bob.clone(), true), (ada.clone(), false)]
+    );
+
+    provider.set_seeded_camera(&bob, &group, &voice, false);
+    assert_eq!(cameras(&provider), [(bob, false), (ada, false)]);
 }

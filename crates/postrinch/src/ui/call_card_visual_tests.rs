@@ -160,6 +160,12 @@ fn the_card_shows_in_mail_with_the_speakers_video_above_it() {
         "the video is above the card's words"
     );
     reads_at(&on.w.app, ".ccard-vid .ctile-name", &mira(&on));
+    // No track has come: her face, as on her tile, not a dark box.
+    seen_at(&on.w.app, ".ccard-vid .ccard-av");
+    assert!(
+        on.w.app.query(".ccard-vid .ctile-dark").is_none(),
+        "no dark box while her track has not come"
+    );
 
     on.w.app.click_on(".ccard-vid");
     back_on_the_call(&mut on);

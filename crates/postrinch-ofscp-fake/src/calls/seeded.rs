@@ -1,5 +1,5 @@
 //! Calls as a test seeds them: a call channel, and its call starting,
-//! being joined and left, and ending, by participants bound to no
+//! being joined and left, cameras going on and off, and ending, by participants bound to no
 //! connection. The call going in a channel is kept whole in its record
 //! (`ChannelRec::going`), and the channel's `call` summary (§9.1) follows
 //! it. Each change is told as §9.8 says: `call.started`,
@@ -129,6 +129,32 @@ impl FakeProvider {
             .clone();
         let left = Left::because(ParticipantLeftReason::Left);
         book::remove(&self.inner, &mut state, &place, &session, left);
+    }
+
+    /// `user`, in the call going in `channel`, turns their camera on or
+    /// off, as a `call.update` from them would (§9.5): told as an
+    /// `updated` `call.participant`. They send no picture: a client shows
+    /// the camera as on, dark until a track that never comes.
+    ///
+    /// # Panics
+    /// If `channel` is not a call channel of `group`, no call is going, or
+    /// `user` is not in it.
+    pub fn set_seeded_camera(&self, user: &Actor, group: &LocalId, channel: &LocalId, on: bool) {
+        let mut state = self.inner.state.lock().unwrap();
+        let place = call_channel(&state, group, channel);
+        let call = book::call_at_mut(&mut state, &place).expect("no call is going");
+        let at = (call.participants.iter())
+            .position(|p| &p.user == user)
+            .expect("not in the call");
+        if call.participants[at].camera == on {
+            return;
+        }
+        call.participants[at].camera = on;
+        let now = call.participants[at].clone();
+        let event = book::participant_event(call, ParticipantChange::Updated, now, None);
+        book::summarize(&self.inner, &mut state, &place);
+        let audience = book::audience(&state, &place);
+        book::tell(&self.inner, &audience, &event);
     }
 
     /// End the call going in `channel`, as its host would.

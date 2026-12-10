@@ -17,10 +17,12 @@ use crate::call_act::{Act, OnAct};
 use crate::call_away::{go_back, line, on_card, speaking};
 use crate::call_own::Own;
 use crate::call_stage::Video;
+use crate::social_stream_shown::initial;
 use crate::state::State;
 use crate::ui::call_controls::mic_title;
 use crate::ui::call_tile::camera;
 use crate::ui::icons::{Icon, icon};
+use crate::ui::social_face::face;
 
 /// The card, while the call is away from what is shown.
 #[component]
@@ -156,7 +158,7 @@ fn video(__scope: &mut RenderScope, state: State, account: Memo<String>) -> Node
                     class: "ccard-vid",
                     title: "Back to the call",
                     onclick: move || go_back(state),
-                    {picture(__scope, track.clone())}
+                    {picture(__scope, state, &user, track.clone())}
                     span { class: "ctile-tag",
                         span { class: "ctile-off", style: {move || shown_tag(muted.get())}, {icon(__scope, Icon::MicOff)} }
                         span { class: "ctile-off", style: {move || shown_tag(deafened.get())}, {icon(__scope, Icon::DeafOff)} }
@@ -178,8 +180,14 @@ fn name(
     rsx! { span { {move || state.person_name(&account.get(), &user)} } }
 }
 
-/// A camera's picture, or the stage's dark until its track arrives.
-fn picture(__scope: &mut RenderScope, track: Option<String>) -> NodeHandle {
+/// A camera's picture or, until its track arrives, `user`'s face, as
+/// their tile on the call screen shows it.
+fn picture(
+    __scope: &mut RenderScope,
+    state: State,
+    user: &str,
+    track: Option<String>,
+) -> NodeHandle {
     match track {
         Some(id) => {
             let video = Video {
@@ -188,7 +196,10 @@ fn picture(__scope: &mut RenderScope, track: Option<String>) -> NodeHandle {
             };
             rsx! { div { class: "ctile-cam", {camera(__scope, &video)} } }
         }
-        None => rsx! { div { class: "ctile-dark" } },
+        None => {
+            let face = face(__scope, state, user, initial(user), "ccard-av");
+            rsx! { div { class: "ccard-face", {face} } }
+        }
     }
 }
 
@@ -211,6 +222,8 @@ pub const CSS: &str = r#"
 .ccard { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
 .ccard-vids { display: flex; flex-direction: column; }
 .ccard-vid { height: 118px; border-radius: 6px; position: relative; overflow: hidden; background: var(--stage); cursor: pointer; }
+.ccard-face { position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; }
+.ccard-av { width: 56px; height: 56px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 22px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .ccard-top { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .ccard-top div { flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.3; }
 .ccard-name { display: block; font-size: 13px; color: var(--live); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
