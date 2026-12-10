@@ -3,7 +3,8 @@
 //! stream of messages. Each is looked at as a person sees it: laid out at a
 //! size, inside the window, not hidden, not on top of its neighbours, its
 //! words drawn with ink (social_visual_checks.rs).
-//! The composer, the editor and pictures are in social_visual_media_tests.rs.
+//! The composer, the editor and pictures are in social_visual_media_tests.rs;
+//! a draft growing the composer is in social_visual_composer_tests.rs.
 
 use super::social_visual_checks::*;
 use super::social_visual_window::{HEIGHT, Window};

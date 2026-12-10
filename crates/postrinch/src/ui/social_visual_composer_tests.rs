@@ -22,6 +22,10 @@ const MOST_LINES: f64 = 10.0;
 /// the box shows its ten and no part of an eleventh.
 const OVERSHOOT: f64 = 1.25;
 
+/// One line of the text box: its 14px font at "line-height: 1.2"
+/// (social_composer.rs).
+const LINE: f64 = 14.0 * 1.2;
+
 /// A draft written as one paragraph, with no newline in it, wraps onto more
 /// lines and the box grows with each, showing every line; the composer stays
 /// whole in the window. Past its ten lines the box stops growing and scrolls
@@ -61,27 +65,29 @@ fn a_wrapped_draft_grows_the_box_then_scrolls_in_it() {
     }
     let grew = heights.windows(2).filter(|h| h[1] > h[0] + 0.5).count();
     assert!(grew >= 3, "the box grew line by line, {grew} times");
-    let field = one(app, ".scomp textarea");
     let shown = lines_shown(app);
     assert!(
         (MOST_LINES..MOST_LINES + OVERSHOOT).contains(&shown),
         "it shows ten lines, not {shown:.1}"
     );
+    // Three more sentences past the cap: the box holds its height.
     let tall = *heights.last().unwrap();
-    let held = heights
-        .iter()
-        .rev()
-        .take_while(|&&h| (h - tall).abs() < 0.5);
-    assert!(held.count() >= 3, "it stops growing: {heights:?}");
+    for _ in 0..3 {
+        app.type_text(SENTENCE);
+        app.settle();
+        let height = seen_at(app, ".scomp textarea").height;
+        assert!(
+            (height - tall).abs() < 0.5,
+            "it stops growing: {tall} then {height}"
+        );
+        composer_whole(app);
+    }
+    let field = one(app, ".scomp textarea");
     assert!(
         field.scroll_height() > field.client_height() + LINE,
         "past them it scrolls in itself"
     );
 }
-
-/// One line of the text box: its 14px font at "line-height: 1.2"
-/// (social_composer.rs).
-const LINE: f64 = 14.0 * 1.2;
 
 /// How many lines the draft takes, laid out in the text box.
 fn lines_written(app: &TestApp) -> f64 {
