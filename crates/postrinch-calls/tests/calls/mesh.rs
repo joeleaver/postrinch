@@ -5,6 +5,7 @@ use postrinch_ofscp_fake::CallHosting;
 use postrinch_social::JoinOptions;
 
 use crate::harness::{init, mic, until};
+use crate::relayed::Relayed;
 use crate::room::{all_hear, join, room};
 
 #[test]
@@ -28,6 +29,7 @@ fn three_people_hear_each_other_and_a_leave_closes_its_connection() {
 fn offers_crossing_in_a_renegotiation_settle_on_one_connection() {
     let main = init();
     let r = room(&main, CallHosting::mesh(), &["ada", "bob"]);
+    let mut relayed = Relayed::new(r.provider.mesh_signals());
     // Each joins only listening, then both start talking at once: each
     // adds its microphone, and both offer the change together (§9.4
     // *Renegotiation*: Ada, the earlier joiner, is the polite one).
@@ -37,8 +39,19 @@ fn offers_crossing_in_a_renegotiation_settle_on_one_connection() {
         ada.sees(&bob).is_some_and(|p| p.link == Link::Connected)
             && bob.sees(&ada).is_some_and(|p| p.link == Link::Connected)
     });
+    // The host holds what they send each other until both have offered:
+    // neither has seen the other's offer when making its own, so they
+    // cross.
+    let (ada_s, bob_s) = (ada.handle.session(), bob.handle.session());
+    let start = relayed.len();
+    r.provider.hold_mesh_signals();
     let (ada_mic, bob_mic) = (mic(0), mic(1));
     ada.media.switch_microphone(ada_mic);
     bob.media.switch_microphone(bob_mic);
+    until("both offers to be made", || {
+        relayed.offers_since(start, &ada_s, &bob_s) > 0
+            && relayed.offers_since(start, &bob_s, &ada_s) > 0
+    });
+    r.provider.release_mesh_signals();
     all_hear(&[&ada, &bob]);
 }

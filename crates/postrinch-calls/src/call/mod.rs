@@ -25,9 +25,12 @@
 //!   `tracks` (§9.4). The camera goes out only after the host's yes to
 //!   `camera: true`, and stops before `camera: false` (§9.5). Switching a
 //!   device replaces the track without renegotiating.
-//! - **One's own state**: mute, deafen and camera apply here at once, then
-//!   go to the host. A moderator's `serverMuted` and `serverDeafened` are
-//!   enforced here, as `mesh` needs (§9.5 *Enforcement*).
+//! - **One's own state**: mute and deafen apply here at once, then go to
+//!   the host, and are never undone by its answer; what it missed while
+//!   the line was down goes once it is back. The camera waits for the
+//!   host's yes. A moderator's `serverMuted` and `serverDeafened`, read
+//!   from the call's news alone, are enforced here, as `mesh` needs (§9.5
+//!   *Enforcement*).
 //! - **What the window shows** is a [`CallView`], taken again whenever
 //!   [`CallMedia::on_change`] says the call changed.
 //!
@@ -49,6 +52,7 @@ mod ice;
 mod media;
 mod negotiate;
 mod own;
+mod own_camera;
 mod pair;
 mod remote;
 mod sdp;

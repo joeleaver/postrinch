@@ -37,6 +37,9 @@ pub(crate) enum Work {
     Restart,
     /// One's microphone or camera changed: put it on the connection.
     Attach,
+    /// One's camera is off: stop sending it on the connection, then say
+    /// so on `done` (§9.5: the frames stop before the flag goes false).
+    StopCamera(tokio::sync::oneshot::Sender<()>),
 }
 
 /// The peer connection of the moment.
@@ -63,11 +66,14 @@ impl Conn {
     /// The section is made sending ([`transceiver`]) and turned here, for
     /// two reasons. rinch-rtc's native backend makes each section with a
     /// placeholder track, which webrtc-rs takes only with a sending
-    /// direction: asked for a section that only receives, it makes none.
-    /// And applying an offer attaches the offer's audio section only to a
-    /// section that can answer its direction, so a receiving one would be
-    /// passed over for a new one, and one's microphone would later go out
-    /// on a section of its own.
+    /// direction: asked for a section that only receives, it makes none
+    /// (joeleaver/rinch#1992). And applying an offer attaches the offer's
+    /// audio section only to a section that can answer its direction, so a
+    /// receiving one would be passed over for a new one that the answer
+    /// makes, and one's microphone would later go out on a section of its
+    /// own. Nor would the peer be heard later: on a section the answerer
+    /// made, no remote track surfaces once the offerer starts sending on
+    /// it (joeleaver/rinch#3276).
     pub(crate) fn settle(&self) {
         if self.mic.sender().track().is_none() && self.mic.direction() != Direction::RecvOnly {
             self.mic.set_direction(Direction::RecvOnly);
@@ -103,6 +109,9 @@ pub(crate) struct Talk {
     pub(crate) ever_connected: bool,
 }
 
+/// The peer's `tracks` labels (§9.4), by `mid`.
+pub(crate) type Labels = HashMap<String, TrackLabel>;
+
 /// A remote track that arrived, with what is measured of it.
 pub(crate) struct Arrived {
     pub(crate) track: RemoteTrack,
@@ -121,7 +130,7 @@ pub(crate) struct Pair {
     pub(crate) closed: Cell<bool>,
     pub(crate) arrived: RefCell<Vec<Arrived>>,
     /// The peer's `tracks` labels, by `mid`, from its last description.
-    pub(crate) labels: RefCell<HashMap<String, TrackLabel>>,
+    pub(crate) labels: RefCell<Labels>,
 }
 
 impl Pair {

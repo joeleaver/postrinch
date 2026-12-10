@@ -33,10 +33,7 @@ fn the_unit_answers_the_client_then_offers_it_another_s_voice() {
     let offer = host.forward_voice_of(&bob.session());
     host.send(offer);
     host.take_answer();
-    let mut n = 0;
     host.serve_until("Ada to hear Bob through the unit", |_| {
-        n += 1;
-
         ada.hears_session(&bob.session())
     });
 }

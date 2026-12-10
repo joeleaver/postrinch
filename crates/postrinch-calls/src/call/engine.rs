@@ -50,9 +50,7 @@ pub(crate) struct State {
     pub(crate) line: Line,
     pub(crate) notices: Vec<Notice>,
     pub(crate) config: RtcConfig,
-    /// Updates sent and not yet answered.
-    pub(crate) updates: u32,
-    /// Of them, those turning the camera on.
+    /// Updates turning the camera on, sent and not yet answered.
     pub(crate) camera_asks: u32,
 }
 
@@ -80,7 +78,6 @@ impl Engine {
             line: Line::Up,
             notices: Vec::new(),
             config: ice::config(&handle.ice_servers()),
-            updates: 0,
             camera_asks: 0,
             me,
         };
@@ -164,21 +161,29 @@ impl Engine {
         pair
     }
 
-    /// Something came back from the call's socket.
+    /// Something came back from the call's socket. Once the call is over
+    /// for us, nothing that comes changes it: a late resume or join would
+    /// otherwise bring back state, and pairs no one uses.
     pub(crate) fn back(self: &Rc<Self>, back: Back) {
+        if self.ended() {
+            return;
+        }
         match back {
             Back::News(news) => self.news(news),
             Back::Updated(change, answer) => self.updated(change, answer),
             Back::Over => {
-                if !matches!(self.st.borrow().line, Line::Ended(_)) {
-                    // The news stopped without an end: the engine behind
-                    // the call is gone.
-                    let why = "The call stopped answering.".to_owned();
-                    self.end(postrinch_social::CallEnd::Lost(why));
-                }
+                // The news stopped without an end: the engine behind the
+                // call is gone.
+                let why = "The call stopped answering.".to_owned();
+                self.end(postrinch_social::CallEnd::Lost(why));
             }
         }
         self.changed();
+    }
+
+    /// Whether the call is over for us.
+    pub(crate) fn ended(&self) -> bool {
+        matches!(self.st.borrow().line, Line::Ended(_))
     }
 
     fn news(self: &Rc<Self>, news: CallNews) {
@@ -198,7 +203,12 @@ impl Engine {
             CallNews::Dropped { .. } => self.st.borrow_mut().line = Line::Down,
             CallNews::Resumed { kept, .. } => {
                 self.st.borrow_mut().line = Line::Up;
-                if kept { self.lead() } else { self.newcomer() }
+                if kept {
+                    self.lead()
+                } else {
+                    self.newcomer()
+                }
+                self.resend_own();
             }
             CallNews::Ended(end) => self.end(end),
         }
@@ -223,8 +233,10 @@ impl Engine {
     fn participant_updated(self: &Rc<Self>, p: CallParticipant, resumed: bool) {
         let mine = p.session == self.st.borrow().me.session;
         if mine {
+            // Only one's own updates change one's camera here; the host
+            // holding it off comes as a snapshot (a resume or a move). A
+            // camera turned on since this news was sent stays on.
             self.st.borrow_mut().me = p;
-            self.own_camera_as_admitted();
         } else {
             let mut st = self.st.borrow_mut();
             if let Some(held) = st.people.iter_mut().find(|q| q.session == p.session) {

@@ -225,10 +225,30 @@ impl Model {
         }
     }
 
-    /// Apply this participant's own state, as `call.updated` gives it.
-    pub fn own(&mut self, participant: CallParticipant) {
-        if participant.session == self.session {
-            self.hold(participant);
+    /// Apply this participant's own state, as `call.updated` gives it:
+    /// only what the participant sets itself (§9.5). The answer reaches
+    /// the handle by another way than the events, and may be applied
+    /// after an event the host sent later, so a moderator's
+    /// `serverMuted` and `serverDeafened` are taken from the events alone.
+    pub fn own(&mut self, answered: CallParticipant) {
+        if answered.session != self.session {
+            return;
+        }
+        let held = self
+            .call
+            .participants
+            .iter_mut()
+            .find(|p| p.session == answered.session);
+        match held {
+            Some(held) => {
+                held.muted = answered.muted;
+                held.deafened = answered.deafened;
+                held.camera = answered.camera;
+                held.screen = answered.screen;
+            }
+            None => {
+                self.hold(answered);
+            }
         }
     }
 

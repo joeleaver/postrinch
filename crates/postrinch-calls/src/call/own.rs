@@ -1,6 +1,7 @@
 //! One's own state in the call (§9.5): applied here at once, then sent
 //! to the host with `call.update`; and what is enforced here, in `mesh`
-//! above all, where the host carries no media (§9.5 *Enforcement*).
+//! above all, where the host carries no media (§9.5 *Enforcement*). The
+//! camera, which waits for the host's yes, is `own_camera.rs`.
 
 use std::rc::Rc;
 
@@ -10,17 +11,20 @@ use postrinch_social::{CallEnd, SelfChange};
 use rinch_rtc::media::{MediaKind, VadOptions};
 
 use super::bridge::{Out, Refusal};
-use super::camera::{Answered, Off, On, room_for_camera};
+use super::camera::Answered;
 use super::engine::Engine;
 use super::pair::Work;
-use super::view::Notice;
-use super::{media, remote};
-use crate::{Camera, Microphone, video};
+use super::remote;
+use super::view::{CameraState, Line, Notice};
+use crate::Microphone;
 
 impl Engine {
     /// Mute or unmute: the microphone is switched off (it sends silence)
     /// before the host is told. Unmuting while deafened undeafens.
     pub(crate) fn set_muted(&self, muted: bool) {
+        if self.ended() {
+            return;
+        }
         {
             let mut st = self.st.borrow_mut();
             st.muted = muted;
@@ -39,6 +43,9 @@ impl Engine {
     /// Deafen (nothing plays, and one is muted, §9.5), or undeafen, back
     /// to muted or not as one was before.
     pub(crate) fn set_deafened(&self, deafened: bool) {
+        if self.ended() {
+            return;
+        }
         let change = {
             let mut st = self.st.borrow_mut();
             if st.deafened == deafened {
@@ -66,89 +73,13 @@ impl Engine {
         self.changed();
     }
 
-    /// Turn the camera on with `camera` (or switch to it while on), or off
-    /// with `None`, in §9.5's order.
-    pub(crate) fn set_camera(self: &Rc<Self>, camera: Option<Camera>) {
-        match camera {
-            Some(camera) => self.camera_on(camera),
-            None => self.camera_off(),
-        }
-        self.changed();
-    }
-
-    fn camera_on(self: &Rc<Self>, camera: Camera) {
-        let room = {
-            let st = self.st.borrow();
-            let max = self.handle.call().limits.max_video_tracks;
-            room_for_camera(&st.people, &st.me, max)
-        };
-        let video = video::video_available();
-        let mut st = self.st.borrow_mut();
-        match st.camera.turn_on(video, room) {
-            On::Ask => {
-                st.cam = Some(camera);
-                st.camera_asks += 1;
-                drop(st);
-                self.update(SelfChange {
-                    camera: Some(true),
-                    ..SelfChange::default()
-                });
-            }
-            On::Switch => {
-                st.cam = Some(camera);
-                let sending = st.camera.sending();
-                drop(st);
-                if sending {
-                    self.attach_all();
-                }
-            }
-            On::Refused(notice) => st.notices.push(notice),
-        }
-    }
-
-    fn camera_off(self: &Rc<Self>) {
-        let off = {
-            let mut st = self.st.borrow_mut();
-            st.cam = None;
-            st.camera.turn_off()
-        };
-        match off {
-            Off::StopThenTell => {
-                let stops: Vec<_> = self
-                    .pairs()
-                    .iter()
-                    .filter_map(|p| media::stop_camera(p))
-                    .collect();
-                let engine = Rc::downgrade(self);
-                rinch_core::unowned(|| {
-                    rinch_core::spawn_local(async move {
-                        for stopped in stops {
-                            stopped.await;
-                        }
-                        let Some(engine) = engine.upgrade() else {
-                            return;
-                        };
-                        engine.update(SelfChange {
-                            camera: Some(false),
-                            ..SelfChange::default()
-                        });
-                        for pair in engine.pairs() {
-                            pair.push(Work::Offer);
-                        }
-                    })
-                });
-            }
-            Off::Tell => self.update(SelfChange {
-                camera: Some(false),
-                ..SelfChange::default()
-            }),
-            Off::Nothing => {}
-        }
-    }
-
     /// Use `mic` from now on, on every connection, without renegotiating
-    /// where one was sent before (§9.4: `replaceTrack`).
+    /// where one was sent before (§9.4: `replaceTrack`). Once the call is
+    /// over it is not kept: dropped here, the device closes.
     pub(crate) fn switch_microphone(self: &Rc<Self>, mic: Microphone) {
+        if self.ended() {
+            return;
+        }
         self.st.borrow_mut().mic = Some(mic);
         self.listen_to_mic();
         self.apply_audio();
@@ -158,6 +89,9 @@ impl Engine {
 
     /// Leave the call: the media stops now, and the host is told.
     pub(crate) fn leave(&self) {
+        if self.ended() {
+            return;
+        }
         self.send(Out::Leave);
         self.end(CallEnd::Left {
             reason: ParticipantLeftReason::Left,
@@ -171,27 +105,31 @@ impl Engine {
         self.changed();
     }
 
-    fn update(&self, change: SelfChange) {
-        self.st.borrow_mut().updates += 1;
+    pub(crate) fn update(&self, change: SelfChange) {
         self.send(Out::Update(change));
     }
 
-    fn attach_all(&self) {
+    pub(crate) fn attach_all(&self) {
         for pair in self.pairs() {
             pair.push(Work::Attach);
         }
     }
 
     /// The host answered an update. A camera it said yes to starts now;
-    /// a refusal is told, and one's state goes back to what the host
-    /// holds once no other update is on its way.
+    /// a refusal is told.
+    ///
+    /// Mute and deafen are never put back: they hold here whatever the
+    /// answer (§9.5 *Enforcement*), and one the host did not get because
+    /// the line was down is sent again once it is back. Nor is the answer
+    /// taken as oneself: it reaches this thread by another way than the
+    /// news, and may overtake news sent before it (`bridge.rs`), such as a
+    /// moderator's `serverMuted`. Oneself is the news's.
     pub(crate) fn updated(
         self: &Rc<Self>,
         change: SelfChange,
         answer: Result<CallParticipant, Refusal>,
     ) {
         let mut st = self.st.borrow_mut();
-        st.updates = st.updates.saturating_sub(1);
         if change.camera == Some(true) {
             st.camera_asks = st.camera_asks.saturating_sub(1);
             // A later ask is on its way: its answer decides.
@@ -215,55 +153,37 @@ impl Engine {
             }
         }
         match answer {
-            Ok(me) => st.me = me,
-            Err(refusal) => {
-                if change.camera != Some(true)
-                    && let Refusal::Other(why) = refusal
-                {
-                    st.notices.push(Notice::NotSaved(why));
-                }
-                if st.updates == 0 {
-                    st.muted = st.me.muted;
-                    st.deafened = st.me.deafened;
-                }
+            Err(Refusal::Other(why)) if change.camera != Some(true) => {
+                st.notices.push(Notice::NotSaved(why));
             }
+            // The line came back before this answer did: what the host
+            // missed goes now (it went at the resume if this came first).
+            Err(Refusal::Down(_)) if st.line == Line::Up => {
+                drop(st);
+                self.resend_own();
+            }
+            _ => {}
         }
-        drop(st);
-        self.apply_audio();
     }
 
-    /// One's camera as the host has admitted it: on from the join if the
-    /// join's `camera` was taken (§9.5 *Video caps*), and off if the host
-    /// holds it off (after a resume that kept nothing, or a move).
-    pub(crate) fn own_camera_as_admitted(self: &Rc<Self>) {
-        let mut st = self.st.borrow_mut();
-        if st.camera.state() == super::view::CameraState::Starting {
-            return;
-        }
-        let admitted = st.me.camera;
-        if st.camera.sending() && !admitted {
-            st.camera.turn_off();
-            st.cam = None;
-            drop(st);
-            self.attach_all();
-            return;
-        }
-        if st.camera.sending() || st.cam.is_none() {
-            return;
-        }
-        if !admitted {
-            st.cam = None;
-            st.notices.push(Notice::VideoLimit);
-        } else if video::video_available() {
-            st.camera = super::camera::CameraFlow::on();
-        } else {
-            st.cam = None;
-            st.notices.push(Notice::NoVideo);
-            drop(st);
-            self.update(SelfChange {
-                camera: Some(false),
-                ..SelfChange::default()
-            });
+    /// The line is back (§9.3): send what one set of one's own state that
+    /// the host does not hold, as a change made while the line was down.
+    /// The camera only towards off: on waits for the host's yes, asked by
+    /// the person again.
+    pub(crate) fn resend_own(&self) {
+        let change = {
+            let st = self.st.borrow();
+            let me = &st.me;
+            let differs = |want: bool, held: bool| (want != held).then_some(want);
+            SelfChange {
+                muted: differs(st.muted, me.muted),
+                deafened: differs(st.deafened, me.deafened),
+                camera: (me.camera && st.camera.state() == CameraState::Off).then_some(false),
+                screen: None,
+            }
+        };
+        if change != SelfChange::default() {
+            self.update(change);
         }
     }
 

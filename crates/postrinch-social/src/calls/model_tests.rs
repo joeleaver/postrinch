@@ -220,3 +220,28 @@ fn ones_own_update_is_kept_and_anothers_is_not_taken_for_it() {
     m.own(other);
     assert_eq!(users(&m), ["ann@a.test"]);
 }
+
+#[test]
+fn a_late_update_answer_keeps_the_moderator_s_mute() {
+    let mut m = model();
+    let answered: CallParticipant =
+        serde_json::from_value(participant("cps_ann", "ann@a.test", "2026-12-07T16:00:00Z"))
+            .unwrap();
+    // The host answered Ann's update, then a moderator muted her; the
+    // event is applied first, the answer (sent before it) after.
+    let mut muted = participant("cps_ann", "ann@a.test", "2026-12-07T16:00:00Z");
+    muted["serverMuted"] = json!(true);
+    muted["serverDeafened"] = json!(true);
+    m.participant(event(
+        json!({"state": "updated", "participant": muted, "by": "mod@a.test"}),
+    ));
+    let mut late = answered;
+    late.muted = true;
+    m.own(late);
+    let me = m.me().unwrap();
+    assert!(me.muted, "her own state is the answer's");
+    assert!(
+        me.server_muted && me.server_deafened,
+        "the moderator's stays"
+    );
+}

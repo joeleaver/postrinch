@@ -6,13 +6,14 @@ use std::sync::Arc;
 
 use ofscp_core::wire::{CallParticipant, CallTopology, ErrorCode, SessionId, SignalPeer};
 use ofscp_core::ws::{
-    CallRef, CallSignal, CallSignalEvent, CallUpdate, CallUpdated, Command, Event,
-    ParticipantChange, ParticipantLeftReason,
+    CallRef, CallSignal, CallUpdate, CallUpdated, Command, Event, ParticipantChange,
+    ParticipantLeftReason,
 };
 use ofscp_core::{Actor, LocalId};
 
 use super::book::{self, Left, Place, call_at, call_at_mut};
 use super::enter::video_tracks;
+use super::relay::{self, MeshSignal};
 use super::{SfuSignal, direct, join};
 use crate::inner::Inner;
 use crate::problem::{Outcome, Problem};
@@ -143,16 +144,14 @@ fn signal(inner: &Inner, conn: ConnId, actor: &Actor, cmd: CallSignal) -> Outcom
             if to == from || !peer {
                 return Err(no_peer());
             }
-            let Some(target) = state.calls.seats.get(&to).and_then(|s| s.conn) else {
-                return Ok(());
-            };
-            let event = Event::CallSignal(CallSignalEvent {
+            let signal = MeshSignal {
                 call: cmd.call,
-                from: SignalPeer::Session(from),
-                from_user: Some(actor.clone()),
+                from,
+                from_user: actor.clone(),
+                to,
                 signal: cmd.signal,
-            });
-            inner.hub.send(target, Outgoing::event(event, None));
+            };
+            relay::relay(inner, &state, signal);
         }
     }
     Ok(())

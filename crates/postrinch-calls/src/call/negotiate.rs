@@ -7,7 +7,7 @@ use std::rc::Rc;
 use postrinch_ofscp::ofscp_core::wire::{IceCandidate as WireCandidate, Signal, TrackLabel};
 use rinch_rtc::{Description, PeerState, SignalingState};
 
-use super::pair::{Pair, Work};
+use super::pair::{Labels, Pair, Work};
 use super::{media, sdp};
 
 impl Pair {
@@ -48,6 +48,10 @@ impl Pair {
                 if media::attach(self).await {
                     self.offer().await;
                 }
+            }
+            Work::StopCamera(done) => {
+                media::stop_camera(self).await;
+                let _ = done.send(());
             }
         }
     }
@@ -179,12 +183,13 @@ impl Pair {
         let Some(pc) = self.talk.borrow().conn.as_ref().map(|c| c.pc.clone()) else {
             return;
         };
-        self.set_labels(tracks);
+        let before = self.set_labels(tracks);
         let applied = pc.set_remote_description(Description::offer(sdp)).await;
         if !self.current(generation) {
             return;
         }
         if let Err(e) = applied {
+            self.put_back_labels(before);
             tracing::warn!(error = %e, "a call's offer could not be applied");
             return;
         }
@@ -260,13 +265,15 @@ impl Pair {
             }
             return;
         };
-        self.set_labels(tracks);
+        let before = self.set_labels(tracks);
         let applied = pc.set_remote_description(Description::answer(sdp)).await;
         if !self.current(generation) {
             return;
         }
         if let Err(e) = applied {
-            // Rejected: stale. Keep waiting for the answer to our offer.
+            // Rejected: stale, changing nothing. Keep waiting for the
+            // answer to our offer (§9.3 *Initial offers*).
+            self.put_back_labels(before);
             tracing::debug!(error = %e, "a call's answer was passed over");
             return;
         }
@@ -384,9 +391,20 @@ impl Pair {
         }
     }
 
-    fn set_labels(&self, tracks: Vec<TrackLabel>) {
+    /// Take the peer's `tracks` labels from the description about to be
+    /// applied, before it is: a track it brings surfaces as it applies,
+    /// and is someone's by them. What they replaced is given back, to be
+    /// put back if the description is not applied
+    /// ([`Self::put_back_labels`]).
+    fn set_labels(&self, tracks: Vec<TrackLabel>) -> Labels {
         let labels = tracks.into_iter().map(|l| (l.mid.clone(), l)).collect();
-        *self.labels.borrow_mut() = labels;
+        std::mem::replace(&mut *self.labels.borrow_mut(), labels)
+    }
+
+    /// The description the labels came with was not applied: the
+    /// connection is as it was, and so are its labels.
+    fn put_back_labels(&self, before: Labels) {
+        *self.labels.borrow_mut() = before;
     }
 
     /// The labels may name other owners now: playback and the window

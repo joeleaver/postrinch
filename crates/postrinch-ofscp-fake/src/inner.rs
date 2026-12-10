@@ -14,7 +14,7 @@ use crate::server::ConnRegistry;
 use crate::state::State;
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::calls::SfuSignal;
+use crate::calls::{Relay, SfuSignal};
 use crate::verify::keys::KeyResolver;
 use crate::verify::replay::ReplayStore;
 use crate::ws::hub::Hub;
@@ -63,6 +63,8 @@ pub(crate) struct Inner {
     pub(crate) typing: Typing,
     /// Where signals to `"sfu"` go (§9.4), once a test takes them.
     pub(crate) sfu: Mutex<Option<UnboundedSender<SfuSignal>>>,
+    /// Signals between sessions, as a test watches or holds them.
+    pub(crate) relay: Mutex<Relay>,
 }
 
 impl Inner {
@@ -80,6 +82,7 @@ impl Inner {
             conns: Arc::default(),
             typing: Typing::default(),
             sfu: Mutex::default(),
+            relay: Mutex::default(),
         }
     }
 

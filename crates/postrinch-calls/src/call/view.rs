@@ -111,6 +111,10 @@ pub enum Notice {
     /// The camera wasn't turned on: this build has no video codec yet
     /// ([`crate::video`]).
     NoVideo,
+    /// The camera was turned off: the host holds it off since the line
+    /// came back as a new participation, or since a move (past the
+    /// call's `maxVideoTracks`, or not joined with, §9.5).
+    CameraStopped,
     /// A change to one's state wasn't taken by the host, in words to show.
     NotSaved(String),
 }

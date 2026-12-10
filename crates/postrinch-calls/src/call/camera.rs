@@ -95,7 +95,7 @@ impl CameraFlow {
                 self.0 = Camera::Off;
                 Answered::Refused(Notice::VideoLimit)
             }
-            Err(Refusal::Other(why)) => {
+            Err(Refusal::Down(why) | Refusal::Other(why)) => {
                 self.0 = Camera::Off;
                 Answered::Refused(Notice::NotSaved(why.clone()))
             }
@@ -173,6 +173,9 @@ mod tests {
         flow.turn_on(true, true);
         let failed = flow.answered(&Err(Refusal::Other("no".into())));
         assert_eq!(failed, Answered::Refused(Notice::NotSaved("no".into())));
+        flow.turn_on(true, true);
+        let down = flow.answered(&Err(Refusal::Down("down".into())));
+        assert_eq!(down, Answered::Refused(Notice::NotSaved("down".into())));
         flow.turn_on(true, true);
         assert_eq!(
             flow.answered(&Ok(person("a", false, false))),

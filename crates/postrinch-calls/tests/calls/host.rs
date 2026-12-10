@@ -51,9 +51,12 @@ impl<'a> Host<'a> {
     ) -> Self {
         let peer = Peer::new(RtcConfig::default()).expect("the host's peer");
         // A section ready to take the client's audio section, as the
-        // client keeps one (`Conn::settle` in the engine): one webrtc-rs
-        // makes for an offer that only receives does not surface the
-        // client's track when the client later sends on it.
+        // client keeps one (`Conn::settle` in the engine): on one that
+        // webrtc-rs makes while answering an offer that only receives, the
+        // client's track does not surface once the client starts sending
+        // (joeleaver/rinch#3276); and rinch-rtc's native backend makes no
+        // section at all when asked for one that only receives
+        // (joeleaver/rinch#1992).
         peer.add_transceiver(MediaKind::Audio, Direction::SendRecv)
             .expect("a section for the client's voice");
         let gathered = Rc::new(RefCell::new(Vec::new()));

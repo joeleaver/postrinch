@@ -5,7 +5,10 @@
 mod harness;
 mod host;
 mod mesh;
+mod playback;
+mod relayed;
 mod resume;
 mod room;
 mod sfu;
+mod sound;
 mod state;

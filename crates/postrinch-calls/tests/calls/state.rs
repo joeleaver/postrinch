@@ -84,7 +84,8 @@ fn a_moderator_s_mute_is_enforced_where_it_lands() {
     all_hear(&[&ada, &bob]);
 
     // Ada owns the group and mutes Bob: in `mesh`, Bob's own client stops
-    // his audio, and Ada's plays none of his (§9.5 *Enforcement*).
+    // his audio, and Ada's shows him muted and not speaking (§9.5
+    // *Enforcement*; that hers plays none of his is `playback.rs`).
     let (moderator, place, user) = (&r.people[0], &r.voice, &r.people[1]);
     let mute = r
         .social

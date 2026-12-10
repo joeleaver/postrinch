@@ -12,7 +12,11 @@
 //!   sends it in the order it was given: an offer never overtakes the
 //!   update that allowed it, nor a candidate its description (§9.3, each
 //!   pair's signals in order). The host's answer to an update comes back
-//!   the way news does.
+//!   to the window's thread as news does, but from this other task: it
+//!   may overtake news the host sent before it, or follow news sent
+//!   after. So the answer only says whether the update was taken; what
+//!   the host holds of oneself (a moderator's `serverMuted` above all) is
+//!   read from the news alone, which comes in the host's order.
 //!
 //! When the engine drops, the channel closes, the task ends, and with it
 //! the last handle: the call is left.
@@ -23,6 +27,7 @@ use std::rc::Weak;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use postrinch_ofscp::ofscp_core::wire::{CallParticipant, ErrorCode, Signal, SignalPeer};
+use postrinch_ofscp::ws::RequestError;
 use postrinch_social::{CallEvents, CallHandle, CallNews, SelfChange, SocialError, said};
 use tokio::sync::mpsc;
 
@@ -49,6 +54,10 @@ pub(crate) enum Back {
 pub(crate) enum Refusal {
     /// `video_limit` (§9.5).
     VideoLimit,
+    /// The line was down, or went down before the host answered: what
+    /// one's own state should be is sent again once it is back (§9.3).
+    /// In words, for a camera that was not turned on.
+    Down(String),
     /// Anything else, in words to show.
     Other(String),
 }
@@ -58,6 +67,9 @@ impl Refusal {
         match error {
             SocialError::Transport(e) if e.code() == Some(ErrorCode::VideoLimit) => {
                 Self::VideoLimit
+            }
+            SocialError::CallReconnecting | SocialError::Socket(RequestError::Closed(_)) => {
+                Self::Down(said(error))
             }
             other => Self::Other(said(other)),
         }
