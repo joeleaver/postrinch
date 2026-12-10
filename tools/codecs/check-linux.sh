@@ -17,8 +17,16 @@ set -euo pipefail
 export LC_ALL=C
 fail() { echo "check-linux.sh: $*" >&2; status=1; }
 
-# What libvpx's VP8 encoder and OpenH264 name themselves, in their code.
-CARRIED=("WebM Project VP8 Encoder" "OpenH264 version:")
+# Text the codecs' own code uses: libvpx's VP8 encoder's name, and what
+# OpenH264's encoder and decoder log as they start. Each is in the program
+# only when that code is linked. Never a string the code doesn't use, such
+# as OpenH264's "OpenH264 version:" constant: a compiler keeps or drops
+# unused data as it likes (GCC keeps it in a debug build, MSVC doesn't).
+CARRIED=(
+  "WebM Project VP8 Encoder"
+  "CWelsH264SVCEncoder::InitEncoder(), openh264 codec version"
+  "CWelsDecoder::init_decoder(), openh264 codec version"
+)
 
 status=0
 calls=0
