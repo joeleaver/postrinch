@@ -8,11 +8,13 @@ use postrinch_commands::CallStarted;
 use postrinch_store::PlaceRef;
 
 use crate::call_test_views::standup as people;
+use crate::social_people::{Known, key};
 use crate::social_ui::{is_place, place_ref};
 use crate::state::View;
 use crate::ui::call_visual_window::OnStandup;
 use crate::ui::social_visual_checks::*;
 use crate::ui::social_visual_window::Window;
+use postrinch_model::name_for_window;
 
 const MIRA: &str = "mira@forumall.example";
 
@@ -39,6 +41,7 @@ fn miras_call(on: &OnStandup) -> CallStarted {
         started_by: MIRA.into(),
         started_at: 1,
         view: on.w.state.social.open.get(),
+        with_me: false,
     }
 }
 
@@ -88,6 +91,37 @@ fn the_card_sits_at_the_sidebars_foot_and_says_who_and_where() {
     assert_eq!(on.w.app.text(&buttons[1]).trim(), "Join");
     let join = on.w.app.attribute(&buttons[1], "class").unwrap_or_default();
     assert!(join.contains("answer"), "Join is filled: {join}");
+}
+
+#[test]
+fn the_card_says_the_starters_name_once_it_is_known() {
+    let mut on = on_general();
+    // Someone whose profile is not read yet: their handle, until it is.
+    let zed = "zed@forumall.example";
+    let call = CallStarted {
+        started_by: zed.into(),
+        ..miras_call(&on)
+    };
+    on.w.state.social.call.started.set(vec![call]);
+    on.w.until("the card", shown);
+    let handle = on.w.state.person_name(&on.standup.account, zed);
+    reads_at(
+        &on.w.app,
+        ".cstart-title",
+        &format!("{handle} started a call"),
+    );
+    let account = on.standup.account.clone();
+    on.w.state.social.people.update(|p| {
+        let known = Known {
+            name: Some("Zed Quill".into()),
+            ..Known::default()
+        };
+        p.insert(key(&account, zed), known);
+    });
+    on.w.app.settle();
+    let named = format!("{} started a call", name_for_window("Zed Quill"));
+    assert_ne!(handle, name_for_window("Zed Quill"));
+    reads_at(&on.w.app, ".cstart-title", &named);
 }
 
 #[test]

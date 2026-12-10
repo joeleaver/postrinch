@@ -39,6 +39,10 @@ pub struct CallStarted {
     pub started_at: i64,
     /// The view the channel opens in: as for a new message there.
     pub view: String,
+    /// Whether one of the person's own accounts is in the call, on this
+    /// device or another, as the channel's call summary lists who is in
+    /// it: a call one is in is no news.
+    pub with_me: bool,
 }
 
 impl CallStarted {
@@ -55,12 +59,14 @@ pub(super) struct Begun {
     pub(super) call: String,
     by: String,
     pub(super) at: i64,
+    with_me: bool,
 }
 
 /// The call begun in `hearing`'s channel, if it is one to tell of: the
 /// channel is a call channel heard for everything, a call is going there,
 /// someone other than the person began it, and it began at or after
-/// `since`. `mine` are the person's accounts, as the store keys them.
+/// `since`. `mine` are the person's accounts, as the store keys them;
+/// whether one of them is in the call is kept with it.
 pub(super) fn begun(hearing: &Hearing, since: i64, mine: &HashSet<String>) -> Option<Begun> {
     let place = &hearing.place;
     if place.kind != PlaceKind::Channel || hearing.heard != Heard::Every {
@@ -91,7 +97,18 @@ pub(super) fn begun(hearing: &Hearing, since: i64, mine: &HashSet<String>) -> Op
         call: id.unwrap_or(started).to_owned(),
         by: by.to_owned(),
         at,
+        with_me: has_one_of(call, mine),
     })
+}
+
+/// Whether the participants a call summary lists (`{user, ...}` each)
+/// include one of `mine`.
+fn has_one_of(call: &Value, mine: &HashSet<String>) -> bool {
+    (call.get("participants").and_then(Value::as_array))
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p.get("user").and_then(Value::as_str))
+        .any(|user| mine.contains(&social_account_key(user)))
 }
 
 impl Commands {
@@ -114,6 +131,7 @@ impl Commands {
             started_by: begun.by,
             started_at: begun.at,
             view: view_opened(place, &r, false, views),
+            with_me: begun.with_me,
             place: r,
         })
     }

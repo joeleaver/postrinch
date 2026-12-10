@@ -30,16 +30,16 @@ pub fn call_started(state: State) -> NodeHandle {
 }
 
 fn started(__scope: &mut RenderScope, state: State, call: CallStarted) -> NodeHandle {
-    let title = format!("{} started a call", who(state, &call));
     let said = line(&call);
     let by = call.started_by.clone();
-    let (later, now) = (call.clone(), call);
+    let (named, later, now) = (call.clone(), call.clone(), call);
     rsx! {
         div { class: "ccard ccard-ring", role: "group", aria-label: "A call started",
             div { class: "cstart-top",
                 {face(__scope, state, &by, initial(&by), "cstart-av")}
                 div {
-                    b { class: "cstart-title", {title} }
+                    // Their name as it comes to be known, the handle until then.
+                    b { class: "cstart-title", {|| format!("{} started a call", who(state, &named))} }
                     small { class: "ccard-line cstart-line", {said} }
                 }
             }

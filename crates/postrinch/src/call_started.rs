@@ -11,16 +11,17 @@
 //! (the mockup says nothing of it; the least intrusive): the channel's
 //! tab still marks the call, and it stays joinable there. Each call shows
 //! once, however often the provider tells of it, and its card and notice
-//! go when it ends. A call one joins or gets ready for is no news after:
-//! its card does not come back once one leaves.
+//! go when it ends. A call one joins or gets ready for, here or on
+//! another device, is no news after: its card and notice go, and do not
+//! come back once one leaves.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use jiff::tz::TimeZone;
 use postrinch_commands::CallStarted;
 use postrinch_model::name_for_window;
-use rinch::notification::{Notification, NotificationHandle};
+use rinch::notification::Notification;
 use rinch::prelude::*;
 use rinch::{Effect, batch, untracked};
 
@@ -29,10 +30,13 @@ use crate::notify::{quiet_now, show_kept, told};
 use crate::state::State;
 
 thread_local! {
-    /// The desktop notices shown of calls going, by call: each closes
-    /// when its call ends, or is joined or put off in the window.
-    static SHOWN: RefCell<HashMap<String, NotificationHandle>> = RefCell::new(HashMap::new());
+    /// What closes each desktop notice shown of a call going, by call:
+    /// each closes when its call ends, or is joined or put off.
+    static SHOWN: RefCell<HashMap<String, Closer>> = RefCell::new(HashMap::new());
 }
+
+/// What takes a desktop notice shown down.
+pub type Closer = Box<dyn Fn()>;
 
 /// A desktop notice of a call started: what it says, and what a click
 /// on it does.
@@ -42,10 +46,17 @@ pub struct Notice {
     pub join: Box<dyn Fn()>,
 }
 
-/// Show `notice` on the desktop, keeping what closes it.
-pub fn show_notice(notice: Notice) -> Option<NotificationHandle> {
+/// Show `notice` on the desktop; what closes it, if it showed.
+pub fn show_notice(notice: Notice) -> Option<Closer> {
     let Notice { title, body, join } = notice;
-    show_kept(Notification::new(title).body(body).on_click(join))
+    let shown = show_kept(Notification::new(title).body(body).on_click(join))?;
+    Some(Box::new(move || shown.close()))
+}
+
+/// Whether `call` is news: no account of the person's is in it, and they
+/// have not put it off (`off`).
+fn news(call: &CallStarted, off: &HashSet<String>) -> bool {
+    !call.with_me && !off.contains(&call.key())
 }
 
 /// The call whose card shows, if any: the newest started that the person
@@ -58,7 +69,7 @@ pub fn card(state: State) -> Option<CallStarted> {
     }
     let off = ui.not_now.get();
     ui.started
-        .with(|s| s.iter().find(|c| !off.contains(&c.key())).cloned())
+        .with(|s| s.iter().find(|c| news(c, &off)).cloned())
 }
 
 /// Close the card of `call`; the call stays joinable from its channel.
@@ -133,25 +144,29 @@ pub fn watch(state: State) {
     });
 }
 
-/// Put off the call of the channel one is in, or getting ready for, as
-/// Not now does: once left, it is no news.
+/// Put off, as Not now does, the call of the channel one is in or getting
+/// ready for, and any call one is in on another device: its notice
+/// closes, and once left it is no news.
 pub fn put_off_joined(state: State) {
     let ui = state.social.call;
     Effect::new(move || {
         let live = ui.live.with(|l| l.as_ref().map(|l| l.place.id.clone()));
-        let Some(at) = live.or_else(|| ui.ready.with(|r| r.as_ref().map(|r| r.id.clone()))) else {
-            return;
-        };
+        let at = live.or_else(|| ui.ready.with(|r| r.as_ref().map(|r| r.id.clone())));
         let off = untracked(|| ui.not_now.get());
         let keys: Vec<String> = ui.started.with(|s| {
-            (s.iter().filter(|c| c.place.id == at))
+            (s.iter())
+                .filter(|c| c.with_me || at.as_ref() == Some(&c.place.id))
                 .map(CallStarted::key)
                 .filter(|k| !off.contains(k))
                 .collect()
         });
-        if !keys.is_empty() {
-            untracked(|| ui.not_now.update(|n| n.extend(keys)));
+        if keys.is_empty() {
+            return;
         }
+        for key in &keys {
+            close_notice(key);
+        }
+        untracked(|| ui.not_now.update(|n| n.extend(keys)));
     });
 }
 
@@ -166,12 +181,17 @@ fn tell(state: State, calls: &[CallStarted]) {
     for key in ended {
         close_notice(&key);
     }
+    // A call gone is put off no more: its key is not seen again.
+    let not_now = state.social.call.not_now;
+    if not_now.with(|n| n.iter().any(|k| !going.contains(k))) {
+        not_now.update(|n| n.retain(|k| going.contains(k)));
+    }
     let prefs = state.notices.prefs.get();
-    let off = state.social.call.not_now.get();
+    let off = not_now.get();
     // What can't be told now counts as told, as with messages: it is not
     // told late.
     let fresh: Vec<&CallStarted> = (calls.iter())
-        .filter(|c| !off.contains(&c.key()))
+        .filter(|c| news(c, &off))
         .filter(|c| !told(format!("c|{}", c.key())))
         .collect();
     if fresh.is_empty() {
@@ -192,15 +212,15 @@ fn tell(state: State, calls: &[CallStarted]) {
                 join(state, &clicked);
             }),
         });
-        if let Some(handle) = shown {
-            SHOWN.with(|s| s.borrow_mut().insert(call.key(), handle));
+        if let Some(closer) = shown {
+            SHOWN.with(|s| s.borrow_mut().insert(call.key(), closer));
         }
     }
 }
 
 fn close_notice(key: &str) {
-    if let Some(handle) = SHOWN.with(|s| s.borrow_mut().remove(key)) {
-        handle.close();
+    if let Some(close) = SHOWN.with(|s| s.borrow_mut().remove(key)) {
+        close();
     }
 }
 

@@ -2,7 +2,30 @@ use postrinch_store::PlaceRef;
 use rinch::testing::TestApp;
 
 use super::*;
-use crate::call_ui::{Live, Origin};
+use crate::call_ui::{Live, Origin, Reach};
+
+thread_local! {
+    /// The bodies of the desktop notices shown, and of those closed.
+    static NOTICES: RefCell<(Vec<String>, Vec<String>)> = const { RefCell::new((Vec::new(), Vec::new())) };
+}
+
+/// Nothing reached; each notice shown and closed kept in [`NOTICES`].
+const KEPT: Reach = Reach {
+    devices: |_, _| {},
+    acting: |_| std::rc::Rc::new(|_| {}),
+    join: |_, _, _| false,
+    notice: |notice| {
+        NOTICES.with(|n| n.borrow_mut().0.push(notice.body.clone()));
+        Some(Box::new(move || {
+            NOTICES.with(|n| n.borrow_mut().1.push(notice.body.clone()));
+        }))
+    },
+};
+
+/// The bodies of the notices shown, and of those closed, so far.
+fn notices() -> (Vec<String>, Vec<String>) {
+    NOTICES.with(|n| n.borrow().clone())
+}
 
 /// A call Mira started in `channel`, `ms` after the epoch.
 fn started(channel: &str, ms: i64) -> CallStarted {
@@ -17,6 +40,7 @@ fn started(channel: &str, ms: i64) -> CallStarted {
         started_by: "mira@forumall.example".into(),
         started_at: ms,
         view: "home".into(),
+        with_me: false,
     }
 }
 
@@ -146,4 +170,81 @@ fn a_call_joined_or_got_ready_for_is_no_news_once_left() {
     ui.started.set(vec![standup, jam]);
     ui.live.set(None);
     assert_eq!(card(state), None, "jam's was joined");
+}
+
+/// The window behind, watching for calls started, with one notice shown
+/// of each of standup's and jam's.
+fn told_behind() -> (State, TestApp, CallStarted, CallStarted) {
+    let (state, mut app) = window();
+    state.social.call.reach.set(KEPT);
+    app.window_focus(false);
+    watch(state);
+    let (standup, jam) = (started("standup", 2), started("jam", 1));
+    (state.social.call.started).set(vec![standup.clone(), jam.clone()]);
+    let (shown, closed) = notices();
+    assert_eq!(shown.len(), 2, "one notice of each: {shown:?}");
+    assert!(closed.is_empty());
+    (state, app, standup, jam)
+}
+
+/// A notice's body for `call`, as `notice` says it.
+fn body(call: &CallStarted) -> String {
+    notice(call, "", Shows::Everything).1
+}
+
+#[test]
+fn a_notice_closes_when_its_call_ends() {
+    let (state, _app, standup, jam) = told_behind();
+    state.social.call.started.set(vec![jam]);
+    assert_eq!(notices().1, [body(&standup)]);
+}
+
+#[test]
+fn a_notice_closes_on_not_now() {
+    let (state, _app, standup, _jam) = told_behind();
+    not_now(state, &standup);
+    assert_eq!(notices().1, [body(&standup)]);
+}
+
+#[test]
+fn a_notice_closes_when_its_call_is_joined_from_its_channel() {
+    let (state, _app, _standup, jam) = told_behind();
+    // Getting ready from the channel's own Join, not the card's.
+    state.social.call.ready.set(Some(jam.place.clone()));
+    assert_eq!(notices().1, [body(&jam)]);
+}
+
+#[test]
+fn a_call_one_is_in_on_another_device_is_no_news() {
+    let (state, _app, standup, jam) = told_behind();
+    let joined = CallStarted {
+        with_me: true,
+        ..standup.clone()
+    };
+    (state.social.call.started).set(vec![joined, jam.clone()]);
+    assert_eq!(notices().1, [body(&standup)], "its notice closes");
+    assert_eq!(card(state), Some(jam.clone()));
+    // Left there: still no news.
+    (state.social.call.started).set(vec![standup, jam.clone()]);
+    assert_eq!(card(state), Some(jam));
+    let (state, _app) = window();
+    let mine = CallStarted {
+        with_me: true,
+        ..started("standup", 3)
+    };
+    state.social.call.started.set(vec![mine]);
+    assert_eq!(card(state), None, "no card for it, put off or not");
+}
+
+#[test]
+fn only_calls_going_are_kept_put_off() {
+    let (state, _app, standup, jam) = told_behind();
+    not_now(state, &standup);
+    not_now(state, &jam);
+    state.social.call.started.set(vec![jam.clone()]);
+    assert_eq!(
+        state.social.call.not_now.get(),
+        HashSet::from([jam.key()]),
+        "standup's call ended"
+    );
 }

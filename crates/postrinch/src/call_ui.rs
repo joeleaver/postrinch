@@ -9,8 +9,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rinch::notification::NotificationHandle;
-
 use postrinch_calls::{DeviceChoice, DeviceLists};
 use postrinch_store::PlaceRef;
 use rinch::prelude::*;
@@ -124,7 +122,7 @@ pub struct CallUi {
     pub started: Signal<Vec<postrinch_commands::CallStarted>>,
     /// Those of them the person said Not now to, or joined, by
     /// [`postrinch_commands::CallStarted::key`]: their card is not shown
-    /// again.
+    /// again. Only calls still going are kept.
     pub not_now: Signal<HashSet<String>>,
     /// What reaches the devices and the call: the real ones; in a test,
     /// none, with what the screen does kept to look at.
@@ -141,7 +139,7 @@ pub struct Reach {
     /// Asks the host to join a place's call (`call_line.rs`).
     pub join: crate::call_line::JoinCall,
     /// Shows a desktop notice of a call started (`call_started.rs`).
-    pub notice: fn(crate::call_started::Notice) -> Option<NotificationHandle>,
+    pub notice: fn(crate::call_started::Notice) -> Option<crate::call_started::Closer>,
 }
 
 impl Reach {

@@ -56,6 +56,26 @@ fn a_call_begun_in_a_channel_heard_for_everything_is_told() {
     // Followed, in none of Ada's own views: Home, as a message there.
     assert_eq!(call.view, HOME);
     assert_eq!(call.key(), format!("{GENERAL}|call_1"));
+    assert!(!call.with_me, "only Bob is in it");
+}
+
+#[test]
+fn a_call_one_of_ones_own_accounts_is_in_is_marked() {
+    // Any of the person's accounts, in any spelling, on any device.
+    for me in ["ADA@groups.example", CARL] {
+        let world = world();
+        let mut call = bobs_call();
+        call["participants"] = json!([{"user": BOB}, {"user": me}]);
+        call_channel(&world, ADA, GENERAL, Notices::Everything, call);
+        let found = calls(&world);
+        assert_eq!(found.len(), 1, "{me}: still going, {found:?}");
+        assert!(found[0].with_me, "{me} is in it");
+    }
+    let world = world();
+    let mut call = bobs_call();
+    call.as_object_mut().unwrap().remove("participants");
+    call_channel(&world, ADA, GENERAL, Notices::Everything, call);
+    assert!(!calls(&world)[0].with_me, "no one listed");
 }
 
 #[test]
