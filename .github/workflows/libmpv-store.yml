@@ -1,0 +1,122 @@
+name: libmpv store
+
+# Puts the video libraries that libmpv-build.yml left as `libmpv-store-<system>`
+# artifacts into the store (tools/libmpv-store.sh, docs/merging.md), each with
+# a build-provenance attestation that names the asset. Only ci.yml calls it,
+# on a push to `develop` or `main`, and libmpv-store.sh refuses an asset
+# attested in any other caller's run. It runs in a job no verdict waits on: the
+# `landing` status doesn't need it, so a store that fails or is cancelled
+# never makes a good commit's landing red.
+#
+# Nothing serializes these jobs: libmpv-store.sh publishes safely from
+# several runs at once (an upload under a run's own name, then an atomic
+# rename), so there is no concurrency group whose queue could cancel one.
+#
+# A passing failure (GitHub or Sigstore briefly down) is a warning: the next
+# push stores the library. One that no retry will fix, such as a caller that
+# no longer grants `id-token: write` or a token GitHub refuses, fails the job,
+# so the run shows red and its summary says what to fix; the store would
+# otherwise stay empty without anyone noticing.
+#
+# The caller grants `contents: write` (the release's assets), `id-token:
+# write` and `attestations: write` (the attestation). These jobs never build
+# or run anything they download.
+on:
+  workflow_call:
+    inputs:
+      hash:
+        description: The hash of tools/libmpv (libmpv-build.yml's `hash`).
+        type: string
+        required: true
+      linux:
+        description: Whether `libmpv-store-linux` waits to be stored.
+        type: boolean
+        required: true
+      windows:
+        description: Whether `libmpv-store-windows` waits to be stored.
+        type: boolean
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  store:
+    name: store (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [linux, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      WANTED: ${{ (matrix.system == 'linux' && inputs.linux) || (matrix.system == 'windows' && inputs.windows) }}
+      ASSET: libmpv-${{ matrix.system }}-${{ inputs.hash }}.tar.zst
+    steps:
+      - uses: actions/checkout@v4
+        if: env.WANTED == 'true'
+      # Settings no retry fixes fail the job at once, before anything else.
+      - name: Check the job may attest
+        if: env.WANTED == 'true'
+        run: |
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            msg="No OIDC token: the caller of libmpv-store.yml must grant id-token: write. Nothing is stored until it does."
+            echo "::error::$msg"
+            echo "**libmpv store (${{ matrix.system }}):** $msg" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+      - id: artifact
+        if: env.WANTED == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: libmpv-store-${{ matrix.system }}
+          path: ${{ runner.temp }}/libmpv-store
+      # The subject is named by the file, which is named as the asset: what
+      # libmpv-store.sh checks before it uses an asset. Tried twice, a minute
+      # apart; two failures are not a passing outage, so they fail the job.
+      - id: attest
+        if: env.WANTED == 'true' && steps.artifact.outcome == 'success'
+        continue-on-error: true
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ runner.temp }}/libmpv-store/${{ env.ASSET }}
+      - if: env.WANTED == 'true' && steps.attest.outcome == 'failure'
+        run: sleep 60
+      - id: attest-again
+        if: env.WANTED == 'true' && steps.attest.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ runner.temp }}/libmpv-store/${{ env.ASSET }}
+      - name: Store
+        if: env.WANTED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ steps.artifact.outcome }}
+          ATTESTED: ${{ steps.attest.outcome == 'success' || steps.attest-again.outcome == 'success' }}
+        run: |
+          say() { # level message
+            echo "::$1::$2"
+            echo "**libmpv store (${{ matrix.system }}):** $2" >> "$GITHUB_STEP_SUMMARY"
+          }
+          if [ "$ARTIFACT" != success ]; then
+            say warning "The artifact libmpv-store-${{ matrix.system }} could not be downloaded, so $ASSET was not stored; the next push to develop or main stores it."
+            exit 0
+          fi
+          if [ "$ATTESTED" != true ]; then
+            say error "$ASSET could not be attested twice in a row, so it was not stored. Check the attest steps' logs; the caller must grant attestations: write."
+            exit 1
+          fi
+          status=0
+          tools/libmpv-store.sh publish "${{ matrix.system }}" "${{ inputs.hash }}" "$RUNNER_TEMP/libmpv-store" || status=$?
+          case "$status" in
+            0) say notice "$ASSET is in the store." ;;
+            3) say error "GitHub refused the token while storing $ASSET; the caller must grant contents: write. Nothing is stored until it does."
+               exit 1 ;;
+            *) say warning "$ASSET could not be stored this time; the next push to develop or main stores it." ;;
+          esac
