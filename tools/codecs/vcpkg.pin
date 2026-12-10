@@ -1,0 +1,4 @@
+# The vcpkg commit whose libvpx port builds Windows' static libvpx
+# (libvpx-windows.ps1): tag 2026.10.16, libvpx 1.16.0 (port version 3).
+# Change it to move libvpx; the build's cache is keyed on this file.
+9eec002df1cd109f8f104cd966a763daf9751489

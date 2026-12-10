@@ -2,6 +2,7 @@
 //! carried by the fake provider (`postrinch-ofscp-fake`) and the social
 //! engine, as between real clients.
 
+mod drawn;
 mod harness;
 mod host;
 mod mesh;
@@ -12,3 +13,4 @@ mod room;
 mod sfu;
 mod sound;
 mod state;
+mod video;

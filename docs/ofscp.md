@@ -681,17 +681,21 @@ when an account is deleted.
     - Own state (§9.5): mute switches the microphone to silence before `call.update`; deafen
       plays no one and mutes. The camera goes out only after the host's yes to `camera: true`
       (409 `video_limit` is told, and the cap `maxVideoTracks` is checked first), and stops
-      before `camera: false`. A device switch replaces the track, without renegotiating. In
+      before `camera: false`, which a line that comes back meanwhile does not send early
+      either. A device switch replaces the track, without renegotiating. In
       `mesh`, `serverMuted` and `serverDeafened` are enforced here: one's own microphone
       stops, and nothing plays from a participant a moderator silenced.
     - What native rinch-rtc can't use: `turns:` and TCP TURN servers are left out of its ICE
       configuration (UDP only), and a candidate's `usernameFragment` is dropped (it has none;
-      a pair's signals are applied in order). This build has no video codec until OpenH264 is
-      loaded (`video::load_h264`), so a camera is refused with `Notice::NoVideo` until then.
+      a pair's signals are applied in order). Video's codecs, H.264 and VP8, are built in
+      (`docs/calls-codecs.md`). A media failure rinch-rtc reports (`RtcError::Media`) is told
+      as `Notice::MediaFailed`.
     - Tests (`postrinch-calls/tests/calls/`) run real rinch-rtc peers on loopback with fake
       devices, signalled through the fake provider, headless: `mesh` with three people, glare,
       a leave, `sfu` against a rinch-rtc peer standing in for the forwarding unit (answer,
-      re-offer, crossing offers), own and moderated state, and a resume after a dropped socket.
+      re-offer, crossing offers), own and moderated state, a resume after a dropped socket,
+      and video: a drawn camera decoded on the far side in `mesh` and at the unit in `sfu`,
+      and a camera turned off while it is being attached, released before `camera: false`.
 - **Duplicates:** delivery is at least once (§7.1). An event that changes nothing that is kept
   is neither written nor reported. A reaction event refetches the message's reactions in
   full, so a repeated one changes nothing.

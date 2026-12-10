@@ -15,7 +15,7 @@ use super::camera::Answered;
 use super::engine::Engine;
 use super::pair::Work;
 use super::remote;
-use super::view::{CameraState, Line, Notice};
+use super::view::{Line, Notice};
 use crate::Microphone;
 
 impl Engine {
@@ -100,6 +100,23 @@ impl Engine {
         self.changed();
     }
 
+    /// A connection's sound or video failed (rinch-rtc's `on_error`): the
+    /// person is told, once for the same failure until it is dismissed.
+    pub(crate) fn media_failed(&self, why: String) {
+        if self.ended() {
+            return;
+        }
+        let notice = Notice::MediaFailed(why);
+        {
+            let mut st = self.st.borrow_mut();
+            if st.notices.contains(&notice) {
+                return;
+            }
+            st.notices.push(notice);
+        }
+        self.changed();
+    }
+
     pub(crate) fn dismiss(&self) {
         self.st.borrow_mut().notices.clear();
         self.changed();
@@ -168,8 +185,9 @@ impl Engine {
 
     /// The line is back (§9.3): send what one set of one's own state that
     /// the host does not hold, as a change made while the line was down.
-    /// The camera only towards off: on waits for the host's yes, asked by
-    /// the person again.
+    /// The camera only towards off, and only once its frames have stopped
+    /// on every connection (§9.5; `CameraFlow::to_resend`): on waits for
+    /// the host's yes, asked by the person again.
     pub(crate) fn resend_own(&self) {
         let change = {
             let st = self.st.borrow();
@@ -178,7 +196,7 @@ impl Engine {
             SelfChange {
                 muted: differs(st.muted, me.muted),
                 deafened: differs(st.deafened, me.deafened),
-                camera: (me.camera && st.camera.state() == CameraState::Off).then_some(false),
+                camera: st.camera.to_resend(me.camera),
                 screen: None,
             }
         };

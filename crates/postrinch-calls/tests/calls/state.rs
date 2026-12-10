@@ -1,10 +1,8 @@
 //! One's own state (§9.5): applied here, sent to the host, and seen by
 //! the others as state and as sound.
 
-use postrinch_calls::{Camera, CameraState, Notice, video};
 use postrinch_ofscp_fake::CallHosting;
 use postrinch_social::{JoinOptions, Moderation, SelfChange};
-use rinch_rtc::media::VideoSourceOptions;
 
 use crate::harness::{init, mic, until};
 use crate::room::{all_hear, join, room};
@@ -42,17 +40,6 @@ fn mute_deafen_and_camera_reach_the_far_side() {
     until("Bob to hear Ada undeafened", || {
         bob.sees(&ada).is_some_and(|p| !p.deafened) && bob.hears(&ada)
     });
-
-    // This build has no video codec loaded: the camera is not turned
-    // on, the view says why, and nothing is asked of the host.
-    assert!(!video::video_available());
-    let (camera, _frames) = Camera::drawn(VideoSourceOptions::default()).expect("a drawn camera");
-    ada.media.set_camera(Some(camera));
-    let view = ada.view();
-    assert_eq!(view.me.camera, CameraState::Off);
-    assert_eq!(view.notices, vec![Notice::NoVideo]);
-    ada.media.dismiss();
-    assert!(ada.view().notices.is_empty());
 
     // Bob's camera flag, as a client with video sets it, shows here.
     let on = SelfChange {

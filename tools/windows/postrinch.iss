@@ -70,6 +70,10 @@ Source: "{#Stage}\LICENSE-MIT"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\LICENSE-APACHE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\LICENSE-IBM-Plex.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\LICENSE-Noto-Emoji.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Stage}\LICENSE-OpenH264.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Stage}\LICENSE-libvpx.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Stage}\PATENTS-libvpx.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Stage}\LICENSE-Opus.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 ; The entry `--install` makes the same (postrinch-update's win/shortcut.rs).

@@ -1,0 +1,44 @@
+name: Calls' codecs
+description: >
+  What building postrinch-calls needs for its built-in video codecs
+  (docs/calls-codecs.md): nasm, for OpenH264's assembly, and libvpx staged
+  as a static library with the environment that links it statically, so
+  that nothing built here asks the machine it runs on for libvpx. On Linux
+  the system's libvpx-dev; on Windows libvpx built by vcpkg at the commit
+  tools/codecs/vcpkg.pin names, cached on that pin and the scripts. On
+  macOS, which runs the tests on a major tag but is not shipped yet,
+  Homebrew's libvpx, linked dynamically.
+
+runs:
+  using: composite
+  steps:
+    - name: libvpx and nasm (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq --no-install-recommends libvpx-dev nasm
+        tools/codecs/libvpx-linux.sh "$RUNNER_TEMP/libvpx" >> "$GITHUB_ENV"
+
+    - name: Cache libvpx (Windows)
+      if: runner.os == 'Windows'
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/libvpx
+        key: libvpx-windows-${{ hashFiles('tools/codecs/vcpkg.pin', 'tools/codecs/libvpx-windows.ps1') }}
+
+    # nasm for OpenH264, which builds without it but encodes about three
+    # times slower: a release must have it.
+    - name: libvpx and nasm (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        choco install nasm -y --no-progress
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        "$env:ProgramFiles\NASM" >> $env:GITHUB_PATH
+        tools/codecs/libvpx-windows.ps1 -Out "$env:RUNNER_TEMP\libvpx" >> $env:GITHUB_ENV
+
+    - name: libvpx and nasm (macOS)
+      if: runner.os == 'macOS'
+      shell: bash
+      run: brew install libvpx nasm pkg-config

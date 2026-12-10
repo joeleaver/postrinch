@@ -42,10 +42,12 @@ rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", branch = "
 # Calls' devices and media (postrinch-calls): microphones, cameras and
 # speakers, the microphone's echo cancellation and noise suppression
 # (rinch#3204), audio levels (rinch#3205) and the output device
-# (rinch#3206). `media-cisco-openh264` builds no H.264 code into
-# Postrinch: H.264 video waits for Cisco's own binary, loaded at run time,
-# whose licence covers the codec's patents.
-rinch-rtc = { git = "https://github.com/joeleaver/rinch.git", branch = "main", features = ["media-cisco-openh264"] }
+# (rinch#3206). Video's codecs are built in (decided 2026-12-10): H.264
+# from Cisco's OpenH264 C source (`media`; nasm makes its encoder about 3x
+# faster) and VP8 (`media-vp8`), which links libvpx and generates its
+# bindings with libclang at build time. Releases link libvpx statically, so
+# no one installs it (docs/calls-codecs.md).
+rinch-rtc = { git = "https://github.com/joeleaver/rinch.git", branch = "main", features = ["media", "media-vp8"] }
 # rinch's main-thread runtime, which rinch-rtc's callbacks and futures
 # run on: `spawn_local` for a call's negotiation and `run_on_main_thread`
 # for news from the call's socket (postrinch-calls). rinch re-exports it

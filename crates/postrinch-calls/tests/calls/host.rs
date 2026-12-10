@@ -17,6 +17,7 @@ use rinch_rtc::media::{AudioSourceOptions, Direction, LocalTrack, MediaKind, Vad
 use rinch_rtc::{Description, IceCandidate, Peer, RtcConfig};
 use tokio::sync::mpsc::UnboundedReceiver;
 
+use crate::drawn::Seen;
 use crate::harness::{drive, pump, tone, until};
 
 pub struct Host<'a> {
@@ -29,6 +30,8 @@ pub struct Host<'a> {
     gathered: Rc<RefCell<Vec<Option<IceCandidate>>>>,
     /// Whether the client's microphone is heard speaking.
     hears: Rc<Cell<bool>>,
+    /// The client's camera, once its track has arrived.
+    video: Rc<RefCell<Option<Seen>>>,
     /// Whether an offer of ours is made and not sent: its candidates wait
     /// for it.
     holding: Cell<bool>,
@@ -64,12 +67,15 @@ impl<'a> Host<'a> {
         let into = gathered.clone();
         peer.on_ice_candidate(move |c| into.borrow_mut().push(c));
         let heard = hears.clone();
-        peer.on_track(move |track| {
-            if track.kind() == MediaKind::Audio {
+        let video = Rc::new(RefCell::new(None));
+        let camera = video.clone();
+        peer.on_track(move |track| match track.kind() {
+            MediaKind::Audio => {
                 track.set_vad(VadOptions::default());
                 let heard = heard.clone();
                 track.on_level(move |level| heard.set(level.speaking));
             }
+            MediaKind::Video => *camera.borrow_mut() = Some(Seen::watch(&track)),
         });
         Self {
             inbox,
@@ -80,6 +86,7 @@ impl<'a> Host<'a> {
             peer,
             gathered,
             hears,
+            video,
             forwarded: RefCell::new(None),
             voice: RefCell::new(None),
             feeding: Arc::new(AtomicBool::new(false)),
@@ -89,6 +96,11 @@ impl<'a> Host<'a> {
     /// Whether the client's voice reaches the unit.
     pub fn hears_client(&self) -> bool {
         self.hears.get()
+    }
+
+    /// The client's camera as the unit decodes it, once it has arrived.
+    pub fn client_video(&self) -> Option<Seen> {
+        self.video.borrow().clone()
     }
 
     /// The next signal the client sent, waiting for it.
