@@ -44,6 +44,7 @@ pub(crate) async fn attach(pair: &Rc<Pair>) -> bool {
                 renegotiate = true;
             }
             replace(&t, Some(&track)).await;
+            #[cfg(feature = "testing")]
             crate::testing::camera_attached().await;
             take_off_if_off(pair, &t).await;
         }
@@ -57,6 +58,7 @@ pub(crate) async fn attach(pair: &Rc<Pair>) -> bool {
                 None => transceiver(&pc, MediaKind::Video, Some(&track)).await,
             };
             if let Some(t) = t.as_ref() {
+                #[cfg(feature = "testing")]
                 crate::testing::camera_attached().await;
                 take_off_if_off(pair, t).await;
             }

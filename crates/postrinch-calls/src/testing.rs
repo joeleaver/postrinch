@@ -1,6 +1,7 @@
-//! Hooks for postrinch-calls' own tests (`#[doc(hidden)]`, not API), as
-//! rinch-rtc keeps its own: they make a race the tests need happen at a
-//! known point rather than whenever the threads happen to meet.
+//! Hooks for postrinch-calls' own tests (the `testing` feature, which only
+//! they turn on; `#[doc(hidden)]`, not API), as rinch-rtc keeps its own:
+//! they make a race the tests need happen at a known point rather than
+//! whenever the threads happen to meet.
 
 use std::cell::RefCell;
 use std::rc::Rc;

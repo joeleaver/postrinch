@@ -17,7 +17,14 @@ serde = { workspace = true }
 tokio = { version = "1", features = ["rt", "sync", "time"] }
 tracing = { workspace = true }
 
+[features]
+# Hooks for this crate's own tests (`postrinch_calls::testing`). Only its
+# tests turn it on, through the dev-dependency on itself below: never a
+# normal dependency, so no program that ships carries them.
+testing = []
+
 [dev-dependencies]
+postrinch-calls = { path = ".", features = ["testing"] }
 postrinch-ofscp-fake = { path = "../postrinch-ofscp-fake" }
 postrinch-store = { workspace = true }
 postrinch-sync-core = { workspace = true }

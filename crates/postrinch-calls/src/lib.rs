@@ -18,6 +18,9 @@
 
 pub mod call;
 pub mod devices;
+/// Hooks for this crate's own tests, behind the `testing` feature, which
+/// only they turn on: a release has none of them.
+#[cfg(feature = "testing")]
 #[doc(hidden)]
 pub mod testing;
 

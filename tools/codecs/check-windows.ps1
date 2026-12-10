@@ -7,9 +7,9 @@
 # nothing of fails rather than passing on an empty list. A program named
 # after -calls links calls' media, so it must also carry libvpx's VP8
 # encoder and OpenH264 inside it: their own strings, which are in the
-# program only when the code is (a libvpx DLL would hold them). The
-# shipped programs don't link calls until the window does (PR 4), so until
-# then they are checked without it.
+# program only when the code is (a libvpx DLL would hold them). Of the
+# shipped programs only the window links calls, so release.yml names it
+# after -calls.
 #
 # Usage: tools/codecs/check-windows.ps1 [-calls] <program> [[-calls] <program>]...
 $ErrorActionPreference = "Stop"
