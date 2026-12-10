@@ -23,7 +23,7 @@ fail() { echo "libclang-linux.sh: $*" >&2; exit 1; }
 
 for ((v = MAX_LLVM; v >= 11; v--)); do
     lib="/usr/lib/llvm-$v/lib"
-    compgen -G "$lib/libclang*.so*" > /dev/null || continue
+    { compgen -G "$lib/libclang.so*" || compgen -G "$lib/libclang-[0-9]*.so*"; } > /dev/null || continue
     compgen -G "$lib/clang/*/include/stddef.h" > /dev/null || continue
     echo "libclang-linux.sh: libclang $v, in $lib" >&2
     echo "LIBCLANG_PATH=$lib"
