@@ -91,6 +91,8 @@ mod social_lightbox;
 mod social_list;
 mod social_media;
 pub mod social_message;
+#[cfg(test)]
+mod social_message_overflow_tests;
 mod social_messages;
 mod social_new_message;
 mod social_panel;
