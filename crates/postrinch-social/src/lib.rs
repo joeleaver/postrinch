@@ -67,10 +67,16 @@
 //! home that a group joined elsewhere is missing, and keeps a group asked
 //! to join as the person's once they are let in.
 //!
+//! Calls (§9) are taken part in without their media ([`Social::join_call`],
+//! [`CallHandle`]): a channel's call or a direct call, on a socket of its
+//! own to the call's host that comes back after a drop; rings come on
+//! the live home session ([`LiveEvent::Ringing`]).
+//!
 //! Scrolling back past what is kept of a place fetches the page older than
 //! it ([`Social::fetch_older`]; docs/ofscp.md, Decision 8).
 
 mod accounts;
+mod calls;
 mod conversations;
 mod denials;
 mod error;
@@ -98,6 +104,10 @@ use postrinch_store::{SocialAccount, SocialAccountState, Store, social_account_k
 use tokio::sync::OwnedMutexGuard;
 
 pub use accounts::{Added, Found, Removed, Revocation, SignInStep};
+pub use calls::{
+    CallEnd, CallEvents, CallHandle, CallNews, CallPlace, IncomingCall, JoinOptions, Moderation,
+    NotBack, RingEnd, SelfChange, yields_to_ring,
+};
 pub use error::{SocialError, SocialResult};
 pub use history::{OlderPage, older_below};
 pub use joining::{
@@ -136,6 +146,8 @@ pub struct Social {
     people: Arc<people::People>,
     /// Groups whose member walk failed lately.
     walks: Arc<sync::walks::FailedWalks>,
+    /// The direct calls ringing each account (§9.7).
+    rings: Arc<calls::rings::Rings>,
 }
 
 impl Social {
@@ -162,6 +174,7 @@ impl Social {
             history: Arc::default(),
             people: Arc::default(),
             walks: Arc::default(),
+            rings: Arc::default(),
         }
     }
 

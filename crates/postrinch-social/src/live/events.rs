@@ -103,7 +103,11 @@ impl Live<'_> {
             Event::ReadUpdated(r) if home => markers::read_updated(self.cx, r.markers).await?,
             Event::Subscribed(ack) => self.following.reached(&ack),
             Event::Unsubscribed(u) => self.unsubscribed(u),
+            Event::CallRing(ring) if home => self.rang(&ring.call),
             call @ (Event::CallStarted(_) | Event::CallParticipant(_) | Event::CallEnded(_)) => {
+                if home {
+                    self.ring_news(&call);
+                }
                 if let Some(call) = CallEvent::of(call) {
                     self.call(call).await?;
                 }

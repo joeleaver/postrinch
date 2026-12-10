@@ -67,6 +67,7 @@ pub(crate) fn router(inner: Arc<Inner>) -> Router {
         .merge(messages::routes())
         .merge(media::routes())
         .merge(dms::routes())
+        .merge(crate::calls::routes::routes())
         .layer(middleware::from_fn_with_state(inner.clone(), gate))
         .layer(axum::extract::DefaultBodyLimit::disable())
         .with_state(inner)

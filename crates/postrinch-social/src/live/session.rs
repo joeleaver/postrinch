@@ -112,7 +112,12 @@ pub(crate) async fn run(cx: Context, mut cmds: mpsc::UnboundedReceiver<SessionCm
             reason,
             retry_in,
         });
-        let Some(wait) = retry_in else { return };
+        let Some(wait) = retry_in else {
+            if cx.is_home() {
+                cx.forget_rings();
+            }
+            return;
+        };
         let until = Instant::now() + wait;
         loop {
             tokio::select! {
@@ -291,8 +296,9 @@ impl Context {
 impl Live<'_> {
     /// Catch up after connecting: home reads again what nothing replays;
     /// then every place is subscribed from its cursor, and what cannot be
-    /// replayed is backfilled. Another provider's session then reads its
-    /// call channels again, as nothing replays their calls either.
+    /// replayed is backfilled. As nothing replays calls either, home then
+    /// reads again the rings it holds, and another provider's session its
+    /// call channels.
     async fn catch_up(&mut self) -> Result<(), End> {
         if self.cx.is_home() {
             self.refresh().await?;
@@ -306,7 +312,9 @@ impl Live<'_> {
             }
         }
         let backfilled = self.resubscribe().await?;
-        if !self.cx.is_home() {
+        if self.cx.is_home() {
+            self.recheck_rings().await?;
+        } else {
             self.reread_calls().await?;
         }
         self.watch().await?;

@@ -266,7 +266,10 @@ pub fn told_by(event: &LiveEvent) -> Told {
         // An upload's progress, and a draft's file's end, are the composer's
         // to show, not a reload.
         | LiveEvent::Uploading(_)
-        | LiveEvent::DraftUpload(_) => Told::default(),
+        | LiveEvent::DraftUpload(_)
+        // A ring changes nothing kept: the window does not ring yet.
+        | LiveEvent::Ringing { .. }
+        | LiveEvent::RingEnded { .. } => Told::default(),
     }
 }
 

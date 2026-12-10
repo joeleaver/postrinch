@@ -11,6 +11,8 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
@@ -35,14 +37,15 @@ const TICK: Duration = Duration::from_millis(250);
 /// Events in the channel itself; more wait in the driver's queue.
 const CHANNEL: usize = 64;
 
-/// Frame ids, unique within the connection (§7.1).
-#[derive(Debug, Default)]
-pub(super) struct Ids(u64);
+/// Frame ids, unique within the connection (§7.1). Shared by the driver
+/// and its [`Connection`], which may take one before sending.
+#[derive(Debug, Default, Clone)]
+pub(super) struct Ids(Arc<AtomicU64>);
 
 impl Ids {
-    pub fn next(&mut self) -> String {
-        self.0 += 1;
-        format!("c{}", self.0)
+    pub fn next(&self) -> String {
+        let n = self.0.fetch_add(1, Ordering::Relaxed) + 1;
+        format!("c{n}")
     }
 }
 
@@ -98,7 +101,7 @@ where
         clock: parts.clock,
         authority: parts.authority.to_string(),
         options,
-        ids,
+        ids: ids.clone(),
         pending: HashMap::new(),
         pinged_at: None,
         last_heard: Instant::now(),
@@ -111,6 +114,7 @@ where
     tokio::spawn(driver.run());
     let connection = Connection {
         ops: ops_tx,
+        ids,
         authority: parts.authority,
         actor: parts.actor,
         closed: closed_rx,
@@ -203,8 +207,8 @@ where
                         let _ = self.bounded(|s| s.socket.close(Some(frame))).await;
                         return CloseReason::Client;
                     }
-                    Some(Op::Send { command, reply }) => {
-                        if let Err(reason) = self.send(*command, None, reply).await {
+                    Some(Op::Send { id, command, reply }) => {
+                        if let Err(reason) = self.send_as(id, *command, None, reply).await {
                             return reason;
                         }
                     }
@@ -243,14 +247,27 @@ where
         }
     }
 
-    /// Send a frame. A failed or stuck write ends the connection.
+    /// Send a frame with an id of its own. A failed or stuck write ends
+    /// the connection.
     async fn send(
         &mut self,
         command: Command,
         correlation_id: Option<String>,
         reply: Option<Reply>,
     ) -> Result<String, CloseReason> {
-        let id = self.ids.next();
+        self.send_as(None, command, correlation_id, reply).await
+    }
+
+    /// Send a frame as `id`, one the connection gave out already, or a
+    /// new one.
+    async fn send_as(
+        &mut self,
+        id: Option<String>,
+        command: Command,
+        correlation_id: Option<String>,
+        reply: Option<Reply>,
+    ) -> Result<String, CloseReason> {
+        let id = id.unwrap_or_else(|| self.ids.next());
         let frame = Envelope {
             id: id.clone(),
             ts: Some(self.clock.now()),

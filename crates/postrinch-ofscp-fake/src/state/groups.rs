@@ -28,7 +28,7 @@ pub(crate) struct ChannelRec {
     pub(crate) channel: Channel,
     pub(crate) timeline: Timeline,
     /// The call going in a call channel, whole (§9.2); its summary is the
-    /// channel's `call`. Only seeded calls go (`crate::calls`).
+    /// channel's `call`: seeded, or hosted (`crate::calls`).
     pub(crate) going: Option<Call>,
 }
 
@@ -129,6 +129,24 @@ impl GroupRec {
             JoinPolicy::Invite
         } else {
             self.group.join_policy.clone()
+        }
+    }
+
+    /// May `actor` take the call action `action` (`call:join`,
+    /// `call:mute`, `call:deafen`, `call:remove`, `call:move`, `call:end`,
+    /// §9.6) in `channel`? The channel's entry wins over the group's; when
+    /// both omit it, `call:join` falls back to reading the channel and the
+    /// others to the group's `moderate`.
+    pub(crate) fn may_call(&self, channel: &Channel, actor: &Actor, action: &str) -> bool {
+        let given = channel
+            .permissions
+            .as_ref()
+            .and_then(|p| p.other.get(action))
+            .or_else(|| self.group.permissions.other.get(action));
+        match given {
+            Some(list) => role_in(self.role_of(Some(actor)), Some(list)),
+            None if action == "call:join" => self.can_read(channel, Some(actor)),
+            None => self.can_moderate(actor),
         }
     }
 

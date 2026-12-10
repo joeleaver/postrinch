@@ -207,10 +207,12 @@ async fn recheck_key(conn: &mut Conn) -> Option<u16> {
     }
 }
 
-/// After the socket ends: stop its typing, and mark its actor offline when
+/// After the socket ends: stop its typing, suspend its call
+/// participations (§9.3), and mark its actor offline when
 /// this was their last connection (§7.5).
 async fn finish(inner: &Arc<Inner>, id: ConnId) {
     inner.typing.disconnected(inner, id);
+    crate::calls::disconnected(inner, id);
     let Some(actor) = inner.hub.unregister(id) else {
         return;
     };

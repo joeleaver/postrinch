@@ -12,6 +12,9 @@ use crate::faults::FaultState;
 use crate::record::RecordedRequest;
 use crate::server::ConnRegistry;
 use crate::state::State;
+use tokio::sync::mpsc::UnboundedSender;
+
+use crate::calls::SfuSignal;
 use crate::verify::keys::KeyResolver;
 use crate::verify::replay::ReplayStore;
 use crate::ws::hub::Hub;
@@ -30,6 +33,8 @@ pub(crate) struct Settings {
     pub(crate) edit_window: SignedDuration,
     /// The per-connection subscription cap (§7.1 *Limits*).
     pub(crate) subscription_cap: usize,
+    /// How calls are hosted (§9); `None` hosts none.
+    pub(crate) calls: Option<crate::calls::CallHosting>,
 }
 
 impl Default for Settings {
@@ -39,6 +44,7 @@ impl Default for Settings {
             key_cache_ttl: SignedDuration::from_hours(1),
             edit_window: SignedDuration::from_hours(1),
             subscription_cap: 500,
+            calls: None,
         }
     }
 }
@@ -55,6 +61,8 @@ pub(crate) struct Inner {
     pub(crate) log: Mutex<Vec<RecordedRequest>>,
     pub(crate) conns: Arc<ConnRegistry>,
     pub(crate) typing: Typing,
+    /// Where signals to `"sfu"` go (§9.4), once a test takes them.
+    pub(crate) sfu: Mutex<Option<UnboundedSender<SfuSignal>>>,
 }
 
 impl Inner {
@@ -71,6 +79,7 @@ impl Inner {
             log: Mutex::default(),
             conns: Arc::default(),
             typing: Typing::default(),
+            sfu: Mutex::default(),
         }
     }
 
