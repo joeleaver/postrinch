@@ -34,4 +34,4 @@ pub use devices::{
 };
 /// What shows a camera: `MediaView { track: camera.view(), mirrored: true }`
 /// for a preview of oneself.
-pub use rinch_rtc::media::{MediaTrack, MediaView};
+pub use rinch_rtc::media::{MediaTrack, MediaView, VideoSourceOptions};

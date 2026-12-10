@@ -47,6 +47,9 @@ pub(crate) struct Session {
     /// last seen while the line was not over: the media lets it go when
     /// the call ends, and joining again opens the one chosen anew.
     pub microphone: Cell<bool>,
+    /// The last ask to turn the camera on or off, counted: a camera that
+    /// finishes opening after a later ask is let go, not turned on.
+    pub camera_asks: Cell<u64>,
 }
 
 thread_local! {
@@ -209,6 +212,7 @@ pub(crate) fn joined(state: State, join: u64, start: Joined, bring: Bring, camer
         media,
         camera: RefCell::new(None),
         microphone: Cell::new(false),
+        camera_asks: Cell::new(0),
     });
     SESSION.with(|s| *s.borrow_mut() = Some(session.clone()));
     ui.live.update(|l| {

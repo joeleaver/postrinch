@@ -60,7 +60,7 @@ pub(super) mod joining {
 
     use crate::call_act::{Act, act};
     use crate::call_join::{SESSION, account_going, join, leave, leave_on_quit, session};
-    use crate::call_join_fake::{DropFlag, Fake, asked, reach};
+    use crate::call_join_fake::{DropFlag, Fake, asked, cameras, finish_camera, reach};
     use crate::call_line::Joined;
     use crate::call_ready::Joining;
     use crate::state::State;
@@ -276,5 +276,52 @@ pub(super) mod joining {
             state.social.call.refused.get().as_deref(),
             Some(crate::social_said::STOPPED)
         );
+    }
+
+    #[test]
+    fn a_camera_opened_is_turned_on_in_the_call() {
+        let (state, mut app) = window();
+        let fake = Fake::new();
+        in_call(state, &fake);
+        act(state, Act::Camera(true));
+        assert_eq!(cameras(), [None]);
+        finish_camera();
+        app.settle();
+        assert!(fake.camera_on.get(), "sent once open");
+    }
+
+    #[test]
+    fn a_camera_turned_off_while_it_opens_stays_off() {
+        let (state, mut app) = window();
+        let fake = Fake::new();
+        in_call(state, &fake);
+        act(state, Act::Camera(true));
+        act(state, Act::Camera(false));
+        finish_camera();
+        app.settle();
+        assert!(!fake.camera_on.get(), "off was the last asked");
+    }
+
+    #[test]
+    fn a_camera_opening_after_its_call_is_not_sent_in_the_next() {
+        let (state, mut app) = window();
+        let first = Fake::new();
+        in_call(state, &first);
+        act(state, Act::Camera(true));
+        drop(leave(state));
+        app.settle();
+        let next = Fake::new();
+        in_call(state, &next);
+        finish_camera();
+        app.settle();
+        assert!(!next.camera_on.get(), "asked in the call before");
+        assert!(!first.camera_on.get());
+    }
+
+    #[test]
+    fn no_camera_opens_with_no_call() {
+        let (state, _app) = window();
+        act(state, Act::Camera(true));
+        assert!(cameras().is_empty());
     }
 }

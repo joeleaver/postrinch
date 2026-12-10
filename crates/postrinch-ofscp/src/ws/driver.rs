@@ -37,11 +37,11 @@ const TICK: Duration = Duration::from_millis(250);
 /// Events in the channel itself; more wait in the driver's queue.
 const CHANNEL: usize = 64;
 
-/// Frame ids, unique within the connection (§7.1). Shared by the driver
-/// and its [`Connection`], which may take one before sending.
 /// The connections opened in this run, for [`Connection::serial`].
 static SERIALS: AtomicU64 = AtomicU64::new(0);
 
+/// Frame ids, unique within the connection (§7.1). Shared by the driver
+/// and its [`Connection`], which may take one before sending.
 #[derive(Debug, Default, Clone)]
 pub(super) struct Ids(Arc<AtomicU64>);
 

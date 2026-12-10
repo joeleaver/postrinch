@@ -21,9 +21,11 @@ thread_local! {
     static ASKED: RefCell<Vec<Asked>> = const { RefCell::new(Vec::new()) };
     /// The joins again asked of the host, oldest first.
     static REJOINS: RefCell<Vec<AskedRejoin>> = const { RefCell::new(Vec::new()) };
-    /// The cameras asked to open, by id, oldest first. None opens: there
-    /// is no device here.
+    /// The cameras asked to open, by id, oldest first.
     static CAMERAS: RefCell<Vec<Option<String>>> = const { RefCell::new(Vec::new()) };
+    /// The camera openings not yet finished, oldest first. There is no
+    /// device here: one let go without [`finish_camera`] fails.
+    static CAMERA_OPENS: RefCell<Vec<oneshot::Sender<Camera>>> = const { RefCell::new(Vec::new()) };
 }
 
 /// A join again asked of the fake host.
@@ -46,6 +48,7 @@ pub fn reach() -> Reach {
     ASKED.with(|a| a.borrow_mut().clear());
     REJOINS.with(|a| a.borrow_mut().clear());
     CAMERAS.with(|a| a.borrow_mut().clear());
+    CAMERA_OPENS.with(|a| a.borrow_mut().clear());
     Reach {
         join: |place, options, answer| {
             let asked = Asked {
@@ -68,7 +71,9 @@ pub fn reach() -> Reach {
         },
         camera: |id| {
             CAMERAS.with(|a| a.borrow_mut().push(id));
-            Box::pin(async { Err(DeviceProblem::Missing) })
+            let (open, opened) = oneshot::channel();
+            CAMERA_OPENS.with(|a| a.borrow_mut().push(open));
+            Box::pin(async { opened.await.map_err(|_| DeviceProblem::Missing) })
         },
         ..Reach::REAL
     }
@@ -82,6 +87,19 @@ pub fn asked() -> Vec<Asked> {
 /// The joins again asked and not yet answered, oldest first.
 pub fn rejoins() -> Vec<AskedRejoin> {
     REJOINS.with(|a| std::mem::take(&mut *a.borrow_mut()))
+}
+
+/// Finish the oldest camera opening not yet finished, with a camera that
+/// has no device behind it.
+pub fn finish_camera() {
+    let options = postrinch_calls::VideoSourceOptions {
+        width: 64,
+        height: 48,
+        fps: 30,
+    };
+    let (camera, _writer) = Camera::drawn(options).expect("a drawn camera");
+    let open = CAMERA_OPENS.with(|a| a.borrow_mut().remove(0));
+    assert!(open.send(camera).is_ok(), "the opening was still waited on");
 }
 
 /// The cameras asked to open so far, by id, oldest first.
@@ -109,6 +127,8 @@ pub struct Fake {
     pub left_quitting: Cell<bool>,
     /// Mute and deafen, as asked.
     sound: Cell<MuteDeafen>,
+    /// Whether a camera is being sent, as last asked.
+    pub camera_on: Cell<bool>,
     /// The channel a moderator moved one to, if one did.
     moved_to: RefCell<Option<String>>,
     /// The host hearing the leave, once asked: the test sends it.
@@ -128,6 +148,7 @@ impl Fake {
             left: Cell::new(false),
             left_quitting: Cell::new(false),
             sound: Cell::new(MuteDeafen::new(true, false, true)),
+            camera_on: Cell::new(false),
             moved_to: RefCell::new(None),
             heard_leave: RefCell::new(None),
             changed: RefCell::new(None),
@@ -247,7 +268,9 @@ impl InCall for Fake {
         self.tell();
     }
 
-    fn set_camera(&self, _camera: Option<Camera>) {}
+    fn set_camera(&self, camera: Option<Camera>) {
+        self.camera_on.set(camera.is_some());
+    }
 
     fn use_microphone(&self, id: Option<String>) -> Opening {
         let (finish, finished) = oneshot::channel();
