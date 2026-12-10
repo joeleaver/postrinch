@@ -12,7 +12,7 @@ use postrinch_social::{Revocation, Social};
 use rinch::prelude::*;
 
 use crate::loader::Request;
-use crate::notice_board::Notice;
+use crate::notice_board::{Attempt, Notice};
 use crate::notice_object::Object;
 use crate::social_add::SocialAddUi;
 use crate::social_add_flow::{domain_of, shown_actor};
@@ -114,13 +114,22 @@ impl SocialAccountsUi {
     /// Sign `actor` out of this computer and remove it, after "Sign out
     /// and remove" was confirmed.
     pub fn remove(self, state: State, actor: String) {
-        let asked = actor.clone();
         let attempt = state
             .notice
             .start("remove a social account", Object::social_account(&actor));
         // Its call can't go on without it: left first, so the others see
-        // one leave. (With sync off there is no engine, and no call.)
-        crate::call_join::account_going(state, &actor);
+        // one leave, and the account removed once the host heard (or after
+        // a moment), as removing it revokes the key the leave is sent with.
+        // (With sync off there is no engine, and no call.)
+        let going = actor.clone();
+        crate::call_join::account_going(state, &going, move || {
+            self.removed_after_leaving(state, actor, attempt);
+        });
+    }
+
+    /// Remove `actor`, its call left.
+    fn removed_after_leaving(self, state: State, actor: String, attempt: Attempt) {
+        let asked = actor.clone();
         if crate::actions::sync().is_none() {
             return attempt.failed("Groups and messages are off: sync is not running.");
         }

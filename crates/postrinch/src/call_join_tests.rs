@@ -47,11 +47,11 @@ fn asking(__scope: &mut RenderScope, heard: Signal<bool>) -> NodeHandle {
     rsx! { span { "asking" } }
 }
 
-mod joining {
+pub(super) mod joining {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    use postrinch_calls::{DeviceChoice, DeviceProblem};
+    use postrinch_calls::DeviceChoice;
     use postrinch_ofscp::ofscp_core::ws::CallEndReason;
     use postrinch_social::CallEnd;
     use postrinch_store::PlaceRef;
@@ -65,9 +65,9 @@ mod joining {
     use crate::call_ready::Joining;
     use crate::state::State;
 
-    const ADA: &str = "ada@ofscp.example";
+    pub(crate) const ADA: &str = "ada@ofscp.example";
 
-    fn standup() -> PlaceRef {
+    pub(crate) fn standup() -> PlaceRef {
         PlaceRef {
             account: ADA.into(),
             id: "https://ofscp.example/api/groups/g/channels/standup".into(),
@@ -75,7 +75,7 @@ mod joining {
     }
 
     /// A window with the fake host, and a runtime for what runs detached.
-    fn window() -> (State, TestApp) {
+    pub(crate) fn window() -> (State, TestApp) {
         SESSION.with(|s| s.borrow_mut().take());
         let state = State::with(crate::appearance::Settings::default());
         state.social.call.reach.set(reach());
@@ -83,7 +83,7 @@ mod joining {
         (state, app)
     }
 
-    fn joining() -> Joining {
+    pub(crate) fn joining() -> Joining {
         Joining {
             microphone: None,
             camera: None,
@@ -92,7 +92,7 @@ mod joining {
     }
 
     /// Join standup, and the answer the host is to give.
-    fn join_standup(state: State) -> crate::call_line::Answer {
+    pub(crate) fn join_standup(state: State) -> crate::call_line::Answer {
         join(state, standup(), false, joining());
         let mut asked = asked();
         assert_eq!(asked.len(), 1, "one join asked of the host");
@@ -102,12 +102,12 @@ mod joining {
         asked.answer
     }
 
-    fn ended_in(state: State) -> Option<String> {
+    pub(crate) fn ended_in(state: State) -> Option<String> {
         state.social.call.ended_in(&standup())
     }
 
     /// In standup's call, on `fake`.
-    fn in_call(state: State, fake: &Rc<Fake>) {
+    pub(crate) fn in_call(state: State, fake: &Rc<Fake>) {
         let answer = join_standup(state);
         answer(Ok(fake.joined(Rc::default())));
         assert!(session().is_some(), "in the call");
@@ -220,43 +220,11 @@ mod joining {
     }
 
     #[test]
-    fn unmuting_with_no_microphone_opens_one_first() {
-        let (state, mut app) = window();
-        let fake = Fake::new();
-        in_call(state, &fake);
-        act(state, Act::Mute(false));
-        assert!(fake.muted(), "still muted while it opens");
-        app.settle();
-        assert!(
-            fake.microphone.get() && !fake.muted(),
-            "heard once it is open"
-        );
-    }
-
-    #[test]
-    fn unmuting_when_no_microphone_opens_stays_muted_and_says_so() {
-        let (state, mut app) = window();
-        let fake = Fake::new();
-        *fake.opens.borrow_mut() = Err(DeviceProblem::Missing);
-        in_call(state, &fake);
-        act(state, Act::Mute(false));
-        app.settle();
-        assert!(
-            fake.muted(),
-            "nobody hears one while unmuted with no microphone"
-        );
-        assert_eq!(
-            state.social.call.refused.get().as_deref(),
-            Some("No microphone: not found")
-        );
-    }
-
-    #[test]
     fn removing_the_account_leaves_its_call() {
         let (state, _app) = window();
         let fake = Fake::new();
         in_call(state, &fake);
-        account_going(state, "someone@else.example");
+        account_going(state, "someone@else.example", || {});
         assert!(session().is_some(), "another account's going leaves it be");
         state
             .social
@@ -266,7 +234,7 @@ mod joining {
         assert!(session().is_none() && state.social.call.live.with(Option::is_none));
 
         state.social.call.get_ready(standup());
-        account_going(state, ADA);
+        account_going(state, ADA, || {});
         assert!(
             state.social.call.ready.with(Option::is_none),
             "getting ready stops"

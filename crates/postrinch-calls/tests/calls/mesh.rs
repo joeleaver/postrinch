@@ -17,7 +17,7 @@ fn three_people_hear_each_other_and_a_leave_closes_its_connection() {
     let cy = join(&main, &r, 2, Some(mic(2)), None, JoinOptions::default());
     all_hear(&[&ada, &bob, &cy]);
 
-    cy.media.leave();
+    drop(cy.media.leave());
     until("Ada and Bob to see Cy gone", || {
         ada.sees(&cy).is_none() && bob.sees(&cy).is_none()
     });

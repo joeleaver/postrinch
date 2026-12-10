@@ -1,7 +1,9 @@
 //! Calls as tests make them by hand: a [`CallView`] of made-up people,
 //! with no peer, track or provider behind it.
 
-use postrinch_calls::{CallView, CameraState, Line, Link, ParticipantView, SelfView};
+use postrinch_calls::{
+    CallView, CameraState, Line, Link, MicrophoneState, ParticipantView, SelfView,
+};
 use postrinch_ofscp::ofscp_core::Actor;
 use postrinch_ofscp::ofscp_core::wire::{CallTopology, SessionId};
 
@@ -68,6 +70,7 @@ pub fn call(people: &[Person]) -> CallView {
             session: SessionId::new("me").unwrap(),
             muted: false,
             deafened: false,
+            microphone: MicrophoneState::Open,
             camera: CameraState::Off,
             server_muted: false,
             server_deafened: false,

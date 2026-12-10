@@ -7,7 +7,7 @@
 //!
 //! A control that is off is light, as the mockup's are.
 
-use postrinch_calls::{CameraState, Device};
+use postrinch_calls::{CameraState, Device, MicrophoneState};
 use rinch::prelude::*;
 
 use crate::call_act::{Act, OnAct};
@@ -30,6 +30,10 @@ pub fn call_controls(screen: Screen, act: OnAct) -> NodeHandle {
     let ui = screen.ui;
     let me = Memo::new(move || ui.view.with(|v| v.as_ref().map(|v| v.me.clone())));
     let muted = Memo::new(move || me.get().is_some_and(|m| m.muted || m.server_muted));
+    let opening = Memo::new(move || {
+        me.get()
+            .is_some_and(|m| m.microphone == MicrophoneState::Opening)
+    });
     let deafened = Memo::new(move || me.get().is_some_and(|m| m.deafened || m.server_deafened));
     let camera_on = Memo::new(move || me.get().is_some_and(|m| m.camera != CameraState::Off));
     let joined = Memo::new(move || me.get().is_some());
@@ -51,14 +55,15 @@ pub fn call_controls(screen: Screen, act: OnAct) -> NodeHandle {
         div { class: "cctl-bar",
             span { class: "cctl-clock", {move || clock.get()} }
             span { class: "cctl-fill" }
-            div { class: {move || pill_class(muted.get())},
+            div { class: {move || mic_class(muted.get(), opening.get())},
                 button {
                     class: "cctl-main",
                     disabled: {move || !joined.get()},
-                    title: {move || if muted.get() { "Unmute" } else { "Mute" }},
+                    title: {move || mic_title(muted.get(), opening.get())},
                     onclick: move || mute(Act::Mute(!muted.get())),
                     span { class: "cctl-icon", style: {move || shown(!muted.get())}, {icon(__scope, Icon::Mic)} }
                     span { class: "cctl-icon", style: {move || shown(muted.get())}, {icon(__scope, Icon::MicOff)} }
+                    span { class: "cctl-opening", style: {move || shown_inline(opening.get())}, "Opening\u{2026}" }
                 }
                 {device_menu(__scope, screen, Menu::Microphone, mic_menu)}
             }
@@ -105,6 +110,36 @@ fn pill_class(off: bool) -> &'static str {
 
 fn shown(on: bool) -> &'static str {
     if on { "display: flex" } else { "display: none" }
+}
+
+fn shown_inline(on: bool) -> &'static str {
+    if on {
+        "display: inline"
+    } else {
+        "display: none"
+    }
+}
+
+/// The microphone's pill: light while muted, and marked while a
+/// microphone opens, so a press meanwhile is seen to count.
+fn mic_class(muted: bool, opening: bool) -> &'static str {
+    match (muted, opening) {
+        (true, true) => "cctl off opening",
+        (true, false) => "cctl off",
+        (false, true) => "cctl opening",
+        (false, false) => "cctl",
+    }
+}
+
+/// The microphone button's title: what pressing it does, and that the
+/// microphone is still opening.
+fn mic_title(muted: bool, opening: bool) -> &'static str {
+    match (muted, opening) {
+        (true, true) => "Unmute (the microphone is opening)",
+        (true, false) => "Unmute",
+        (false, true) => "Mute (the microphone is opening)",
+        (false, false) => "Mute",
+    }
 }
 
 /// ▾ on the microphone or the camera: the devices to switch to, the one
@@ -298,6 +333,7 @@ div.cctl { padding: 0 4px 0 6px; gap: 0; cursor: default; }
 .cctl-chev { padding: 0 6px 0 2px; font-size: 10px; opacity: .7; }
 .cctl-chev-in { font-size: 10px; opacity: .8; margin-left: -2px; }
 .cctl-icon { align-items: center; }
+.cctl-opening { margin-left: 6px; font-size: 12px; opacity: .8; white-space: nowrap; }
 .cctl button:disabled, button.cctl:disabled { opacity: .5; cursor: default; }
 .cctl-leave-at { display: flex; }
 "#;

@@ -35,6 +35,8 @@ pub struct SelfView {
     pub muted: bool,
     /// Playing no one's audio (and muted with it).
     pub deafened: bool,
+    /// One's microphone: none, one opening, or one open.
+    pub microphone: MicrophoneState,
     /// Sending the camera.
     pub camera: CameraState,
     /// Muted by a moderator: no microphone audio leaves, whatever `muted`
@@ -44,6 +46,17 @@ pub struct SelfView {
     pub server_deafened: bool,
     /// Whether the microphone hears one speaking now (and it is on).
     pub speaking: bool,
+}
+
+/// One's microphone in the call. `muted` is what one asked for; while
+/// none is open the host is told muted whatever it says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MicrophoneState {
+    /// None: joined with none, or the one asked for would not open.
+    Missing,
+    /// One is opening (the one in use, if any, stays until it is open).
+    Opening,
+    Open,
 }
 
 /// One's camera in the call.

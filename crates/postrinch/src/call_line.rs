@@ -22,20 +22,22 @@ pub(crate) trait InCall {
     fn view(&self) -> CallView;
     /// Call `changed` whenever the view changes.
     fn on_change(&self, changed: Box<dyn FnMut()>);
+    /// Mute or unmute, as one asks: with no microphone open the host is
+    /// still told muted, until one opens.
     fn set_muted(&self, muted: bool);
     fn set_deafened(&self, deafened: bool);
     /// Turn the camera on with `camera`, or off with `None`.
     fn set_camera(&self, camera: Option<Camera>);
-    /// Whether a microphone is in the call: none is when it was joined
-    /// with none open.
-    fn has_microphone(&self) -> bool;
     /// Open microphone `id` (`None`: the system default) and be heard
-    /// through it from now on, as muted or not as one is.
-    fn use_microphone(self: Rc<Self>, id: Option<String>) -> Opening;
+    /// through it once open, as muted or not as one is then; only the
+    /// microphone asked for last is used (`CallMedia::use_microphone`).
+    /// The view shows it opening meanwhile.
+    fn use_microphone(&self, id: Option<String>) -> Opening;
     /// Clear the view's notices, once shown.
     fn dismiss(&self);
-    /// Leave the call: the media stops now, and the host is told.
-    fn leave(&self);
+    /// Leave the call: the media stops now, and the host is told at once.
+    /// What it gives is done when the host heard, or after two seconds.
+    fn leave(&self) -> Left;
     /// When the call started, for its clock.
     fn started_at(&self) -> jiff::Timestamp;
     /// The id of the call channel it is in now, which a moderator's move
@@ -46,8 +48,12 @@ pub(crate) trait InCall {
     fn leave_before_quitting(&self, wait: Duration);
 }
 
-/// A microphone opening for the call.
+/// A microphone opening for the call: an error only when the one asked
+/// for last would not open.
 pub(crate) type Opening = Pin<Box<dyn Future<Output = Result<(), DeviceProblem>>>>;
+
+/// A call being left, done once the host heard or it gave up waiting.
+pub(crate) type Left = Pin<Box<dyn Future<Output = ()>>>;
 
 /// The host took a join: start its media with the microphone getting
 /// ready opened, if any. Dropped instead, the participation is let go.
@@ -134,24 +140,21 @@ impl InCall for Real {
         self.media.set_camera(camera);
     }
 
-    fn has_microphone(&self) -> bool {
-        self.media.has_microphone()
-    }
-
-    fn use_microphone(self: Rc<Self>, id: Option<String>) -> Opening {
-        Box::pin(async move {
-            let microphone = Microphone::open(id.as_deref()).await?;
-            self.media.switch_microphone(microphone);
-            Ok(())
-        })
+    fn use_microphone(&self, id: Option<String>) -> Opening {
+        Box::pin(self.media.open_microphone(id))
     }
 
     fn dismiss(&self) {
         self.media.dismiss();
     }
 
-    fn leave(&self) {
-        self.media.leave();
+    fn leave(&self) -> Left {
+        let leaving = self.media.leave();
+        Box::pin(async move {
+            if !leaving.heard().await {
+                tracing::info!("the host did not hear the call left");
+            }
+        })
     }
 
     fn started_at(&self) -> jiff::Timestamp {

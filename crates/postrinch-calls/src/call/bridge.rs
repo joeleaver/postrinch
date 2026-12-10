@@ -18,6 +18,7 @@
 //!   the host holds of oneself (a moderator's `serverMuted` above all) is
 //!   read from the news alone, which comes in the host's order.
 //!
+//! Leaving goes at once, from a task of its own ([`Bridge::leave`]).
 //! When the engine drops, the channel closes, the task ends, and with it
 //! the last handle: the call is left.
 
@@ -29,15 +30,36 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use postrinch_ofscp::ofscp_core::wire::{CallParticipant, ErrorCode, Signal, SignalPeer};
 use postrinch_ofscp::ws::RequestError;
 use postrinch_social::{CallEvents, CallHandle, CallNews, SelfChange, SocialError, said};
-use tokio::sync::mpsc;
+use std::time::Duration;
+
+use tokio::sync::{mpsc, oneshot};
 
 use super::engine::Engine;
 
-/// What the engine sends on the call's socket.
+/// What the engine sends on the call's socket, in order.
 pub(crate) enum Out {
     Signal(SignalPeer, Signal),
     Update(SelfChange),
-    Leave,
+}
+
+/// How long leaving waits for the host to hear it.
+const LEAVE_WAIT: Duration = Duration::from_secs(2);
+
+/// A call being left: whether the host heard.
+#[must_use = "await `heard` to wait for the host, or drop it not to"]
+pub struct Leaving(oneshot::Receiver<bool>);
+
+impl Leaving {
+    /// Left already: nothing more goes to the host.
+    pub(crate) fn done() -> Self {
+        Self(oneshot::channel().1)
+    }
+
+    /// Wait until the host heard one leave (`true`), or would not, or
+    /// [`LEAVE_WAIT`] passed with no answer (`false`).
+    pub async fn heard(self) -> bool {
+        self.0.await.unwrap_or(false)
+    }
 }
 
 /// What comes back to the engine.
@@ -111,6 +133,8 @@ fn deliver(id: u64, back: Back) {
 /// The engine's way out to the call's socket.
 pub(crate) struct Bridge {
     out: mpsc::UnboundedSender<Out>,
+    handle: CallHandle,
+    runtime: tokio::runtime::Handle,
 }
 
 impl Bridge {
@@ -128,7 +152,9 @@ impl Bridge {
             deliver(id, Back::Over);
         });
         let (out, mut outbox) = mpsc::unbounded_channel::<Out>();
+        let sending = handle.clone();
         runtime.spawn(async move {
+            let handle = sending;
             while let Some(next) = outbox.recv().await {
                 match next {
                     Out::Signal(to, signal) => {
@@ -146,16 +172,46 @@ impl Bridge {
                             Back::Updated(change, result.map_err(|e| Refusal::of(&e))),
                         );
                     }
-                    Out::Leave => {
-                        if let Err(e) = handle.leave().await {
-                            tracing::debug!(error = %e, "leaving the call");
-                        }
-                        break;
-                    }
                 }
             }
         });
-        Self { out }
+        Self {
+            out,
+            handle,
+            runtime: runtime.clone(),
+        }
+    }
+
+    /// Leave the call now, not after what waits to be sent: an update
+    /// still waiting for its answer would hold the leave back, and
+    /// nothing sent after it matters once one is gone. The leave goes on
+    /// to the end; the [`Leaving`] stops waiting for it after
+    /// [`LEAVE_WAIT`].
+    pub(crate) fn leave(&self) -> Leaving {
+        let (heard, leaving) = oneshot::channel();
+        let handle = self.handle.clone();
+        let runtime = self.runtime.clone();
+        self.runtime.spawn(async move {
+            let left = runtime.spawn(async move { handle.leave().await });
+            let answer = tokio::time::timeout(LEAVE_WAIT, left).await;
+            let took = match answer {
+                Ok(Ok(Ok(()))) => true,
+                Ok(Ok(Err(e))) => {
+                    tracing::debug!(error = %e, "leaving the call");
+                    false
+                }
+                Ok(Err(e)) => {
+                    tracing::debug!(error = %e, "leaving the call stopped");
+                    false
+                }
+                Err(_) => {
+                    tracing::info!("the host did not hear the call left in {LEAVE_WAIT:?}");
+                    false
+                }
+            };
+            let _ = heard.send(took);
+        });
+        Leaving(leaving)
     }
 
     /// Send `out`, after everything sent before it. Once the call is left

@@ -5,6 +5,7 @@
 mod harness;
 mod host;
 mod mesh;
+mod own_mic;
 mod playback;
 mod relayed;
 mod resume;

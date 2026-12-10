@@ -28,7 +28,7 @@ use postrinch_social::{CallEnd, JoinOptions};
 use postrinch_store::PlaceRef;
 use rinch::prelude::*;
 
-use crate::call_line::{InCall, Joined};
+use crate::call_line::{InCall, Joined, Left};
 use crate::call_ready::Joining;
 use crate::call_stage::{Seen, Video, track_id};
 use crate::call_ui::{CallUi, Live, channel_beside, channel_id};
@@ -41,8 +41,6 @@ pub(crate) struct Session {
     pub media: Rc<dyn InCall>,
     /// One's own camera while it is on, for its preview.
     pub camera: RefCell<Option<Camera>>,
-    /// Whether a microphone is opening for it, to be heard unmuted.
-    pub opening: Cell<bool>,
 }
 
 thread_local! {
@@ -189,7 +187,6 @@ fn joined(
         join,
         media,
         camera: RefCell::new(None),
-        opening: Cell::new(false),
     });
     SESSION.with(|s| *s.borrow_mut() = Some(session.clone()));
     ui.live.update(|l| {
@@ -293,27 +290,41 @@ fn follow(state: State, to: Option<String>) {
     }
 }
 
-/// Leave the call one is in, or is joining.
-pub(crate) fn leave(state: State) {
-    let Some(join) = state.social.call.live.with(|l| l.as_ref().map(|l| l.join)) else {
-        return;
-    };
-    if let Some(session) = session() {
-        session.media.leave();
-    }
+/// Leave the call one is in, or is joining. What it gives is done once
+/// the host heard one leave a call one was in (or gave up waiting); the
+/// leave goes on whether it is waited on or not.
+pub(crate) fn leave(state: State) -> Option<Left> {
+    let join = state
+        .social
+        .call
+        .live
+        .with(|l| l.as_ref().map(|l| l.join))?;
+    let left = session().map(|session| session.media.leave());
     finish(state, join, None);
+    left
 }
 
 /// Leave the call of `account`'s, or stop getting ready for one: the
-/// account is going.
-pub(crate) fn account_going(state: State, account: &str) {
+/// account is going. `then` runs once the host heard one leave (at most
+/// about two seconds, `CallMedia::leave`), or at once with no call of
+/// its: the account's key must not be revoked before the leave is sent
+/// with it.
+pub(crate) fn account_going(state: State, account: &str, then: impl FnOnce() + 'static) {
     let ui = state.social.call;
     let ours = |place: &PlaceRef| place.account.eq_ignore_ascii_case(account);
+    let mut left = None;
     if ui.live.with(|l| l.as_ref().is_some_and(|l| ours(&l.place))) {
-        leave(state);
+        left = leave(state);
     }
     if ui.ready.with(|r| r.as_ref().is_some_and(ours)) {
         ui.cancel();
+    }
+    match left {
+        Some(left) => detached(async move {
+            left.await;
+            then();
+        }),
+        None => then(),
     }
 }
 
@@ -348,3 +359,7 @@ pub(crate) fn finish(state: State, join: u64, end: Option<CallEnd>) {
 #[cfg(test)]
 #[path = "call_join_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "call_audio_tests.rs"]
+mod audio_tests;

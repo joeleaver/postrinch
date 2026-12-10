@@ -14,7 +14,7 @@ rinch-rtc = { workspace = true }
 serde = { workspace = true }
 # The call's socket lives on sync's runtime: news from it is read there and
 # handed to the window's thread, and what the call sends goes out from there.
-tokio = { version = "1", features = ["rt", "sync"] }
+tokio = { version = "1", features = ["rt", "sync", "time"] }
 tracing = { workspace = true }
 
 [dev-dependencies]

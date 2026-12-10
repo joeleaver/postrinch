@@ -8,7 +8,7 @@
 
 use std::rc::Rc;
 
-use postrinch_calls::Camera;
+use postrinch_calls::{Camera, MicrophoneState};
 use postrinch_social::Moderation;
 
 use crate::call_join::{Session, detached, session, turn_camera_on};
@@ -53,14 +53,14 @@ pub fn acting(state: State) -> OnAct {
 pub fn act(state: State, what: Act) {
     let ui = state.social.call;
     match what {
-        Act::Leave => crate::call_join::leave(state),
+        Act::Leave => drop(crate::call_join::leave(state)),
         Act::ListDevices => spawn_list(state),
         Act::EndForEveryone => end_for_everyone(state),
         Act::Moderate { user, what } => moderate(state, user, what),
         Act::Microphone(id) => {
             ui.choice.update(|c| c.microphone = id.clone());
             remember(state);
-            switch_microphone(state, id);
+            with_session(|s| open_microphone(state, s, id, "That microphone can't be used"));
         }
         Act::CameraDevice(id) => {
             ui.choice.update(|c| c.camera = id.clone());
@@ -115,40 +115,34 @@ fn spawn_list(state: State) {
     });
 }
 
-/// Unmute. A call joined with no microphone open (it was still starting,
-/// or would not open) has none to be heard through: the one chosen opens
-/// first, and one is unmuted only once it is. If it won't open, one stays
-/// muted and the stage says so.
+/// Unmute. The media keeps what one asked for apart from the device:
+/// unmuted with no microphone open, the host is still told muted, and the
+/// one chosen opens; once it is open one is heard, if one has not muted
+/// or deafened meanwhile. A microphone already opening is the one chosen
+/// last (choosing one opens it), so it is not asked for again.
 fn unmute(state: State) {
-    let Some(session) = session() else {
-        return;
-    };
-    if session.media.has_microphone() {
+    with_session(|session| {
         session.media.set_muted(false);
-        return;
-    }
-    if session.opening.replace(true) {
-        return;
-    }
-    let ui = state.social.call;
-    let id = ui.choice.with(|c| c.microphone.clone());
-    let opening = session.media.clone().use_microphone(id);
-    let join = session.join;
-    let session = Rc::downgrade(&session);
-    detached(async move {
-        let opened = opening.await;
-        let Some(session) = session.upgrade() else {
-            return;
-        };
-        session.opening.set(false);
-        if !is_current(join) {
-            return;
+        let missing = session.media.view().me.microphone == MicrophoneState::Missing;
+        if missing {
+            let id = state.social.call.choice.with(|c| c.microphone.clone());
+            open_microphone(state, session, id, "No microphone");
         }
-        match opened {
-            Ok(()) => session.media.set_muted(false),
-            Err(problem) => {
-                tracing::info!("the microphone did not open to unmute: {problem}");
-                ui.refused.set(Some(format!("No microphone: {problem}")));
+    });
+}
+
+/// Open the microphone `id` for the call of `session`, to be heard
+/// through it once open. If it won't open, the screen says so, starting
+/// with `said`, while the call is still the one one is in.
+fn open_microphone(state: State, session: &Session, id: Option<String>, said: &'static str) {
+    let opening = session.media.use_microphone(id);
+    let join = session.join;
+    detached(async move {
+        if let Err(problem) = opening.await {
+            tracing::info!("the microphone did not open: {problem}");
+            if is_current(join) {
+                let said = format!("{said}: {problem}");
+                state.social.call.refused.set(Some(said));
             }
         }
     });
@@ -157,24 +151,6 @@ fn unmute(state: State) {
 /// Whether the call of `join` is still the one one is in.
 fn is_current(join: u64) -> bool {
     session().is_some_and(|s| s.join == join)
-}
-
-/// Open the microphone `id` and be heard through it.
-fn switch_microphone(state: State, id: Option<String>) {
-    let Some(session) = session() else {
-        return;
-    };
-    let join = session.join;
-    let opening = session.media.clone().use_microphone(id);
-    detached(async move {
-        if let Err(problem) = opening.await {
-            tracing::info!("the microphone did not open: {problem}");
-            if is_current(join) {
-                let said = format!("That microphone can't be used: {problem}");
-                state.social.call.refused.set(Some(said));
-            }
-        }
-    });
 }
 
 /// Open the camera `id` and turn it on, or switch to it.

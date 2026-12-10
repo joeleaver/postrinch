@@ -10,34 +10,25 @@ use postrinch_ofscp::ofscp_core::ws::ParticipantLeftReason;
 use postrinch_social::{CallEnd, SelfChange};
 use rinch_rtc::media::{MediaKind, VadOptions};
 
-use super::bridge::{Out, Refusal};
+use super::bridge::{Leaving, Out, Refusal};
 use super::camera::Answered;
 use super::engine::Engine;
+use super::own_audio::{OwnAudio, Told};
 use super::pair::Work;
 use super::remote;
 use super::view::{CameraState, Line, Notice};
 use crate::Microphone;
 
 impl Engine {
-    /// Mute or unmute: the microphone is switched off (it sends silence)
-    /// before the host is told. Unmuting while deafened undeafens.
+    /// Mute or unmute, as one asks: the microphone is switched off (it
+    /// sends silence) before the host is told. Unmuting while deafened
+    /// undeafens. Unmuted with no microphone open, the host is still told
+    /// muted until one opens (`own_mic.rs`).
     pub(crate) fn set_muted(&self, muted: bool) {
         if self.ended() {
             return;
         }
-        {
-            let mut st = self.st.borrow_mut();
-            st.muted = muted;
-            if !muted {
-                st.deafened = false;
-            }
-        }
-        self.apply_audio();
-        self.update(SelfChange {
-            muted: Some(muted),
-            ..SelfChange::default()
-        });
-        self.changed();
+        self.own_audio(|a| a.set_muted(muted));
     }
 
     /// Deafen (nothing plays, and one is muted, §9.5), or undeafen, back
@@ -46,58 +37,60 @@ impl Engine {
         if self.ended() {
             return;
         }
-        let change = {
+        self.own_audio(|a| a.set_deafened(deafened));
+    }
+
+    /// Change one's own audio with `change`, then make the media and the
+    /// host match it: what the microphone sends, what plays, and a
+    /// `call.update` with whatever the host should now hold differently.
+    pub(crate) fn own_audio<R>(&self, change: impl FnOnce(&mut OwnAudio<Microphone>) -> R) -> R {
+        let (was, out, now) = {
             let mut st = self.st.borrow_mut();
-            if st.deafened == deafened {
-                return;
-            }
-            st.deafened = deafened;
-            if deafened {
-                st.muted_before_deafening = st.muted;
-                st.muted = true;
-                SelfChange {
-                    deafened: Some(true),
-                    ..SelfChange::default()
-                }
-            } else {
-                st.muted = st.muted_before_deafening;
-                SelfChange {
-                    deafened: Some(false),
-                    muted: Some(st.muted),
-                    ..SelfChange::default()
-                }
-            }
+            let was = st.audio.told();
+            let out = change(&mut st.audio);
+            (was, out, st.audio.told())
         };
+        if self.ended() {
+            return out;
+        }
         self.apply_audio();
-        self.update(change);
+        let update = was.change_to(now);
+        if update != SelfChange::default() {
+            self.update(update);
+        }
         self.changed();
+        out
     }
 
-    /// Use `mic` from now on, on every connection, without renegotiating
-    /// where one was sent before (§9.4: `replaceTrack`). Once the call is
-    /// over it is not kept: dropped here, the device closes.
-    pub(crate) fn switch_microphone(self: &Rc<Self>, mic: Microphone) {
-        if self.ended() {
-            return;
+    /// Just joined: tell the host what it admitted differently from
+    /// what it should hold, such as unmuted with no microphone open.
+    pub(crate) fn told_as_joined(&self) {
+        let change = {
+            let st = self.st.borrow();
+            let held = Told {
+                muted: st.me.muted,
+                deafened: st.me.deafened,
+            };
+            held.change_to(st.audio.told())
+        };
+        if change != SelfChange::default() {
+            self.update(change);
         }
-        self.st.borrow_mut().mic = Some(mic);
-        self.listen_to_mic();
-        self.apply_audio();
-        self.attach_all();
-        self.changed();
     }
 
-    /// Leave the call: the media stops now, and the host is told.
-    pub(crate) fn leave(&self) {
+    /// Leave the call: the media stops now, and the host is told, ahead
+    /// of anything still waiting to be sent.
+    pub(crate) fn leave(&self) -> Leaving {
         if self.ended() {
-            return;
+            return Leaving::done();
         }
-        self.send(Out::Leave);
+        let leaving = self.bridge.leave();
         self.end(CallEnd::Left {
             reason: ParticipantLeftReason::Left,
             by: None,
         });
         self.changed();
+        leaving
     }
 
     pub(crate) fn dismiss(&self) {
@@ -174,12 +167,13 @@ impl Engine {
         let change = {
             let st = self.st.borrow();
             let me = &st.me;
-            let differs = |want: bool, held: bool| (want != held).then_some(want);
+            let held = Told {
+                muted: me.muted,
+                deafened: me.deafened,
+            };
             SelfChange {
-                muted: differs(st.muted, me.muted),
-                deafened: differs(st.deafened, me.deafened),
                 camera: (me.camera && st.camera.state() == CameraState::Off).then_some(false),
-                screen: None,
+                ..held.change_to(st.audio.told())
             }
         };
         if change != SelfChange::default() {
@@ -191,7 +185,7 @@ impl Engine {
     /// ring.
     pub(crate) fn listen_to_mic(self: &Rc<Self>) {
         let st = self.st.borrow();
-        let Some(mic) = st.mic.as_ref() else { return };
+        let Some(mic) = st.audio.mic() else { return };
         let (speaking, engine) = (st.speaking.clone(), Rc::downgrade(self));
         rinch_core::unowned(|| {
             mic.track().set_vad(VadOptions::default());
@@ -219,8 +213,8 @@ impl Engine {
         let (hear, silenced) = {
             let st = self.st.borrow();
             let me = &st.me;
-            let mic_on = !st.muted && !st.deafened && !me.server_muted && !me.server_deafened;
-            if let Some(mic) = st.mic.as_ref()
+            let mic_on = st.audio.sending() && !me.server_muted && !me.server_deafened;
+            if let Some(mic) = st.audio.mic()
                 && mic.is_on() != mic_on
             {
                 mic.set_on(mic_on);
@@ -231,7 +225,7 @@ impl Engine {
                 .filter(|p| p.server_muted || p.server_deafened)
                 .map(|p| p.session.clone())
                 .collect();
-            (!st.deafened && !me.server_deafened, silenced)
+            (!st.audio.deafened() && !me.server_deafened, silenced)
         };
         for pair in self.pairs() {
             for heard in remote::heard(&pair) {
