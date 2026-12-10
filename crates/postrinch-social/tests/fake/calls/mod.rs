@@ -2,7 +2,9 @@
 //! of one engine, Ada and Bob, in a channel's call or calling each other.
 
 mod channel;
+mod comeback;
 mod direct;
+mod homes;
 mod limits;
 mod moderate;
 

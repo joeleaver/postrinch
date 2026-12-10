@@ -7,12 +7,15 @@ use ofscp_core::ws::{
 use ofscp_core::{Actor, Authority, LocalId};
 use tokio::sync::{mpsc, oneshot, watch};
 
+use super::driver::Ids;
 use super::{CloseReason, Incoming, RequestError};
 
 /// What the driver is asked to do.
 pub(super) enum Op {
-    /// Send a command; with `reply`, wait for the frame that answers it.
+    /// Send a command, as frame `id` when the caller took one; with
+    /// `reply`, wait for the frame that answers it.
     Send {
+        id: Option<String>,
         command: Box<Command>,
         reply: Option<oneshot::Sender<Result<Envelope<Event>, RequestError>>>,
     },
@@ -25,6 +28,7 @@ pub(super) enum Op {
 #[derive(Debug, Clone)]
 pub struct Connection {
     pub(super) ops: mpsc::Sender<Op>,
+    pub(super) ids: Ids,
     pub(super) authority: Authority,
     pub(super) actor: Actor,
     pub(super) closed: watch::Receiver<Option<CloseReason>>,
@@ -77,6 +81,7 @@ impl Connection {
         let (tx, rx) = oneshot::channel();
         self.ops
             .send(Op::Send {
+                id: None,
                 command: Box::new(command),
                 reply: Some(tx),
             })
@@ -88,8 +93,28 @@ impl Connection {
     /// Send `command` without waiting for anything, for commands no reply
     /// answers (`typing.start`, `typing.stop`, `presence.set`).
     pub async fn send(&self, command: Command) -> Result<(), RequestError> {
+        self.send_op(None, command).await
+    }
+
+    /// A frame id no other frame of this connection has (§7.1), for
+    /// [`Connection::send_as`]: taken before sending, so a caller can be
+    /// ready for what answers the frame before it goes.
+    pub fn next_id(&self) -> String {
+        self.ids.next()
+    }
+
+    /// Send `command` as frame `id`, from [`Connection::next_id`], without
+    /// waiting for anything. For a command that is answered only when it
+    /// is refused (`call.signal`, §9.4): the refusal arrives among the
+    /// [`Events`] with `id` as its `correlationId`.
+    pub async fn send_as(&self, id: String, command: Command) -> Result<(), RequestError> {
+        self.send_op(Some(id), command).await
+    }
+
+    async fn send_op(&self, id: Option<String>, command: Command) -> Result<(), RequestError> {
         self.ops
             .send(Op::Send {
+                id,
                 command: Box::new(command),
                 reply: None,
             })

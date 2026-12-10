@@ -6,7 +6,9 @@
 //! authenticates while the call still rings (§9.7), so a reconnect rings
 //! again what still rings. A ring that stopped while the session was down
 //! sent its `call.ended` to nobody (§9.2), so each held ring is read again
-//! after connecting.
+//! after connecting; one that cannot be read is let go, as the `call.ring`
+//! the host sent on authenticating, read after this, holds it again if it
+//! still rings.
 
 use postrinch_ofscp::ofscp_core::DmId;
 use postrinch_ofscp::ofscp_core::wire::{Call, CallState, ErrorCode};
@@ -42,7 +44,11 @@ impl Live<'_> {
     }
 
     /// Read each held ring again from home, after connecting: one that no
-    /// longer rings stopped while the session was down.
+    /// longer rings stopped while the session was down. One that cannot be
+    /// read is let go too, rather than held when it may have ended: the
+    /// host rang this connection again on authenticating for each call
+    /// that still rings (§9.7), and those rings are read after this, so
+    /// one still ringing is held and told again.
     pub(super) async fn recheck_rings(&self) -> Result<(), End> {
         let held = self.cx.social.rings.of(&self.cx.key);
         if held.is_empty() {
@@ -71,8 +77,8 @@ impl Live<'_> {
                 }
                 Err(error) if ends_session(&error) => return Err(error.into()),
                 Err(error) => {
-                    tracing::warn!(provider = %self.cx.authority, call = %ring.call, %error, "a ring was not read again");
-                    None
+                    tracing::warn!(provider = %self.cx.authority, call = %ring.call, %error, "a ring was not read again; letting it go");
+                    Some(RingEnd::Gone)
                 }
             };
             if let Some(end) = end {

@@ -98,7 +98,9 @@ fn checked(
 }
 
 /// `PATCH …/call/participants/{userRef}`: the participant as it now
-/// stands, and `updated` with `by` when anything changed.
+/// stands, and `updated` with `by` when anything changed. A body setting
+/// neither flag does not match `call-participant-update-request.json`
+/// (§9.6, at least one of them): `400`, changing nothing.
 pub(crate) fn set_flags(
     inner: &Inner,
     caller: &Actor,
@@ -107,6 +109,11 @@ pub(crate) fn set_flags(
     user: &Actor,
     change: CallParticipantUpdate,
 ) -> Outcome<CallParticipant> {
+    if change.server_muted.is_none() && change.server_deafened.is_none() {
+        return Err(Problem::bad_request(
+            "set serverMuted or serverDeafened, or both",
+        ));
+    }
     let mut state = inner.state.lock().unwrap();
     let mut actions = Vec::new();
     if change.server_muted.is_some() {

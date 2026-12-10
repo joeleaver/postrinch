@@ -123,8 +123,10 @@ fn checked_target(
             })
         }
         CallTarget::Direct { dm_id, to } => {
+            // §9.1: a host without `directCalls` answers as for a DM it
+            // does not hold.
             if !hosting.direct_calls {
-                return Err(Problem::bad_request("this provider hosts no direct calls"));
+                return Err(Problem::not_found("this provider hosts no direct calls"));
             }
             match state.calls.direct.get(dm_id) {
                 // §9.7 *Who is a participant*: the call's two parties.

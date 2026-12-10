@@ -14,7 +14,7 @@ use crate::common::in_time;
 use crate::live::Told;
 
 /// Bob live, and Ada's conversation with him.
-async fn calling() -> (Room, Told, String) {
+pub(super) async fn calling() -> (Room, Told, String) {
     let r = room(CallHosting::mesh()).await;
     let mut bob_told = told(&r.social);
     in_time(r.social.go_live(&r.bob))
@@ -28,7 +28,11 @@ async fn calling() -> (Room, Told, String) {
 }
 
 /// Ada rings Bob; the ring as Bob's engine tells it.
-async fn ring(r: &Room, told: &mut Told, dm: &str) -> (CallHandle, CallEvents, IncomingCall) {
+pub(super) async fn ring(
+    r: &Room,
+    told: &mut Told,
+    dm: &str,
+) -> (CallHandle, CallEvents, IncomingCall) {
     let video = JoinOptions {
         video: Some(true),
         ..JoinOptions::default()
@@ -122,6 +126,21 @@ async fn a_declined_ring_ends_the_call() {
     assert_eq!(reason, CallEndReason::Declined);
     assert_eq!(by.unwrap().to_string(), r.bob);
     assert!(ada.is_over());
+    // A ring that is over is not answered: no call is joined anew.
+    let late = in_time(
+        r.social
+            .answer_call(&r.bob, &ringing, JoinOptions::default()),
+    )
+    .await;
+    assert!(
+        matches!(late, Err(SocialError::CallOver)),
+        "{:?}",
+        late.err()
+    );
+    assert_eq!(
+        in_time(r.social.read_call(&r.ada, &dm)).await.unwrap(),
+        None
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

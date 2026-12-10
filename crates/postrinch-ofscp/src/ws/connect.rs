@@ -31,8 +31,8 @@ pub async fn connect(
     options: WsOptions,
 ) -> Result<(Connection, Events), ConnectError> {
     let mut socket = open(client, &options).await?;
-    let mut ids = Ids::default();
-    if let Err(error) = sign_in(&mut socket, client, &options, &mut ids).await {
+    let ids = Ids::default();
+    if let Err(error) = sign_in(&mut socket, client, &options, &ids).await {
         if let ConnectError::Refused { error: Some(e), .. } = &error
             && e.code == ErrorCode::FederationDenied
         {
@@ -134,7 +134,7 @@ async fn sign_in(
     socket: &mut Socket,
     client: &Client,
     options: &WsOptions,
-    ids: &mut Ids,
+    ids: &Ids,
 ) -> Result<(), ConnectError> {
     let authority = client.provider().endpoint().authority().to_string();
     let deadline = tokio::time::Instant::now() + options.auth_timeout;

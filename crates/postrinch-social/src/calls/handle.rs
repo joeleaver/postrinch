@@ -3,19 +3,19 @@
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use postrinch_ofscp::ofscp_core::Authority;
 use postrinch_ofscp::ofscp_core::wire::{
     Call, CallParticipant, IceServer, SessionId, Signal, SignalPeer,
 };
 use postrinch_ofscp::ofscp_core::ws::{
     CallRef, CallSignal, CallTarget, CallUpdate, Command, Event,
 };
+use postrinch_ofscp::ofscp_core::{Authority, LocalId};
 use postrinch_ofscp::ws::{Connection, RequestError};
 use tokio::sync::{mpsc, watch};
 
 use super::line::{self, Dial, Phase, Shared, Stop};
 use super::model::CallNews;
-use super::place::{Resolved, offered};
+use super::place::{Resolved, offered, read_target};
 use super::rings::IncomingCall;
 use super::{JoinOptions, SelfChange, socket_error};
 use crate::{Social, SocialError, SocialResult, parse_actor};
@@ -39,11 +39,13 @@ impl Social {
     ) -> SocialResult<(CallHandle, CallEvents)> {
         let resolved = self.resolve_call(actor, place).await?;
         offered(&resolved.place)?;
-        self.dial(resolved, options).await
+        self.dial(resolved, options, None).await
     }
 
     /// Answer `ringing`, a direct call ringing `actor`'s account (§9.7
-    /// *Answering*): join it at its host, which makes it `active`.
+    /// *Answering*): join it at its host, which makes it `active`. A ring
+    /// that is over is [`SocialError::CallOver`], and so is a call begun
+    /// in the conversation since, which is not the one answered.
     pub async fn answer_call(
         &self,
         actor: &str,
@@ -51,17 +53,26 @@ impl Social {
         options: JoinOptions,
     ) -> SocialResult<(CallHandle, CallEvents)> {
         let (identity, host, dm_id) = self.ring_parts(actor, ringing).await?;
+        let call =
+            LocalId::new(&ringing.call).map_err(|_| SocialError::NotAnId(ringing.call.clone()))?;
+        let target = CallTarget::Direct { dm_id, to: None };
+        let client = self.client(&identity, &host);
+        let read = read_target(&client, &target).await;
+        let going = self.checked(&identity, &client, read).await?;
+        if going.is_none_or(|going| going.id != call) {
+            return Err(SocialError::CallOver);
+        }
         let resolved = Resolved {
             identity,
             host,
-            target: CallTarget::Direct { dm_id, to: None },
+            target,
             place: super::CallPlace {
                 host: ringing.host.clone(),
                 direct: true,
                 calls: None,
             },
         };
-        self.dial(resolved, options).await
+        self.dial(resolved, options, Some(call)).await
     }
 
     /// Decline `ringing` (§9.7 *Ending a ring*): the call ends `declined`
@@ -76,8 +87,8 @@ impl Social {
                 provider: authority.clone(),
                 source: Box::new(source),
             })?;
-        let call = postrinch_ofscp::ofscp_core::LocalId::new(&ringing.call)
-            .map_err(|_| SocialError::NotAnId(ringing.call.clone()))?;
+        let call =
+            LocalId::new(&ringing.call).map_err(|_| SocialError::NotAnId(ringing.call.clone()))?;
         let answer = conn
             .request(Command::CallDecline(CallRef { call }))
             .await
@@ -111,10 +122,12 @@ impl Social {
         Ok((identity, host, dm_id))
     }
 
+    /// Join `resolved`'s call; `expect` is the call a ring answered.
     async fn dial(
         &self,
         resolved: Resolved,
         options: JoinOptions,
+        expect: Option<LocalId>,
     ) -> SocialResult<(CallHandle, CallEvents)> {
         let live = &self.live.options;
         let dial = Dial {
@@ -122,6 +135,7 @@ impl Social {
             options: live.ws.clone(),
             target: resolved.target,
             join: options,
+            expect,
             first_backoff: live.first_backoff,
             max_backoff: live.max_backoff,
         };
@@ -231,19 +245,25 @@ impl CallHandle {
     /// (§9.4). Nothing answers a signal; a refusal comes later as
     /// [`CallNews::SignalRefused`].
     pub async fn signal(&self, to: SignalPeer, signal: Signal) -> SocialResult<()> {
-        let (conn, call) = {
-            let shared = self.lock();
-            (live(&shared)?, shared.model.call.id.clone())
+        let (conn, call, id) = {
+            let mut shared = self.lock();
+            let conn = live(&shared)?;
+            // Kept before it goes, so its refusal is known for one.
+            let id = conn.next_id();
+            shared.signals.sent(id.clone());
+            (conn, shared.model.call.id.clone(), id)
         };
-        conn.send(Command::CallSignal(CallSignal { call, to, signal }))
+        conn.send_as(id, Command::CallSignal(CallSignal { call, to, signal }))
             .await
             .map_err(SocialError::Socket)
     }
 
     /// Leave the call (§9.3 `call.leave`). Leaving a direct call that
     /// still rings cancels it; leaving an answered one ends it (§9.7).
-    /// While the line is reconnecting it stops coming back, and the host
-    /// ends the participation when its grace runs out.
+    /// While the line is reconnecting, or should the connection fail
+    /// before the host answers, the line stops coming back, and the host
+    /// ends the participation when its grace runs out. Only a refusal is
+    /// an error, and leaves the line as it is.
     pub async fn leave(&self) -> SocialResult<()> {
         let (conn, call) = {
             let shared = self.lock();
@@ -256,11 +276,17 @@ impl CallHandle {
                 Phase::Live(conn) => (conn.clone(), shared.model.call.id.clone()),
             }
         };
-        conn.request(Command::CallLeave(CallRef { call }))
-            .await
-            .map_err(|error| socket_error(&self.line.host, error))?;
-        self.line.stop.send_replace(Stop::Left);
-        Ok(())
+        match conn.request(Command::CallLeave(CallRef { call })).await {
+            Ok(_) => {
+                self.line.stop.send_replace(Stop::Left);
+                Ok(())
+            }
+            Err(error @ RequestError::Rejected(_)) => Err(socket_error(&self.line.host, error)),
+            Err(_) => {
+                self.line.stop.send_replace(Stop::Leave);
+                Ok(())
+            }
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, Shared> {

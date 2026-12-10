@@ -133,7 +133,8 @@ async fn a_ring_for_someone_else_is_not_found() {
     // The dmId does not derive from the caller and `to`.
     let wrong = DmId::derive(&r.bob.actor, &r.p.add_user("cyd", "secret"));
     assert_eq!(refused(&mut ann, ring(&wrong, &r.bob)).await.0, "not_found");
-    // A host without direct calls refuses them as unsupported.
+    // A host without direct calls answers as for a DM it does not hold
+    // (§9.1).
     let mut hosting = CallHosting::mesh();
     hosting.direct_calls = false;
     r.p.host_calls(hosting);
@@ -145,5 +146,5 @@ async fn a_ring_for_someone_else_is_not_found() {
         serde_json::from_value(d.json["capabilities"]["calls"].clone()).unwrap();
     assert_eq!((caps.direct_calls, caps.ring_seconds), (Some(false), None));
     let dm = DmId::derive(&r.ann.actor, &r.bob.actor);
-    assert_eq!(refused(&mut ann, ring(&dm, &r.bob)).await.0, "bad_request");
+    assert_eq!(refused(&mut ann, ring(&dm, &r.bob)).await.0, "not_found");
 }

@@ -26,6 +26,7 @@ mod model;
 mod moderation;
 mod place;
 pub(crate) mod rings;
+mod signals;
 
 use postrinch_ofscp::ws::RequestError;
 use postrinch_ofscp::{Error, Problem};

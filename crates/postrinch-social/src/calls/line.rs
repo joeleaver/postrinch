@@ -4,31 +4,28 @@
 //! The task applies what the host tells of the call to the [`Model`] the
 //! [`super::CallHandle`] reads, and tells it as [`CallNews`]. When the
 //! socket drops, the host suspends the participation for its grace (§9.3,
-//! at most 30 seconds); the task reconnects and joins again with
-//! `resume`, which keeps the session, its state and its role.
+//! at most 30 seconds); the task comes back to it (`comeback`).
+
+mod comeback;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use postrinch_ofscp::http::Client;
+use postrinch_ofscp::ofscp_core::LocalId;
 use postrinch_ofscp::ofscp_core::wire::{
     CallParticipant, CallScope, CallSession, IceServer, SessionId,
 };
 use postrinch_ofscp::ofscp_core::ws::{
-    CallJoin, CallRef, CallTarget, Command, Event, ParticipantLeftReason,
+    CallJoin, CallRef, CallTarget, Command, Envelope, Event, ParticipantLeftReason,
 };
 use postrinch_ofscp::ws::{self, Connection, Events, Incoming, RequestError, WsOptions};
-use postrinch_sync_core::Backoff;
 use tokio::sync::{mpsc, watch};
-use tokio::time::Instant;
 
 use super::model::{CallEnd, CallNews, Model, Step};
+use super::signals::SentSignals;
 use super::{JoinOptions, socket_error};
 use crate::{SocialError, SocialResult, said};
-
-/// The most grace a host gives a dropped participation (§9.3): past it,
-/// there is nothing to come back to.
-const COMEBACK: Duration = Duration::from_secs(30);
 
 /// Where and how a line joins.
 pub(crate) struct Dial {
@@ -36,6 +33,9 @@ pub(crate) struct Dial {
     pub options: WsOptions,
     pub target: CallTarget,
     pub join: JoinOptions,
+    /// The call the join must come to, when answering a ring (§9.7): a
+    /// join that comes to another is left at once.
+    pub expect: Option<LocalId>,
     pub first_backoff: Duration,
     pub max_backoff: Duration,
 }
@@ -51,6 +51,8 @@ pub(crate) struct Shared {
     pub model: Model,
     pub ice: Vec<IceServer>,
     pub phase: Phase,
+    /// The signals sent on the connection now, whose refusals are told.
+    pub signals: SentSignals,
 }
 
 /// Where the line is.
@@ -91,10 +93,22 @@ pub(crate) async fn open(
             return Err(error);
         }
     };
+    if dial
+        .expect
+        .as_ref()
+        .is_some_and(|call| *call != session.call.id)
+    {
+        // The ring ended, and this joined a call begun since: not the
+        // one answered.
+        leave(&conn, session.call.id).await;
+        conn.close().await;
+        return Err(SocialError::CallOver);
+    }
     let shared = Arc::new(Mutex::new(Shared {
         model: Model::of(&session),
         ice: session.ice_servers,
         phase: Phase::Live(conn.clone()),
+        signals: SentSignals::default(),
     }));
     let (news, told) = mpsc::unbounded_channel();
     let (stop_tx, stop) = watch::channel(Stop::Go);
@@ -187,9 +201,7 @@ impl Line {
                 Served::Stopped(how) => {
                     if how == Stop::Leave {
                         let call = self.lock().model.call.id.clone();
-                        // Best effort: a participation not left is ended
-                        // by its grace once the socket closes (§9.3).
-                        let _ = conn.request(Command::CallLeave(CallRef { call })).await;
+                        leave(&conn, call).await;
                     }
                     CallEnd::Left {
                         reason: ParticipantLeftReason::Left,
@@ -233,7 +245,7 @@ impl Line {
                 }
                 incoming = events.recv() => match incoming {
                     Some(Incoming::Event(envelope)) => {
-                        if let Some(served) = self.event(envelope.body) {
+                        if let Some(served) = self.event(*envelope) {
                             return served;
                         }
                     }
@@ -246,8 +258,8 @@ impl Line {
 
     /// Apply one event of the call's host; what ends the serving, if it
     /// does.
-    fn event(&mut self, event: Event) -> Option<Served> {
-        let step = match event {
+    fn event(&mut self, envelope: Envelope<Event>) -> Option<Served> {
+        let step = match envelope.body {
             Event::CallParticipant(change) => self.lock().model.participant(change),
             Event::CallEnded(ended) => self.lock().model.ended(ended),
             Event::CallSignal(signal) if signal.call == self.lock().model.call.id => {
@@ -273,13 +285,22 @@ impl Line {
                 Step::Tell(CallNews::Moved(Box::new(session)))
             }
             // A refused signal: no answer acknowledges a signal, so its
-            // refusal comes without a command waiting for it (§9.4).
+            // refusal comes without a command waiting for it (§9.4). An
+            // `error` for anything else answers a command no longer
+            // waited for (one that timed out), already told as failed.
             Event::Error(refusal) => {
-                let error = socket_error(
-                    &self.dial.authority(),
-                    RequestError::Rejected(Box::new(refusal)),
-                );
-                Step::Tell(CallNews::SignalRefused(said(&error)))
+                let id = envelope.correlation_id.unwrap_or_default();
+                let signal = self.lock().signals.refused(&id);
+                if signal {
+                    let error = socket_error(
+                        &self.dial.authority(),
+                        RequestError::Rejected(Box::new(refusal)),
+                    );
+                    Step::Tell(CallNews::SignalRefused(said(&error)))
+                } else {
+                    tracing::debug!(provider = %self.dial.authority(), %id, code = ?refusal.code, "an error no signal waits for");
+                    Step::Nothing
+                }
             }
             _ => Step::Nothing,
         };
@@ -316,68 +337,6 @@ impl Line {
         shared.ice = session.ice_servers.clone();
     }
 
-    /// Reconnect and resume the participation (§9.3 *Reconnecting*),
-    /// trying until the most grace a host gives has passed. The connection
-    /// back, or how the participation ended.
-    async fn come_back(&mut self) -> Result<(Connection, Events), CallEnd> {
-        let given_up = Instant::now() + COMEBACK;
-        let mut backoff = Backoff::with(self.dial.first_backoff, self.dial.max_backoff);
-        let mut last = String::from("the connection dropped");
-        loop {
-            let wait = backoff.next_delay();
-            if Instant::now() + wait > given_up {
-                return Err(CallEnd::Lost(format!(
-                    "The call's connection did not come back ({last})."
-                )));
-            }
-            tokio::select! {
-                () = tokio::time::sleep(wait) => {}
-                changed = self.stop.changed() => {
-                    let how = changed.map(|()| *self.stop.borrow_and_update()).unwrap_or(Stop::Leave);
-                    if how != Stop::Go {
-                        return Err(CallEnd::Left { reason: ParticipantLeftReason::Left, by: None });
-                    }
-                }
-            }
-            let (conn, mut events) = match connect(&self.dial).await {
-                Ok(pair) => pair,
-                Err(error) => {
-                    last = error.to_string();
-                    continue;
-                }
-            };
-            let (old, options) = {
-                let shared = self.lock();
-                (shared.model.session.clone(), rejoin_options(&shared.model))
-            };
-            match join(&self.dial, &conn, &mut events, options, Some(old.clone())).await {
-                Ok(session) => {
-                    let kept = session.session == old;
-                    {
-                        let mut shared = self.lock();
-                        shared.model = Model::of(&session);
-                        shared.ice = session.ice_servers.clone();
-                        shared.phase = Phase::Live(conn.clone());
-                    }
-                    self.tell(CallNews::Resumed {
-                        session: session.session,
-                        kept,
-                    });
-                    return Ok((conn, events));
-                }
-                // Gone or refused: the call ended meanwhile, or is full.
-                Err(error @ SocialError::Transport(_)) => {
-                    conn.close().await;
-                    return Err(CallEnd::Lost(said(&error)));
-                }
-                Err(error) => {
-                    conn.close().await;
-                    last = error.to_string();
-                }
-            }
-        }
-    }
-
     fn tell(&self, news: CallNews) {
         // Nobody reading is no reason to stop: the handles may still act.
         let _ = self.news.send(news);
@@ -402,14 +361,8 @@ fn dropped(reason: ws::CloseReason) -> Served {
     }
 }
 
-/// Join again as one stands: should the host not resume the
-/// participation, the new one starts in the same state (§9.3).
-fn rejoin_options(model: &Model) -> JoinOptions {
-    let me = model.me();
-    JoinOptions {
-        muted: me.map(|p| p.muted),
-        deafened: me.map(|p| p.deafened),
-        camera: me.map(|p| p.camera),
-        video: None,
-    }
+/// Leave `call` on `conn`, best effort: a participation not left is ended
+/// by its grace once the socket closes (§9.3).
+async fn leave(conn: &Connection, call: LocalId) {
+    let _ = conn.request(Command::CallLeave(CallRef { call })).await;
 }

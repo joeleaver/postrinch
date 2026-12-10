@@ -58,6 +58,21 @@ pub enum CallNews {
     /// when the host resumed the participation, keeping its session and
     /// state; otherwise it had ended, and this is a new one in `session`.
     /// Either way the call is read again: [`crate::CallHandle::call`].
+    ///
+    /// Only a channel's call is joined anew (`kept: false`), and only the
+    /// call the line was in: the session ran past its grace, or a
+    /// moderator removed it while the line was away (§9.6), which this
+    /// does not tell apart. A direct call, or a call that ended
+    /// meanwhile, is not come back to: the participation ends
+    /// [`CallEnd::Lost`].
+    ///
+    /// After `kept: false`, the new participation joined with the state
+    /// held before (muted, deafened, camera), but the host may have taken
+    /// less: a join past the call's `maxVideoTracks` is admitted with
+    /// `camera` off (§9.5), and a screen share is not joined with at all.
+    /// The media layer reads [`crate::CallHandle::me`] again, and sends a
+    /// camera track only while `camera` is set there (a screen only after
+    /// `screen` is set again with [`crate::CallHandle::update`]).
     Resumed { session: SessionId, kept: bool },
     /// This participation is over; nothing follows.
     Ended(CallEnd),

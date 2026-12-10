@@ -604,9 +604,13 @@ when an account is deleted.
 - **Taking part in calls** (`postrinch-social/src/calls/`, no media yet: that flows outside
   OFSCP):
   - Where: a call channel's call is hosted by the channel's provider; a private
-    conversation's direct call by the callee's home (§9.7). `Social::call_place` reads the
-    host's `capabilities.calls` from its discovery document each time, and `join_call` refuses
-    a host without calls, or without `directCalls` for a conversation (`SocialError::NoCalls`).
+    conversation's direct call by the callee's home (§9.7). Either person may be the callee, so
+    for a conversation on two providers both homes are read (`GET /api/dms/{dm}/call`): the call
+    is the one going at either, joined there (at one's own home without `to`); with none, a call
+    anew rings the other person at theirs; with one at each (both called at once), the active
+    one, else the one glare keeps. `Social::call_place` reads the host's `capabilities.calls`
+    from its discovery document each time, and `join_call` refuses a host without calls, or
+    without `directCalls` for a conversation (`SocialError::NoCalls`).
   - The line: each participation has a socket of its own to the host (`calls/line.rs`), not
     the account's live session, so joining a call on another provider needs no session there,
     and a drop of one never disturbs the other. `call.join` is acknowledged before the call's
@@ -616,19 +620,34 @@ when an account is deleted.
     `CallNews`. A participant's own `left` with `ended` waits for the call's `call.ended`,
     which says why and who; its own `left` with `moved` waits for `call.moved`.
   - Drops: the host suspends the participation for its grace (§9.3, at most 30 s). The line
-    tells `Dropped`, reconnects with backoff, and joins again with `resume`; `Resumed { kept }`
-    says whether the host kept the session. Past 30 s, or refused (the call ended
-    meanwhile), the participation ends `Lost`. One's own state is re-sent with the join, so a
-    participation that had ended starts as it stood.
+    tells `Dropped` and comes back with backoff (`calls/line/comeback.rs`), only to the call it
+    was in: a resume naming an ended session joins anew (§9.3), which would ring the other
+    person of a direct call again (§9.7) or start a call in an empty channel. So each try
+    first reads the call over REST, and the participation ends `Lost` when that call is over,
+    or for a direct call when the call no longer holds its session (past its grace, or taken
+    over on another device). Otherwise it reconnects and joins with `resume`; should the join
+    still come to another call (it ended in between), the line leaves that at once and ends
+    `Lost`. `Resumed { kept }` says whether the host kept the session: `kept: false` is only a
+    channel's call going on without the session (past its grace, or removed by a moderator
+    meanwhile, which the line is not told), joined anew with one's own state as it stood; the
+    media layer then reads `me()` again before sending a camera (§9.5). A host busy or
+    unavailable (`too_many_requests`, `service_unavailable`) is tried again after its
+    `retryAfter`; any other refusal ends `Lost`, and so does 30 s without coming back.
   - `CallHandle`: `update` (deafening sends `muted` too, and unmuting while deafened
     undeafens, as a host refuses `deafened` without `muted`, §9.5), `signal` (no answer on
-    success; a refusal arrives as `CallNews::SignalRefused`), `leave`. Dropping the last
-    handle leaves.
+    success; a refusal arrives as `CallNews::SignalRefused`, known by its `correlationId`
+    among the signals sent: the line takes each signal's frame id before sending it,
+    `Connection::next_id`/`send_as`, and an `error` for anything else is not a signal's),
+    `leave` (should the connection fail before `call.left`, the line still stops, and the host
+    ends the participation after its grace). Dropping the last handle leaves.
   - Rings: home's live session holds each `call.ring` (`live/ringing.rs`, `calls/rings.rs`)
     and tells `LiveEvent::Ringing`; the callee joining on any device, or the call's
     `call.ended`, tell `LiveEvent::RingEnded` (answered, declined, cancelled, missed, gone).
     Rings are replayed on authenticate (§9.7), and each held ring is read again after a
-    reconnect. `answer_call` joins at the ring's host; `decline_call` sends `call.decline` on
+    reconnect; one that cannot be read is let go, as the host's replay of what still rings
+    is read after it. `answer_call` reads the ring's call at its host and joins it there, and
+    refuses (`CallOver`) a ring that is over, leaving at once should the join come to another
+    call begun since; `decline_call` sends `call.decline` on
     a socket of its own. Glare (§9.7) is the caller's: `yields_to_ring` says which side
     gives way.
   - Moderation (§9.6) is over REST: `moderate_call` (server mute or deafen, remove, move) and

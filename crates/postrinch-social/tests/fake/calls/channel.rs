@@ -207,3 +207,17 @@ async fn a_dropped_line_comes_back_to_the_same_participation() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_signal_is_told() {
+    let r = room(CallHosting::mesh()).await;
+    let (ada, mut ada_news) = join(&r.social, &r.ada, &r.voice).await;
+    // A mesh call has no forwarding unit to signal (§9.4).
+    in_time(ada.signal(SignalPeer::Sfu, offer())).await.unwrap();
+    let refused = news(&mut ada_news, |n| match n {
+        CallNews::SignalRefused(said) => Some(said),
+        _ => None,
+    })
+    .await;
+    assert!(!refused.is_empty());
+}

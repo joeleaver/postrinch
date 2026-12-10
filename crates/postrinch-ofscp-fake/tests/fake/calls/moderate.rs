@@ -99,6 +99,11 @@ async fn a_call_permission_lets_a_member_moderate_within_the_subset_rule() {
     joined(&mut cy_ws, join(&r.group, &r.voice)).await;
     let call = format!("/api/groups/{}/channels/{}/call", r.group, r.voice);
     let cy_at = format!("{call}/participants/{}", cy.actor);
+    // A body setting neither flag is malformed (§9.6), never a `200`
+    // for one who may not moderate.
+    let empty = json!({});
+    let tried = r.bob.send(&r.p, Method::PATCH, &cy_at, Some(&empty)).await;
+    assert_eq!(tried.status, StatusCode::BAD_REQUEST, "{}", tried.json);
     let mute = json!({"serverMuted": true});
     let done = r.bob.send(&r.p, Method::PATCH, &cy_at, Some(&mute)).await;
     assert_eq!(done.status, StatusCode::OK, "{}", done.json);

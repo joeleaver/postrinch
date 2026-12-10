@@ -4,11 +4,16 @@
 //! A call channel's call is hosted by the channel's provider. A private
 //! conversation's direct call is hosted by the callee's home provider
 //! (§9.7 *The host*): calling someone goes to their provider, and a ring
-//! comes from one's own.
+//! comes from one's own. Either person may be the callee, so a call
+//! going in a conversation may be at either home: both are read, and the
+//! one with the call is where it is joined.
 
 use std::sync::Arc;
 
-use postrinch_ofscp::ofscp_core::wire::{Call, CallSnapshot, CallsCapabilities, ErrorCode};
+use postrinch_ofscp::http::Client;
+use postrinch_ofscp::ofscp_core::wire::{
+    Call, CallSnapshot, CallState, CallsCapabilities, ErrorCode,
+};
 use postrinch_ofscp::ofscp_core::ws::CallTarget;
 use postrinch_ofscp::ofscp_core::{Actor, Authority, DmId};
 use postrinch_ofscp::{Endpoint, Identity};
@@ -64,31 +69,8 @@ impl Social {
     pub async fn read_call(&self, actor: &str, place: &str) -> SocialResult<Option<Call>> {
         let resolved = self.resolve_call(actor, place).await?;
         let client = self.client(&resolved.identity, &resolved.host);
-        match &resolved.target {
-            CallTarget::Channel {
-                group_id,
-                channel_id,
-            } => {
-                let read = client.channel_call(group_id, channel_id).await;
-                match self.checked(&resolved.identity, &client, read).await? {
-                    CallSnapshot::Call(call) => Ok(Some(*call)),
-                    CallSnapshot::Inactive => Ok(None),
-                }
-            }
-            CallTarget::Direct { dm_id, .. } => {
-                let read = client.direct_call(dm_id).await;
-                match self.checked(&resolved.identity, &client, read).await {
-                    Ok(call) => Ok(Some(call)),
-                    // §9.7: with no call under the conversation, `404`.
-                    Err(SocialError::Transport(error))
-                        if error.problem().is_some_and(|p| p.is(&ErrorCode::NotFound)) =>
-                    {
-                        Ok(None)
-                    }
-                    Err(error) => Err(error),
-                }
-            }
-        }
+        let read = read_target(&client, &resolved.target).await;
+        self.checked(&resolved.identity, &client, read).await
     }
 
     /// Resolve `place`'s call for `actor`'s account, reading the host's
@@ -107,12 +89,8 @@ impl Social {
             }
             None => {
                 let (with, dm_id) = self.conversation(&account.actor, &actor, place).await?;
-                let host = with.domain().clone();
-                let target = CallTarget::Direct {
-                    dm_id,
-                    to: Some(with),
-                };
-                (host, target, true)
+                let (host, to) = self.direct_host(&identity, with, &dm_id).await?;
+                (host, CallTarget::Direct { dm_id, to }, true)
             }
         };
         let calls = self.calls_offered(&host).await?;
@@ -127,6 +105,65 @@ impl Social {
             target,
             place,
         })
+    }
+
+    /// Where the direct call of the conversation `dm` with `with` is
+    /// hosted, and the `to` its `call.join` names (§9.7): the home of
+    /// whichever person has a call going there, else `with`'s, where a
+    /// call anew rings them. A call at one's own home rings oneself, so it
+    /// is joined without `to`. When both homes have one (both called at
+    /// once), it is the active one, else the one glare keeps: the call
+    /// the person whose ref sorts higher started, at the other's home.
+    async fn direct_host(
+        &self,
+        identity: &Arc<Identity>,
+        with: Actor,
+        dm: &DmId,
+    ) -> SocialResult<(Authority, Option<Actor>)> {
+        let theirs = with.domain().clone();
+        let own = identity.actor().domain().clone();
+        if own == theirs {
+            return Ok((theirs, Some(with)));
+        }
+        let (at_theirs, at_own) = tokio::join!(
+            self.direct_call_at(identity, &theirs, dm),
+            self.direct_call_at(identity, &own, dm),
+        );
+        let at_own_home = match (at_theirs?, at_own?) {
+            (_, None) => false,
+            (None, Some(_)) => true,
+            (Some(there), Some(here)) => match (there.state, here.state) {
+                (CallState::Active, CallState::Ringing) => false,
+                (CallState::Ringing, CallState::Active) => true,
+                // The one whose ref sorts lower is called at home by the
+                // other, whose call is kept.
+                _ => {
+                    let me = identity.actor().to_string();
+                    me.as_bytes() < with.to_string().as_bytes()
+                }
+            },
+        };
+        Ok(if at_own_home {
+            (own, None)
+        } else {
+            (theirs, Some(with))
+        })
+    }
+
+    /// The direct call `host` has in `dm`, read as `identity`.
+    async fn direct_call_at(
+        &self,
+        identity: &Arc<Identity>,
+        host: &Authority,
+        dm: &DmId,
+    ) -> SocialResult<Option<Call>> {
+        let client = self.client(identity, host);
+        let target = CallTarget::Direct {
+            dm_id: dm.clone(),
+            to: None,
+        };
+        let read = read_target(&client, &target).await;
+        self.checked(identity, &client, read).await
     }
 
     /// The other person of a private conversation kept for the account,
@@ -170,4 +207,27 @@ pub(crate) fn offered(place: &CallPlace) -> SocialResult<()> {
         provider: place.host.clone(),
         direct: place.direct,
     })
+}
+
+/// The call going at `target` as `client`'s host has it, read over REST
+/// (§9.2): `None` when a call channel has none (`inactive`), or when a
+/// conversation has none there (§9.7: `404`).
+pub(crate) async fn read_target(
+    client: &Client,
+    target: &CallTarget,
+) -> postrinch_ofscp::Result<Option<Call>> {
+    match target {
+        CallTarget::Channel {
+            group_id,
+            channel_id,
+        } => match client.channel_call(group_id, channel_id).await? {
+            CallSnapshot::Call(call) => Ok(Some(*call)),
+            CallSnapshot::Inactive => Ok(None),
+        },
+        CallTarget::Direct { dm_id, .. } => match client.direct_call(dm_id).await {
+            Ok(call) => Ok(Some(call)),
+            Err(error) if error.problem().is_some_and(|p| p.is(&ErrorCode::NotFound)) => Ok(None),
+            Err(error) => Err(error),
+        },
+    }
 }
