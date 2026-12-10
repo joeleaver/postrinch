@@ -32,15 +32,16 @@ pub fn go_back(state: State) {
         (false, true) => MESSAGES,
         (false, false) => ALL_CHANNELS,
     };
+    // A panel can stand in front of the call screen in a narrow window,
+    // so it closes first. Closing one can change the open view (a new
+    // view being made is saved and opened), so what is open is read
+    // after it.
+    state.close_social_panel();
     // Already open on a view that lists it: only its tab is chosen, so
-    // what the view shows stays as it was, but for what stands in front
-    // of the call screen: a panel in a narrow window, and the writer,
-    // whose post is kept as its draft.
+    // what the view shows stays as it was, but for the writer, whose post
+    // is kept as its draft.
     let listed = state.social.open.get() == view
         && (state.social.open_places().iter()).any(|p| is_place(p, &live.place));
-    if listed {
-        state.close_social_panel();
-    }
     batch(|| {
         state.view.set(View::Social);
         if listed {
