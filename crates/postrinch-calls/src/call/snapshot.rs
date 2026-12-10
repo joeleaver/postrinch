@@ -42,6 +42,7 @@ impl Engine {
                 session: me.session.clone(),
                 muted: st.audio.muted(),
                 deafened: st.audio.deafened(),
+                muted_before_deafening: st.audio.wants().muted_before_deafening(),
                 microphone: st.audio.microphone(),
                 camera: st.camera.state(),
                 server_muted: me.server_muted,

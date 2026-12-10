@@ -8,7 +8,7 @@
 
 use std::rc::Rc;
 
-use postrinch_calls::{Camera, MicrophoneState};
+use postrinch_calls::MicrophoneState;
 use postrinch_social::Moderation;
 
 use crate::call_join::{Session, detached, session, turn_camera_on};
@@ -140,7 +140,12 @@ fn unmute(state: State) {
 /// Open the microphone `id` for the call of `session`, to be heard
 /// through it once open. If it won't open, the screen says so, starting
 /// with `said`, while the call is still the one one is in.
-fn open_microphone(state: State, session: &Session, id: Option<String>, said: &'static str) {
+pub(crate) fn open_microphone(
+    state: State,
+    session: &Session,
+    id: Option<String>,
+    said: &'static str,
+) {
     let opening = session.media.use_microphone(id);
     let join = session.join;
     detached(async move {
@@ -160,9 +165,10 @@ fn is_current(join: u64) -> bool {
 }
 
 /// Open the camera `id` and turn it on, or switch to it.
-fn open_camera(state: State, id: Option<String>) {
+pub(crate) fn open_camera(state: State, id: Option<String>) {
+    let opening = (state.social.call.reach.get().camera)(id);
     detached(async move {
-        match Camera::open(id.as_deref()).await {
+        match opening.await {
             Ok(camera) => {
                 if let Some(session) = session() {
                     turn_camera_on(state, &session, camera);

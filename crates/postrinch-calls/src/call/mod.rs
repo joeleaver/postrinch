@@ -55,6 +55,7 @@ mod camera;
 mod engine;
 mod ice;
 mod media;
+mod mute_deafen;
 mod negotiate;
 mod own;
 mod own_audio;
@@ -71,6 +72,7 @@ use std::rc::Rc;
 use postrinch_social::{CallEvents, CallHandle};
 
 pub use bridge::Leaving;
+pub use mute_deafen::MuteDeafen;
 pub use view::{
     CallView, CameraState, Line, Link, MicrophoneState, Notice, ParticipantView, SelfView,
 };
@@ -96,16 +98,27 @@ impl CallMedia {
     /// on `runtime` (sync's, where the handle's socket lives). `microphone`
     /// is what one is heard through (`None`: one only listens); `camera`
     /// is sent if the join asked for it and the host admitted it (§9.5
-    /// *Video caps*). `None` if the handle's call no longer holds this
-    /// participation (it is over). Call on the window's thread.
+    /// *Video caps*). Joined deafened, `muted_before_deafening` is the
+    /// mute undeafening goes back to, as one was before deafening ahead
+    /// of a call joined again; `None`: muted, as the join said. `None` if
+    /// the handle's call no longer holds this participation (it is over).
+    /// Call on the window's thread.
     pub fn start(
         handle: CallHandle,
         events: CallEvents,
         runtime: &tokio::runtime::Handle,
         microphone: Option<Microphone>,
         camera: Option<Camera>,
+        muted_before_deafening: Option<bool>,
     ) -> Option<Self> {
-        let engine = Engine::start(handle, events, runtime, microphone, camera)?;
+        let engine = Engine::start(
+            handle,
+            events,
+            runtime,
+            microphone,
+            camera,
+            muted_before_deafening,
+        )?;
         Some(Self { engine })
     }
 
@@ -189,16 +202,6 @@ impl CallMedia {
     /// joined with none, until one is opened or switched to.
     pub fn has_microphone(&self) -> bool {
         self.engine.st.borrow().audio.mic().is_some()
-    }
-
-    /// The microphone that was in use, once the call ended only because
-    /// its connection did ([`postrinch_social::CallEnd::rejoinable`]):
-    /// kept open, so that joining the call again
-    /// ([`postrinch_social::Social::rejoin_call`]) is heard through the same
-    /// one. Taken once; `None` otherwise. Dropped with the media if never
-    /// taken.
-    pub fn take_microphone(&self) -> Option<Microphone> {
-        self.engine.st.borrow_mut().kept.take()
     }
 
     /// Clear the view's notices, once shown.

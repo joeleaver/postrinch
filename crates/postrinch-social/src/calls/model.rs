@@ -114,7 +114,13 @@ impl CallEnd {
     /// Whether the call may well go on without this participation, which
     /// ended only because its connection did: the window may offer to
     /// join it again ([`crate::Social::rejoin_call`]). Not after the call
-    /// ended, the user left or was taken out of it, or went on elsewhere.
+    /// ended, the user left, was taken out of it in a way the host said,
+    /// went on elsewhere, or may no longer see its place.
+    ///
+    /// [`NotBack::Out`] is: mostly the host's grace ran out, and when it
+    /// was a moderator's removal or move instead, which the host does not
+    /// tell apart, joining again is still the person's own choice, of the
+    /// same call only.
     pub fn rejoinable(&self) -> bool {
         match self {
             CallEnd::Lost(_) | CallEnd::NotBack(NotBack::Out) => true,
@@ -133,14 +139,18 @@ pub enum NotBack {
     /// The user went on in the call on another device, which took this
     /// participation over (`switched`, §9.3).
     Elsewhere,
-    /// The user is no longer in this call, which went on: removed by a
-    /// moderator (§9.6), past the host's grace (§9.3), moved to another
-    /// call by a moderator (§9.6), or switched to another call on another
-    /// device (§9.3 *One call at a time*), which the host does not tell
-    /// apart; or the user may no longer see the call's place (§10). For
-    /// the window: the call goes on without this device, and was not
-    /// joined again.
+    /// The user is no longer in this call, which went on: past the host's
+    /// grace (§9.3), by far the most often; or removed by a moderator
+    /// (§9.6), moved to another call by one (§9.6), or switched to another
+    /// call on another device (§9.3 *One call at a time*). The host does
+    /// not tell these apart: the call no longer lists the user, and keeps
+    /// no reason. For the window: the call goes on without this device,
+    /// and was not joined again; the person may join it again.
     Out,
+    /// The user may no longer see the call's place: it is gone, or the
+    /// user lost access to it (§10, a read answered `not_found`). Joining
+    /// it again cannot work.
+    NoAccess,
 }
 
 /// What an event means for the line.
@@ -162,17 +172,30 @@ pub(crate) enum Step {
 pub(crate) struct Model {
     pub call: Call,
     pub session: SessionId,
+    /// The connection the participation is held on now
+    /// ([`postrinch_ofscp::ws::Connection::serial`]).
+    pub connection: u64,
     /// Where the answer last applied by [`Model::own`] came in the order
-    /// its update was sent on the connection.
+    /// its update was sent on [`Self::connection`].
     pub answered: u64,
 }
 
+/// Where an answer's update was sent: on which connection
+/// ([`postrinch_ofscp::ws::Connection::serial`]), and where it came in the
+/// order sent on it ([`postrinch_ofscp::ws::frame_order`]), if known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Sent {
+    pub connection: u64,
+    pub order: Option<u64>,
+}
+
 impl Model {
-    /// The participation `session` begins with.
-    pub fn of(session: &CallSession) -> Self {
+    /// The participation `session` begins with, held on `connection`.
+    pub fn of(session: &CallSession, connection: u64) -> Self {
         Self {
             call: session.call.clone(),
             session: session.session.clone(),
+            connection,
             answered: 0,
         }
     }
@@ -251,15 +274,16 @@ impl Model {
     /// `serverMuted` and `serverDeafened` are taken from the events alone.
     ///
     /// Two answers may be applied out of the order their updates were
-    /// sent, from tasks of their own: `order` is where the answer's update
-    /// came on the connection ([`postrinch_ofscp::ws::frame_order`]), and
-    /// an answer to an update sent before the one applied last is stale,
-    /// so is dropped. One whose order is unknown is applied.
-    pub fn own(&mut self, answered: CallParticipant, order: Option<u64>) {
-        if answered.session != self.session {
+    /// sent, from tasks of their own, and across a comeback: an answer
+    /// whose update was `sent` on another connection than the one held
+    /// now is stale, and so is one to an update sent before the one
+    /// applied last; both are dropped. One whose order is unknown is
+    /// applied.
+    pub fn own(&mut self, answered: CallParticipant, sent: Sent) {
+        if answered.session != self.session || sent.connection != self.connection {
             return;
         }
-        if let Some(order) = order {
+        if let Some(order) = sent.order {
             if order <= self.answered {
                 return;
             }

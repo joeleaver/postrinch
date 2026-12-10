@@ -252,8 +252,10 @@ async fn leave_pressed_while_tries_fail_ends_as_left_at_once() {
     tokio::time::sleep(Duration::from_millis(500)).await;
     in_time(ada.leave()).await.expect("Ada leaves");
 
-    // Well before the comeback's minute is up.
-    let at_once = tokio::time::timeout(GRACE, left_by_hand(&mut ada_news)).await;
+    // Well before the comeback's minute is up: bounded by half of it, so
+    // a slow machine is not taken for a comeback that went on.
+    let half = crate::live::options().call_comeback / 2;
+    let at_once = tokio::time::timeout(half, left_by_hand(&mut ada_news)).await;
     assert!(at_once.is_ok(), "the comeback went on after Leave");
     assert!(ada.is_over());
 }
@@ -263,12 +265,12 @@ async fn a_channel_no_longer_seen_puts_the_user_out_of_its_call() {
     let r = room(CallHosting::mesh()).await;
     let (ada, mut ada_news) = join(&r.social, &r.ada, &r.voice).await;
     // The channel was deleted, or Ada may no longer see it (§10): the
-    // call may go on for the others, without her.
+    // call may go on for the others, without her, and she can't rejoin.
     r.h.provider
         .faults()
         .answer_ending("/call", 404, Some("not_found"));
     assert!(r.h.provider.close_call_connection(&ada.session(), 1001));
     dropped(&mut ada_news).await;
 
-    assert_eq!(not_back(&mut ada_news).await, NotBack::Out);
+    assert_eq!(not_back(&mut ada_news).await, NotBack::NoAccess);
 }

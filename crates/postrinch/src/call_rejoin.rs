@@ -1,48 +1,60 @@
 //! A call whose connection was lost for good, after the calls mockup's
 //! "Couldn't rejoin" (`design/mockups/ofscp-calls.html`).
 //!
-//! While the line is only down the media keeps the call and comes back on
-//! its own, for a minute (`Line::Down`; the screen fades the stage). Past
-//! that, or when the host says the call went on without one, the call
-//! ends in a way that it may well still be going
+//! While the line is only down the media keeps the call, and with it the
+//! microphone and camera, and comes back on its own, for a minute
+//! (`Line::Down`; the screen fades the stage). The devices stay open
+//! then because a resume may keep the call's connections (§9.3), whose
+//! tracks go on sending from them as soon as the line is back; the
+//! minute bounds it. Past that, or when the host says the call went on
+//! without one, the call ends in a way that it may well still be going
 //! ([`CallEnd::rejoinable`]): it is not joined again on its own, since a
 //! fresh join can't tell that apart from being taken out, moved, or gone
-//! on elsewhere. Instead the screen keeps the call as it was last seen,
+//! on elsewhere. Instead the media is let go, and with it every device:
+//! no microphone or camera stays open, light or indicator on, while
+//! nothing is being sent. The screen keeps the call as it was last seen,
 //! faded, saying why, with Rejoin:
 //!
-//! - **Rejoin** joins that same call again (`Social::rejoin_call`) with
-//!   the same microphone, kept open, and camera, muted and deafened as
-//!   one was, or as one chose since. A call over meanwhile lands on the
+//! - **Rejoin** joins that same call again (`Social::rejoin_call`), muted
+//!   and deafened as one was, or as one chose since (also while the
+//!   rejoin is under way), and opens the microphone and camera chosen
+//!   anew once in it, if one had them. A call over meanwhile lands on the
 //!   channel, which says so; anything else says why again.
-//! - **Leave**, where it always is, lets it all go and lands on the
-//!   channel, with the call still on there and Join under it.
+//! - **Leave**, where it always is, lands on the channel, with the call
+//!   still on there and Join under it.
 
 use std::cell::RefCell;
 
-use postrinch_calls::{Camera, CameraState, Microphone};
+use postrinch_calls::{CameraState, MuteDeafen};
 use postrinch_social::{CallEnd, JoinOptions, NotBack};
 
-use crate::call_act::Act;
-use crate::call_join::{detached, finish, joined, joining, next_join, session, take_session};
-use crate::call_line::{Joined, NotRejoined};
+use crate::call_act::{Act, open_camera, open_microphone};
+use crate::call_join::{Session, finish, joined, joining, next_join, session, take_session};
+use crate::call_line::{Bring, Joined, NotRejoined};
 use crate::call_ui::{CallUi, Lost};
 use crate::state::State;
 
-/// What a lost call is joined again with.
+/// What a lost call is joined again with: no device, only what to open.
+#[derive(Debug, Clone, PartialEq)]
 struct Kept {
     /// The call's id at its host: only that call is joined again.
     call: String,
-    microphone: Option<Microphone>,
-    camera: Option<Camera>,
-    muted: bool,
-    deafened: bool,
+    /// Whether one had a microphone: the one chosen opens once joined.
+    microphone: bool,
+    /// Whether one's camera was on: the one chosen opens once joined.
+    camera: bool,
+    /// Muted and deafened as one was, or chose since.
+    sound: MuteDeafen,
 }
 
 impl Kept {
+    /// The join: muted, as no microphone is open yet (it opens once in
+    /// the call, and one is heard then if one wants to be), and deafened
+    /// as one is.
     fn options(&self) -> JoinOptions {
         JoinOptions {
-            muted: Some(self.muted || self.microphone.is_none()),
-            deafened: Some(self.deafened),
+            muted: Some(true),
+            deafened: Some(self.sound.deafened()),
             camera: Some(false),
             ..JoinOptions::default()
         }
@@ -54,8 +66,8 @@ thread_local! {
 }
 
 /// The call of join `join` ended as `end`, only because its connection
-/// did: let its media go, keeping what joining it again needs, and show
-/// it faded with why.
+/// did: let its media and devices go, keeping what joining it again
+/// needs, and show it faded with why.
 pub(crate) fn lost(state: State, join: u64, end: &CallEnd) {
     let ui = state.social.call;
     if joining(ui, join).is_none() || session().is_none_or(|s| s.join != join) {
@@ -67,10 +79,9 @@ pub(crate) fn lost(state: State, join: u64, end: &CallEnd) {
     let me = gone.media.view().me;
     let kept = Kept {
         call: gone.media.call_id(),
-        microphone: gone.media.take_microphone(),
-        camera: gone.camera.borrow_mut().take(),
-        muted: me.muted,
-        deafened: me.deafened,
+        microphone: gone.microphone.get(),
+        camera: gone.camera.borrow().is_some(),
+        sound: MuteDeafen::new(me.muted, me.deafened, me.muted_before_deafening),
     };
     KEPT.with(|k| *k.borrow_mut() = Some(kept));
     ui.choices.update(|c| c.own_video = None);
@@ -86,6 +97,7 @@ pub(crate) fn lost(state: State, join: u64, end: &CallEnd) {
         }
     });
     set_lost(ui, join, Lost::Failed(crate::call_words::not_back(end)));
+    // The media, and the camera kept for its preview: every device goes.
     drop(gone);
 }
 
@@ -135,13 +147,51 @@ fn answered(state: State, join: u64, answer: Result<Joined, NotRejoined>) {
     match answer {
         Ok(start) => {
             if let Some(kept) = KEPT.with(|k| k.borrow_mut().take()) {
-                joined(state, join, start, kept.microphone, kept.camera);
+                let bring = Bring {
+                    microphone: None,
+                    muted_before_deafening: Some(kept.sound.muted_before_deafening()),
+                };
+                joined(state, join, start, bring, None);
+                if let Some(session) = session().filter(|s| s.join == join) {
+                    as_kept(state, &session, &kept);
+                }
             }
         }
         Err(NotRejoined::Over) => {
             finish(state, join, Some(CallEnd::NotBack(NotBack::CallEnded)));
         }
         Err(NotRejoined::Why(why)) => set_lost(ui, join, Lost::Failed(why)),
+    }
+}
+
+/// In the call again, as joined: be muted and deafened as one chose
+/// (the join said deafened as one was when Rejoin was pressed, and muted
+/// for want of a microphone), and open the microphone and camera chosen,
+/// as one had them. Unmuted, the host hears one once the microphone is
+/// open (`CallMedia::use_microphone`).
+fn as_kept(state: State, session: &Session, kept: &Kept) {
+    let media = &session.media;
+    let sound = kept.sound;
+    if sound.deafened() {
+        if !media.view().me.deafened {
+            media.set_muted(sound.muted_before_deafening());
+            media.set_deafened(true);
+        }
+    } else {
+        // Back to the mute brought from before deafening, if deafened.
+        media.set_deafened(false);
+        if media.view().me.muted != sound.muted() {
+            media.set_muted(sound.muted());
+        }
+    }
+    let choice = state.social.call.choice.get();
+    // Unmuting with no microphone opens the one chosen, as in the call.
+    if kept.microphone || !sound.muted() {
+        let said = "Your microphone can't be used";
+        open_microphone(state, session, choice.microphone, said);
+    }
+    if kept.camera {
+        open_camera(state, choice.camera);
     }
 }
 
@@ -159,42 +209,29 @@ pub(crate) fn forget() {
     KEPT.with(|k| k.borrow_mut().take());
 }
 
-/// Do `what` to the lost call while it waits for Rejoin: one's
-/// microphone, sound and camera are what it is joined again with. `false`
-/// for anything else, or with no lost call waiting.
+/// Whether a lost call is kept to join again (for tests: it holds no
+/// device either way).
+#[cfg(test)]
+pub(crate) fn kept() -> bool {
+    KEPT.with(|k| k.borrow().is_some())
+}
+
+/// Do `what` to the lost call while it waits for Rejoin, or while a
+/// rejoin is under way: one's microphone, sound and camera are what it is
+/// joined again with. Only the choice is kept: no device opens until the
+/// call is joined. `false` for anything else, or with no lost call.
 pub(crate) fn kept_act(state: State, what: &Act) -> bool {
     let ui = state.social.call;
-    let waiting = ui.live.with(|l| {
-        l.as_ref()
-            .is_some_and(|l| matches!(l.lost, Some(Lost::Failed(_))))
-    });
-    if !waiting || KEPT.with(|k| k.borrow().is_none()) {
+    let out = ui
+        .live
+        .with(|l| l.as_ref().is_some_and(|l| l.lost.is_some()));
+    if !out || KEPT.with(|k| k.borrow().is_none()) {
         return false;
     }
     match what {
-        Act::Mute(muted) => keep(ui, |k| {
-            k.muted = *muted;
-            // Unmuting while deafened undeafens, as in the call.
-            k.deafened &= *muted;
-        }),
-        Act::Deafen(deafened) => keep(ui, |k| {
-            k.deafened = *deafened;
-            k.muted |= *deafened;
-        }),
-        Act::Camera(false) => keep(ui, |k| k.camera = None),
-        Act::Camera(true) => {
-            let id = ui.choice.with(|c| c.camera.clone());
-            detached(async move {
-                match Camera::open(id.as_deref()).await {
-                    Ok(camera) => keep(ui, |k| k.camera = Some(camera)),
-                    Err(problem) => {
-                        tracing::info!("the camera did not open: {problem}");
-                        let said = format!("Your camera can't be used: {problem}");
-                        ui.refused.set(Some(said));
-                    }
-                }
-            });
-        }
+        Act::Mute(muted) => keep(ui, |k| k.sound.set_muted(*muted)),
+        Act::Deafen(deafened) => keep(ui, |k| k.sound.set_deafened(*deafened)),
+        Act::Camera(on) => keep(ui, |k| k.camera = *on),
         _ => return false,
     }
     true
@@ -206,15 +243,15 @@ fn keep(ui: CallUi, change: impl FnOnce(&mut Kept)) {
         let mut k = k.borrow_mut();
         let k = k.as_mut()?;
         change(k);
-        Some((k.muted, k.deafened, k.camera.is_some()))
+        Some((k.sound, k.camera))
     });
-    let Some((muted, deafened, camera)) = shown else {
+    let Some((sound, camera)) = shown else {
         return;
     };
     ui.view.update(|v| {
         if let Some(v) = v {
-            v.me.muted = muted;
-            v.me.deafened = deafened;
+            v.me.muted = sound.muted();
+            v.me.deafened = sound.deafened();
             v.me.camera = if camera {
                 CameraState::On
             } else {

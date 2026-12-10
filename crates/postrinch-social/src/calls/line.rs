@@ -24,7 +24,7 @@ use postrinch_ofscp::ws::{
 };
 use tokio::sync::{mpsc, watch};
 
-use super::model::{CallEnd, CallNews, Model, Step};
+use super::model::{CallEnd, CallNews, Model, Sent, Step};
 use super::signals::SentSignals;
 use super::{JoinOptions, socket_error};
 use crate::{SocialError, SocialResult, said};
@@ -111,7 +111,7 @@ pub(crate) async fn open(
         return Err(SocialError::CallOver);
     }
     let shared = Arc::new(Mutex::new(Shared {
-        model: Model::of(&session),
+        model: Model::of(&session, conn.serial()),
         ice: session.ice_servers,
         phase: Phase::Live(conn.clone()),
         signals: SentSignals::default(),
@@ -251,7 +251,7 @@ impl Line {
                 }
                 incoming = events.recv() => match incoming {
                     Some(Incoming::Event(envelope)) => {
-                        if let Some(served) = self.event(*envelope) {
+                        if let Some(served) = self.event(*envelope, conn.serial()) {
                             return served;
                         }
                     }
@@ -264,8 +264,9 @@ impl Line {
 
     /// Apply one event of the call's host; what ends the serving, if it
     /// does.
-    fn event(&mut self, envelope: Envelope<Event>) -> Option<Served> {
+    fn event(&mut self, envelope: Envelope<Event>, connection: u64) -> Option<Served> {
         let order = (envelope.correlation_id.as_deref()).and_then(frame_order);
+        let sent = Sent { connection, order };
         let step = match envelope.body {
             Event::CallParticipant(change) => self.lock().model.participant(change),
             Event::CallEnded(ended) => self.lock().model.ended(ended),
@@ -277,7 +278,7 @@ impl Line {
                 })
             }
             Event::CallUpdated(updated) => {
-                self.own(updated.participant, order);
+                self.own(updated.participant, sent);
                 Step::Nothing
             }
             // The acknowledgement of a handle's `call.leave` (§9.3).
@@ -322,8 +323,8 @@ impl Line {
     }
 
     /// Keep this participant's state as its host answered an update.
-    fn own(&self, participant: CallParticipant, order: Option<u64>) {
-        self.lock().model.own(participant, order);
+    fn own(&self, participant: CallParticipant, sent: Sent) {
+        self.lock().model.own(participant, sent);
     }
 
     /// A moderator moved this participant to another call channel (§9.6):
@@ -340,7 +341,8 @@ impl Line {
             };
         }
         let mut shared = self.lock();
-        shared.model = Model::of(session);
+        // On the same connection.
+        shared.model = Model::of(session, shared.model.connection);
         shared.ice = session.ice_servers.clone();
     }
 

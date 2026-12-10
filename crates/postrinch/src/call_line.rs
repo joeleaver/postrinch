@@ -47,10 +47,6 @@ pub(crate) trait InCall {
     /// Tell the host one leaves, waiting at most `wait` for it to hear:
     /// the app is quitting, and nothing runs after.
     fn leave_before_quitting(&self, wait: Duration);
-    /// The microphone in use when the call ended only because its
-    /// connection did, kept open to join again with
-    /// (`CallMedia::take_microphone`); taken once.
-    fn take_microphone(&self) -> Option<Microphone>;
     /// The call's id at its host, to join that call again and no other.
     fn call_id(&self) -> String;
 }
@@ -62,10 +58,28 @@ pub(crate) type Opening = Pin<Box<dyn Future<Output = Result<(), DeviceProblem>>
 /// A call being left, done once the host heard or it gave up waiting.
 pub(crate) type Left = Pin<Box<dyn Future<Output = ()>>>;
 
-/// The host took a join: start its media with the microphone getting
-/// ready opened, if any. Dropped instead, the participation is let go.
-/// Why not, if the call was over meanwhile or the engine went.
-pub(crate) type Joined = Box<dyn FnOnce(Option<Microphone>) -> Result<Rc<dyn InCall>, String>>;
+/// What a joined call's media starts with.
+#[derive(Default)]
+pub(crate) struct Bring {
+    /// The microphone getting ready opened, if any.
+    pub microphone: Option<Microphone>,
+    /// Joined deafened, the mute undeafening goes back to: as one was
+    /// before deafening, ahead of a call joined again (`CallMedia::start`).
+    pub muted_before_deafening: Option<bool>,
+}
+
+/// The host took a join: start its media with what it brings. Dropped
+/// instead, the participation is let go. Why not, if the call was over
+/// meanwhile or the engine went.
+pub(crate) type Joined = Box<dyn FnOnce(Bring) -> Result<Rc<dyn InCall>, String>>;
+
+/// A camera opening: what [`crate::call_ui::Reach::camera`] gives.
+pub(crate) type CameraOpening = Pin<Box<dyn Future<Output = Result<Camera, DeviceProblem>>>>;
+
+/// The real camera opening: camera `id` (`None`: the system default).
+pub(crate) fn open_camera(id: Option<String>) -> CameraOpening {
+    Box::pin(async move { Camera::open(id.as_deref()).await })
+}
 
 /// What hears the host's answer to a join, on the window's thread.
 pub(crate) type Answer = Box<dyn FnOnce(Result<Joined, String>)>;
@@ -110,7 +124,7 @@ pub(crate) fn join_at_host(place: PlaceRef, options: JoinOptions, answer: Answer
             Err(_) => Err(crate::social_said::STOPPED.to_owned()),
         };
         answer(answered.map(|(handle, events)| -> Joined {
-            Box::new(move |microphone| start(handle, events, microphone))
+            Box::new(move |bring| start(handle, events, bring))
         }));
     });
     true
@@ -144,23 +158,31 @@ pub(crate) fn rejoin_at_host(
             Err(_) => Err(NotRejoined::Why(crate::social_said::STOPPED.to_owned())),
         };
         answer(answered.map(|(handle, events)| -> Joined {
-            Box::new(move |microphone| start(handle, events, microphone))
+            Box::new(move |bring| start(handle, events, bring))
         }));
     });
     true
 }
 
 /// Start the media of the call `handle` joined.
-fn start(
-    handle: CallHandle,
-    events: CallEvents,
-    microphone: Option<Microphone>,
-) -> Result<Rc<dyn InCall>, String> {
+fn start(handle: CallHandle, events: CallEvents, bring: Bring) -> Result<Rc<dyn InCall>, String> {
     let Some(engine) = crate::actions::engine() else {
         return Err(crate::social_said::STOPPED.to_owned());
     };
-    let media = CallMedia::start(handle.clone(), events, &engine.runtime, microphone, None)
-        .ok_or_else(|| "the call was over before it was joined.".to_owned())?;
+    let Bring {
+        microphone,
+        muted_before_deafening,
+    } = bring;
+    let runtime = &engine.runtime;
+    let media = CallMedia::start(
+        handle.clone(),
+        events,
+        runtime,
+        microphone,
+        None,
+        muted_before_deafening,
+    )
+    .ok_or_else(|| "the call was over before it was joined.".to_owned())?;
     Ok(Rc::new(Real {
         media,
         handle,
@@ -236,10 +258,6 @@ impl InCall for Real {
             Ok(Err(e)) => tracing::info!("the call was not left before quitting: {e}"),
             Err(_) => tracing::info!("the host did not hear the call left in {wait:?}"),
         }
-    }
-
-    fn take_microphone(&self) -> Option<Microphone> {
-        self.media.take_microphone()
     }
 
     fn call_id(&self) -> String {

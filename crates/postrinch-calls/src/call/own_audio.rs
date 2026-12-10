@@ -19,16 +19,14 @@
 
 use postrinch_social::SelfChange;
 
+use super::mute_deafen::MuteDeafen;
 use super::view::MicrophoneState;
 
 /// One's own audio, as asked for and as the device stands.
 #[derive(Debug)]
 pub(crate) struct OwnAudio<M> {
-    /// As one asked last; true while deafened.
-    muted: bool,
-    deafened: bool,
-    /// Whether one was muted before deafening, to be again after.
-    muted_before_deafening: bool,
+    /// Mute and deafen, as one asked last.
+    wants: MuteDeafen,
     mic: Option<M>,
     /// The ticket `mic` was put in use under: what its going away is
     /// matched by.
@@ -85,13 +83,12 @@ impl Told {
 }
 
 impl<M> OwnAudio<M> {
-    /// As joined: `muted` and `deafened` as the host admitted one, with
-    /// `mic` if one was open (in use under the first ticket).
-    pub(crate) fn new(muted: bool, deafened: bool, mic: Option<M>) -> Self {
+    /// As joined: mute and deafen `wants` as the host admitted one (and,
+    /// joined deafened, the mute to go back to), with `mic` if one was
+    /// open (in use under the first ticket).
+    pub(crate) fn new(wants: MuteDeafen, mic: Option<M>) -> Self {
         Self {
-            muted: muted || deafened,
-            deafened,
-            muted_before_deafening: muted,
+            wants,
             mic,
             using: 1,
             opening: None,
@@ -101,11 +98,16 @@ impl<M> OwnAudio<M> {
 
     /// Muted, as one asked (and while deafened).
     pub(crate) fn muted(&self) -> bool {
-        self.muted
+        self.wants.muted()
     }
 
     pub(crate) fn deafened(&self) -> bool {
-        self.deafened
+        self.wants.deafened()
+    }
+
+    /// Mute and deafen, as one asked last.
+    pub(crate) fn wants(&self) -> MuteDeafen {
+        self.wants
     }
 
     pub(crate) fn mic(&self) -> Option<&M> {
@@ -131,39 +133,27 @@ impl<M> OwnAudio<M> {
     /// Whether the microphone should send, as far as one's own state
     /// goes (a moderator's mute is the engine's to add).
     pub(crate) fn sending(&self) -> bool {
-        !self.muted && !self.deafened && self.mic.is_some()
+        !self.muted() && !self.deafened() && self.mic.is_some()
     }
 
     /// What the host should hold: muted unless a microphone sends.
     pub(crate) fn told(&self) -> Told {
         Told {
-            muted: self.muted || self.deafened || self.mic.is_none(),
-            deafened: self.deafened,
+            muted: self.muted() || self.deafened() || self.mic.is_none(),
+            deafened: self.deafened(),
         }
     }
 
     /// Mute, or unmute: unmuting while deafened undeafens, as one asked
     /// to be heard.
     pub(crate) fn set_muted(&mut self, muted: bool) {
-        self.muted = muted;
-        if !muted {
-            self.deafened = false;
-        }
+        self.wants.set_muted(muted);
     }
 
     /// Deafen (muted with it), or undeafen, back to muted or not as one
     /// was before.
     pub(crate) fn set_deafened(&mut self, deafened: bool) {
-        if self.deafened == deafened {
-            return;
-        }
-        if deafened {
-            self.muted_before_deafening = self.muted;
-            self.muted = true;
-        } else {
-            self.muted = self.muted_before_deafening;
-        }
-        self.deafened = deafened;
+        self.wants.set_deafened(deafened);
     }
 
     /// A microphone is to open: any open asked for before is superseded.
@@ -219,8 +209,7 @@ impl<M> OwnAudio<M> {
     /// No microphone to be heard through: muted, and still muted after
     /// an undeafen.
     fn mute_for_want_of_a_mic(&mut self) {
-        self.muted = true;
-        self.muted_before_deafening = true;
+        self.wants.mute_for_want_of_a_mic();
     }
 
     /// The call is over: nothing opening is put in use, and the

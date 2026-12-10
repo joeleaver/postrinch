@@ -33,6 +33,7 @@ const KEPT: Reach = Reach {
     acting: |_| std::rc::Rc::new(|act| ACTS.with(|a| a.borrow_mut().push(act))),
     join: |_, _, _| false,
     rejoin: |_, _, _, _| false,
+    camera: |_| Box::pin(async { Err(postrinch_calls::DeviceProblem::Missing) }),
     notice: |notice| {
         NOTICES.with(|n| n.borrow_mut().push(notice));
         None

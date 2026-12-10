@@ -158,7 +158,7 @@ pub fn join(
     let actor = room.people[who].clone();
     let joined = main.run(room.social.join_call(&actor, &room.voice, options));
     let (handle, events) = joined.expect("the call is joined");
-    let media = CallMedia::start(handle.clone(), events, main.rt.handle(), mic, camera)
+    let media = CallMedia::start(handle.clone(), events, main.rt.handle(), mic, camera, None)
         .expect("the participation is in the call");
     Client { handle, media }
 }

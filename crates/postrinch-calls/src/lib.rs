@@ -25,7 +25,7 @@ pub mod devices;
 pub mod testing;
 
 pub use call::{
-    CallMedia, CallView, CameraState, Leaving, Line, Link, MicrophoneState, Notice,
+    CallMedia, CallView, CameraState, Leaving, Line, Link, MicrophoneState, MuteDeafen, Notice,
     ParticipantView, SelfView,
 };
 pub use devices::{

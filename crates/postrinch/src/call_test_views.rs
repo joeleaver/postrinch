@@ -79,6 +79,7 @@ pub fn call(people: &[Person]) -> CallView {
             session: SessionId::new("me").unwrap(),
             muted: false,
             deafened: false,
+            muted_before_deafening: false,
             microphone: MicrophoneState::Open,
             camera: CameraState::Off,
             server_muted: false,

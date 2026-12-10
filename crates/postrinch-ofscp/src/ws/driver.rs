@@ -39,6 +39,9 @@ const CHANNEL: usize = 64;
 
 /// Frame ids, unique within the connection (§7.1). Shared by the driver
 /// and its [`Connection`], which may take one before sending.
+/// The connections opened in this run, for [`Connection::serial`].
+static SERIALS: AtomicU64 = AtomicU64::new(0);
+
 #[derive(Debug, Default, Clone)]
 pub(super) struct Ids(Arc<AtomicU64>);
 
@@ -127,6 +130,7 @@ where
         authority: parts.authority,
         actor: parts.actor,
         closed: closed_rx,
+        serial: SERIALS.fetch_add(1, Ordering::Relaxed) + 1,
     };
     (connection, Events { rx })
 }

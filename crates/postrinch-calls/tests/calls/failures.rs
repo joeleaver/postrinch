@@ -87,7 +87,7 @@ fn ones_own_dropped_line_keeps_the_call_and_comes_back() {
 }
 
 #[test]
-fn a_line_that_does_not_come_back_gives_up_and_keeps_the_microphone() {
+fn a_line_that_does_not_come_back_gives_up_and_lets_the_microphone_go() {
     let main = init();
     let r = quick_room(&main);
     let ada = join(&main, &r, 0, Some(mic(0)), None, JoinOptions::default());
@@ -95,6 +95,7 @@ fn a_line_that_does_not_come_back_gives_up_and_keeps_the_microphone() {
     all_hear(&[&ada, &bob]);
 
     drop_line(&r, &ada);
+    assert!(ada.media.has_microphone(), "kept while the line comes back");
     let started = std::time::Instant::now();
     until("Ada's line to give up", || {
         matches!(ada.view().line, Line::Ended(CallEnd::Lost(_)))
@@ -104,37 +105,59 @@ fn a_line_that_does_not_come_back_gives_up_and_keeps_the_microphone() {
         unreachable!("matched above");
     };
     assert!(end.rejoinable());
-    assert!(ada.media.take_microphone().is_some(), "kept to rejoin with");
-    assert!(ada.media.take_microphone().is_none(), "taken once");
+    assert!(!ada.media.has_microphone(), "let go once given up");
 }
 
+/// §9.5: undeafening goes back to the mute from before deafening, also
+/// across a call joined again after its line was lost.
 #[test]
-fn rejoin_joins_the_same_call_again_with_the_same_microphone() {
+fn rejoin_opens_the_microphone_anew_and_undeafens_to_the_earlier_mute() {
     let main = init();
     let r = quick_room(&main);
     let ada = join(&main, &r, 0, Some(mic(0)), None, JoinOptions::default());
     let bob = join(&main, &r, 1, Some(mic(1)), None, JoinOptions::default());
     all_hear(&[&ada, &bob]);
+    ada.media.set_deafened(true);
+    // Held so at the host too: a join while her old session is still in
+    // its grace takes its state over (§9.3, *The same call*).
+    until("Ada deafened at the host", || {
+        ada.handle.me().is_some_and(|p| p.deafened)
+    });
+    let me = ada.view().me;
+    assert!(me.muted && !me.muted_before_deafening, "unmuted before");
     let call = ada.handle.call().id;
     drop_line(&r, &ada);
     until("Ada's line to give up", || {
         matches!(ada.view().line, Line::Ended(_))
     });
-    let kept = ada.media.take_microphone();
     back(&r);
 
-    let rejoined = main.run(r.social.rejoin_call(
-        &r.people[0],
-        &r.voice,
-        call.as_str(),
-        JoinOptions::default(),
-    ));
+    let deafened = JoinOptions {
+        muted: Some(true),
+        deafened: Some(true),
+        ..JoinOptions::default()
+    };
+    let rejoined = main.run(
+        r.social
+            .rejoin_call(&r.people[0], &r.voice, call.as_str(), deafened),
+    );
     let (handle, events) = rejoined.expect("Ada joins again");
     assert_eq!(handle.call().id, call);
-    let media =
-        postrinch_calls::CallMedia::start(handle.clone(), events, main.rt.handle(), kept, None)
-            .expect("in the call");
+    // The chosen microphone, opened again.
+    let media = postrinch_calls::CallMedia::start(
+        handle.clone(),
+        events,
+        main.rt.handle(),
+        Some(mic(0)),
+        None,
+        Some(me.muted_before_deafening),
+    )
+    .expect("in the call");
     let again = Client { handle, media };
+    assert!(again.view().me.deafened && again.view().me.muted);
+    again.media.set_deafened(false);
+    let me = again.view().me;
+    assert!(!me.deafened && !me.muted, "unmuted, as before deafening");
     all_hear(&[&again, &bob]);
 }
 

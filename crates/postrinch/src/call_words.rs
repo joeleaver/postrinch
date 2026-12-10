@@ -69,6 +69,9 @@ pub fn ended(end: &CallEnd, now: &Zoned) -> Option<String> {
         CallEnd::NotBack(NotBack::Out) => {
             "Your connection dropped, and the call went on without you.".to_owned()
         }
+        CallEnd::NotBack(NotBack::NoAccess) => {
+            "Your connection dropped, and you can no longer see this call's channel.".to_owned()
+        }
         CallEnd::Lost(why) => format!("The connection to the call was lost: {why}"),
     };
     Some(said)
@@ -171,6 +174,9 @@ mod tests {
             not_back(&CallEnd::NotBack(NotBack::Out)),
             "The call went on without you."
         );
+        // Not offered Rejoin: the channel says why, with the call on.
+        let gone = ended(&CallEnd::NotBack(NotBack::NoAccess), &crate::dates::now());
+        assert!(gone.unwrap().contains("can no longer see"));
     }
 
     #[test]

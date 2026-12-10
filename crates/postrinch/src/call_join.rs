@@ -25,12 +25,12 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use postrinch_calls::{Camera, CameraState, Line, MediaTrack, Microphone};
+use postrinch_calls::{Camera, CameraState, Line, MediaTrack, MicrophoneState};
 use postrinch_social::{CallEnd, JoinOptions};
 use postrinch_store::PlaceRef;
 use rinch::prelude::*;
 
-use crate::call_line::{InCall, Joined, Left};
+use crate::call_line::{Bring, InCall, Joined, Left};
 use crate::call_ready::Joining;
 use crate::call_stage::{Seen, Video, track_id};
 use crate::call_ui::{CallUi, Live, Origin, channel_beside, channel_id};
@@ -43,6 +43,10 @@ pub(crate) struct Session {
     pub media: Rc<dyn InCall>,
     /// One's own camera while it is on, for its preview.
     pub camera: RefCell<Option<Camera>>,
+    /// Whether one had a microphone in the call (open or opening), as
+    /// last seen while the line was not over: the media lets it go when
+    /// the call ends, and joining again opens the one chosen anew.
+    pub microphone: Cell<bool>,
 }
 
 thread_local! {
@@ -139,7 +143,13 @@ pub fn join(state: State, place: PlaceRef, direct: bool, joining: Joining) {
         place,
         options,
         Box::new(move |answer| match answer {
-            Ok(start) => joined(state, join, start, microphone, wanted_camera),
+            Ok(start) => {
+                let bring = Bring {
+                    microphone,
+                    ..Bring::default()
+                };
+                joined(state, join, start, bring, wanted_camera);
+            }
             Err(why) => not_joined(ui, join, why),
         }),
     );
@@ -184,18 +194,12 @@ pub(crate) fn joining(ui: CallUi, join: u64) -> Option<PlaceRef> {
 /// The host took join `join`: start its media. Left at once (`start`
 /// dropped, and with it the participation) if the person left while it
 /// was on its way, or joined again since.
-pub(crate) fn joined(
-    state: State,
-    join: u64,
-    start: Joined,
-    microphone: Option<Microphone>,
-    camera: Option<Camera>,
-) {
+pub(crate) fn joined(state: State, join: u64, start: Joined, bring: Bring, camera: Option<Camera>) {
     let ui = state.social.call;
     if joining(ui, join).is_none() || session().is_some() {
         return;
     }
-    let media = match start(microphone) {
+    let media = match start(bring) {
         Ok(media) => media,
         Err(why) => return not_joined(ui, join, why),
     };
@@ -204,6 +208,7 @@ pub(crate) fn joined(
         join,
         media,
         camera: RefCell::new(None),
+        microphone: Cell::new(false),
     });
     SESSION.with(|s| *s.borrow_mut() = Some(session.clone()));
     ui.live.update(|l| {
@@ -250,6 +255,8 @@ pub(crate) fn changed(state: State, session: &Session) {
         });
         return;
     }
+    let microphone = view.me.microphone != MicrophoneState::Missing;
+    session.microphone.set(microphone);
     if view.me.camera == CameraState::Off {
         session.camera.borrow_mut().take();
     }

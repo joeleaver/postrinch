@@ -151,7 +151,7 @@ impl Line {
         if stopping(&mut self.stop) {
             return false;
         }
-        shared.model = Model::of(session);
+        shared.model = Model::of(session, conn.serial());
         shared.ice = session.ice_servers.clone();
         shared.phase = Phase::Live(conn.clone());
         shared.signals.clear();
@@ -240,7 +240,7 @@ fn left_by_hand() -> CallEnd {
 /// What a failed read of the call means for coming back. A channel's read
 /// answered `not_found` says the channel is gone or no longer visible to
 /// the user (§10): the user is out of its call, which goes on for those
-/// who see it, if any. (A direct call's `not_found` is already read as no
+/// who see it, if any, and can't join it again. (A direct call's `not_found` is already read as no
 /// call.) Otherwise as [`judged`].
 fn read_failed(error: SocialError, direct: bool) -> Attempt {
     if !direct
@@ -249,7 +249,7 @@ fn read_failed(error: SocialError, direct: bool) -> Attempt {
             .problem()
             .is_some_and(|p| p.is(&ErrorCode::NotFound))
     {
-        return Attempt::Over(CallEnd::NotBack(NotBack::Out));
+        return Attempt::Over(CallEnd::NotBack(NotBack::NoAccess));
     }
     judged(error)
 }

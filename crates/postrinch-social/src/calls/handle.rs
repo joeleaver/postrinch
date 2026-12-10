@@ -14,7 +14,7 @@ use postrinch_ofscp::ws::{Connection, RequestError, frame_order};
 use tokio::sync::{mpsc, watch};
 
 use super::line::{self, Dial, Phase, Shared, Stop};
-use super::model::CallNews;
+use super::model::{CallNews, Sent};
 use super::place::{Resolved, offered, read_target};
 use super::rings::IncomingCall;
 use super::{JoinOptions, SelfChange, socket_error};
@@ -48,9 +48,15 @@ impl Social {
     /// participation, since the old one is over. Only that call is joined:
     /// with none going in `place`, or another, it is
     /// [`SocialError::CallOver`], and a join that came to another call
-    /// meanwhile (§9.3) is left at once, as that. A call channel's call
-    /// is never started again this way, and a private conversation's
-    /// never rung again.
+    /// meanwhile (§9.3) is left at once, as that.
+    ///
+    /// OFSCP has no join that names its call: `call.join` joins whatever
+    /// is going at the target, or starts one (a channel's) or rings (a
+    /// private conversation's, with or without `to`, §9.7 *Ringing*) when
+    /// nothing is. So the call is read first, and joined only if it is
+    /// still the one; if it ends between that read and the join, the join
+    /// starts a call in the channel, or rings the other person, before it
+    /// is left. Proposed for the spec in joeleaver/re-ofscp#160.
     pub async fn rejoin_call(
         &self,
         actor: &str,
@@ -262,7 +268,11 @@ impl CallHandle {
         match reply.body {
             Event::CallUpdated(updated) => {
                 let order = (reply.correlation_id.as_deref()).and_then(frame_order);
-                self.lock().model.own(updated.participant.clone(), order);
+                let sent = Sent {
+                    connection: conn.serial(),
+                    order,
+                };
+                self.lock().model.own(updated.participant.clone(), sent);
                 Ok(updated.participant)
             }
             other => Err(SocialError::Socket(RequestError::Unexpected(
