@@ -13,8 +13,8 @@
 pub mod devices;
 
 pub use devices::{
-    Camera, Device, DeviceChoice, DeviceLists, DeviceProblem, LevelMeter, Microphone, list, lit,
-    on_devices_changed, pick, set_speaker,
+    Camera, Device, DeviceChoice, DeviceLists, DeviceProblem, LevelMeter, Microphone, Picked, list,
+    lit, on_devices_changed, on_speaker_lost, pick, set_speaker,
 };
 /// What shows a camera: `MediaView { track: camera.view(), mirrored: true }`
 /// for a preview of oneself.

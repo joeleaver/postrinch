@@ -1,7 +1,8 @@
 //! The microphone's level as a meter shows it: 0 (quiet) to 1 (loud).
 //!
-//! rinch-rtc reports the level of each 50 ms of sound in dBov (0 is the
-//! loudest a sample can be, -127 silence). A meter reads better on a
+//! rinch-rtc reports the RMS level of each 50 ms of sound in dBov: 0 is a
+//! full-scale square wave, a full-scale sine reads about -3, and -127 is
+//! digital silence. A meter reads better on a
 //! narrower scale and with a fall: a voice sits between about -50 and -10
 //! dBov, and a meter that drops as fast as it rises flickers between
 //! words. So the level rises at once and falls at a steady rate.
