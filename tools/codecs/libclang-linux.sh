@@ -12,7 +12,11 @@
 # loads the newest libclang installed, and Ubuntu 26.04's runners carry 20,
 # 21 and 22. So this picks the newest up to MAX_LLVM that has its own
 # headers (stddef.h and the rest, from libclang-common-<n>-dev), as libvpx's
-# headers include them.
+# headers include them. It never falls back to a newer one: with none up
+# to MAX_LLVM it fails.
+#
+# The pin is joeleaver/rinch#3281 (https://github.com/joeleaver/rinch/issues/3281):
+# drop it, and this script, once that issue is fixed.
 set -euo pipefail
 MAX_LLVM=21
 fail() { echo "libclang-linux.sh: $*" >&2; exit 1; }

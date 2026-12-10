@@ -695,7 +695,10 @@ when an account is deleted.
       a leave, `sfu` against a rinch-rtc peer standing in for the forwarding unit (answer,
       re-offer, crossing offers), own and moderated state, a resume after a dropped socket,
       and video: a drawn camera decoded on the far side in `mesh` and at the unit in `sfu`,
-      and a camera turned off while it is being attached, released before `camera: false`.
+      and a camera turned off while its attach is held (`postrinch_calls::testing`),
+      released before `camera: false`. The video tests run twice, each checking the codec the
+      camera was sent in: VP8 in `calls`, as rinch-rtc prefers, and H.264 alone in
+      `tests/calls_h264` (`rinch_rtc::testing::h264_only`).
 - **Duplicates:** delivery is at least once (§7.1). An event that changes nothing that is kept
   is neither written nor reported. A reaction event refetches the message's reactions in
   full, so a repeated one changes nothing.

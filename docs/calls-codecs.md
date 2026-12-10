@@ -33,7 +33,11 @@ silently).
   fails with "no field `g_w` on type `vpx_codec_enc_cfg`". bindgen loads
   the newest libclang installed; where that is 22 (GitHub's Ubuntu 26.04
   runners have 20, 21 and 22), `tools/codecs/libclang-linux.sh` prints a
-  `LIBCLANG_PATH` naming an older one, and the codecs action sets it.
+  `LIBCLANG_PATH` naming an older one, and the codecs action sets it. With
+  no libclang 21 or older installed it fails, saying so; it never falls
+  back to 22. The pin is
+  [joeleaver/rinch#3281](https://github.com/joeleaver/rinch/issues/3281):
+  drop it, with the script, once that issue is fixed.
 - **Windows:** libvpx comes from vcpkg (below).
 - **macOS:** `brew install libvpx nasm pkg-config` (not shipped yet; the
   tests run there on a major tag).
@@ -68,11 +72,27 @@ calls, uses the action first.
 
 ## What checks it
 
+Between two rinch-rtc peers VP8 is always chosen (rinch-rtc offers it
+first), so the calls tests' video runs twice: in the `calls` test program
+with VP8, and in `calls_h264`, the same video tests with every peer
+offering H.264 alone (`rinch_rtc::testing::h264_only`, process-wide, hence
+a program of its own). Each test checks the codec its camera was sent in
+(`rinch_rtc::testing::sending_codecs`), so a test that negotiated the
+other codec fails, and one whose codec can't encode or decode sees no
+frames and fails too.
+
 | Tier | Check |
 |---|---|
-| Per PR | `test`: the calls tests, video among them (`tests/calls/video.rs`: a drawn camera decoded on the far side in `mesh` and at the forwarding unit in `sfu`), with libvpx linked statically |
-| Per landing | `codecs (ubuntu-latest)`: the calls test program asks the system for no codec library (`tools/codecs/check-linux.sh`), and its video tests pass in a bare `ubuntu:24.04` container with no libvpx, OpenH264 or Opus (`tools/codecs/clean-machine.sh`) |
-| Per release | `codecs (windows-latest)`: the same program imports no codec DLL (`tools/codecs/check-windows.ps1`), and its video tests pass on the runner, which has none. `release.yml` checks the three shipped programs the same way on both systems, and the Windows Setup and zip installs carry the codec licenses |
+| Per PR | `test`: the calls tests, video among them (`tests/calls/video.rs`: a drawn camera decoded on the far side in `mesh` and at the forwarding unit in `sfu`), in VP8 (`calls`) and H.264 (`calls_h264`), with libvpx linked statically |
+| Per landing | `codecs (ubuntu-24.04)`: both calls test programs ask the system for no codec library and carry libvpx's VP8 encoder and OpenH264 (`tools/codecs/check-linux.sh --calls`), and their video tests pass in a bare `ubuntu:24.04` container with no libvpx, OpenH264 or Opus (`tools/codecs/clean-machine.sh`) |
+| Per release | `codecs (windows-latest)`: the same programs import no codec DLL and carry both codecs (`tools/codecs/check-windows.ps1 -calls`), and their video tests pass on the runner, which has none. `release.yml` checks the three shipped programs' imports the same way on both systems, and the Windows Setup and zip installs carry the codec licenses |
+
+Each check also requires the C library (`libc.so.6`, `KERNEL32.dll`) among
+what a program asks for, so a program it could not read fails rather than
+passing on an empty list. The shipped programs are checked without
+`--calls`/`-calls` until the window links calls (PR 4): until then
+`release.yml`'s check shows only that they ask for no codec library, and it
+becomes the check that they carry both codecs when that PR adds the flag.
 
 Only a release run builds the shipped programs with the action and checks
 their imports and packages: `gh workflow run release.yml --ref <branch>`

@@ -262,19 +262,22 @@ jobs:
           POSTRINCH_TEST_CLIP: ${{ runner.temp }}/libmpv-clips/h264-aac.mp4
 
   # Calls' codecs on a machine without them (docs/calls-codecs.md): the
-  # calls tests' program, built with libvpx static as a release builds it,
-  # asks the system for no codec library, and its video tests (a drawn
-  # camera encoded, sent and decoded, in `mesh` and `sfu`) pass where none
-  # is installed: on Linux in a bare Ubuntu container, on Windows on the
-  # runner, which has none. Per landing and per release; Windows in the
-  # release tier only, as in `test`.
+  # calls test programs, built with libvpx static as a release builds it,
+  # ask the system for no codec library and carry libvpx and OpenH264, and
+  # their video tests (a drawn camera encoded, sent and decoded, in `mesh`
+  # and `sfu`) pass where none is installed: on Linux in a bare Ubuntu
+  # 24.04 container, on Windows on the runner, which has none. `calls`
+  # negotiates VP8 and `calls_h264` H.264, each checking it did. Per landing
+  # and per release; Windows in the release tier only, as in `test`. Linux
+  # is pinned to Ubuntu 24.04, as releases are: the programs must be built
+  # against a glibc no newer than the container's.
   codecs:
     name: codecs (${{ matrix.os }})
     if: ${{ !(github.event_name == 'pull_request' && github.base_ref != 'main') }}
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref != 'refs/heads/develop')) && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest"]') }}
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref != 'refs/heads/develop')) && '["ubuntu-24.04","windows-latest"]' || '["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -295,22 +298,25 @@ jobs:
       - name: Build the calls tests
         shell: bash
         run: |
-          cargo test --locked -p postrinch-calls --test calls --no-run --message-format json \
-            | jq -r 'select(.reason == "compiler-artifact" and .executable != null) | .executable' > "$RUNNER_TEMP/calls-test"
-          test -s "$RUNNER_TEMP/calls-test" || { echo "no calls test program was built" >&2; exit 1; }
-          cat "$RUNNER_TEMP/calls-test"
+          cargo test --locked -p postrinch-calls --test calls --test calls_h264 --no-run --message-format json \
+            | jq -r 'select(.reason == "compiler-artifact" and .executable != null) | .executable' > "$RUNNER_TEMP/calls-tests"
+          cat "$RUNNER_TEMP/calls-tests"
+          test "$(wc -l < "$RUNNER_TEMP/calls-tests")" -eq 2 || { echo "expected the calls and calls_h264 test programs" >&2; exit 1; }
       - name: Video in a container without codecs
         if: runner.os == 'Linux'
-        run: tools/codecs/clean-machine.sh ubuntu:24.04 "$(cat "$RUNNER_TEMP/calls-test")"
+        run: |
+          mapfile -t programs < "$RUNNER_TEMP/calls-tests"
+          tools/codecs/clean-machine.sh ubuntu:24.04 "${programs[@]}"
       - name: Video on Windows without codecs
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $program = Get-Content "$env:RUNNER_TEMP\calls-test"
-          tools/codecs/check-windows.ps1 $program
-          & $program --test-threads 1 video:: | Tee-Object -Variable run
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not ($run -match '^test result: ok\. [1-9][0-9]* passed')) { throw "no video test ran" }
+          foreach ($program in Get-Content "$env:RUNNER_TEMP\calls-tests") {
+            tools/codecs/check-windows.ps1 -calls $program
+            & $program --test-threads 1 video:: | Tee-Object -Variable run
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if (-not ($run -match '^test result: ok\. [1-9][0-9]* passed')) { throw "no video test ran in $program" }
+          }
 
   # The landing tier's verdict, as a commit status named `landing` on the
   # commit it tested. `main`'s ruleset requires it, posted by GitHub Actions,

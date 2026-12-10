@@ -42,9 +42,14 @@ if (-not (Test-Path $lib)) {
     # The port names it vpx.lib; fall back to libvpx's own vpxmd.lib.
     $built = @("vpx.lib", "vpxmd.lib") | ForEach-Object { Join-Path $installed "lib\$_" } | Where-Object { Test-Path $_ } | Select-Object -First 1
     if (-not $built) { throw "vcpkg built no vpx.lib in $installed\lib" }
-    $listed = (& $vcpkg list libvpx --classic) -match "^libvpx:$triplet\s+(\S+)"
-    if (-not $listed) { throw "vcpkg lists no libvpx:$triplet" }
-    $version = ($Matches[1] -split '#')[0]
+    # `vcpkg list` prints one line per package ("libvpx:<triplet> 1.16.0#1
+    # ..."): the version is the first match's, without its port revision.
+    $listing = & $vcpkg list libvpx --classic
+    if ($LASTEXITCODE -ne 0) { throw "vcpkg could not list libvpx" }
+    $listed = $listing | Select-String -Pattern "^libvpx:$([regex]::Escape($triplet))\s+(\S+)" | Select-Object -First 1
+    if (-not $listed) { throw "vcpkg lists no libvpx:$triplet in: $($listing -join '; ')" }
+    $version = ($listed.Matches[0].Groups[1].Value -split '#')[0]
+    if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "vcpkg lists libvpx:$triplet with no version: $($listed.Line)" }
 
     New-Item -ItemType Directory -Force -Path (Join-Path $Out "lib"), $include | Out-Null
     Copy-Item $built $lib

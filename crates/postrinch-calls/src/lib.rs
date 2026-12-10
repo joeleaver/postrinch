@@ -18,6 +18,8 @@
 
 pub mod call;
 pub mod devices;
+#[doc(hidden)]
+pub mod testing;
 
 pub use call::{CallMedia, CallView, CameraState, Line, Link, Notice, ParticipantView, SelfView};
 pub use devices::{

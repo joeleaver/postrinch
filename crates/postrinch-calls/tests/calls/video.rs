@@ -1,15 +1,17 @@
-//! Camera video with the codecs built in (H.264 and VP8): a drawn camera
-//! reaches the far side in `mesh` and the forwarding unit in `sfu`, and a
+//! Camera video with the codecs built in: a drawn camera reaches the far
+//! side in `mesh` and the forwarding unit in `sfu`, encoded in the codec
+//! the test program is for (`crate::VIDEO_CODEC`: VP8 in `calls`, H.264 in
+//! `calls_h264`), which each test checks was the one negotiated; and a
 //! camera turned off while it is being put on a connection stops before
 //! the host hears `camera: false` (§9.5), and is released.
 
 use postrinch_calls::CameraState;
 use postrinch_ofscp_fake::CallHosting;
 use postrinch_social::JoinOptions;
-use rinch_rtc::media::MediaTrack;
+use rinch_rtc::media::{LocalTrack, MediaTrack};
 
 use crate::drawn::{self, Seen};
-use crate::harness::{init, mic, pump, pump_for, until};
+use crate::harness::{init, mic, pump_for, until};
 use crate::host::Host;
 use crate::room::{Client, all_hear, join, join_bare, room};
 
@@ -26,6 +28,7 @@ fn a_camera_reaches_the_other_participant_in_mesh() {
     all_hear(&[&ada, &bob]);
 
     let (camera, _feed) = drawn::camera();
+    let track = camera.track().clone();
     ada.media.set_camera(Some(camera));
     until("the host to admit Ada's camera", || {
         ada.view().me.camera == CameraState::On
@@ -35,6 +38,7 @@ fn a_camera_reaches_the_other_participant_in_mesh() {
         seen.frames() >= FLOWING && seen.looks_drawn()
     });
     assert!(bob.sees(&ada).is_some_and(|p| p.camera));
+    assert_encoded_in_the_programs_codec(&track);
 }
 
 #[test]
@@ -53,12 +57,14 @@ fn a_camera_reaches_the_forwarding_unit_in_sfu() {
     host.serve_until("the unit to hear Ada", |h| h.hears_client());
 
     let (camera, _feed) = drawn::camera();
+    let track = camera.track().clone();
     ada.media.set_camera(Some(camera));
     host.serve_until("Ada's drawn frames to be decoded at the unit", |h| {
         h.client_video()
             .is_some_and(|seen| seen.frames() >= FLOWING && seen.looks_drawn())
     });
     assert_eq!(ada.view().me.camera, CameraState::On);
+    assert_encoded_in_the_programs_codec(&track);
 }
 
 #[test]
@@ -69,18 +75,28 @@ fn a_camera_turned_off_while_it_is_being_attached_stops_before_the_flag() {
     let bob = join(&main, &r, 1, Some(mic(1)), None, JoinOptions::default());
     all_hear(&[&ada, &bob]);
 
-    // The host's yes puts the camera on Ada's connection with Bob: one
-    // turn of the main thread starts that attach, which then waits on
-    // rinch-rtc for the camera's section. The camera goes off meanwhile.
+    // The host's yes puts the camera on Ada's connection with Bob. The
+    // attach is held just after the camera is on the connection, as if
+    // rinch-rtc were still making its section, and the camera goes off
+    // there: the attach must take it off again rather than leave it on.
+    let hold = postrinch_calls::testing::hold_camera_attach();
     let (camera, feed) = drawn::camera();
     ada.media.set_camera(Some(camera));
-    until("the host to admit Ada's camera", || {
-        ada.view().me.camera == CameraState::On
+    until("Ada's camera to be put on her connection with Bob", || {
+        hold.reached()
     });
+    assert_eq!(ada.view().me.camera, CameraState::On);
     assert!(ada.handle.me().is_some_and(|me| me.camera));
-    pump();
     ada.media.set_camera(None);
     assert_eq!(ada.view().me.camera, CameraState::Off);
+    // The flag waits for the frames to stop, and they stop behind the
+    // held attach.
+    pump_for(std::time::Duration::from_millis(300));
+    assert!(
+        ada.handle.me().is_some_and(|me| me.camera),
+        "the host heard the camera was off before its frames stopped"
+    );
+    hold.release();
 
     // `camera: false` is answered (the handle holds the answer) only
     // after the host has it, and it goes only after the frames stopped:
@@ -111,4 +127,17 @@ fn video_of(at: &Client, whose: &Client) -> Seen {
         seen.is_some()
     });
     seen.expect("watched")
+}
+
+/// That the camera behind `track` was encoded in the codec this program's
+/// peers negotiate, and only in it: rinch-rtc encodes a camera's frames in
+/// the codec each of its senders negotiated, and sends a sender only
+/// frames of its own codec.
+fn assert_encoded_in_the_programs_codec(track: &LocalTrack) {
+    assert_eq!(
+        rinch_rtc::testing::sending_codecs(track),
+        [crate::VIDEO_CODEC],
+        "the camera was not sent in {}",
+        crate::VIDEO_CODEC
+    );
 }
