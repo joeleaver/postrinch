@@ -74,6 +74,15 @@ pub fn ended(end: &CallEnd, now: &Zoned) -> Option<String> {
     Some(said)
 }
 
+/// Why a call whose line was lost for good could not be come back to,
+/// after "Couldn't rejoin the call." ([`CallEnd::rejoinable`] ends).
+pub fn not_back(end: &CallEnd) -> String {
+    match end {
+        CallEnd::Lost(why) => why.clone(),
+        _ => "The call went on without you.".to_owned(),
+    }
+}
+
 /// "1 minute", "42 minutes", "2 hours 5 minutes"; `None` under a minute.
 fn minutes(seconds: u64) -> Option<String> {
     let minutes = seconds / 60;
@@ -149,6 +158,18 @@ mod tests {
             ended(&CallEnd::Lost("refused".into()), &now)
                 .unwrap()
                 .ends_with("refused")
+        );
+    }
+
+    #[test]
+    fn a_call_not_come_back_to_says_why_as_the_mockup_does() {
+        assert_eq!(
+            not_back(&CallEnd::Lost("forumall.app isn't answering.".into())),
+            "forumall.app isn't answering."
+        );
+        assert_eq!(
+            not_back(&CallEnd::NotBack(NotBack::Out)),
+            "The call went on without you."
         );
     }
 

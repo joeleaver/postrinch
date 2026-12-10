@@ -13,7 +13,8 @@
 //!
 //! Oneself is always last, as "You".
 
-use postrinch_calls::{CallView, CameraState, MediaTrack, Notice, SelfView};
+use postrinch_calls::{CallView, CameraState, Line, Link, MediaTrack, Notice, SelfView};
+use postrinch_ofscp::ofscp_core::wire::CallTopology;
 
 /// The most people that share the stage evenly before the speaker takes
 /// it.
@@ -61,6 +62,10 @@ pub struct Other {
     pub camera: bool,
     /// Their camera's track, once it arrives.
     pub video: Option<String>,
+    /// Their own link is lost and being brought back (`mesh` only: in
+    /// `sfu` everyone's media comes over the one link with the forwarding
+    /// unit, so one person's drop can't be told apart).
+    pub reconnecting: bool,
 }
 
 /// The call as the screen shows it: a [`CallView`] without its tracks,
@@ -70,6 +75,9 @@ pub struct Seen {
     pub me: SelfView,
     pub others: Vec<Other>,
     pub notices: Vec<Notice>,
+    /// One's own line to the host dropped: the call stays on the stage,
+    /// faded, while it comes back.
+    pub down: bool,
 }
 
 impl Seen {
@@ -95,6 +103,8 @@ impl Seen {
                     speaking: p.speaking,
                     camera: p.camera,
                     video,
+                    reconnecting: view.topology == CallTopology::Mesh
+                        && p.link == Link::Reconnecting,
                 }
             })
             .collect();
@@ -102,13 +112,14 @@ impl Seen {
             me: view.me.clone(),
             others,
             notices: view.notices.clone(),
+            down: view.line == Line::Down,
         };
         (seen, tracks)
     }
 }
 
 /// One person on the stage.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Tile {
     /// Their session in the call: the tile's identity.
     pub key: String,
@@ -129,6 +140,8 @@ pub struct Tile {
     pub camera: bool,
     /// Their camera's picture, once frames arrive.
     pub video: Option<Video>,
+    /// Their link is being brought back: the tile dims and says so.
+    pub reconnecting: bool,
 }
 
 /// The stage as laid out.
@@ -185,12 +198,13 @@ pub fn stage(seen: &Seen, choices: &Choices) -> Stage {
             deafened: p.deafened || p.server_deafened,
             server_muted: p.server_muted,
             server_deafened: p.server_deafened,
-            speaking: p.speaking,
+            speaking: p.speaking && !p.reconnecting,
             camera: p.camera,
             video: p.video.clone().map(|id| Video {
                 id,
                 mirrored: false,
             }),
+            reconnecting: p.reconnecting,
         })
         .collect();
     let me = &seen.me;
@@ -206,6 +220,7 @@ pub fn stage(seen: &Seen, choices: &Choices) -> Stage {
         speaking: me.speaking,
         camera: my_camera,
         video: choices.own_video.clone().filter(|_| my_camera),
+        reconnecting: false,
     });
     let video = tiles.iter().any(|t| t.camera || t.video.is_some());
     let layout = match (video, choices.chosen) {

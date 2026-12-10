@@ -35,6 +35,8 @@ pub enum Act {
     Dismiss,
     /// Leave the call.
     Leave,
+    /// Join the call again, once one's line to it was lost.
+    Rejoin,
     /// End the call for everyone (`call:end`).
     EndForEveryone,
     /// Do `what` to `user`, by address (`call:mute` and the rest).
@@ -52,8 +54,12 @@ pub fn acting(state: State) -> OnAct {
 /// Do `what` in the call one is in.
 pub fn act(state: State, what: Act) {
     let ui = state.social.call;
+    if crate::call_rejoin::kept_act(state, &what) {
+        return;
+    }
     match what {
         Act::Leave => drop(crate::call_join::leave(state)),
+        Act::Rejoin => crate::call_rejoin::rejoin(state),
         Act::ListDevices => spawn_list(state),
         Act::EndForEveryone => end_for_everyone(state),
         Act::Moderate { user, what } => moderate(state, user, what),

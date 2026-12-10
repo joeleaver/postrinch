@@ -2,7 +2,9 @@
 //! camera, or their picture while it is off; their name, crossed
 //! microphone and headphones while muted or deafened; a green ring (voice)
 //! or outline (video) while they speak; and, for a moderator, ⋯ with what
-//! they may do to them ("Moderator actions"). In the speaker view's strip
+//! they may do to them ("Moderator actions"). A person whose link is
+//! being brought back is dimmed, saying so ("Someone's connection
+//! drops"). In the speaker view's strip
 //! a click pins them to the stage, and "+N" lists those it has no room for.
 
 use std::rc::Rc;
@@ -31,15 +33,7 @@ pub fn call_tile(screen: Screen, key: String, in_strip: bool, act: OnAct) -> Nod
     });
     let first = tile.get().unwrap_or_else(|| Tile {
         key: key.clone(),
-        user: String::new(),
-        me: false,
-        muted: false,
-        deafened: false,
-        server_muted: false,
-        server_deafened: false,
-        speaking: false,
-        camera: false,
-        video: None,
+        ..Tile::default()
     });
     let me = first.me;
     // One's own picture is one's account's.
@@ -57,10 +51,13 @@ pub fn call_tile(screen: Screen, key: String, in_strip: bool, act: OnAct) -> Nod
     let video = Memo::new(move || tile.get().and_then(|t| t.video));
     let flag =
         move |pick: fn(&Tile) -> bool| Memo::new(move || tile.get().is_some_and(|t| pick(&t)));
-    let (muted, deafened, speaking) = (
-        flag(|t| t.muted),
-        flag(|t| t.deafened),
+    // A tile reconnecting says only that: what it heard of them last may
+    // no longer hold.
+    let (muted, deafened, speaking, reconnecting) = (
+        flag(|t| t.muted && !t.reconnecting),
+        flag(|t| t.deafened && !t.reconnecting),
         flag(|t| t.speaking),
+        flag(|t| t.reconnecting),
     );
     // The group's owner is never the target of a moderator's action.
     let owner = {
@@ -83,6 +80,9 @@ pub fn call_tile(screen: Screen, key: String, in_strip: bool, act: OnAct) -> Nod
                 span { class: "ctile-off", style: {move || shown(muted.get())}, {icon(__scope, Icon::MicOff)} }
                 span { class: "ctile-off", style: {move || shown(deafened.get())}, {icon(__scope, Icon::DeafOff)} }
                 span { class: "ctile-name", {move || name.get()} }
+            }
+            if reconnecting.get() {
+                div { class: "ctile-dim", role: "status", b { "Reconnecting\u{2026}" } }
             }
             if moderates.get() {
                 {moderator_menu(__scope, screen, tile, name, act.clone())}
@@ -326,6 +326,7 @@ pub const CSS: &str = r#"
 .ctile.voice .ctile-tag { position: static; background: none; padding: 0; font-size: 13px; color: var(--on-stage-control); }
 .ctile-off { display: flex; color: #f08a83; }
 .ctile-off svg { width: 15px; height: 15px; }
+.ctile-dim { position: absolute; left: 0; top: 0; right: 0; bottom: 0; border-radius: inherit; background: rgba(13,15,18,.7); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #e7e9ee; font-size: 13px; }
 .ctile-more { position: absolute; right: 6px; top: 6px; }
 .ctile-more-btn { width: 28px; height: 28px; border: 0; border-radius: 14px; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.35); color: var(--on-stage-control); cursor: pointer; }
 .ctile-more-btn:hover { background: var(--stage-control); }

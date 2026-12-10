@@ -16,6 +16,8 @@ pub struct Person {
     pub camera: bool,
     pub server_muted: bool,
     pub speaking: bool,
+    /// Their own link is being brought back.
+    pub reconnecting: bool,
 }
 
 impl Person {
@@ -51,6 +53,13 @@ impl Person {
     pub fn speaking(self) -> Self {
         Self {
             speaking: true,
+            ..self
+        }
+    }
+
+    pub fn reconnecting(self) -> Self {
+        Self {
+            reconnecting: true,
             ..self
         }
     }
@@ -95,7 +104,11 @@ fn participant(p: &Person) -> ParticipantView {
         speaking: p.speaking,
         video: None,
         audio: None,
-        link: Link::Connected,
+        link: if p.reconnecting {
+            Link::Reconnecting
+        } else {
+            Link::Connected
+        },
     }
 }
 

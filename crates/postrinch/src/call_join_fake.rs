@@ -12,13 +12,23 @@ use postrinch_store::PlaceRef;
 
 use tokio::sync::oneshot;
 
-use crate::call_line::{Answer, InCall, Joined, Left, Opening};
+use crate::call_line::{Answer, InCall, Joined, Left, Opening, Rejoined};
 use crate::call_ui::Reach;
 
 thread_local! {
     /// The joins asked of the host, oldest first, each waiting for its
     /// answer.
     static ASKED: RefCell<Vec<Asked>> = const { RefCell::new(Vec::new()) };
+    /// The joins again asked of the host, oldest first.
+    static REJOINS: RefCell<Vec<AskedRejoin>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A join again asked of the fake host.
+pub struct AskedRejoin {
+    pub place: PlaceRef,
+    pub call: String,
+    pub options: JoinOptions,
+    pub answer: Rejoined,
 }
 
 /// A join asked of the fake host.
@@ -31,6 +41,7 @@ pub struct Asked {
 /// The real reach, but for the fake host.
 pub fn reach() -> Reach {
     ASKED.with(|a| a.borrow_mut().clear());
+    REJOINS.with(|a| a.borrow_mut().clear());
     Reach {
         join: |place, options, answer| {
             let asked = Asked {
@@ -41,6 +52,16 @@ pub fn reach() -> Reach {
             ASKED.with(|a| a.borrow_mut().push(asked));
             true
         },
+        rejoin: |place, call, options, answer| {
+            let asked = AskedRejoin {
+                place,
+                call,
+                options,
+                answer,
+            };
+            REJOINS.with(|a| a.borrow_mut().push(asked));
+            true
+        },
         ..Reach::REAL
     }
 }
@@ -49,6 +70,14 @@ pub fn reach() -> Reach {
 pub fn asked() -> Vec<Asked> {
     ASKED.with(|a| std::mem::take(&mut *a.borrow_mut()))
 }
+
+/// The joins again asked and not yet answered, oldest first.
+pub fn rejoins() -> Vec<AskedRejoin> {
+    REJOINS.with(|a| std::mem::take(&mut *a.borrow_mut()))
+}
+
+/// The id of every fake call at its host.
+pub const CALL_ID: &str = "c1";
 
 /// A microphone asked to open, waiting for the test to finish it.
 pub struct AskedOpen {
@@ -66,6 +95,8 @@ pub struct Fake {
     /// Whether it was left, and how.
     pub left: Cell<bool>,
     pub left_quitting: Cell<bool>,
+    /// Whether the microphone kept for joining again was taken.
+    pub microphone_taken: Cell<bool>,
     /// The channel a moderator moved one to, if one did.
     moved_to: RefCell<Option<String>>,
     /// The host hearing the leave, once asked: the test sends it.
@@ -84,6 +115,7 @@ impl Fake {
             opens: RefCell::default(),
             left: Cell::new(false),
             left_quitting: Cell::new(false),
+            microphone_taken: Cell::new(false),
             moved_to: RefCell::new(None),
             heard_leave: RefCell::new(None),
             changed: RefCell::new(None),
@@ -137,6 +169,12 @@ impl Fake {
     /// A moderator moves one to the channel `to` of the same group.
     pub fn move_to(&self, to: &str) {
         *self.moved_to.borrow_mut() = Some(to.to_owned());
+        self.tell();
+    }
+
+    /// One's line to the host is down, or up again.
+    pub fn line_down(&self, down: bool) {
+        self.view.borrow_mut().line = if down { Line::Down } else { Line::Up };
         self.tell();
     }
 
@@ -206,6 +244,16 @@ impl InCall for Fake {
 
     fn leave_before_quitting(&self, _wait: Duration) {
         self.left_quitting.set(true);
+    }
+
+    /// None kept: no real microphone is opened here.
+    fn take_microphone(&self) -> Option<postrinch_calls::Microphone> {
+        self.microphone_taken.set(true);
+        None
+    }
+
+    fn call_id(&self) -> String {
+        CALL_ID.to_owned()
     }
 }
 

@@ -14,6 +14,7 @@ const KEPT: Reach = Reach {
     devices: |_, _| {},
     acting: |_| std::rc::Rc::new(|_| {}),
     join: |_, _, _| false,
+    rejoin: |_, _, _, _| false,
     notice: |notice| {
         NOTICES.with(|n| n.borrow_mut().0.push(notice.body.clone()));
         Some(Box::new(move || {
@@ -92,6 +93,7 @@ fn no_card_while_in_a_call_or_getting_ready_for_one() {
             name: "standup".into(),
             group: None,
         },
+        lost: None,
     }));
     assert_eq!(card(state), None, "in a call");
     ui.live.set(None);
@@ -166,6 +168,7 @@ fn a_call_joined_or_got_ready_for_is_no_news_once_left() {
             name: "jam".into(),
             group: None,
         },
+        lost: None,
     }));
     ui.started.set(vec![standup, jam]);
     ui.live.set(None);
