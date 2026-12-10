@@ -21,18 +21,30 @@ const FILL: [u8; 3] = [200, 40, 60];
 pub struct Feed {
     writer: VideoSourceWriter,
     feeding: Arc<AtomicBool>,
+    taken: Arc<AtomicU64>,
 }
 
 impl Feed {
     /// Whether the camera's track has ended: nothing holds it any more,
     /// so it takes no frames, and a device behind it would be released.
+    /// rinch-rtc lets go of the track's views and senders before it marks
+    /// the track ended, so once this is true [`taken`](Self::taken) can
+    /// grow no more.
     pub fn released(&self) -> bool {
         self.writer.is_ended()
     }
 
-    /// Frames the camera's track has taken so far (to show or to encode).
+    /// Frames the camera's track has taken so far, to show and to encode.
+    ///
+    /// Counted where the track shows them, on a view of its own: rinch-rtc
+    /// shows each new frame and then, in the same step, encodes it for the
+    /// connections sending it, and it lets go of both at once when the
+    /// track stops. Its own count (`video_frames_taken`) is not that: its
+    /// encoder thread checks for the stop only before it sleeps, so a frame
+    /// pushed before the stop can be counted up to a frame's time after it,
+    /// though it then goes to no view and no connection.
     pub fn taken(&self) -> u64 {
-        rinch_rtc::testing::video_frames_taken(&self.writer)
+        self.taken.load(Ordering::SeqCst)
     }
 }
 
@@ -50,6 +62,14 @@ pub fn camera() -> (Camera, Feed) {
         fps: 30,
     };
     let (camera, writer) = Camera::drawn(options).expect("a drawn camera");
+    let taken = Arc::new(AtomicU64::new(0));
+    let count = taken.clone();
+    rinch_rtc::testing::add_self_view(
+        camera.track(),
+        Arc::new(move |_: &[u8], _, _| {
+            count.fetch_add(1, Ordering::SeqCst);
+        }),
+    );
     let feeding = Arc::new(AtomicBool::new(true));
     let (into, still) = (writer.clone(), feeding.clone());
     std::thread::spawn(move || {
@@ -62,7 +82,14 @@ pub fn camera() -> (Camera, Feed) {
             std::thread::sleep(Duration::from_millis(33));
         }
     });
-    (camera, Feed { writer, feeding })
+    (
+        camera,
+        Feed {
+            writer,
+            feeding,
+            taken,
+        },
+    )
 }
 
 /// Picture `n`: [`FILL`], with a white bar 8 pixels wide at a place of
