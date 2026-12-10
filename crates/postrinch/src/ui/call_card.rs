@@ -49,6 +49,7 @@ fn card(state: State, act: OnAct) -> NodeHandle {
         opening,
         deafened,
         camera_on,
+        ..
     } = Own::of(ui);
     let tick = Signal::new(0u64);
     set_interval(1000, move || tick.update(|t| *t += 1));

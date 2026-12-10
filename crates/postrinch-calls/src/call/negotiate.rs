@@ -49,8 +49,8 @@ impl Pair {
                     self.offer().await;
                 }
             }
-            Work::StopCamera(done) => {
-                media::stop_camera(self).await;
+            Work::Stop(video, done) => {
+                media::stop_video(self, video).await;
                 let _ = done.send(());
             }
         }

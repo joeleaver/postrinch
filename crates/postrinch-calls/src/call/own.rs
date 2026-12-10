@@ -11,7 +11,7 @@ use postrinch_social::{CallEnd, SelfChange};
 use rinch_rtc::media::{MediaKind, VadOptions};
 
 use super::bridge::{Leaving, Out, Refusal};
-use super::camera::Answered;
+use super::camera::{Answered, Video};
 use super::engine::Engine;
 use super::own_audio::{OwnAudio, Told};
 use super::pair::Work;
@@ -125,8 +125,8 @@ impl Engine {
         }
     }
 
-    /// The host answered an update. A camera it said yes to starts now;
-    /// a refusal is told.
+    /// The host answered an update. A camera or screen share it said yes
+    /// to starts now; a refusal is told.
     ///
     /// Mute and deafen are never put back: they hold here whatever the
     /// answer (§9.5 *Enforcement*), and one the host did not get because
@@ -140,30 +140,35 @@ impl Engine {
         answer: Result<CallParticipant, Refusal>,
     ) {
         let mut st = self.st.borrow_mut();
-        if change.camera == Some(true) {
-            st.camera_asks = st.camera_asks.saturating_sub(1);
+        for video in [Video::Camera, Video::Screen] {
+            if !video.asked_on(&change) {
+                continue;
+            }
+            let (flow, asks) = st.flow(video);
+            *asks = asks.saturating_sub(1);
             // A later ask is on its way: its answer decides.
-            if st.camera_asks == 0 {
-                match st.camera.answered(&answer) {
+            if *asks == 0 {
+                match flow.answered(&answer) {
                     Answered::Send => {
                         drop(st);
                         self.attach_all();
                         st = self.st.borrow_mut();
                     }
                     Answered::Refused(notice) => {
-                        st.cam = None;
+                        st.let_go(video);
                         st.notices.push(notice);
                     }
                     Answered::Nothing => {
-                        if !st.camera.sending() {
-                            st.cam = None;
+                        if !st.flow(video).0.sending() {
+                            st.let_go(video);
                         }
                     }
                 }
             }
         }
+        let asked_on = change.camera == Some(true) || change.screen == Some(true);
         match answer {
-            Err(Refusal::Other(why)) if change.camera != Some(true) => {
+            Err(Refusal::Other(why)) if !asked_on => {
                 st.notices.push(Notice::NotSaved(why));
             }
             // The line came back before this answer did: what the host
@@ -178,9 +183,10 @@ impl Engine {
 
     /// The line is back (§9.3): send what one set of one's own state that
     /// the host does not hold, as a change made while the line was down.
-    /// The camera only towards off, and only once its frames have stopped
-    /// on every connection (§9.5; `CameraFlow::to_resend`): on waits for
-    /// the host's yes, asked by the person again.
+    /// The camera and the screen share only towards off, and only once
+    /// their frames have stopped on every connection (§9.5;
+    /// `CameraFlow::to_resend`): on waits for the host's yes, asked by the
+    /// person again.
     pub(crate) fn resend_own(&self) {
         let change = {
             let st = self.st.borrow();
@@ -191,6 +197,7 @@ impl Engine {
             };
             SelfChange {
                 camera: st.camera.to_resend(me.camera),
+                screen: st.screen.to_resend(me.screen),
                 ..held.change_to(st.audio.told())
             }
         };

@@ -6,7 +6,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use postrinch_calls::{CallView, Camera, DeviceProblem, Line, MicrophoneState, MuteDeafen};
+use postrinch_calls::{
+    CallView, Camera, CameraState, DeviceProblem, Line, MicrophoneState, MuteDeafen, Screen,
+};
 use postrinch_social::{CallEnd, JoinOptions};
 use postrinch_store::PlaceRef;
 
@@ -26,6 +28,9 @@ thread_local! {
     /// The camera openings not yet finished, oldest first. There is no
     /// device here: one let go without [`finish_camera`] fails.
     static CAMERA_OPENS: RefCell<Vec<oneshot::Sender<Camera>>> = const { RefCell::new(Vec::new()) };
+    /// The screen shares asked for (the picker open), not yet finished,
+    /// oldest first. One let go without [`finish_screen`] is cancelled.
+    static SCREEN_OPENS: RefCell<Vec<oneshot::Sender<Screen>>> = const { RefCell::new(Vec::new()) };
 }
 
 /// A join again asked of the fake host.
@@ -49,6 +54,7 @@ pub fn reach() -> Reach {
     REJOINS.with(|a| a.borrow_mut().clear());
     CAMERAS.with(|a| a.borrow_mut().clear());
     CAMERA_OPENS.with(|a| a.borrow_mut().clear());
+    SCREEN_OPENS.with(|a| a.borrow_mut().clear());
     Reach {
         join: |place, options, answer| {
             let asked = Asked {
@@ -75,6 +81,11 @@ pub fn reach() -> Reach {
             CAMERA_OPENS.with(|a| a.borrow_mut().push(open));
             Box::pin(async { opened.await.map_err(|_| DeviceProblem::Missing) })
         },
+        screen: || {
+            let (open, opened) = oneshot::channel();
+            SCREEN_OPENS.with(|a| a.borrow_mut().push(open));
+            Box::pin(async { opened.await.map_err(|_| DeviceProblem::Refused) })
+        },
         ..Reach::REAL
     }
 }
@@ -100,6 +111,28 @@ pub fn finish_camera() {
     let (camera, _writer) = Camera::drawn(options).expect("a drawn camera");
     let open = CAMERA_OPENS.with(|a| a.borrow_mut().remove(0));
     assert!(open.send(camera).is_ok(), "the opening was still waited on");
+}
+
+/// Finish the oldest screen share asked for and not yet finished, as if
+/// the person picked a screen: a drawn one stands in for the portal's.
+/// What it gives says whether the share is let go (`is_ended`): once
+/// nothing holds it, its track ends.
+pub fn finish_screen() -> postrinch_calls::VideoSourceWriter {
+    let options = postrinch_calls::VideoSourceOptions {
+        width: 64,
+        height: 48,
+        fps: 15,
+    };
+    let (screen, writer) = Screen::drawn(options).expect("a drawn screen");
+    let open = SCREEN_OPENS.with(|a| a.borrow_mut().remove(0));
+    assert!(open.send(screen).is_ok(), "the share was still waited on");
+    writer
+}
+
+/// How many screen shares are asked for and not yet finished: the
+/// picker is open.
+pub fn screens_asked() -> usize {
+    SCREEN_OPENS.with(|a| a.borrow().len())
 }
 
 /// The cameras asked to open so far, by id, oldest first.
@@ -129,6 +162,8 @@ pub struct Fake {
     sound: Cell<MuteDeafen>,
     /// Whether a camera is being sent, as last asked.
     pub camera_on: Cell<bool>,
+    /// The screen being shared, as last asked.
+    pub screen: RefCell<Option<Screen>>,
     /// The channel a moderator moved one to, if one did.
     moved_to: RefCell<Option<String>>,
     /// The host hearing the leave, once asked: the test sends it.
@@ -149,6 +184,7 @@ impl Fake {
             left_quitting: Cell::new(false),
             sound: Cell::new(MuteDeafen::new(true, false, true)),
             camera_on: Cell::new(false),
+            screen: RefCell::new(None),
             moved_to: RefCell::new(None),
             heard_leave: RefCell::new(None),
             changed: RefCell::new(None),
@@ -270,6 +306,15 @@ impl InCall for Fake {
 
     fn set_camera(&self, camera: Option<Camera>) {
         self.camera_on.set(camera.is_some());
+    }
+
+    fn set_screen(&self, screen: Option<Screen>) {
+        self.view.borrow_mut().me.screen = match screen {
+            Some(_) => CameraState::On,
+            None => CameraState::Off,
+        };
+        *self.screen.borrow_mut() = screen;
+        self.tell();
     }
 
     fn use_microphone(&self, id: Option<String>) -> Opening {

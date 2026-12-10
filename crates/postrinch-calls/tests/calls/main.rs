@@ -18,6 +18,7 @@ mod playback;
 mod relayed;
 mod resume;
 mod room;
+mod screen;
 mod sfu;
 mod sound;
 mod state;

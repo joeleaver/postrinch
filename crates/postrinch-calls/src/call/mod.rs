@@ -21,10 +21,12 @@
 //!   restart on a stable one, a new connection otherwise); after a peer's,
 //!   it follows. A connection whose ICE fails restarts ICE.
 //! - **Tracks**: the microphone (opened with echo cancellation,
-//!   [`Microphone::open`]) and, while on, the camera, each labelled in
-//!   `tracks` (§9.4). The camera goes out only after the host's yes to
-//!   `camera: true`, and stops before `camera: false` (§9.5). Switching a
-//!   device replaces the track without renegotiating.
+//!   [`Microphone::open`]) and, while on, the camera and a shared screen,
+//!   each labelled in `tracks` (§9.4). The camera goes out only after the
+//!   host's yes to `camera: true`, and stops before `camera: false`; a
+//!   screen the same with `screen` (§9.5), on a section of its own that
+//!   is stopped for good when the share stops, so the far side's track
+//!   ends. Switching a device replaces the track without renegotiating.
 //! - **One's own state**: mute and deafen apply here at once, then go to
 //!   the host, and are never undone by its answer. What one asked for is
 //!   kept apart from the microphone (none, opening, open), and what is
@@ -61,6 +63,7 @@ mod own;
 mod own_audio;
 mod own_camera;
 mod own_mic;
+mod own_screen;
 mod pair;
 mod remote;
 mod sdp;
@@ -80,7 +83,7 @@ pub use view::{
 use std::future::Future;
 use std::time::Duration;
 
-use crate::{Camera, DeviceProblem, Microphone};
+use crate::{Camera, DeviceProblem, Microphone, Screen};
 use engine::Engine;
 
 /// How long a microphone is waited for to open, in the call, before it is
@@ -152,6 +155,17 @@ impl CallMedia {
     /// the view says why ([`Notice::VideoLimit`]).
     pub fn set_camera(&self, camera: Option<Camera>) {
         self.engine.set_camera(camera);
+    }
+
+    /// Share `screen` ([`Screen::open`]), or stop sharing with `None`, in
+    /// §9.5's order: the host's yes to `screen: true` comes before a frame
+    /// is sent, and the frames stop before `screen: false` goes. A share
+    /// the call has no room for is not sent: the view says why
+    /// ([`Notice::ScreenLimit`]). A share ended from the system's own
+    /// controls stops the same way, by itself. Ending the call, or leaving
+    /// it, lets the share go.
+    pub fn set_screen(&self, screen: Option<Screen>) {
+        self.engine.set_screen(screen);
     }
 
     /// Be heard through `microphone`, open already, from now on. It

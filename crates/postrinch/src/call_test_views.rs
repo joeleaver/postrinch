@@ -14,6 +14,8 @@ pub struct Person {
     pub muted: bool,
     pub deafened: bool,
     pub camera: bool,
+    /// Sharing their screen, as they say.
+    pub screen: bool,
     pub server_muted: bool,
     pub speaking: bool,
     /// Their own link is being brought back.
@@ -50,6 +52,13 @@ impl Person {
         }
     }
 
+    pub fn sharing(self) -> Self {
+        Self {
+            screen: true,
+            ..self
+        }
+    }
+
     pub fn speaking(self) -> Self {
         Self {
             speaking: true,
@@ -82,6 +91,7 @@ pub fn call(people: &[Person]) -> CallView {
             muted_before_deafening: false,
             microphone: MicrophoneState::Open,
             camera: CameraState::Off,
+            screen: CameraState::Off,
             server_muted: false,
             server_deafened: false,
             speaking: false,
@@ -104,6 +114,8 @@ fn participant(p: &Person) -> ParticipantView {
         server_deafened: false,
         speaking: p.speaking,
         video: None,
+        screen: p.screen,
+        screen_video: None,
         audio: None,
         link: if p.reconnecting {
             Link::Reconnecting

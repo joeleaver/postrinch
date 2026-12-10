@@ -42,6 +42,8 @@ pub struct SelfView {
     pub microphone: MicrophoneState,
     /// Sending the camera.
     pub camera: CameraState,
+    /// Sharing one's screen.
+    pub screen: CameraState,
     /// Muted by a moderator: no microphone audio leaves, whatever `muted`
     /// says.
     pub server_muted: bool,
@@ -62,7 +64,7 @@ pub enum MicrophoneState {
     Open,
 }
 
-/// One's camera in the call.
+/// One's camera in the call, or one's screen share.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CameraState {
     Off,
@@ -88,6 +90,11 @@ pub struct ParticipantView {
     pub speaking: bool,
     /// Their camera, once frames of it arrive: what a `MediaView` shows.
     pub video: Option<MediaTrack>,
+    /// Sharing their screen, as they say.
+    pub screen: bool,
+    /// Their shared screen, once its track arrives: told apart from their
+    /// camera by its `tracks` label (§9.4).
+    pub screen_video: Option<MediaTrack>,
     /// Their microphone's track, for a volume of their own
     /// (`RemoteTrack::set_volume`).
     pub audio: Option<RemoteTrack>,
@@ -128,6 +135,12 @@ pub enum Notice {
     /// came back as a new participation, or since a move (past the
     /// call's `maxVideoTracks`, or not joined with, §9.5).
     CameraStopped,
+    /// The screen wasn't shared: the call shows as many cameras and
+    /// screens as it may (`video_limit`, §9.5).
+    ScreenLimit,
+    /// Sharing stopped: the host holds the share off since the line came
+    /// back as a new participation, or since a move.
+    ScreenStopped,
     /// The microphone in use went away (unplugged): one is muted, and
     /// heard by nobody until another is chosen.
     MicrophoneLost,

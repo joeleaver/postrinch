@@ -84,20 +84,27 @@ pub(crate) fn lost(state: State, join: u64, end: &CallEnd) {
         sound: MuteDeafen::new(me.muted, me.deafened, me.muted_before_deafening),
     };
     KEPT.with(|k| *k.borrow_mut() = Some(kept));
-    ui.choices.update(|c| c.own_video = None);
+    ui.choices.update(|c| {
+        c.own_video = None;
+        c.own_screen = None;
+    });
     ui.view.update(|v| {
         if let Some(v) = v {
             v.down = true;
             // Their videos went with the media: their pictures show.
             for other in &mut v.others {
                 other.video = None;
+                other.screen_video = None;
                 other.speaking = false;
             }
             v.me.speaking = false;
+            // A share is not kept: once back, one shares again.
+            v.me.screen = CameraState::Off;
         }
     });
     set_lost(ui, join, Lost::Failed(crate::call_words::not_back(end)));
-    // The media, and the camera kept for its preview: every device goes.
+    // The media, and the camera and screen kept to show: every device,
+    // and the share, goes.
     drop(gone);
 }
 

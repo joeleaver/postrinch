@@ -1,16 +1,68 @@
-//! Turning one's camera on and off in the order §9.5 sets: on, the
-//! `camera` flag first and frames only after the host's yes; off, the
-//! frames stop first and the flag after.
+//! Turning one's camera, or one's screen share, on and off in the order
+//! §9.5 sets: on, the `camera` (or `screen`) flag first and frames only
+//! after the host's yes; off, the frames stop first and the flag after.
 
 use postrinch_ofscp::ofscp_core::wire::CallParticipant;
+use postrinch_social::SelfChange;
 
 use super::bridge::Refusal;
 use super::view::{CameraState as Camera, Notice};
 
-/// Where one's camera stands, and how many turns off are still stopping
-/// its frames on the connections (each pair's `Work::StopCamera`).
+/// One's own video: the camera, or a shared screen. Each has a flag of
+/// its own at the host and a section of its own on each connection, and
+/// both count towards the call's `maxVideoTracks` (§9.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Video {
+    Camera,
+    Screen,
+}
+
+impl Video {
+    /// Its flag, as `p` has it.
+    pub(crate) fn flag(self, p: &CallParticipant) -> bool {
+        match self {
+            Self::Camera => p.camera,
+            Self::Screen => p.screen,
+        }
+    }
+
+    /// The change that sets its flag to `on`.
+    pub(crate) fn change(self, on: bool) -> SelfChange {
+        match self {
+            Self::Camera => SelfChange {
+                camera: Some(on),
+                ..SelfChange::default()
+            },
+            Self::Screen => SelfChange {
+                screen: Some(on),
+                ..SelfChange::default()
+            },
+        }
+    }
+
+    /// Whether `change` asks for it on.
+    pub(crate) fn asked_on(self, change: &SelfChange) -> bool {
+        match self {
+            Self::Camera => change.camera == Some(true),
+            Self::Screen => change.screen == Some(true),
+        }
+    }
+
+    /// What the person is told when the call has no room for it.
+    fn no_room(self) -> Notice {
+        match self {
+            Self::Camera => Notice::VideoLimit,
+            Self::Screen => Notice::ScreenLimit,
+        }
+    }
+}
+
+/// Where one's camera (or screen share) stands, and how many turns off
+/// are still stopping its frames on the connections (each pair's
+/// `Work::Stop`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CameraFlow {
+    video: Video,
     state: Camera,
     stopping: u32,
 }
@@ -50,8 +102,15 @@ pub(crate) enum Answered {
 }
 
 impl CameraFlow {
+    /// The camera's, off.
     pub(crate) fn off() -> Self {
+        Self::off_for(Video::Camera)
+    }
+
+    /// `video`'s, off.
+    pub(crate) fn off_for(video: Video) -> Self {
         Self {
+            video,
             state: Camera::Off,
             stopping: 0,
         }
@@ -71,12 +130,12 @@ impl CameraFlow {
         self.state = Camera::On;
     }
 
-    /// Turn it on, where `room` says whether the call has a camera to
-    /// spare (`maxVideoTracks`).
+    /// Turn it on, where `room` says whether the call has a video track
+    /// to spare (`maxVideoTracks`).
     pub(crate) fn turn_on(&mut self, room: bool) -> On {
         match self.state {
             Camera::On | Camera::Starting => On::Switch,
-            Camera::Off if !room => On::Refused(Notice::VideoLimit),
+            Camera::Off if !room => On::Refused(self.video.no_room()),
             Camera::Off => {
                 self.state = Camera::Starting;
                 On::Ask
@@ -84,13 +143,13 @@ impl CameraFlow {
         }
     }
 
-    /// The host answered `camera: true` with `answer`.
+    /// The host answered `camera: true` (or `screen: true`) with `answer`.
     pub(crate) fn answered(&mut self, answer: &Result<CallParticipant, Refusal>) -> Answered {
         if self.state != Camera::Starting {
             return Answered::Nothing;
         }
         match answer {
-            Ok(me) if me.camera => {
+            Ok(me) if self.video.flag(me) => {
                 self.state = Camera::On;
                 Answered::Send
             }
@@ -100,7 +159,7 @@ impl CameraFlow {
             }
             Err(Refusal::VideoLimit) => {
                 self.state = Camera::Off;
-                Answered::Refused(Notice::VideoLimit)
+                Answered::Refused(self.video.no_room())
             }
             Err(Refusal::Down(why) | Refusal::Other(why)) => {
                 self.state = Camera::Off;
@@ -148,10 +207,11 @@ impl CameraFlow {
     }
 }
 
-/// Whether one more camera keeps the call within `max` cameras and
+/// Whether one more `video` keeps the call within `max` cameras and
 /// screens (§9.5 *Video caps*), counting everyone's flags but one's own
-/// camera, which is what is asked for.
-pub(crate) fn room_for_camera<'a>(
+/// `video`, which is what is asked for.
+pub(crate) fn room_for<'a>(
+    video: Video,
     everyone: impl IntoIterator<Item = &'a CallParticipant>,
     me: &CallParticipant,
     max: u32,
@@ -161,7 +221,10 @@ pub(crate) fn room_for_camera<'a>(
         .filter(|p| p.session != me.session)
         .map(|p| usize::from(p.camera) + usize::from(p.screen))
         .sum();
-    let mine = usize::from(me.screen);
+    let mine = match video {
+        Video::Camera => usize::from(me.screen),
+        Video::Screen => usize::from(me.camera),
+    };
     others + mine < max as usize
 }
 
@@ -285,10 +348,37 @@ mod tests {
         let me = person("me", false, false);
         let others = [person("a", true, false), person("b", true, true)];
         let everyone: Vec<_> = others.iter().chain([&me]).cloned().collect();
-        assert!(room_for_camera(&everyone, &me, 4));
-        assert!(!room_for_camera(&everyone, &me, 3));
+        assert!(room_for(Video::Camera, &everyone, &me, 4));
+        assert!(!room_for(Video::Camera, &everyone, &me, 3));
         let sharing = person("me", false, true);
         let everyone: Vec<_> = others.iter().chain([&sharing]).cloned().collect();
-        assert!(!room_for_camera(&everyone, &sharing, 4));
+        assert!(!room_for(Video::Camera, &everyone, &sharing, 4));
+    }
+
+    #[test]
+    fn room_for_a_screen_counts_one_s_own_camera_and_not_one_s_own_screen() {
+        let others = [person("a", true, false), person("b", false, true)];
+        let filming = person("me", true, true);
+        let everyone: Vec<_> = others.iter().chain([&filming]).cloned().collect();
+        assert!(room_for(Video::Screen, &everyone, &filming, 4));
+        assert!(!room_for(Video::Screen, &everyone, &filming, 3));
+    }
+
+    #[test]
+    fn a_screen_is_sent_on_the_screen_flag_and_refused_in_its_own_words() {
+        let mut flow = CameraFlow::off_for(Video::Screen);
+        assert_eq!(flow.turn_on(false), On::Refused(Notice::ScreenLimit));
+        assert_eq!(flow.turn_on(true), On::Ask);
+        // The camera's flag is not the screen's yes.
+        assert_eq!(
+            flow.answered(&Ok(person("a", true, false))),
+            Answered::Nothing
+        );
+        flow.turn_on(true);
+        assert_eq!(flow.answered(&Ok(person("a", false, true))), Answered::Send);
+        flow.turn_off();
+        flow.turn_on(true);
+        let refused = flow.answered(&Err(Refusal::VideoLimit));
+        assert_eq!(refused, Answered::Refused(Notice::ScreenLimit));
     }
 }

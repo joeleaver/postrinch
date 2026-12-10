@@ -59,6 +59,8 @@ pub enum Icon {
     Grid,
     /// One large square over three small: the speaker fills the stage.
     Focus,
+    /// A screen with an arrow up: share one's screen.
+    Screen,
 }
 
 #[component]
@@ -188,6 +190,11 @@ pub fn icon(which: Icon) -> NodeHandle {
         Icon::Focus => one(
             __scope,
             "M3 3h18v12H3zM3 17h5v4H3zM9.5 17h5v4h-5zM16 17h5v4h-5z",
+            "none",
+        ),
+        Icon::Screen => one(
+            __scope,
+            "M5 4h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8 20h8M12 16v4M12 13V7M9 10l3-3 3 3",
             "none",
         ),
     }

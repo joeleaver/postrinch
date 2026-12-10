@@ -17,6 +17,7 @@ use postrinch_ofscp::ofscp_core::wire::{Signal, SignalPeer, TrackLabel, TrackSou
 use rinch_rtc::media::{Direction, LocalTrack, MediaKind, RemoteTrack, Transceiver};
 use rinch_rtc::{IceCandidate, Peer, PeerState, RtcError};
 
+use super::camera::Video;
 use super::engine::Engine;
 use super::view::Link;
 use super::{remote, sdp};
@@ -35,11 +36,13 @@ pub(crate) enum Work {
     Follow,
     /// The connection failed: restart ICE.
     Restart,
-    /// One's microphone or camera changed: put it on the connection.
+    /// One's microphone, camera or screen share changed: put it on the
+    /// connection.
     Attach,
-    /// One's camera is off: stop sending it on the connection, then say
-    /// so on `done` (§9.5: the frames stop before the flag goes false).
-    StopCamera(tokio::sync::oneshot::Sender<()>),
+    /// One's camera or screen share is off: stop sending it on the
+    /// connection, then say so on `done` (§9.5: the frames stop before
+    /// the flag goes false).
+    Stop(Video, tokio::sync::oneshot::Sender<()>),
 }
 
 /// The peer connection of the moment.
@@ -53,6 +56,9 @@ pub(crate) struct Conn {
     pub(crate) mic: Transceiver,
     /// The section one's camera goes out on, once it has been on.
     pub(crate) camera: Option<Transceiver>,
+    /// The section one's shared screen goes out on, while one shares: a
+    /// section of its own, stopped for good when the share stops.
+    pub(crate) screen: Option<Transceiver>,
     /// Whether one's candidates may go: not before the description they
     /// belong to (held meanwhile in `held`).
     pub(crate) ready: bool,
@@ -227,8 +233,9 @@ impl Pair {
         self.watch(&pc, generation);
         let mic = engine.mic_track();
         let camera = engine.camera_track();
+        let screen = engine.screen_track();
         drop(engine);
-        let (mic, camera) = equip(&pc, mic, camera).await?;
+        let (mic, camera, screen) = equip(&pc, mic, camera, screen).await?;
         if self.closed.get() || self.talk.borrow().generations != generation {
             pc.close();
             return None;
@@ -239,6 +246,7 @@ impl Pair {
             remote_session: None,
             mic,
             camera,
+            screen,
             ready: false,
             held: Vec::new(),
         });
@@ -354,7 +362,8 @@ impl Pair {
         };
         let ours = [(Some(&conn.mic), TrackSource::Microphone)]
             .into_iter()
-            .chain([(conn.camera.as_ref(), TrackSource::Camera)]);
+            .chain([(conn.camera.as_ref(), TrackSource::Camera)])
+            .chain([(conn.screen.as_ref(), TrackSource::Screen)]);
         ours.filter_map(|(t, source)| {
             let t = t?;
             let sends = matches!(t.direction(), Direction::SendRecv | Direction::SendOnly);
@@ -374,36 +383,52 @@ impl Pair {
         let talk = self.talk.borrow();
         talk.conn.as_ref().is_some_and(|c| {
             let mic = c.mic.sender().track().is_some() && c.mic.mid().is_none();
-            mic || c.camera.as_ref().is_some_and(|t| t.mid().is_none())
+            let unmade = |t: &Option<Transceiver>| t.as_ref().is_some_and(|t| t.mid().is_none());
+            mic || unmade(&c.camera) || unmade(&c.screen)
         })
     }
 }
 
-/// Put one's microphone and camera on a new connection. With no
-/// microphone the section still receives, so the peer's voice has a
-/// section of its own offer to come on.
+/// One's sections on a new connection: the microphone's, and the
+/// camera's and the screen's if they are sent.
+type Equipped = (Transceiver, Option<Transceiver>, Option<Transceiver>);
+
+/// Put one's microphone, camera and shared screen on a new connection.
+/// With no microphone the section still receives, so the peer's voice
+/// has a section of its own offer to come on.
 async fn equip(
     pc: &Peer,
     mic: Option<LocalTrack>,
     camera: Option<LocalTrack>,
-) -> Option<(Transceiver, Option<Transceiver>)> {
+    screen: Option<LocalTrack>,
+) -> Option<Equipped> {
     // Made sending even with no microphone, so that it can take the
     // peer's audio section in an answer (see [`Conn::settle`]).
-    let mic_tx = transceiver(pc, MediaKind::Audio, mic.as_ref()).await?;
+    let mic_tx = transceiver(pc, MediaKind::Audio, mic.as_ref(), Direction::SendRecv).await?;
     let camera_tx = match camera {
-        Some(track) => Some(transceiver(pc, MediaKind::Video, Some(&track)).await?),
+        Some(track) => {
+            Some(transceiver(pc, MediaKind::Video, Some(&track), Direction::SendRecv).await?)
+        }
         None => None,
     };
-    Some((mic_tx, camera_tx))
+    let screen_tx = match screen {
+        Some(track) => {
+            Some(transceiver(pc, MediaKind::Video, Some(&track), Direction::SendOnly).await?)
+        }
+        None => None,
+    };
+    Some((mic_tx, camera_tx, screen_tx))
 }
 
-/// A new section of `kind` that sends, `track` if there is one.
+/// A new section of `kind` that sends in `direction`, `track` if there is
+/// one.
 pub(crate) async fn transceiver(
     pc: &Peer,
     kind: MediaKind,
     track: Option<&LocalTrack>,
+    direction: Direction,
 ) -> Option<Transceiver> {
-    let t = match pc.add_transceiver(kind, Direction::SendRecv) {
+    let t = match pc.add_transceiver(kind, direction) {
         Ok(t) => t,
         Err(e) => {
             tracing::warn!(error = %e, "a call's media section could not be added");

@@ -46,14 +46,14 @@ fn lost_heard(state: State, app: &mut rinch::testing::TestApp) -> Rc<Fake> {
 }
 
 /// The host's yes to `asked`, with `again` admitted as it asked.
-fn answer(asked: AskedRejoin, again: &Rc<Fake>) {
+pub(super) fn answer(asked: AskedRejoin, again: &Rc<Fake>) {
     again.admit(&asked.options);
     (asked.answer)(Ok(again.joined(Rc::default())));
     assert!(session().is_some(), "in the call again");
 }
 
 /// Rejoin pressed: the one join again asked of the host.
-fn rejoin(state: State) -> AskedRejoin {
+pub(super) fn rejoin(state: State) -> AskedRejoin {
     act(state, Act::Rejoin);
     let mut asked = rejoins();
     assert_eq!(asked.len(), 1, "one join again asked of the host");

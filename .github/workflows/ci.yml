@@ -64,7 +64,8 @@ jobs:
       # rinch's desktop shell builds against GTK (its native menus) and
       # libxdo on Linux; the same list rinch's own CI installs. ALSA
       # (libasound2-dev) is for calls: rinch-rtc reaches microphones and
-      # speakers through cpal.
+      # speakers through cpal. PipeWire (libpipewire-0.3-dev) is for
+      # postrinch-calls' `screen` feature, checked on its own below.
       # The GPU renderer (wgpu) needs nothing here: it loads Vulkan when
       # the window opens, not when it is built.
       - name: Install Linux system libraries
@@ -73,7 +74,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
             libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev \
-            libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev libasound2-dev
+            libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev libasound2-dev \
+            libpipewire-0.3-dev
       # Calls' video codecs (postrinch-calls): libvpx, linked statically as
       # a release links it, and nasm for OpenH264 (docs/calls-codecs.md).
       - uses: ./.github/actions/codecs
@@ -97,6 +99,11 @@ jobs:
       # Without its dev-dependencies, so without the `testing` hooks, as the
       # release window builds it: a warning only that build has still fails.
       - run: cargo clippy -p postrinch-calls --lib -- -D warnings
+      # Screen sharing's capture (postrinch-calls' `screen`), on Linux. Not
+      # yet in the window, whose file dialogs can't build with it
+      # (joeleaver/rinch#3322): checked here so it keeps building meanwhile.
+      - if: runner.os == 'Linux'
+        run: cargo clippy -p postrinch-calls --features screen --all-targets -- -D warnings
       # Every failing test binary in one run, not only the first.
       - run: cargo test --workspace --no-fail-fast
 

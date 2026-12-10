@@ -38,6 +38,32 @@ silently).
 - **macOS:** `brew install libvpx nasm pkg-config` (not shipped yet; the
   tests run there on a major tag).
 
+## Screen sharing
+
+Sharing a screen in a call is rinch-rtc's `media-screen` feature, behind
+`postrinch-calls`' `screen` feature (and the window's, which turns it on).
+On Linux it captures through the XDG desktop portal's picker and PipeWire;
+rinch-rtc can't yet capture on macOS or Windows (joeleaver/rinch#3265),
+where `Screen::SUPPORTED` is false and the window shows no Share button.
+
+- **Building:** `apt install libpipewire-0.3-dev` (with clang, which the
+  PipeWire bindings are generated with).
+- **Running:** the `pipewire` crate links `libpipewire-0.3.so.0`
+  dynamically, so a program built with `screen` won't start on a system
+  without that library. Every current desktop that has the portal also
+  has PipeWire, but the release tarball declares no dependencies, and the
+  clean-machine check (`tools/codecs/clean-machine.sh`) would need
+  `libpipewire-0.3-0` installed. Turning it on in releases is a product
+  decision that hasn't been made yet.
+- **Not on yet:** the window can't be built with `screen`, because rinch's
+  `file-dialogs` (rfd, ashpd on async-std) and `media-screen` (ashpd on
+  tokio) don't compile together (joeleaver/rinch#3322). Until that's fixed,
+  CI checks `postrinch-calls --features screen` alone, and the window ships
+  without the button.
+
+The calls tests share a drawn screen (`Screen::drawn`), which needs no
+portal or PipeWire, so they run without the feature.
+
 ## libvpx is linked statically
 
 A program that ships must not ask the system for libvpx: most machines have

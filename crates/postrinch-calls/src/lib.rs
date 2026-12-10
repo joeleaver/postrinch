@@ -29,9 +29,9 @@ pub use call::{
     ParticipantView, SelfView,
 };
 pub use devices::{
-    Camera, Device, DeviceChoice, DeviceLists, DeviceProblem, LevelMeter, Microphone, Picked, list,
-    lit, on_devices_changed, on_speaker_lost, pick, set_speaker,
+    Camera, Device, DeviceChoice, DeviceLists, DeviceProblem, LevelMeter, Microphone, Picked,
+    Screen, list, lit, on_devices_changed, on_speaker_lost, pick, set_speaker,
 };
 /// What shows a camera: `MediaView { track: camera.view(), mirrored: true }`
 /// for a preview of oneself.
-pub use rinch_rtc::media::{MediaTrack, MediaView, VideoSourceOptions};
+pub use rinch_rtc::media::{MediaTrack, MediaView, VideoSourceOptions, VideoSourceWriter};

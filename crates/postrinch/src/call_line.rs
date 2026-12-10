@@ -12,7 +12,7 @@ use std::pin::Pin;
 use std::rc::Rc;
 use std::time::Duration;
 
-use postrinch_calls::{CallMedia, CallView, Camera, DeviceProblem, Microphone};
+use postrinch_calls::{CallMedia, CallView, Camera, DeviceProblem, Microphone, Screen};
 use postrinch_ofscp::ofscp_core::wire::CallScope;
 use postrinch_social::{CallEvents, CallHandle, JoinOptions, SocialError};
 use postrinch_store::PlaceRef;
@@ -29,6 +29,8 @@ pub(crate) trait InCall {
     fn set_deafened(&self, deafened: bool);
     /// Turn the camera on with `camera`, or off with `None`.
     fn set_camera(&self, camera: Option<Camera>);
+    /// Share `screen`, or stop sharing with `None`.
+    fn set_screen(&self, screen: Option<Screen>);
     /// Open microphone `id` (`None`: the system default) and be heard
     /// through it once open, as muted or not as one is then; only the
     /// microphone asked for last is used (`CallMedia::use_microphone`).
@@ -79,6 +81,14 @@ pub(crate) type CameraOpening = Pin<Box<dyn Future<Output = Result<Camera, Devic
 /// The real camera opening: camera `id` (`None`: the system default).
 pub(crate) fn open_camera(id: Option<String>) -> CameraOpening {
     Box::pin(async move { Camera::open(id.as_deref()).await })
+}
+
+/// A screen share opening: what [`crate::call_ui::Reach::screen`] gives.
+pub(crate) type ScreenOpening = Pin<Box<dyn Future<Output = Result<Screen, DeviceProblem>>>>;
+
+/// The real screen share opening: the system's own picker.
+pub(crate) fn open_screen() -> ScreenOpening {
+    Box::pin(Screen::open())
 }
 
 /// What hears the host's answer to a join, on the window's thread.
@@ -217,6 +227,10 @@ impl InCall for Real {
 
     fn set_camera(&self, camera: Option<Camera>) {
         self.media.set_camera(camera);
+    }
+
+    fn set_screen(&self, screen: Option<Screen>) {
+        self.media.set_screen(screen);
     }
 
     fn use_microphone(&self, id: Option<String>) -> Opening {

@@ -129,3 +129,69 @@ fn a_peer_reconnecting_in_a_mesh_shows_so_and_a_drop_of_ones_own_line_too() {
     view.topology = postrinch_ofscp::ofscp_core::wire::CallTopology::Sfu;
     assert!(!Seen::of(&view).0.others[0].reconnecting);
 }
+
+#[test]
+fn a_shared_screen_takes_the_stage_its_sharer_first_in_the_strip() {
+    let mut people = standup();
+    people[1] = people[1].clone().sharing();
+    let s = laid(&call(&people), &Choices::default());
+    assert_eq!(s.layout, Layout::Share);
+    let shared = s.shared.clone().unwrap();
+    assert_eq!((shared.key.as_str(), shared.me), ("tomas", false));
+    assert_eq!(shared.user, "tomas@sonic.example");
+    assert_eq!(shared.video, None, "dark until its track arrives");
+    assert_eq!(s.strip, ["tomas", "mira", "ada", "me"], "the sharer first");
+    assert!(s.more.is_empty() && s.focus.is_none());
+}
+
+#[test]
+fn with_many_the_strip_holds_the_sharer_and_oneself() {
+    let mut people = crowd(8);
+    people[5] = people[5].clone().sharing();
+    let s = laid(&call(&people), &Choices::default());
+    assert_eq!(s.layout, Layout::Share);
+    assert_eq!(s.strip, ["luis", "kenji", "mira", "tomas", "me"]);
+    assert_eq!(s.more, ["ada", "ines", "noor", "sam"]);
+}
+
+#[test]
+fn ones_own_share_shows_unless_another_shares_or_it_is_off() {
+    let own = Video {
+        id: "own-screen".into(),
+        mirrored: false,
+    };
+    let choices = Choices {
+        own_screen: Some(own.clone()),
+        ..Choices::default()
+    };
+    let mut view = call(&standup());
+    view.me.screen = CameraState::On;
+    let s = laid(&view, &choices);
+    assert_eq!(s.layout, Layout::Share);
+    let shared = s.shared.unwrap();
+    assert!(shared.me);
+    assert_eq!(shared.video, Some(own));
+    assert_eq!(s.strip, ["mira", "tomas", "ada", "me"], "oneself last");
+
+    view.participants[0].screen = true;
+    let s = laid(&view, &choices);
+    assert_eq!(s.shared.unwrap().key, "mira", "another's share wins");
+
+    view.participants[0].screen = false;
+    view.me.screen = CameraState::Off;
+    assert_eq!(laid(&view, &choices).layout, Layout::Voice, "no share");
+}
+
+#[test]
+fn of_two_sharing_the_pinned_one_shows() {
+    let mut people = standup();
+    people[0] = people[0].clone().sharing();
+    people[2] = people[2].clone().sharing();
+    let view = call(&people);
+    assert_eq!(laid(&view, &Choices::default()).shared.unwrap().key, "mira");
+    let pinned = Choices {
+        pinned: Some("ada".into()),
+        ..Choices::default()
+    };
+    assert_eq!(laid(&view, &pinned).shared.unwrap().key, "ada");
+}
