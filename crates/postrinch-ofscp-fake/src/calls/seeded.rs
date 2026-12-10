@@ -40,6 +40,15 @@ impl FakeProvider {
         id
     }
 
+    /// Whether a call is going in `channel`.
+    pub fn call_going(&self, channel: &LocalId) -> bool {
+        let state = self.inner.state.lock().unwrap();
+        state
+            .channels
+            .get(channel)
+            .is_some_and(|c| c.going.is_some())
+    }
+
     /// `by` starts a call in `channel`, and is its first participant.
     ///
     /// # Panics

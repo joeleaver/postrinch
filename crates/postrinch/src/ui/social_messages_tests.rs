@@ -199,3 +199,41 @@ fn a_conversation_waited_for_says_so() {
         ["This conversation is no longer here: its account was removed."]
     );
 }
+
+/// Call in the head, as the mockup puts it, once the host is known to
+/// take calls: it opens getting ready in the conversation, and the head
+/// says how the last call there ended until it is dismissed.
+#[test]
+fn the_head_calls_where_the_host_takes_calls() {
+    let state = messages();
+    state.keep_conversation();
+    let mut app = window(state);
+    let shown = |app: &TestApp| {
+        app.query(".sdm-call")
+            .is_some_and(|c| app.bounds(c).width > 0.0)
+    };
+    assert!(!shown(&app), "not until the host is known to take calls");
+
+    let ui = state.social.call;
+    let place = place_ref(&state.open_conversation().unwrap());
+    ui.takes.update(|t| {
+        t.insert(place.clone(), true);
+    });
+    app.settle();
+    assert!(shown(&app));
+    app.click_on(".sdm-call");
+    app.settle();
+    assert_eq!(ui.ready.get(), Some(place.clone()), "getting ready to call");
+    assert!(!shown(&app), "no second call while getting ready");
+
+    ui.cancel();
+    ui.ended.update(|e| {
+        e.insert(place.clone(), "They declined the call.".into());
+    });
+    app.settle();
+    assert_eq!(texts(&app, ".sdm-notice span"), ["They declined the call."]);
+    app.click_on(".sdm-notice button");
+    app.settle();
+    assert!(texts(&app, ".sdm-notice span").is_empty());
+    assert!(shown(&app));
+}

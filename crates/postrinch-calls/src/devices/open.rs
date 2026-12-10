@@ -82,9 +82,16 @@ impl Microphone {
         self.track.enabled()
     }
 
-    /// Call `ended` if the microphone goes away (unplugged).
+    /// Call `ended` if the microphone goes away (unplugged). Only the
+    /// last registered is called.
     pub fn on_ended(&self, ended: impl FnMut() + 'static) {
         self.track.on_ended(ended);
+    }
+
+    /// Whether it went away already: an `on_ended` registered now would
+    /// not be called.
+    pub fn ended(&self) -> bool {
+        self.track.ended()
     }
 
     /// Its track, to send in a call.

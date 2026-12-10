@@ -20,12 +20,20 @@
 //! - `skew <seconds>`: the provider's clock is that far from this one's
 //! - `refuse on|off`: it refuses every signature, and drops its sockets
 //! - `fail <n>`: it answers the next `n` requests with a failure
+//! - `call <bob|ines|tomas>`: they start the call in Rust Audio's call
+//!   channel standup, or join the one going there
+//! - `hangup <bob|ines|tomas>`: they leave it; the last to leave ends it
+//!
+//! It hosts calls, as a mesh (§9.4), with direct calls. Ada is the admin
+//! of Rust Audio, so may mute, deafen, remove, move to its other call
+//! channel, jam, and end a call there. The others in a call are bound to
+//! no connection: they are listed, but send no sound.
 
 use std::path::PathBuf;
 
 use ofscp_core::wire::{Availability, JoinPolicy, RoleDefinition, Tier};
 use ofscp_core::{Actor, LocalId};
-use postrinch_ofscp_fake::{FakeProvider, root_certificate_pem};
+use postrinch_ofscp_fake::{CallHosting, FakeProvider, root_certificate_pem};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 /// Ada's and Bob's password.
@@ -46,7 +54,13 @@ async fn main() -> std::io::Result<()> {
     let channel = provider.create_channel(&group, "general");
     provider.add_member(&group, &ada, "member");
     provider.post_as(&bob, &group, &channel, "Welcome, Ada.");
-    administered(&provider, &ada, &bob);
+    let (audio, standup) = administered(&provider, &ada, &bob);
+    provider.host_calls(CallHosting {
+        ice_servers: Vec::new(),
+        ..CallHosting::mesh()
+    });
+    let callers = ["bob", "ines", "tomas"].map(|h| provider.actor(h));
+    let mut in_call: Vec<Actor> = Vec::new();
     let other = FakeProvider::start().await?;
     let zoe = other.add_user("zoe", PASSWORD);
     other.name_user(&zoe, "Zoë Marsh");
@@ -86,6 +100,29 @@ async fn main() -> std::io::Result<()> {
                 faults.drop_sockets();
             }
             ("fail", Some(n)) => faults.fail_next(u32::try_from(n).unwrap_or(0), None),
+            ("call" | "hangup", _) => {
+                let Some(who) = callers.iter().find(|a| a.handle() == rest) else {
+                    eprintln!("nobody called {rest}");
+                    continue;
+                };
+                let going = provider.call_going(&standup);
+                match (command, in_call.contains(who)) {
+                    ("call", false) if going => provider.join_call(who, &audio, &standup),
+                    ("call", false) => provider.start_call(who, &audio, &standup),
+                    ("hangup", true) => provider.leave_call(who, &audio, &standup),
+                    _ => {
+                        eprintln!(
+                            "{rest} is {} the call",
+                            if command == "call" { "in" } else { "not in" }
+                        );
+                        continue;
+                    }
+                }
+                in_call.retain(|a| a != who);
+                if command == "call" {
+                    in_call.push(who.clone());
+                }
+            }
             _ => eprintln!("not a command: {line}"),
         }
     }
@@ -95,11 +132,13 @@ async fn main() -> std::io::Result<()> {
 }
 
 /// A group on `provider` Ada is the admin of, people asking to join it and
-/// an invite to it.
-fn administered(provider: &FakeProvider, ada: &Actor, bob: &Actor) {
+/// an invite to it, with two call channels. The answer is the group and
+/// its call channel standup.
+fn administered(provider: &FakeProvider, ada: &Actor, bob: &Actor) -> (LocalId, LocalId) {
     let group = provider.create_group(bob, "Rust Audio");
     let general = provider.create_channel(&group, "general");
-    provider.create_channel(&group, "standup");
+    let standup = provider.create_call_channel(&group, "standup");
+    provider.create_call_channel(&group, "jam");
     provider.add_member(&group, ada, "admin");
     provider.configure_group(&group, |g| {
         g.join_policy = JoinPolicy::Request;
@@ -121,6 +160,7 @@ fn administered(provider: &FakeProvider, ada: &Actor, bob: &Actor) {
         provider.ask_to_join(&group, &asks, message);
     }
     provider.add_invite(bob, &group, Some(&general), Some(10));
+    (group, standup)
 }
 
 /// Groups on `other`, for Ada of `home` to join. The answer is links to

@@ -26,7 +26,12 @@
 //!   `camera: true`, and stops before `camera: false` (§9.5). Switching a
 //!   device replaces the track without renegotiating.
 //! - **One's own state**: mute and deafen apply here at once, then go to
-//!   the host, and are never undone by its answer; what it missed while
+//!   the host, and are never undone by its answer. What one asked for is
+//!   kept apart from the microphone (none, opening, open), and what is
+//!   sent and told follows from both (`own_audio.rs`): the host is never
+//!   told unmuted while no microphone is open, a microphone that finishes
+//!   opening never undoes a mute or deafen pressed meanwhile, and only
+//!   the one asked for last is used (`own_mic.rs`); what it missed while
 //!   the line was down goes once it is back. The camera waits for the
 //!   host's yes. A moderator's `serverMuted` and `serverDeafened`, read
 //!   from the call's news alone, are enforced here, as `mesh` needs (§9.5
@@ -52,7 +57,9 @@ mod ice;
 mod media;
 mod negotiate;
 mod own;
+mod own_audio;
 mod own_camera;
+mod own_mic;
 mod pair;
 mod remote;
 mod sdp;
@@ -63,10 +70,20 @@ use std::rc::Rc;
 
 use postrinch_social::{CallEvents, CallHandle};
 
-pub use view::{CallView, CameraState, Line, Link, Notice, ParticipantView, SelfView};
+pub use bridge::Leaving;
+pub use view::{
+    CallView, CameraState, Line, Link, MicrophoneState, Notice, ParticipantView, SelfView,
+};
 
-use crate::{Camera, Microphone};
+use std::future::Future;
+use std::time::Duration;
+
+use crate::{Camera, DeviceProblem, Microphone};
 use engine::Engine;
+
+/// How long a microphone is waited for to open, in the call, before it is
+/// given up on: long enough for the system to ask the person's leave.
+pub const OPEN_WAIT: Duration = Duration::from_secs(30);
 
 /// A joined call's media, on the window's thread. Dropping it closes the
 /// call's connections and leaves the call.
@@ -103,12 +120,16 @@ impl CallMedia {
         self.engine.on_change(Box::new(changed));
     }
 
-    /// Mute or unmute oneself. Unmuting while deafened undeafens.
+    /// Mute or unmute oneself, as one asks. Unmuting while deafened
+    /// undeafens. Unmuted with no microphone open, the view says so, and
+    /// the host is told muted until one opens
+    /// ([`open_microphone`](Self::open_microphone)).
     pub fn set_muted(&self, muted: bool) {
         self.engine.set_muted(muted);
     }
 
-    /// Deafen (play no one, and mute oneself) or undeafen.
+    /// Deafen (play no one, and mute oneself) or undeafen, back to muted
+    /// or not as one was before.
     pub fn set_deafened(&self, deafened: bool) {
         self.engine.set_deafened(deafened);
     }
@@ -120,9 +141,54 @@ impl CallMedia {
         self.engine.set_camera(camera);
     }
 
-    /// Be heard through `microphone` from now on.
+    /// Be heard through `microphone`, open already, from now on. It
+    /// supersedes any microphone still opening.
     pub fn switch_microphone(&self, microphone: Microphone) {
         self.engine.switch_microphone(microphone);
+    }
+
+    /// Open microphone `id` (`None`: the system default) and be heard
+    /// through it once it is open, as muted or not as one is *then*
+    /// ([`use_microphone`](Self::use_microphone)).
+    pub fn open_microphone(
+        &self,
+        id: Option<String>,
+    ) -> impl Future<Output = Result<(), DeviceProblem>> + 'static {
+        self.use_microphone(async move { Microphone::open(id.as_deref()).await })
+    }
+
+    /// Be heard through the microphone `opening` opens, once it has. The
+    /// view shows it opening meanwhile ([`MicrophoneState::Opening`]).
+    /// Only the microphone asked for last is ever put in use: one asked
+    /// for before it, or opened after the call, is let go. Nothing one
+    /// asked meanwhile is undone: muted or deafened meanwhile, one stays
+    /// so.
+    ///
+    /// Comes to an error only when the microphone asked for last would
+    /// not open, or hadn't after [`OPEN_WAIT`]
+    /// ([`DeviceProblem::TimedOut`]); with none in use, one is muted
+    /// again, and the view no longer says it is opening.
+    pub fn use_microphone(
+        &self,
+        opening: impl Future<Output = Result<Microphone, DeviceProblem>> + 'static,
+    ) -> impl Future<Output = Result<(), DeviceProblem>> + 'static {
+        self.use_microphone_within(opening, OPEN_WAIT)
+    }
+
+    /// [`use_microphone`](Self::use_microphone), giving up on the open
+    /// after `wait` rather than [`OPEN_WAIT`].
+    pub fn use_microphone_within(
+        &self,
+        opening: impl Future<Output = Result<Microphone, DeviceProblem>> + 'static,
+        wait: Duration,
+    ) -> impl Future<Output = Result<(), DeviceProblem>> + 'static {
+        self.engine.use_microphone(opening, wait)
+    }
+
+    /// Whether one has a microphone in the call: `false` when it was
+    /// joined with none, until one is opened or switched to.
+    pub fn has_microphone(&self) -> bool {
+        self.engine.st.borrow().audio.mic().is_some()
     }
 
     /// Clear the view's notices, once shown.
@@ -130,8 +196,11 @@ impl CallMedia {
         self.engine.dismiss();
     }
 
-    /// Leave the call.
-    pub fn leave(&self) {
-        self.engine.leave();
+    /// Leave the call: the media stops now, and the host is told at once,
+    /// ahead of anything still waiting to be sent. Await
+    /// [`Leaving::heard`] to know the host heard (it stops waiting after
+    /// two seconds).
+    pub fn leave(&self) -> Leaving {
+        self.engine.leave()
     }
 }

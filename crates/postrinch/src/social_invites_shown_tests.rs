@@ -47,6 +47,8 @@ fn group(object: Value) -> SocialDirectoryGroup {
         may_reply_to: None,
         may_react: true,
         may_moderate: false,
+        call_powers: postrinch_commands::CallPowers::default(),
+        group_owner: None,
         pending: None,
     };
     SocialDirectoryGroup {

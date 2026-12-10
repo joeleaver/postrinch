@@ -2,6 +2,8 @@
 //! person has private conversations with, the one something was last said
 //! with first, and the head of the conversation beside them.
 
+use std::rc::Rc;
+
 use postrinch_commands::SocialConversation;
 use postrinch_model::{Timestamp, name_for_window};
 use postrinch_ofscp::ofscp_core::wire::Availability;
@@ -228,12 +230,12 @@ pub fn face(__scope: &mut RenderScope, state: State, account: &str, with: &str) 
 /// presence.
 #[component]
 pub fn conversation_head(state: State) -> NodeHandle {
-    let with = Memo::new(move || state.open_conversation().map(|p| (p.place.account, p.name)));
+    let with = Memo::new(move || state.open_conversation().map(|p| (place_ref(&p), p.name)));
     rsx! {
         div { class: "sdm-about",
-            for (account, with) in with.get() {
-                div { key: format!("{account}|{with}"),
-                    {head_of(__scope, state, account.clone(), with.clone())}
+            for (place, with) in with.get() {
+                div { key: format!("{}|{}|{with}", place.account, place.id),
+                    {head_of(__scope, state, place.clone(), with.clone())}
                 }
             }
         }
@@ -241,7 +243,14 @@ pub fn conversation_head(state: State) -> NodeHandle {
 }
 
 #[component]
-fn head_of(state: State, account: String, with: String) -> NodeHandle {
+fn head_of(state: State, place: PlaceRef, with: String) -> NodeHandle {
+    let account = place.account.clone();
+    let CallButton {
+        may,
+        ended,
+        go,
+        forget,
+    } = call_button(state, place);
     let face = face(__scope, state, &account, &with);
     let address = name_for_window(&author_names(&with).1);
     let sub = {
@@ -261,6 +270,12 @@ fn head_of(state: State, account: String, with: String) -> NodeHandle {
     let ui = state.social.messages;
     rsx! {
         div {
+            for said in ended.get() {
+                div { key: said.clone(), class: "sdm-notice", role: "status",
+                    span { {said.clone()} }
+                    button { class: "social-ghost", onclick: { let forget = forget.clone(); move || forget() }, "Dismiss" }
+                }
+            }
             for why in off.get() {
                 div { key: why.clone(), class: "sdm-notice", role: "status",
                     span { {why.clone()} }
@@ -287,6 +302,14 @@ fn head_of(state: State, account: String, with: String) -> NodeHandle {
                         span { class: "social-sub", {move || sub.get()} }
                     }
                     button {
+                        class: "social-ghost sdm-call",
+                        title: "Call",
+                        aria-label: "Call",
+                        style: {move || if may.get() { "" } else { "display: none" }},
+                        onclick: move || go(),
+                        {icon(__scope, Icon::Phone)}
+                    }
+                    button {
                         class: "social-ghost",
                         aria-pressed: {move || if ui.profile.get() { "true" } else { "false" }},
                         onclick: move || state.toggle_social_profile(),
@@ -298,7 +321,31 @@ fn head_of(state: State, account: String, with: String) -> NodeHandle {
     }
 }
 
+fn call_button(state: State, place: PlaceRef) -> CallButton {
+    crate::call_join::learn_takes(state, place.clone());
+    let ui = state.social.call;
+    let (asked, here, gone, forgotten) = (place.clone(), place.clone(), place.clone(), place);
+    CallButton {
+        may: Memo::new(move || ui.takes_calls(&asked) == Some(true) && ui.free()),
+        ended: Memo::new(move || ui.ended_in(&gone)),
+        go: Rc::new(move || ui.get_ready(here.clone())),
+        forget: Rc::new(move || ui.forget_ended(&forgotten)),
+    }
+}
+
+/// The conversation's call: whether Call is offered (its host takes
+/// private calls, and no call is on or getting ready), how the last call
+/// ended, and what Call and dismissing that do.
+#[derive(Clone)]
+struct CallButton {
+    may: Memo<bool>,
+    ended: Memo<Option<String>>,
+    go: Rc<dyn Fn()>,
+    forget: Rc<dyn Fn()>,
+}
+
 pub const CSS: &str = r#"
+.sdm-call { display: flex; align-items: center; }
 .sdm-list { width: 320px; flex: none; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
 .sdm-list-head { display: flex; align-items: center; min-height: 30px; padding: 10px 16px; border-bottom: 1px solid var(--line-soft); }
 .sdm-title { flex: 1; margin: 0; font-size: 16px; font-weight: 700; }

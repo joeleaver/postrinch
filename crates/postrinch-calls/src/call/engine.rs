@@ -15,6 +15,7 @@ use rinch_rtc::media::LocalTrack;
 use super::bridge::{self, Back, Bridge, Out};
 use super::camera::CameraFlow;
 use super::ice;
+use super::own_audio::OwnAudio;
 use super::pair::{Pair, Work};
 use super::view::{Line, Notice};
 use crate::{Camera, Microphone};
@@ -22,7 +23,7 @@ use crate::{Camera, Microphone};
 pub(crate) struct Engine {
     pub(crate) id: u64,
     pub(crate) handle: CallHandle,
-    bridge: Bridge,
+    pub(crate) bridge: Bridge,
     pub(crate) st: RefCell<State>,
     listeners: RefCell<Vec<Box<dyn FnMut()>>>,
     /// Listeners are being called: a change meanwhile calls them again
@@ -35,13 +36,10 @@ pub(crate) struct State {
     pub(crate) topology: CallTopology,
     /// Oneself as the host last said.
     pub(crate) me: CallParticipant,
-    /// What one asked for, applied here at once (§9.5).
-    pub(crate) muted: bool,
-    pub(crate) deafened: bool,
-    /// Whether one was muted before deafening, to be again after.
-    pub(crate) muted_before_deafening: bool,
+    /// One's mute, deafen and microphone, as asked for and as the device
+    /// stands (§9.5).
+    pub(crate) audio: OwnAudio<Microphone>,
     pub(crate) camera: CameraFlow,
-    pub(crate) mic: Option<Microphone>,
     pub(crate) cam: Option<Camera>,
     pub(crate) speaking: Rc<Cell<bool>>,
     /// Everyone else, in the order they joined.
@@ -66,11 +64,8 @@ impl Engine {
         let me = handle.me()?;
         let st = State {
             topology: handle.call().topology,
-            muted: me.muted,
-            deafened: me.deafened,
-            muted_before_deafening: me.muted,
+            audio: OwnAudio::new(me.muted, me.deafened, mic),
             camera: CameraFlow::off(),
-            mic,
             cam,
             speaking: Rc::default(),
             people: Vec::new(),
@@ -94,6 +89,8 @@ impl Engine {
         bridge::register(id, Rc::downgrade(&engine));
         engine.listen_to_mic();
         engine.newcomer();
+        engine.told_as_joined();
+        engine.watch_mic();
         Some(engine)
     }
 
@@ -328,10 +325,11 @@ impl Engine {
         let mut st = self.st.borrow_mut();
         st.line = Line::Ended(end);
         let pairs: Vec<Rc<Pair>> = st.pairs.drain().map(|(_, p)| p).collect();
-        st.mic = None;
+        let mic = st.audio.end();
         st.cam = None;
         st.camera = CameraFlow::off();
         drop(st);
+        drop(mic);
         for pair in pairs {
             pair.close();
         }
@@ -350,7 +348,7 @@ impl Engine {
     }
 
     pub(crate) fn mic_track(&self) -> Option<LocalTrack> {
-        self.st.borrow().mic.as_ref().map(|m| m.track().clone())
+        self.st.borrow().audio.mic().map(|m| m.track().clone())
     }
 
     /// The camera's track while it may be sent: on, and acknowledged.

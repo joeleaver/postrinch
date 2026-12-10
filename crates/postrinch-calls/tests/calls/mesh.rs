@@ -17,7 +17,7 @@ fn three_people_hear_each_other_and_a_leave_closes_its_connection() {
     let cy = join(&main, &r, 2, Some(mic(2)), None, JoinOptions::default());
     all_hear(&[&ada, &bob, &cy]);
 
-    cy.media.leave();
+    drop(cy.media.leave());
     until("Ada and Bob to see Cy gone", || {
         ada.sees(&cy).is_none() && bob.sees(&cy).is_none()
     });
@@ -46,7 +46,9 @@ fn offers_crossing_in_a_renegotiation_settle_on_one_connection() {
     let start = relayed.len();
     r.provider.hold_mesh_signals();
     let (ada_mic, bob_mic) = (mic(0), mic(1));
+    assert!(!ada.media.has_microphone(), "joined listening only");
     ada.media.switch_microphone(ada_mic);
+    assert!(ada.media.has_microphone());
     bob.media.switch_microphone(bob_mic);
     until("both offers to be made", || {
         relayed.offers_since(start, &ada_s, &bob_s) > 0

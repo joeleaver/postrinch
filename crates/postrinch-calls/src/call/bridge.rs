@@ -18,26 +18,53 @@
 //!   the host holds of oneself (a moderator's `serverMuted` above all) is
 //!   read from the news alone, which comes in the host's order.
 //!
-//! When the engine drops, the channel closes, the task ends, and with it
+//! Leaving goes at once, from a task of its own ([`Bridge::leave`]), and
+//! what was queued before it and not yet taken to be sent is dropped. One
+//! taken just as the leave goes may still race it to the socket: the host
+//! refuses it (one is no longer in the call), and the ended engine
+//! ignores the answer. When the engine drops, the channel closes, the task ends, and with it
 //! the last handle: the call is left.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Weak;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use postrinch_ofscp::ofscp_core::wire::{CallParticipant, ErrorCode, Signal, SignalPeer};
 use postrinch_ofscp::ws::RequestError;
 use postrinch_social::{CallEvents, CallHandle, CallNews, SelfChange, SocialError, said};
-use tokio::sync::mpsc;
+use std::future::Future;
+use std::time::Duration;
+
+use tokio::sync::{mpsc, oneshot};
 
 use super::engine::Engine;
 
-/// What the engine sends on the call's socket.
+/// What the engine sends on the call's socket, in order.
 pub(crate) enum Out {
     Signal(SignalPeer, Signal),
     Update(SelfChange),
-    Leave,
+}
+
+/// How long leaving waits for the host to hear it.
+const LEAVE_WAIT: Duration = Duration::from_secs(2);
+
+/// A call being left: whether the host heard.
+#[must_use = "await `heard` to wait for the host, or drop it not to"]
+pub struct Leaving(oneshot::Receiver<bool>);
+
+impl Leaving {
+    /// Left already: nothing more goes to the host.
+    pub(crate) fn done() -> Self {
+        Self(oneshot::channel().1)
+    }
+
+    /// Wait until the host heard one leave (`true`), or would not, or
+    /// [`LEAVE_WAIT`] passed with no answer (`false`).
+    pub async fn heard(self) -> bool {
+        self.0.await.unwrap_or(false)
+    }
 }
 
 /// What comes back to the engine.
@@ -111,6 +138,10 @@ fn deliver(id: u64, back: Back) {
 /// The engine's way out to the call's socket.
 pub(crate) struct Bridge {
     out: mpsc::UnboundedSender<Out>,
+    /// Set as the leave is sent: the outbox sends nothing more.
+    left: Arc<AtomicBool>,
+    handle: CallHandle,
+    runtime: tokio::runtime::Handle,
 }
 
 impl Bridge {
@@ -127,9 +158,12 @@ impl Bridge {
             }
             deliver(id, Back::Over);
         });
-        let (out, mut outbox) = mpsc::unbounded_channel::<Out>();
-        runtime.spawn(async move {
-            while let Some(next) = outbox.recv().await {
+        let (out, outbox) = mpsc::unbounded_channel::<Out>();
+        let left = Arc::new(AtomicBool::new(false));
+        let sending = handle.clone();
+        runtime.spawn(send_in_order(outbox, left.clone(), move |next| {
+            let handle = sending.clone();
+            async move {
                 match next {
                     Out::Signal(to, signal) => {
                         // A signal refused or lost while the line is down
@@ -146,21 +180,136 @@ impl Bridge {
                             Back::Updated(change, result.map_err(|e| Refusal::of(&e))),
                         );
                     }
-                    Out::Leave => {
-                        if let Err(e) = handle.leave().await {
-                            tracing::debug!(error = %e, "leaving the call");
-                        }
-                        break;
-                    }
                 }
             }
+        }));
+        Self {
+            out,
+            left,
+            handle,
+            runtime: runtime.clone(),
+        }
+    }
+
+    /// Leave the call now, not after what waits to be sent: an update
+    /// still waiting for its answer would hold the leave back, and
+    /// nothing sent after it matters once one is gone. The leave goes on
+    /// to the end; the [`Leaving`] stops waiting for it after
+    /// [`LEAVE_WAIT`].
+    pub(crate) fn leave(&self) -> Leaving {
+        self.left.store(true, Ordering::Release);
+        let (heard, leaving) = oneshot::channel();
+        let handle = self.handle.clone();
+        let runtime = self.runtime.clone();
+        self.runtime.spawn(async move {
+            let left = runtime.spawn(async move { handle.leave().await });
+            let answer = tokio::time::timeout(LEAVE_WAIT, left).await;
+            let took = match answer {
+                Ok(Ok(Ok(()))) => true,
+                Ok(Ok(Err(e))) => {
+                    tracing::debug!(error = %e, "leaving the call");
+                    false
+                }
+                Ok(Err(e)) => {
+                    tracing::debug!(error = %e, "leaving the call stopped");
+                    false
+                }
+                Err(_) => {
+                    tracing::info!("the host did not hear the call left in {LEAVE_WAIT:?}");
+                    false
+                }
+            };
+            let _ = heard.send(took);
         });
-        Self { out }
+        Leaving(leaving)
     }
 
     /// Send `out`, after everything sent before it. Once the call is left
     /// nothing goes.
     pub(crate) fn send(&self, out: Out) {
         let _ = self.out.send(out);
+    }
+}
+
+/// Send what comes through `outbox` with `send`, each after the one
+/// before it is done, until the outbox closes or the call is `left`: what
+/// was queued before the leave and is taken after it is dropped, with all
+/// that follows it.
+async fn send_in_order<F, Sent>(
+    mut outbox: mpsc::UnboundedReceiver<Out>,
+    left: Arc<AtomicBool>,
+    mut send: F,
+) where
+    F: FnMut(Out) -> Sent,
+    Sent: Future<Output = ()>,
+{
+    while let Some(next) = outbox.recv().await {
+        if left.load(Ordering::Acquire) {
+            break;
+        }
+        send(next).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use super::*;
+
+    fn muted(muted: bool) -> Out {
+        Out::Update(SelfChange {
+            muted: Some(muted),
+            ..SelfChange::default()
+        })
+    }
+
+    /// Two updates queued; the leave comes while the first is on its way:
+    /// the second never goes.
+    #[test]
+    fn nothing_queued_goes_after_the_leave() {
+        let (out, outbox) = mpsc::unbounded_channel();
+        out.send(muted(true)).unwrap();
+        out.send(muted(false)).unwrap();
+        drop(out);
+        let left = Arc::new(AtomicBool::new(false));
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let (leaving, log) = (left.clone(), sent.clone());
+        let run = send_in_order(outbox, left, move |next| {
+            if let Out::Update(change) = next {
+                log.borrow_mut().push(change.muted);
+            }
+            // The leave, while this one waits for its answer.
+            leaving.store(true, Ordering::Release);
+            async {}
+        });
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(run);
+        assert_eq!(*sent.borrow(), [Some(true)]);
+    }
+
+    /// Not left: everything goes, in order.
+    #[test]
+    fn everything_goes_in_order_until_the_leave() {
+        let (out, outbox) = mpsc::unbounded_channel();
+        out.send(muted(true)).unwrap();
+        out.send(muted(false)).unwrap();
+        drop(out);
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let log = sent.clone();
+        let run = send_in_order(outbox, Arc::default(), move |next| {
+            if let Out::Update(change) = next {
+                log.borrow_mut().push(change.muted);
+            }
+            async {}
+        });
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(run);
+        assert_eq!(*sent.borrow(), [Some(true), Some(false)]);
     }
 }

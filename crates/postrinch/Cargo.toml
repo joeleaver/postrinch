@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 libmpv-bundle = { workspace = true }
 postrinch-agents = { workspace = true }
+postrinch-calls = { workspace = true }
 postrinch-commands = { workspace = true }
 postrinch-discover = { workspace = true }
 postrinch-log = { workspace = true }

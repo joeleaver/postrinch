@@ -94,10 +94,15 @@ pub fn init() -> Main {
     Main { rt, _turn: turn }
 }
 
+/// The fake devices of the test that holds the turn.
+pub static DEVICES: Mutex<Option<rinch_rtc::testing::FakeDevices>> = Mutex::new(None);
+
 /// Fresh fake devices: the microphones, each hearing a voice-loud tone
 /// of its own, and a speaker.
 fn fake_devices() {
     let devices = rinch_rtc::testing::fake_devices();
+    let mut kept = DEVICES.lock().unwrap_or_else(PoisonError::into_inner);
+    let devices = kept.insert(devices);
     devices.add_audio_output("test-speaker");
     for (voice, name) in MICS.iter().enumerate() {
         devices.add_audio_input(name);

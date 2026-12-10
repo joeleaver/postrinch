@@ -21,7 +21,10 @@ pub mod devices;
 #[doc(hidden)]
 pub mod testing;
 
-pub use call::{CallMedia, CallView, CameraState, Line, Link, Notice, ParticipantView, SelfView};
+pub use call::{
+    CallMedia, CallView, CameraState, Leaving, Line, Link, MicrophoneState, Notice,
+    ParticipantView, SelfView,
+};
 pub use devices::{
     Camera, Device, DeviceChoice, DeviceLists, DeviceProblem, LevelMeter, Microphone, Picked, list,
     lit, on_devices_changed, on_speaker_lost, pick, set_speaker,

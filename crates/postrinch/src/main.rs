@@ -24,6 +24,18 @@ mod calendar_panel;
 mod calendar_proposals;
 mod calendar_shares;
 mod calendar_ui;
+mod call_act;
+mod call_join;
+#[cfg(test)]
+mod call_join_fake;
+mod call_line;
+mod call_ready;
+mod call_ready_devices;
+mod call_stage;
+#[cfg(test)]
+mod call_test_views;
+mod call_ui;
+mod call_words;
 mod changes;
 mod closing;
 mod conversations;
@@ -268,6 +280,9 @@ fn main() -> ExitCode {
         .spellcheck(spelling::config())
         .menu(menus::menus(state))
         .run();
+    // Quitting closes to nothing, not to the tray: a call one is in is
+    // left at the host, so the others see one leave.
+    call_join::leave_on_quit();
     ExitCode::SUCCESS
 }
 

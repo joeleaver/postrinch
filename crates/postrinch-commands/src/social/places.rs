@@ -9,6 +9,7 @@ use postrinch_store::{
 use serde::{Deserialize, Serialize};
 
 use super::overlay::{PlaceOutbox, SocialPending, lay_over_group};
+use super::permissions::CallPowers;
 use super::{new_id, now, same_actor, str_at};
 use crate::{CommandError, CommandResult, Commands};
 
@@ -36,6 +37,14 @@ pub struct SocialPlaceInfo {
     /// `moderate`); never in a private conversation.
     #[serde(default)]
     pub may_moderate: bool,
+    /// What it may do to a channel's call (§9.6); nothing in a private
+    /// conversation.
+    #[serde(default)]
+    pub call_powers: CallPowers,
+    /// A channel's group's owner, as the group names them: never the
+    /// target of a moderator's call action (§9.6).
+    #[serde(default)]
+    pub group_owner: Option<String>,
     /// The last change to the place still on its way, if any.
     pub pending: Option<SocialPending>,
 }
@@ -298,13 +307,15 @@ impl Commands {
             .place_outbox(&place.account, &place.id)?
             .lay_over_place(&mut place);
         let unread = self.store.social_unread(&place.account, &place.id)?;
-        let group_name = match &place.group {
-            Some(uri) => self
-                .store
-                .social_group(&place.account, uri)?
-                .map(|g| group_name(&g)),
+        let group = match &place.group {
+            Some(uri) => self.store.social_group(&place.account, uri)?,
             None => None,
         };
+        let group_name = group.as_ref().map(group_name);
+        let group_owner = group
+            .as_ref()
+            .and_then(|g| str_at(&g.group, "owner"))
+            .map(str::to_owned);
         let standing = self.standing(&place)?;
         Ok(SocialPlaceInfo {
             name: place_name(&place),
@@ -316,6 +327,8 @@ impl Commands {
             may_reply_to: standing.answerable(),
             may_react: standing.may_react(),
             may_moderate: standing.may_moderate(),
+            call_powers: standing.call_powers(),
+            group_owner,
             pending,
             place,
         })

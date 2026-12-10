@@ -35,13 +35,14 @@ impl Engine {
             })
             .collect();
         let me = &st.me;
-        let mic_on = st.mic.as_ref().is_some_and(|m| m.is_on());
+        let mic_on = st.audio.mic().is_some_and(|m| m.is_on());
         CallView {
             topology: st.topology.clone(),
             me: SelfView {
                 session: me.session.clone(),
-                muted: st.muted,
-                deafened: st.deafened,
+                muted: st.audio.muted(),
+                deafened: st.audio.deafened(),
+                microphone: st.audio.microphone(),
                 camera: st.camera.state(),
                 server_muted: me.server_muted,
                 server_deafened: me.server_deafened,
