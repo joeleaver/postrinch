@@ -7,7 +7,7 @@ use std::rc::Rc;
 use postrinch_social::SelfChange;
 use tokio::sync::oneshot;
 
-use super::camera::{Off, On, room_for_camera};
+use super::camera::{Off, On, Video, room_for};
 use super::engine::Engine;
 use super::pair::Work;
 use super::view::{CameraState, Notice};
@@ -31,7 +31,7 @@ impl Engine {
         let room = {
             let st = self.st.borrow();
             let max = self.handle.call().limits.max_video_tracks;
-            room_for_camera(&st.people, &st.me, max)
+            room_for(Video::Camera, &st.people, &st.me, max)
         };
         let mut st = self.st.borrow_mut();
         match st.camera.turn_on(room) {
@@ -67,6 +67,11 @@ impl Engine {
             st.cam = None;
             st.camera.turn_off()
         };
+        self.video_off(Video::Camera, off);
+    }
+
+    /// Carry out turning `video` off as `off` says.
+    pub(crate) fn video_off(self: &Rc<Self>, video: Video, off: Off) {
         match off {
             Off::StopThenTell => {
                 let stopped: Vec<oneshot::Receiver<()>> = self
@@ -74,7 +79,7 @@ impl Engine {
                     .iter()
                     .map(|pair| {
                         let (done, stopped) = oneshot::channel();
-                        pair.push(Work::StopCamera(done));
+                        pair.push(Work::Stop(video, done));
                         stopped
                     })
                     .collect();
@@ -82,39 +87,39 @@ impl Engine {
                 rinch_core::unowned(|| {
                     rinch_core::spawn_local(async move {
                         // A pair closed meanwhile drops its sender: its
-                        // connection, and the camera on it, are gone.
+                        // connection, and the video on it, are gone.
                         for stop in stopped {
                             let _ = stop.await;
                         }
                         if let Some(engine) = engine.upgrade() {
-                            engine.camera_stopped();
+                            engine.video_stopped(video);
                         }
                     })
                 });
             }
-            Off::Tell => self.update(SelfChange {
-                camera: Some(false),
-                ..SelfChange::default()
-            }),
+            Off::Tell => self.update(video.change(false)),
             Off::Nothing => {}
         }
     }
 
-    /// Every pair has stopped sending the camera: tell the host, unless it
+    /// Every pair has stopped sending `video`: tell the host, unless it
     /// was asked for again meanwhile (that ask, sent already, stands, and
     /// a `false` now would undo it), another turn off is still stopping
     /// frames (its end tells it), or the call is over. Until then a line
     /// that comes back sends no `false` either (`resend_own`).
-    fn camera_stopped(&self) {
-        let tell = self.st.borrow_mut().camera.stopped();
+    fn video_stopped(&self, video: Video) {
+        let tell = {
+            let mut st = self.st.borrow_mut();
+            match video {
+                Video::Camera => st.camera.stopped(),
+                Video::Screen => st.screen.stopped(),
+            }
+        };
         if self.ended() {
             return;
         }
         if tell {
-            self.update(SelfChange {
-                camera: Some(false),
-                ..SelfChange::default()
-            });
+            self.update(video.change(false));
         }
         for pair in self.pairs() {
             pair.push(Work::Offer);

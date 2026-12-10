@@ -79,7 +79,7 @@ fn a_camera_turned_off_while_it_is_being_attached_stops_before_the_flag() {
     // attach is held just after the camera is on the connection, as if
     // rinch-rtc were still making its section, and the camera goes off
     // there: the attach must take it off again rather than leave it on.
-    let hold = postrinch_calls::testing::hold_camera_attach();
+    let hold = postrinch_calls::testing::hold_video_attach();
     let (camera, feed) = drawn::camera();
     ada.media.set_camera(Some(camera));
     until("Ada's camera to be put on her connection with Bob", || {

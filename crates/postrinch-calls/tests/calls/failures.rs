@@ -18,7 +18,7 @@ const GRACE: Duration = Duration::from_secs(3);
 /// How long a line tries to come back, here.
 const COMEBACK: Duration = Duration::from_secs(2);
 
-fn quick_room(main: &crate::harness::Main) -> Room {
+pub fn quick_room(main: &crate::harness::Main) -> Room {
     let hosting = CallHosting {
         grace: GRACE,
         ..CallHosting::mesh()
@@ -28,7 +28,7 @@ fn quick_room(main: &crate::harness::Main) -> Room {
 
 /// `who`'s network fails: its call connection closes, and every sign-in
 /// is refused until [`back`].
-fn drop_line(r: &Room, who: &Client) {
+pub fn drop_line(r: &Room, who: &Client) {
     r.provider.faults().refuse_ws_auth(true);
     assert!(
         r.provider
@@ -37,7 +37,7 @@ fn drop_line(r: &Room, who: &Client) {
     until("the line to drop", || who.view().line == Line::Down);
 }
 
-fn back(r: &Room) {
+pub fn back(r: &Room) {
     r.provider.faults().refuse_ws_auth(false);
 }
 

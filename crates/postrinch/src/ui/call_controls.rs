@@ -1,6 +1,7 @@
 //! The call's controls, after the calls mockup's foot of the stage: the
 //! call's clock, then one's microphone (▾ switches it, and the speaker,
-//! "Switching microphone"), deafen, camera (▾ switches it), the layout
+//! "Switching microphone"), deafen, camera (▾ switches it), share screen
+//! (reading "Stop sharing", lit, while one shares: "Screen share"), the layout
 //! button while anyone's camera is on, and Leave, red, at the right; with
 //! ▾ for End for everyone where one may end the call ("Ending for
 //! everyone").
@@ -36,6 +37,7 @@ pub fn call_controls(screen: Screen, act: OnAct) -> NodeHandle {
         opening,
         deafened,
         camera_on,
+        sharing,
     } = Own::of(ui);
     let layout = Memo::new(move || screen.with_stage(|s| s.as_ref().map(|s| s.layout)));
     let tick = Signal::new(0u64);
@@ -48,7 +50,7 @@ pub fn call_controls(screen: Screen, act: OnAct) -> NodeHandle {
         }
     });
     let (mute, deafen, camera) = (act.clone(), act.clone(), act.clone());
-    let (mic_menu, cam_menu, leave) = (act.clone(), act.clone(), act);
+    let (mic_menu, cam_menu, share, leave) = (act.clone(), act.clone(), act.clone(), act);
     rsx! {
         div { class: "cctl-bar",
             span { class: "cctl-clock", {move || clock.get()} }
@@ -84,6 +86,18 @@ pub fn call_controls(screen: Screen, act: OnAct) -> NodeHandle {
                     span { class: "cctl-icon", style: {move || shown(!camera_on.get())}, {icon(__scope, Icon::CameraOff)} }
                 }
                 {device_menu(__scope, screen, Menu::Camera, cam_menu)}
+            }
+            // Only where rinch-rtc can capture a screen: Linux for now
+            // (joeleaver/rinch#3265 covers macOS and Windows).
+            if postrinch_calls::Screen::SUPPORTED {
+                button {
+                    class: {move || if sharing.get() { "cctl on" } else { "cctl" }},
+                    disabled: {move || !joined.get()},
+                    title: {move || if sharing.get() { "Stop sharing your screen" } else { "Share your screen or a window" }},
+                    onclick: { let share = share.clone(); move || share(Act::Share(!sharing.get())) },
+                    {icon(__scope, Icon::Screen)}
+                    span { style: {move || shown_inline(sharing.get())}, "Stop sharing" }
+                }
             }
             button {
                 class: "cctl",
@@ -327,6 +341,7 @@ pub const CSS: &str = r#"
 .cctl-clock { width: 120px; flex: none; color: #949aa6; font-size: 12.5px; white-space: nowrap; }
 .cctl { height: 40px; min-width: 44px; border: 0; border-radius: 20px; background: var(--stage-control); color: var(--on-stage-control); display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; font: inherit; font-size: 13px; cursor: pointer; }
 .cctl.off { background: var(--on-stage-control); color: #16181d; }
+.cctl.on { background: var(--accent); color: #fff; }
 .cctl.leave { background: var(--stop); color: #fff; font-weight: 600; padding: 0 18px; }
 .cctl svg { width: 15px; height: 15px; }
 div.cctl { padding: 0 4px 0 6px; gap: 0; cursor: default; }

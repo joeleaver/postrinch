@@ -1,4 +1,5 @@
-//! The devices a call uses: microphones, cameras and speakers.
+//! The devices a call uses: microphones, cameras and speakers, and a
+//! shared screen.
 //!
 //! - [`list`] gives what is plugged in now, and [`on_devices_changed`] says
 //!   when to list again.
@@ -8,7 +9,10 @@
 //!   (echo cancellation, noise suppression and gain control), and
 //!   [`Microphone::on_level`] feeds a meter.
 //! - [`Camera::open`] opens one; its track shows in a `MediaView`.
-//! - [`Microphone::on_ended`] and [`Camera::on_ended`] tell everyone
+//! - [`Screen::open`] shares a screen or window the system's picker
+//!   chooses (Linux for now: [`Screen::SUPPORTED`]).
+//! - [`Microphone::on_ended`], [`Camera::on_ended`] and
+//!   [`Screen::on_ended`] tell everyone
 //!   following an open device that it went away (unplugged), however
 //!   many follow it: rinch-rtc itself tells only the last.
 //! - [`set_speaker`] chooses where the call's sound plays, and
@@ -22,11 +26,13 @@ mod ended;
 mod level;
 mod open;
 mod problem;
+mod screen;
 
 pub use choice::DeviceChoice;
 pub use level::{LevelMeter, lit};
 pub use open::{Camera, Microphone, list, on_devices_changed, on_speaker_lost, set_speaker};
 pub use problem::DeviceProblem;
+pub use screen::Screen;
 
 /// A microphone, camera or speaker, as a picker offers it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

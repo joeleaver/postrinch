@@ -1,12 +1,13 @@
-//! A camera the test draws (`Camera::drawn`), fed from a thread of its
-//! own as a device is, and what arrives of a camera on the far side.
+//! A camera or screen share the test draws (`Camera::drawn`,
+//! `Screen::drawn`), fed from a thread of its own as a device is, and what
+//! arrives of it on the far side.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use postrinch_calls::Camera;
-use rinch_rtc::media::{RemoteTrack, VideoSourceOptions, VideoSourceWriter};
+use rinch_rtc::media::{LocalTrack, RemoteTrack, VideoSourceOptions, VideoSourceWriter};
 
 /// The drawn pictures' size: small, so encoding costs the test little.
 pub const WIDTH: u32 = 320;
@@ -54,18 +55,29 @@ impl Drop for Feed {
     }
 }
 
-/// A drawn camera at [`WIDTH`]×[`HEIGHT`], 30 frames a second, fed.
-pub fn camera() -> (Camera, Feed) {
-    let options = VideoSourceOptions {
+/// The drawn pictures' size and rate.
+pub fn options() -> VideoSourceOptions {
+    VideoSourceOptions {
         width: WIDTH,
         height: HEIGHT,
         fps: 30,
-    };
-    let (camera, writer) = Camera::drawn(options).expect("a drawn camera");
+    }
+}
+
+/// A drawn camera at [`WIDTH`]×[`HEIGHT`], 30 frames a second, fed.
+pub fn camera() -> (Camera, Feed) {
+    let (camera, writer) = Camera::drawn(options()).expect("a drawn camera");
+    let feed = feed(camera.track(), writer);
+    (camera, feed)
+}
+
+/// Feed `track` through `writer` from a thread of its own, counting what
+/// it takes.
+pub fn feed(track: &LocalTrack, writer: VideoSourceWriter) -> Feed {
     let taken = Arc::new(AtomicU64::new(0));
     let count = taken.clone();
     rinch_rtc::testing::add_self_view(
-        camera.track(),
+        track,
         Arc::new(move |_: &[u8], _, _| {
             count.fetch_add(1, Ordering::SeqCst);
         }),
@@ -82,14 +94,11 @@ pub fn camera() -> (Camera, Feed) {
             std::thread::sleep(Duration::from_millis(33));
         }
     });
-    (
-        camera,
-        Feed {
-            writer,
-            feeding,
-            taken,
-        },
-    )
+    Feed {
+        writer,
+        feeding,
+        taken,
+    }
 }
 
 /// Picture `n`: [`FILL`], with a white bar 8 pixels wide at a place of

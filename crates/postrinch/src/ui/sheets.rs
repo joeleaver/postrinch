@@ -64,6 +64,7 @@ pub(crate) fn window_css() -> String {
         super::call_ready_preview::CSS,
         super::call_screen::CSS,
         super::call_tile::CSS,
+        super::call_shared::CSS,
         super::call_controls::CSS,
         super::call_card::CSS,
         super::call_started::CSS,

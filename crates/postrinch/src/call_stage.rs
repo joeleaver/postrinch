@@ -1,5 +1,6 @@
 //! The call screen's stage, after the calls mockup's "Voice call", "Video,
-//! grid" and "Video, many: speaker" (`design/mockups/ofscp-calls.html`):
+//! grid", "Video, many: speaker" and "Screen share"
+//! (`design/mockups/ofscp-calls.html`):
 //! who is on it, in what layout, worked out from the call ([`Seen`]) in plain
 //! Rust so a test can check it without a window.
 //!
@@ -10,6 +11,10 @@
 //! - **Speaker**: from seven people (or chosen): one fills the stage, the
 //!   one pinned, else who speaks now, else who spoke last; the rest are a
 //!   strip below, with "+N" for those it has no room for.
+//! - **Share**: someone shares their screen. The screen fills the stage
+//!   and its sharer leads the strip below, with everyone else after. One
+//!   screen at a time: the one pinned person's, else the first to have
+//!   joined of those sharing, else one's own.
 //!
 //! Oneself is always last, as "You".
 
@@ -29,6 +34,7 @@ pub enum Layout {
     Voice,
     Grid,
     Speaker,
+    Share,
 }
 
 /// A video to show on a tile, by its track's id: the tracks themselves
@@ -62,6 +68,10 @@ pub struct Other {
     pub camera: bool,
     /// Their camera's track, once it arrives.
     pub video: Option<String>,
+    /// Sharing their screen, as they say.
+    pub screen: bool,
+    /// Their shared screen's track, once it arrives.
+    pub screen_video: Option<String>,
     /// Their own link is lost and being brought back (`mesh` only: in
     /// `sfu` everyone's media comes over the one link with the forwarding
     /// unit, so one person's drop can't be told apart).
@@ -88,11 +98,13 @@ impl Seen {
             .participants
             .iter()
             .map(|p| {
-                let video = p.video.as_ref().and_then(|t| {
+                let mut keep = |t: &MediaTrack| {
                     let id = track_id(t)?;
                     tracks.push((id.clone(), t.clone()));
                     Some(id)
-                });
+                };
+                let video = p.video.as_ref().and_then(&mut keep);
+                let screen_video = p.screen_video.as_ref().and_then(&mut keep);
                 Other {
                     session: p.session.as_str().to_owned(),
                     user: p.user.to_string(),
@@ -103,6 +115,8 @@ impl Seen {
                     speaking: p.speaking,
                     camera: p.camera,
                     video,
+                    screen: p.screen,
+                    screen_video,
                     reconnecting: view.topology == CallTopology::Mesh
                         && p.link == Link::Reconnecting,
                 }
@@ -144,10 +158,25 @@ pub struct Tile {
     pub reconnecting: bool,
 }
 
+/// A shared screen on the stage.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shared {
+    /// Its sharer's session: their tile leads the strip.
+    pub key: String,
+    /// Its sharer, by address; empty for oneself.
+    pub user: String,
+    /// One's own screen.
+    pub me: bool,
+    /// What shows it, once its track is here.
+    pub video: Option<Video>,
+}
+
 /// The stage as laid out.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Stage {
     pub layout: Layout,
+    /// The screen shared on the stage, in the share layout.
+    pub shared: Option<Shared>,
     /// Everyone, oneself last.
     pub tiles: Vec<Tile>,
     /// The grid's columns (voice and grid).
@@ -177,6 +206,8 @@ impl Stage {
 pub struct Choices {
     /// One's own camera, while it is open (its preview).
     pub own_video: Option<Video>,
+    /// One's own shared screen, while it is shared.
+    pub own_screen: Option<Video>,
     /// The layout the person chose with the layout button, if any.
     pub chosen: Option<Layout>,
     /// Who the person pinned to the stage.
@@ -222,8 +253,10 @@ pub fn stage(seen: &Seen, choices: &Choices) -> Stage {
         video: choices.own_video.clone().filter(|_| my_camera),
         reconnecting: false,
     });
+    let shared = shared(seen, choices);
     let video = tiles.iter().any(|t| t.camera || t.video.is_some());
     let layout = match (video, choices.chosen) {
+        _ if shared.is_some() => Layout::Share,
         (false, _) => Layout::Voice,
         (true, Some(Layout::Grid)) => Layout::Grid,
         (true, Some(Layout::Speaker)) => Layout::Speaker,
@@ -236,10 +269,46 @@ pub fn stage(seen: &Seen, choices: &Choices) -> Stage {
         tiles,
         ..Stage::default()
     };
-    if layout == Layout::Speaker {
-        speaker(&mut stage, choices);
+    match &shared {
+        Some(shared) => fill_strip(&mut stage, Some(&shared.key), None),
+        None if layout == Layout::Speaker => speaker(&mut stage, choices),
+        None => {}
     }
+    stage.shared = shared;
     stage
+}
+
+/// The screen to show, if anyone shares: the pinned person's, else the
+/// first of the others sharing (in the order they joined), else one's own.
+/// Another's shows once they say they share, its track to come; one's
+/// own once the media shares it.
+fn shared(seen: &Seen, choices: &Choices) -> Option<Shared> {
+    let theirs = |p: &Other| Shared {
+        key: p.session.clone(),
+        user: p.user.clone(),
+        me: false,
+        video: p.screen_video.clone().map(|id| Video {
+            id,
+            mirrored: false,
+        }),
+    };
+    let sharing = || seen.others.iter().filter(|p| p.screen);
+    let pinned = choices.pinned.as_ref();
+    let mine = choices
+        .own_screen
+        .clone()
+        .filter(|_| seen.me.screen != CameraState::Off)
+        .map(|video| Shared {
+            key: seen.me.session.as_str().to_owned(),
+            user: String::new(),
+            me: true,
+            video: Some(video),
+        });
+    sharing()
+        .find(|p| Some(&p.session) == pinned)
+        .or_else(|| sharing().next())
+        .map(theirs)
+        .or(mine)
 }
 
 /// The grid's columns for `n` people: as near square as it goes, voice
@@ -249,7 +318,7 @@ fn columns(layout: Layout, n: usize) -> usize {
     match layout {
         Layout::Voice => square.min(4),
         Layout::Grid => square,
-        Layout::Speaker => 0,
+        Layout::Speaker | Layout::Share => 0,
     }
 }
 
@@ -269,12 +338,23 @@ fn speaker(stage: &mut Stage, choices: &Choices) {
         })
         .or_else(|| on(&choices.last_spoke))
         .or_else(|| stage.tiles.first().map(|t| t.key.clone()));
-    let rest: Vec<String> = stage
+    fill_strip(stage, None, focus.as_deref());
+    stage.focus = focus;
+}
+
+/// Fill the strip: `leader` first (the sharer, in the share layout), then
+/// everyone else in order but `left_out` (the speaker view's focus), as
+/// many as it holds, oneself always last in it.
+fn fill_strip(stage: &mut Stage, leader: Option<&str>, left_out: Option<&str>) {
+    let lead = stage
         .tiles
         .iter()
-        .filter(|t| Some(&t.key) != focus.as_ref())
-        .map(|t| t.key.clone())
-        .collect();
+        .filter(|t| !t.me && Some(t.key.as_str()) == leader);
+    let others = stage.tiles.iter().filter(|t| {
+        let key = Some(t.key.as_str());
+        key != left_out && (t.me || key != leader)
+    });
+    let rest: Vec<String> = lead.chain(others).map(|t| t.key.clone()).collect();
     let room = rest.len().min(STRIP_MOST);
     let mut strip: Vec<String> = rest[..room].to_vec();
     let mut more: Vec<String> = rest[room..].to_vec();
@@ -288,7 +368,6 @@ fn speaker(stage: &mut Stage, choices: &Choices) {
         }
         strip.push(me);
     }
-    stage.focus = focus;
     stage.strip = strip;
     stage.more = more;
 }

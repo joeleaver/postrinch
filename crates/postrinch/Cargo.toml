@@ -58,6 +58,9 @@ winresource = "0.1"
 # It shows the window's contents, mail included, to any local process, so it
 # is never on in a build for use.
 debug = ["rinch/debug"]
+# Share screen in calls, on Linux (postrinch-calls' `screen`): the program
+# then needs libpipewire-0.3 to start.
+screen = ["postrinch-calls/screen"]
 
 [dev-dependencies]
 # Paused time, for the engine events' coalescing (social_engine).

@@ -155,6 +155,8 @@ pub struct Reach {
     pub rejoin: crate::call_line::RejoinCall,
     /// Opens a camera by id (`None`: the system default) for the call.
     pub camera: fn(Option<String>) -> crate::call_line::CameraOpening,
+    /// Opens the system's picker to share a screen or window.
+    pub screen: fn() -> crate::call_line::ScreenOpening,
     /// Shows a desktop notice of a call started (`call_started.rs`).
     pub notice: fn(crate::call_started::Notice) -> Option<crate::call_started::Closer>,
 }
@@ -167,6 +169,7 @@ impl Reach {
         join: crate::call_line::join_at_host,
         rejoin: crate::call_line::rejoin_at_host,
         camera: crate::call_line::open_camera,
+        screen: crate::call_line::open_screen,
         notice: crate::call_started::show_notice,
     };
 }

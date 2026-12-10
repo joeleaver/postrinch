@@ -1,5 +1,6 @@
-//! The call screen, after the calls mockup's "Voice call", "Video, grid"
-//! and "Video, many: speaker" (`design/mockups/ofscp-calls.html`): in the
+//! The call screen, after the calls mockup's "Voice call", "Video, grid",
+//! "Video, many: speaker" and "Screen share"
+//! (`design/mockups/ofscp-calls.html`): in the
 //! call's place, under its header, the dark stage with everyone on it,
 //! what the call says about one's own camera and changes, and the
 //! controls (`call_controls.rs`). One's own connection dropping fades the
@@ -18,6 +19,7 @@ use crate::call_stage::{Layout, Stage, stage};
 use crate::call_ui::{CallUi, Lost};
 use crate::state::State;
 use crate::ui::call_controls::call_controls;
+use crate::ui::call_shared::call_shared;
 use crate::ui::call_tile::call_tile;
 
 /// What the parts of the screen read.
@@ -159,7 +161,7 @@ fn said(ui: CallUi) -> Vec<String> {
 }
 
 /// Everyone, laid out: a grid for voice and few cameras, the speaker and
-/// a strip past that.
+/// a strip past that, and a shared screen with everyone in the strip.
 fn tiles(
     __scope: &mut RenderScope,
     screen: Screen,
@@ -177,10 +179,24 @@ fn tiles(
         Memo::new(move || screen.with_stage(|s| s.as_ref().map(|s| s.more.len()).unwrap_or(0)));
     let columns =
         Memo::new(move || screen.with_stage(|s| s.as_ref().map_or(1, |s| s.columns.max(1))));
-    let (grid_act, focus_act, strip_act) = (act.clone(), act.clone(), act);
+    let (grid_act, focus_act, strip_act) = (act.clone(), act.clone(), act.clone());
+    let share_act = act;
     rsx! {
         div { class: {move || if faded.get() { "cstage-tiles faded" } else { "cstage-tiles" }},
             match layout.get() {
+                Some(Layout::Share) => div { class: "cspk",
+                    div { class: "cspk-focus", {call_shared(__scope, screen)} }
+                    div { class: "cstrip",
+                        for key in strip.get() {
+                            div { key: key.clone(), class: "cstrip-one",
+                                {call_tile(__scope, screen, key.clone(), true, share_act.clone())}
+                            }
+                        }
+                        if more.get() > 0 {
+                            {crate::ui::call_tile::more_tile(__scope, screen)}
+                        }
+                    }
+                },
                 Some(Layout::Speaker) => div { class: "cspk",
                     for key in focus.get() {
                         div { key: key.clone(), class: "cspk-focus",

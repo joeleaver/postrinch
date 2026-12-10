@@ -1,4 +1,4 @@
-//! One's own microphone, sound and camera in the call, as the call
+//! One's own microphone, sound, camera and screen share in the call, as the call
 //! screen's controls (`ui::call_controls`) and the sidebar's call card
 //! (`ui::call_card`) both show them: read from the engine's view of
 //! oneself ([`postrinch_calls::SelfView`]), never kept apart, so the two
@@ -25,6 +25,8 @@ pub struct Own {
     /// Hearing no one: by one's choice or a moderator's.
     pub deafened: Memo<bool>,
     pub camera_on: Memo<bool>,
+    /// Sharing one's screen, or asking the host to.
+    pub sharing: Memo<bool>,
 }
 
 impl Own {
@@ -42,6 +44,7 @@ impl Own {
                 (me.get()).is_some_and(|m| m.deafened || m.server_deafened)
             }),
             camera_on: Memo::new(move || me.get().is_some_and(|m| m.camera != CameraState::Off)),
+            sharing: Memo::new(move || me.get().is_some_and(|m| m.screen != CameraState::Off)),
         }
     }
 }

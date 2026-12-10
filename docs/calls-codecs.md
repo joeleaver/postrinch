@@ -38,6 +38,38 @@ silently).
 - **macOS:** `brew install libvpx nasm pkg-config` (not shipped yet; the
   tests run there on a major tag).
 
+## Screen sharing
+
+Sharing a screen in a call is rinch-rtc's `media-screen` feature, behind
+`postrinch-calls`' `screen` feature (and the window's, which turns it on).
+On Linux it captures through the XDG desktop portal's picker and PipeWire;
+rinch-rtc can't yet capture on macOS or Windows (joeleaver/rinch#3265),
+where `Screen::SUPPORTED` is false and the window shows no Share button.
+
+- **Building:** `apt install libpipewire-0.3-dev` (with clang, which the
+  PipeWire bindings are generated with). The libclang must be LLVM 21 or
+  older: `libspa-sys` 0.8 generates them with bindgen 0.69, which can't read
+  libclang 22's types (`no field data on type spa_pod_builder`); set
+  `LIBCLANG_PATH=/usr/lib/llvm-21/lib` where 22 is the newest installed, as
+  CI does (joeleaver/rinch#3326).
+- **Running:** the `pipewire` crate links `libpipewire-0.3.so.0`
+  dynamically, so a program built with `screen` won't start on a system
+  without that library. That is not acceptable for a release (decided
+  2026-12-10): the whole app would fail to launch on a machine without
+  PipeWire (minimal installs, some X11 setups, containers), for one call
+  feature. Releases turn `screen` on only once rinch-rtc loads libpipewire
+  at run time and reports screen share as unavailable without it
+  (joeleaver/rinch#3325).
+- **Not on yet:** the window can't be built with `screen`, because rinch's
+  `file-dialogs` (rfd, ashpd on async-std) and `media-screen` (ashpd on
+  tokio) don't compile together (joeleaver/rinch#3322). Until that's fixed,
+  CI checks `postrinch-calls --features screen` alone, and the window ships
+  without the button. Turning it on waits for both rinch issues (Overboard
+  card `cmxi6l2z0000xk8f4s1ykqov7`).
+
+The calls tests share a drawn screen (`Screen::drawn`), which needs no
+portal or PipeWire, so they run without the feature.
+
 ## libvpx is linked statically
 
 A program that ships must not ask the system for libvpx: most machines have

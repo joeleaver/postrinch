@@ -25,7 +25,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use postrinch_calls::{Camera, CameraState, Line, MediaTrack, MicrophoneState};
+use postrinch_calls::{Camera, CameraState, Line, MediaTrack, MicrophoneState, Screen};
 use postrinch_social::{CallEnd, JoinOptions};
 use postrinch_store::PlaceRef;
 use rinch::prelude::*;
@@ -50,6 +50,12 @@ pub(crate) struct Session {
     /// The last ask to turn the camera on or off, counted: a camera that
     /// finishes opening after a later ask is let go, not turned on.
     pub camera_asks: Cell<u64>,
+    /// One's screen while it is shared, to show it on the stage.
+    pub screen: RefCell<Option<Screen>>,
+    /// The last ask to share or stop sharing, counted: a share picked
+    /// after a later ask (Stop sharing while the picker was open) is let
+    /// go, not shared.
+    pub screen_asks: Cell<u64>,
 }
 
 thread_local! {
@@ -213,6 +219,8 @@ pub(crate) fn joined(state: State, join: u64, start: Joined, bring: Bring, camer
         camera: RefCell::new(None),
         microphone: Cell::new(false),
         camera_asks: Cell::new(0),
+        screen: RefCell::new(None),
+        screen_asks: Cell::new(0),
     });
     SESSION.with(|s| *s.borrow_mut() = Some(session.clone()));
     ui.live.update(|l| {
@@ -264,12 +272,24 @@ pub(crate) fn changed(state: State, session: &Session) {
     if view.me.camera == CameraState::Off {
         session.camera.borrow_mut().take();
     }
+    if view.me.screen == CameraState::Off {
+        session.screen.borrow_mut().take();
+    }
     let (seen, mut tracks) = Seen::of(&view);
     let own = session.camera.borrow().as_ref().map(Camera::view);
     let own_video = own.and_then(|track| {
         let id = track_id(&track)?;
         tracks.push((id.clone(), track));
         Some(Video { id, mirrored: true })
+    });
+    let shared = session.screen.borrow().as_ref().map(Screen::view);
+    let own_screen = shared.and_then(|track| {
+        let id = track_id(&track)?;
+        tracks.push((id.clone(), track));
+        Some(Video {
+            id,
+            mirrored: false,
+        })
     });
     TRACKS.with(|t| *t.borrow_mut() = tracks.into_iter().collect());
     let speaking = view
@@ -280,6 +300,9 @@ pub(crate) fn changed(state: State, session: &Session) {
     ui.choices.update(|c| {
         if c.own_video != own_video {
             c.own_video = own_video;
+        }
+        if c.own_screen != own_screen {
+            c.own_screen = own_screen;
         }
         if speaking.is_some() && c.last_spoke != speaking {
             c.last_spoke = speaking;
@@ -410,3 +433,7 @@ mod rejoin_tests;
 #[cfg(test)]
 #[path = "call_audio_tests.rs"]
 mod audio_tests;
+
+#[cfg(test)]
+#[path = "call_share_tests.rs"]
+mod share_tests;

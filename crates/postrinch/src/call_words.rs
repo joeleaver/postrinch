@@ -1,5 +1,5 @@
-//! What the call screen says in words: the notices about one's own camera
-//! and changes (`postrinch_calls::Notice`), and, back in the place, how a
+//! What the call screen says in words: the notices about one's own camera,
+//! screen share and changes (`postrinch_calls::Notice`), and, back in the place, how a
 //! call one was in ended (the calls mockup's "Call ended").
 
 use jiff::Zoned;
@@ -15,6 +15,14 @@ pub fn notice(notice: &Notice) -> String {
         }
         Notice::CameraStopped => {
             "Your camera was turned off: the call had no room for it when you came back.".into()
+        }
+        Notice::ScreenLimit => {
+            "Your screen isn't shared: the call has as many cameras and screens on as it allows."
+                .into()
+        }
+        Notice::ScreenStopped => {
+            "Your screen stopped being shared: the call had no room for it when you came back."
+                .into()
         }
         Notice::MicrophoneLost => {
             "Your microphone went away, so you're muted. Choose another with \u{25be}.".into()

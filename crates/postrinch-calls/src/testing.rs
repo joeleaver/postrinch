@@ -21,12 +21,11 @@ struct Gate {
     open: watch::Sender<bool>,
 }
 
-/// Holds every attach of one's camera to a connection at one point: just
-/// after the camera has been put on the connection, before the attach asks
-/// whether the camera was turned off meanwhile. A test turns the camera
-/// off there, as the person might while rinch-rtc makes the camera's
-/// section. Released by [`AttachHold::release`] or when dropped.
-pub fn hold_camera_attach() -> AttachHold {
+/// Holds every attach of one's camera or shared screen to a connection at
+/// one point: just after it has been put on the connection, before the
+/// attach asks whether it was turned off meanwhile. A test turns it off
+/// there, as the person might while rinch-rtc makes its section. Released by [`AttachHold::release`] or when dropped.
+pub fn hold_video_attach() -> AttachHold {
     let gate = Rc::new(Gate {
         reached: watch::Sender::new(false),
         open: watch::Sender::new(false),
@@ -35,7 +34,7 @@ pub fn hold_camera_attach() -> AttachHold {
     AttachHold { gate }
 }
 
-/// A hold of [`hold_camera_attach`].
+/// A hold of [`hold_video_attach`].
 pub struct AttachHold {
     gate: Rc<Gate>,
 }
@@ -62,9 +61,9 @@ impl Drop for AttachHold {
     }
 }
 
-/// Where an attach has just put one's camera on a connection: wait here
+/// Where an attach has just put one's camera or screen on a connection: wait here
 /// while a test holds attaches. Nothing to wait for otherwise.
-pub(crate) async fn camera_attached() {
+pub(crate) async fn video_attached() {
     let Some(gate) = HOLD.with(|hold| hold.borrow().clone()) else {
         return;
     };

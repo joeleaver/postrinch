@@ -23,6 +23,8 @@ pub enum Act {
     Deafen(bool),
     /// Turn one's camera on, or off.
     Camera(bool),
+    /// Share one's screen (the system's picker opens), or stop sharing.
+    Share(bool),
     /// Be heard through this microphone (`None`: the system default).
     Microphone(Option<String>),
     /// Use this camera (`None`: the system default).
@@ -93,6 +95,8 @@ pub fn act(state: State, what: Act) {
             s.camera.borrow_mut().take();
             s.media.set_camera(None);
         }),
+        Act::Share(true) => crate::call_share::share(state),
+        Act::Share(false) => with_session(crate::call_share::stop),
         Act::Mute(true) => with_session(|s| s.media.set_muted(true)),
         Act::Mute(false) => unmute(state),
         Act::Deafen(deafened) => with_session(|s| s.media.set_deafened(deafened)),
@@ -103,7 +107,7 @@ pub fn act(state: State, what: Act) {
     }
 }
 
-fn with_session(work: impl FnOnce(&Session)) {
+pub(crate) fn with_session(work: impl FnOnce(&Session)) {
     if let Some(session) = session() {
         work(&session);
     }
@@ -161,7 +165,7 @@ pub(crate) fn open_microphone(
 }
 
 /// Whether the call of `join` is still the one one is in.
-fn is_current(join: u64) -> bool {
+pub(crate) fn is_current(join: u64) -> bool {
     session().is_some_and(|s| s.join == join)
 }
 

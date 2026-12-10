@@ -16,6 +16,7 @@ const KEPT: Reach = Reach {
     join: |_, _, _| false,
     rejoin: |_, _, _, _| false,
     camera: |_| Box::pin(async { Err(postrinch_calls::DeviceProblem::Missing) }),
+    screen: || Box::pin(async { Err(postrinch_calls::DeviceProblem::Refused) }),
     notice: |notice| {
         NOTICES.with(|n| n.borrow_mut().0.push(notice.body.clone()));
         Some(Box::new(move || {

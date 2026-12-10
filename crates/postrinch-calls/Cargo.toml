@@ -22,6 +22,11 @@ tracing = { workspace = true }
 # tests turn it on, through the dev-dependency on itself below: never a
 # normal dependency, so no program that ships carries them.
 testing = []
+# Sharing a screen: rinch-rtc's capture through the XDG desktop portal and
+# PipeWire, on Linux. It links libpipewire-0.3, so a program built with it
+# does not start where that library is missing (`docs/calls-codecs.md`).
+# Without it, a screen is never opened and `Screen::SUPPORTED` is false.
+screen = ["rinch-rtc/media-screen"]
 
 [dev-dependencies]
 postrinch-calls = { path = ".", features = ["testing"] }

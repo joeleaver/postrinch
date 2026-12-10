@@ -45,6 +45,7 @@ impl Engine {
                 muted_before_deafening: st.audio.wants().muted_before_deafening(),
                 microphone: st.audio.microphone(),
                 camera: st.camera.state(),
+                screen: st.screen.state(),
                 server_muted: me.server_muted,
                 server_deafened: me.server_deafened,
                 speaking: mic_on && st.speaking.get(),
@@ -75,6 +76,9 @@ fn participant(p: &CallParticipant, heard: &[Heard], link: Link) -> ParticipantV
     let camera = heard
         .iter()
         .find(|h| h.source == TrackSource::Camera && h.track.kind() == MediaKind::Video);
+    let screen = heard
+        .iter()
+        .find(|h| h.source == TrackSource::Screen && h.track.kind() == MediaKind::Video);
     let silent = voice.is_some_and(|v| v.muted);
     ParticipantView {
         session: p.session.clone(),
@@ -90,6 +94,8 @@ fn participant(p: &CallParticipant, heard: &[Heard], link: Link) -> ParticipantV
                 .iter()
                 .any(|h| h.speaking && h.track.kind() == MediaKind::Audio),
         video: camera.map(|c| MediaTrack::Remote(c.track.clone())),
+        screen: p.screen,
+        screen_video: screen.map(|s| MediaTrack::Remote(s.track.clone())),
         audio: voice.map(|v| v.track.clone()),
         link,
     }

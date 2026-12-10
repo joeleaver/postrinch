@@ -13,13 +13,13 @@ use rinch_rtc::RtcConfig;
 use rinch_rtc::media::LocalTrack;
 
 use super::bridge::{self, Back, Bridge, Out};
-use super::camera::CameraFlow;
+use super::camera::{CameraFlow, Video};
 use super::ice;
 use super::mute_deafen::MuteDeafen;
 use super::own_audio::OwnAudio;
 use super::pair::{Pair, Work};
 use super::view::{Line, Notice};
-use crate::{Camera, Microphone};
+use crate::{Camera, Microphone, Screen};
 
 pub(crate) struct Engine {
     pub(crate) id: u64,
@@ -42,6 +42,9 @@ pub(crate) struct State {
     pub(crate) audio: OwnAudio<Microphone>,
     pub(crate) camera: CameraFlow,
     pub(crate) cam: Option<Camera>,
+    /// One's screen share, in the same order as the camera (§9.5).
+    pub(crate) screen: CameraFlow,
+    pub(crate) scr: Option<Screen>,
     pub(crate) speaking: Rc<Cell<bool>>,
     /// Everyone else, in the order they joined.
     pub(crate) people: Vec<CallParticipant>,
@@ -51,6 +54,8 @@ pub(crate) struct State {
     pub(crate) config: RtcConfig,
     /// Updates turning the camera on, sent and not yet answered.
     pub(crate) camera_asks: u32,
+    /// Updates turning the screen share on, sent and not yet answered.
+    pub(crate) screen_asks: u32,
 }
 
 impl Engine {
@@ -71,6 +76,8 @@ impl Engine {
             audio: OwnAudio::new(asked, mic),
             camera: CameraFlow::off(),
             cam,
+            screen: CameraFlow::off_for(Video::Screen),
+            scr: None,
             speaking: Rc::default(),
             people: Vec::new(),
             pairs: HashMap::new(),
@@ -78,6 +85,7 @@ impl Engine {
             notices: Vec::new(),
             config: ice::config(&handle.ice_servers()),
             camera_asks: 0,
+            screen_asks: 0,
             me,
         };
         let bridge = Bridge::start(id, handle.clone(), events, runtime);
@@ -108,6 +116,7 @@ impl Engine {
         }
         self.reread();
         self.own_camera_as_admitted();
+        self.own_screen_as_admitted();
         if self.sfu() {
             let pair = Pair::new(SignalPeer::Sfu, true, true, Rc::downgrade(self));
             self.st
@@ -309,6 +318,7 @@ impl Engine {
             }
         }
         self.own_camera_as_admitted();
+        self.own_screen_as_admitted();
         if self.sfu() {
             let pair = self.st.borrow().pairs.get(&SignalPeer::Sfu).cloned();
             match pair {
@@ -333,8 +343,11 @@ impl Engine {
         let mic = st.audio.end();
         st.cam = None;
         st.camera = CameraFlow::off();
+        let screen = st.scr.take();
+        st.screen = CameraFlow::off_for(Video::Screen);
         drop(st);
         drop(mic);
+        drop(screen);
         for pair in pairs {
             pair.close();
         }
@@ -363,6 +376,24 @@ impl Engine {
             .as_ref()
             .filter(|_| st.camera.sending())
             .map(|c| c.track().clone())
+    }
+
+    /// The shared screen's track while it may be sent: on, and
+    /// acknowledged.
+    pub(crate) fn screen_track(&self) -> Option<LocalTrack> {
+        let st = self.st.borrow();
+        st.scr
+            .as_ref()
+            .filter(|_| st.screen.sending())
+            .map(|s| s.track().clone())
+    }
+
+    /// One's `video` track while it may be sent.
+    pub(crate) fn video_track(&self, video: Video) -> Option<LocalTrack> {
+        match video {
+            Video::Camera => self.camera_track(),
+            Video::Screen => self.screen_track(),
+        }
     }
 
     pub(crate) fn pairs(&self) -> Vec<Rc<Pair>> {
