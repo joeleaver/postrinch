@@ -16,6 +16,7 @@ mod calendar_pane;
 mod calendar_pane_asks;
 mod calendar_side;
 mod calendar_view;
+mod call_card;
 mod call_controls;
 #[cfg(test)]
 mod call_controls_visual_tests;

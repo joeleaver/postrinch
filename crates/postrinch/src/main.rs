@@ -25,10 +25,12 @@ mod calendar_proposals;
 mod calendar_shares;
 mod calendar_ui;
 mod call_act;
+mod call_away;
 mod call_join;
 #[cfg(test)]
 mod call_join_fake;
 mod call_line;
+mod call_own;
 mod call_ready;
 mod call_ready_devices;
 mod call_stage;

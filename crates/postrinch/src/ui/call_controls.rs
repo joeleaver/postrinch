@@ -7,11 +7,12 @@
 //!
 //! A control that is off is light, as the mockup's are.
 
-use postrinch_calls::{CameraState, Device, MicrophoneState};
+use postrinch_calls::Device;
 use rinch::prelude::*;
 
 use crate::call_act::{Act, OnAct};
-use crate::call_stage::{Layout, running};
+use crate::call_own::Own;
+use crate::call_stage::Layout;
 use crate::ui::call_screen::Screen;
 use crate::ui::icons::{Icon, icon};
 
@@ -28,32 +29,21 @@ enum Menu {
 #[component]
 pub fn call_controls(screen: Screen, act: OnAct) -> NodeHandle {
     let ui = screen.ui;
-    let me = Memo::new(move || ui.view.with(|v| v.as_ref().map(|v| v.me.clone())));
-    // Unmuted with no microphone, one is heard by nobody: it shows muted,
-    // marked "No microphone", and a press opens the one chosen.
-    let none = Memo::new(move || {
-        me.get().is_some_and(|m| {
-            !m.muted && !m.server_muted && m.microphone == MicrophoneState::Missing
-        })
-    });
-    let muted =
-        Memo::new(move || me.get().is_some_and(|m| m.muted || m.server_muted) || none.get());
-    let opening = Memo::new(move || {
-        me.get()
-            .is_some_and(|m| m.microphone == MicrophoneState::Opening)
-    });
-    let deafened = Memo::new(move || me.get().is_some_and(|m| m.deafened || m.server_deafened));
-    let camera_on = Memo::new(move || me.get().is_some_and(|m| m.camera != CameraState::Off));
-    let joined = Memo::new(move || me.get().is_some());
+    let Own {
+        joined,
+        none,
+        muted,
+        opening,
+        deafened,
+        camera_on,
+    } = Own::of(ui);
     let layout = Memo::new(move || screen.with_stage(|s| s.as_ref().map(|s| s.layout)));
     let tick = Signal::new(0u64);
     set_interval(1000, move || tick.update(|t| *t += 1));
     let clock = Memo::new(move || {
         tick.get();
-        let since = ui.live.with(|l| l.as_ref().and_then(|l| l.since));
-        let went = since.map(|at| (crate::dates::now().timestamp() - at).get_seconds());
-        match went {
-            Some(went) => format!("\u{25d6} {} \u{b7} {}", screen.name.get(), running(went)),
+        match ui.running() {
+            Some(went) => format!("\u{25d6} {} \u{b7} {went}", screen.name.get()),
             None => format!("\u{25d6} {}", screen.name.get()),
         }
     });
@@ -142,7 +132,7 @@ fn mic_class(muted: bool, opening: bool) -> &'static str {
 
 /// The microphone button's title: what pressing it does, and that the
 /// microphone is still opening, or that there is none.
-fn mic_title(muted: bool, opening: bool, none: bool) -> &'static str {
+pub(super) fn mic_title(muted: bool, opening: bool, none: bool) -> &'static str {
     if none {
         return "No microphone: press to open the one chosen";
     }

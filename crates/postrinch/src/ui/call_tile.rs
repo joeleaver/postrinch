@@ -108,7 +108,7 @@ fn shown(on: bool) -> &'static str {
 
 /// A camera's picture: its track while the call has it, else the tile's
 /// dark until it arrives.
-fn camera(__scope: &mut RenderScope, video: &Video) -> NodeHandle {
+pub(super) fn camera(__scope: &mut RenderScope, video: &Video) -> NodeHandle {
     match crate::call_join::track(&video.id) {
         Some(track) => rsx! {
             MediaView { track: track, mirrored: video.mirrored, style: "width: 100%; height: 100%;" }

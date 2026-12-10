@@ -12,7 +12,7 @@ use postrinch_store::PlaceRef;
 use crate::call_act::Act;
 use crate::call_stage::Seen;
 use crate::call_test_views::{Person, call};
-use crate::call_ui::{Live, Reach};
+use crate::call_ui::{Live, Origin, Reach};
 use crate::social_ui::place_ref;
 use crate::state::State;
 use crate::ui::social_visual_window::Window;
@@ -68,6 +68,11 @@ impl OnStandup {
             direct: false,
             since: Some(now.timestamp() - jiff::SignedDuration::from_secs(since)),
             join: 1,
+            from: Origin {
+                view: self.w.state.social.open.get(),
+                name: "standup".into(),
+                group: Some("Rust Audio".into()),
+            },
         }));
         self.show(people);
     }

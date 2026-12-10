@@ -27,6 +27,46 @@ pub struct Live {
     /// Which join it is, so an answer to an earlier one, left before it
     /// came, is not taken for it.
     pub join: u64,
+    /// Where it was joined from, for the call card to go back to.
+    pub from: Origin,
+}
+
+/// What the call card says of the call's place, and the view it goes
+/// back to: the place's own words are only to hand while its view is
+/// loaded, and the card shows in every mode.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Origin {
+    /// The Social view the call was joined in.
+    pub view: String,
+    /// The channel's name, or the other person of a conversation.
+    pub name: String,
+    /// The channel's group's name.
+    pub group: Option<String>,
+}
+
+impl Origin {
+    /// `place` as the open view lists it, joined there; by its channel id
+    /// when the view doesn't list it.
+    pub fn of(state: crate::state::State, place: &PlaceRef, direct: bool) -> Self {
+        rinch::untracked(|| Self::read(state, place, direct))
+    }
+
+    fn read(state: crate::state::State, place: &PlaceRef, direct: bool) -> Self {
+        let listed = (state.social.open_places())
+            .into_iter()
+            .find(|p| crate::social_ui::is_place(p, place));
+        let name = match &listed {
+            Some(info) if direct => state.person_name(&place.account, &info.name),
+            Some(info) => postrinch_model::name_for_window(&info.name),
+            None => channel_id(&place.id).unwrap_or(&place.id).to_owned(),
+        };
+        Self {
+            view: state.social.open.get(),
+            name,
+            group: (listed.and_then(|p| p.group_name))
+                .map(|g| postrinch_model::name_for_window(&g)),
+        }
+    }
 }
 
 /// What a place shows of the window's call.
@@ -164,6 +204,13 @@ impl CallUi {
         self.choices.update(|c| c.chosen = Some(layout));
     }
 
+    /// How long the call has gone ("16:02"), once it is joined.
+    pub fn running(self) -> Option<String> {
+        let since = self.live.with(|l| l.as_ref().and_then(|l| l.since))?;
+        let went = (crate::dates::now().timestamp() - since).get_seconds();
+        Some(crate::call_stage::running(went))
+    }
+
     /// Clear everything of the call one was in.
     pub fn clear(self) {
         self.live.set(None);
@@ -229,6 +276,7 @@ mod tests {
             direct: false,
             since: None,
             join: 1,
+            from: Origin::default(),
         }));
         assert!(!ui.free());
         ui.cancel();
