@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Stages the system's static libvpx (libvpx-dev's libvpx.a and headers)
-# in <out>, and prints the environment that makes env-libvpx-sys link it
+# in <out>, and prints the environment that makes libvpx-native-sys link it
 # statically, for "$GITHUB_ENV" or `export`: a build then needs no libvpx
 # on the machine that runs it (docs/calls-codecs.md).
 #

@@ -61,9 +61,14 @@ impl Device {
 }
 
 /// The ids under which the system's default is listed as if it were a
-/// device. On Linux, rinch-av lists PulseAudio's (and PipeWire's) default
-/// as "System Default", id `pulse`, and without PulseAudio ALSA's own
+/// device. Where a sound server runs, rinch lists its sinks and sources,
+/// and flags the real default device ([`DeviceInfo::is_default`]), which
+/// stays a device a person may pin. But on Linux, when rinch falls back to
+/// ALSA with the server's ALSA plugin installed, it lists the server's
+/// default as "System Default", id `pulse`, and with no server ALSA's own
 /// default PCM is listed as `default`. Opening with `None` uses the same.
+///
+/// [`DeviceInfo::is_default`]: rinch_rtc::media::DeviceInfo::is_default
 const SYSTEM_DEFAULT_IDS: [&str; 2] = ["pulse", "default"];
 
 /// What is plugged in, by kind.
@@ -80,7 +85,9 @@ pub enum Picked<'a> {
     /// The system's default: the one set in its sound settings (on Linux,
     /// PulseAudio's or PipeWire's), and for cameras the first it has. It
     /// follows the system: a new default is used the next time it opens.
-    /// rinch lists no device as the default, so it is an entry of its own.
+    /// It is an entry of its own, apart from the device that is the
+    /// default now (which a person may pin, and which stops being used
+    /// when the system's default moves).
     SystemDefault,
     /// A device the person chose, plugged in now.
     Device(&'a Device),
@@ -146,6 +153,7 @@ mod tests {
         let info = |id: &str, name: &str| DeviceInfo {
             id: id.into(),
             name: name.into(),
+            is_default: id == "pulse",
         };
         let devices = Device::from_infos(vec![
             info("pulse", "System Default"),
@@ -162,11 +170,13 @@ mod tests {
         let named = Device::from_info(DeviceInfo {
             id: "hw:1".into(),
             name: " USB mic ".into(),
+            is_default: true,
         });
         assert_eq!(named.name, "USB mic");
         let unnamed = Device::from_info(DeviceInfo {
             id: "hw:2".into(),
             name: "  ".into(),
+            is_default: false,
         });
         assert_eq!(unnamed.name, "hw:2");
     }

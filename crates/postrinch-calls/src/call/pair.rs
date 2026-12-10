@@ -71,9 +71,7 @@ impl Conn {
     /// audio section only to a section that can answer its direction, so a
     /// receiving one would be passed over for a new one that the answer
     /// makes, and one's microphone would later go out on a section of its
-    /// own. Nor would the peer be heard later: on a section the answerer
-    /// made, no remote track surfaces once the offerer starts sending on
-    /// it (joeleaver/rinch#3276).
+    /// own.
     pub(crate) fn settle(&self) {
         if self.mic.sender().track().is_none() && self.mic.direction() != Direction::RecvOnly {
             self.mic.set_direction(Direction::RecvOnly);
