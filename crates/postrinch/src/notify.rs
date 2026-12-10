@@ -48,6 +48,13 @@ thread_local! {
     static TOLD: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
 }
 
+/// Whether it is quiet hours now, in `tz`, by the person's settings.
+pub(crate) fn quiet_now(prefs: &NoticePrefs, tz: &TimeZone) -> bool {
+    let now = jiff::Zoned::now().with_time_zone(tz.clone());
+    let weekday = now.weekday().to_monday_zero_offset() as usize;
+    prefs.quiet_at(weekday, now.time())
+}
+
 pub(crate) fn told(key: String) -> bool {
     TOLD.with(|t| !t.borrow_mut().insert(key))
 }
@@ -131,14 +138,13 @@ impl State {
             untracked(|| self.tell(found));
         });
         self.watch_waiting();
+        crate::call_started::watch(self);
     }
 
     fn tell(self, found: Found) {
         let prefs = self.notices.prefs.get();
         let tz = TimeZone::system();
-        let now = jiff::Zoned::now().with_time_zone(tz.clone());
-        let weekday = now.weekday().to_monday_zero_offset() as usize;
-        let quiet = prefs.quiet_at(weekday, now.time());
+        let quiet = quiet_now(&prefs, &tz);
         let mail_quiet = quiet || (prefs.not_in_front && window_focused());
         tracing::debug!(
             "notices: {} new messages, {} social, {} reminders; quiet {quiet}, in front {}",
@@ -406,7 +412,12 @@ fn with_kind(invitation: bool, from: &str) -> String {
 /// Show a notice; trouble is the log's (a desktop without a notice
 /// daemon, say).
 pub(crate) fn show(n: Notification) {
-    if let Err(e) = n.show() {
-        tracing::warn!("a notice could not be shown: {e}");
-    }
+    show_kept(n);
+}
+
+/// Show a notice, and keep what closes it.
+pub(crate) fn show_kept(n: Notification) -> Option<rinch::notification::NotificationHandle> {
+    n.show()
+        .inspect_err(|e| tracing::warn!("a notice could not be shown: {e}"))
+        .ok()
 }

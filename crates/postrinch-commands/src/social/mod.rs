@@ -35,6 +35,7 @@ mod render;
 mod search;
 mod threads;
 mod told;
+mod told_calls;
 mod twins;
 mod views;
 mod views_built_in;
@@ -58,6 +59,7 @@ pub use postrinch_store::{
 };
 pub use threads::SocialThread;
 pub use told::{SocialArrived, SocialNotices};
+pub use told_calls::CallStarted;
 pub use views::{SocialViewEntry, SocialViewTally};
 pub use views_built_in::{ALL_CHANNELS, BuiltInView, DRAFTS, HOME, MENTIONS, MESSAGES};
 

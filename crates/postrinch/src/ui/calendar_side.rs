@@ -2,7 +2,8 @@
 //! click shows that day's stretch) and each account's calendars, each with
 //! a tick to show or hide it, its colour, and its name (a click opens it
 //! in the right pane); the status line at its foot, with the call card
-//! under it while a call is on (`call_card.rs`).
+//! under it while a call is on (`call_card.rs`), or the card of a call
+//! someone started (`call_started.rs`).
 
 use jiff::civil::Date;
 use postrinch_model::{CalendarInfo, EmailAddress};
@@ -31,6 +32,7 @@ pub fn calendar_sidebar(state: State) -> NodeHandle {
             }
             {crate::ui::status_line::status_line(__scope, state)}
             {crate::ui::call_card::call_card(__scope, state)}
+            {crate::ui::call_started::call_started(__scope, state)}
         }
     }
 }
