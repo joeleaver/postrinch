@@ -19,8 +19,10 @@
 //!   read from the news alone, which comes in the host's order.
 //!
 //! Leaving goes at once, from a task of its own ([`Bridge::leave`]), and
-//! what was queued before it and not yet sent is dropped: nothing reaches
-//! the host after the leave. When the engine drops, the channel closes, the task ends, and with it
+//! what was queued before it and not yet taken to be sent is dropped. One
+//! taken just as the leave goes may still race it to the socket: the host
+//! refuses it (one is no longer in the call), and the ended engine
+//! ignores the answer. When the engine drops, the channel closes, the task ends, and with it
 //! the last handle: the call is left.
 
 use std::cell::RefCell;

@@ -131,6 +131,8 @@ impl Engine {
         let Some(gone) = self.own_audio(|a| a.lost(ticket)) else {
             return;
         };
+        // The connections keep the ended track until another microphone
+        // is put in use (`mic_in_use` attaches it): it sends nothing.
         drop(gone);
         self.st.borrow_mut().notices.push(Notice::MicrophoneLost);
         self.changed();
@@ -138,7 +140,8 @@ impl Engine {
 }
 
 /// `opening`'s result, or [`DeviceProblem::TimedOut`] once `wait` has
-/// passed first; `opening` is dropped then.
+/// passed first; `opening` is dropped then. A device that opens after
+/// that has no handle left, and rinch-rtc closes it.
 async fn within(
     wait: Duration,
     opening: impl Future<Output = Result<Microphone, DeviceProblem>>,
