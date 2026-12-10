@@ -1,0 +1,134 @@
+//! A joined call's media (§9.3–§9.5): what turns a [`CallHandle`] into
+//! sound and pictures between its participants, on rinch-rtc.
+//!
+//! [`CallMedia::start`] takes the handle and news of a call just joined
+//! (`Social::join_call` or `answer_call`) and keeps the call's peer
+//! connections from then on:
+//!
+//! - **`mesh`**: one connection with each other participant. The newcomer
+//!   offers to everyone in its snapshot; the earlier joiner of a pair is
+//!   polite in collisions (§9.4 *Who offers*, *Renegotiation*). A
+//!   participant who leaves, or is missing from a snapshot, has its
+//!   connection closed, and a signal from a session that is not a
+//!   participant is not answered (§9.5 *Ended sessions*).
+//! - **`sfu`**: one connection with the host's forwarding unit, `"sfu"`.
+//!   The client makes the first offer and is polite; it answers the host's
+//!   offers, and each track it receives is someone's by the `session` of
+//!   its section's label (§9.4 *SFU*).
+//! - **Negotiation** is perfect negotiation, with §9.3's rules on initial
+//!   offers and on answers from a new connection (`negotiate.rs`). After
+//!   one's own resume each pair is led back to one connection (an ICE
+//!   restart on a stable one, a new connection otherwise); after a peer's,
+//!   it follows. A connection whose ICE fails restarts ICE.
+//! - **Tracks**: the microphone (opened with echo cancellation,
+//!   [`Microphone::open`]) and, while on, the camera, each labelled in
+//!   `tracks` (§9.4). The camera goes out only after the host's yes to
+//!   `camera: true`, and stops before `camera: false` (§9.5). Switching a
+//!   device replaces the track without renegotiating.
+//! - **One's own state**: mute, deafen and camera apply here at once, then
+//!   go to the host. A moderator's `serverMuted` and `serverDeafened` are
+//!   enforced here, as `mesh` needs (§9.5 *Enforcement*).
+//! - **What the window shows** is a [`CallView`], taken again whenever
+//!   [`CallMedia::on_change`] says the call changed.
+//!
+//! Where the call's sound plays is the devices' business
+//! ([`crate::set_speaker`]).
+//!
+//! ## Threads
+//!
+//! The engine lives on the window's thread, as rinch-rtc's peers and
+//! tracks do; the call's socket lives on sync's tokio runtime. A task
+//! there reads the news and hands each piece to the window's thread with
+//! rinch's `run_on_main_thread`; what the engine sends goes back through
+//! one ordered channel to a task holding the handle (`bridge.rs`).
+
+mod bridge;
+mod camera;
+mod engine;
+mod ice;
+mod media;
+mod negotiate;
+mod own;
+mod pair;
+mod remote;
+mod sdp;
+mod snapshot;
+mod view;
+
+use std::rc::Rc;
+
+use postrinch_social::{CallEvents, CallHandle};
+
+pub use view::{CallView, CameraState, Line, Link, Notice, ParticipantView, SelfView};
+
+use crate::{Camera, Microphone};
+use engine::Engine;
+
+/// A joined call's media, on the window's thread. Dropping it closes the
+/// call's connections and leaves the call.
+pub struct CallMedia {
+    engine: Rc<Engine>,
+}
+
+impl CallMedia {
+    /// Start the media of the call `handle` joined, reading its `events`
+    /// on `runtime` (sync's, where the handle's socket lives). `microphone`
+    /// is what one is heard through (`None`: one only listens); `camera`
+    /// is sent if the join asked for it and the host admitted it (§9.5
+    /// *Video caps*). `None` if the handle's call no longer holds this
+    /// participation (it is over). Call on the window's thread.
+    pub fn start(
+        handle: CallHandle,
+        events: CallEvents,
+        runtime: &tokio::runtime::Handle,
+        microphone: Option<Microphone>,
+        camera: Option<Camera>,
+    ) -> Option<Self> {
+        let engine = Engine::start(handle, events, runtime, microphone, camera)?;
+        Some(Self { engine })
+    }
+
+    /// The call as it stands.
+    pub fn view(&self) -> CallView {
+        self.engine.view()
+    }
+
+    /// Call `changed` whenever the view changes: someone joins, speaks,
+    /// connects, or a state changes. It may read the view and act.
+    pub fn on_change(&self, changed: impl FnMut() + 'static) {
+        self.engine.on_change(Box::new(changed));
+    }
+
+    /// Mute or unmute oneself. Unmuting while deafened undeafens.
+    pub fn set_muted(&self, muted: bool) {
+        self.engine.set_muted(muted);
+    }
+
+    /// Deafen (play no one, and mute oneself) or undeafen.
+    pub fn set_deafened(&self, deafened: bool) {
+        self.engine.set_deafened(deafened);
+    }
+
+    /// Turn the camera on with `camera`, or switch to it while on; or off
+    /// with `None`. A camera the call has no room for, or that this build
+    /// can't send, is not turned on: the view says why
+    /// ([`Notice::VideoLimit`], [`Notice::NoVideo`]).
+    pub fn set_camera(&self, camera: Option<Camera>) {
+        self.engine.set_camera(camera);
+    }
+
+    /// Be heard through `microphone` from now on.
+    pub fn switch_microphone(&self, microphone: Microphone) {
+        self.engine.switch_microphone(microphone);
+    }
+
+    /// Clear the view's notices, once shown.
+    pub fn dismiss(&self) {
+        self.engine.dismiss();
+    }
+
+    /// Leave the call.
+    pub fn leave(&self) {
+        self.engine.leave();
+    }
+}

@@ -601,8 +601,8 @@ when an account is deleted.
   no cursor, so what a socket misses is never replayed: home's
   session reads every place again when it reconnects (its refresh), and any other provider's
   session `GET`s that provider's call channels kept here once it has subscribed them.
-- **Taking part in calls** (`postrinch-social/src/calls/`, no media yet: that flows outside
-  OFSCP):
+- **Taking part in calls** (`postrinch-social/src/calls/`; the media, which flows outside
+  OFSCP, is `postrinch-calls`, below):
   - Where: a call channel's call is hosted by the channel's provider; a private
     conversation's direct call by the callee's home (§9.7). Either person may be the callee, so
     for a conversation on two providers both homes are read (`GET /api/dms/{dm}/call`): the call
@@ -662,6 +662,36 @@ when an account is deleted.
     `end_call`. A refusal on a call's socket reads as the same refusal over REST would
     (`Problem::from_ws`), so `said` words `call_full`, `video_limit`, `dm_refused`,
     `dm_request_pending`, `too_many_requests` and the rest as it does for REST.
+  - The media (`postrinch-calls/src/call/`, on rinch-rtc): `CallMedia::start` takes a
+    joined call's handle and news and keeps its peer connections, on the window's thread,
+    where rinch-rtc's peers live. A task on sync's runtime reads the news and hands each to
+    that thread (`run_on_main_thread`); what the media sends goes back through one ordered
+    channel to a task holding the handle (`bridge.rs`). The window reads a `CallView` (one's
+    own state, each participant's state, tracks, speaking and connection, the line, notices)
+    whenever `on_change` says it changed, and acts with `set_muted`, `set_deafened`,
+    `set_camera`, `switch_microphone`, `dismiss` and `leave`.
+    - Roles (§9.4): in `mesh` a connection per other participant, the newcomer offering and
+      the earlier joiner polite; in `sfu` one to `"sfu"`, the client offering first and
+      polite, each track it receives someone's by its section's `session` label. Perfect
+      negotiation, with §9.3's rules on initial offers, rollbacks and answers from a closed
+      connection (`negotiate.rs`). Candidates wait for the description they follow.
+    - Recovery (§9.3): while the line is down the media is kept. On one's own resume each pair
+      is led back (an ICE restart on a stable connection, otherwise a new one); on a peer's, it
+      follows. A connection whose ICE fails restarts ICE, and shows as reconnecting.
+    - Own state (§9.5): mute switches the microphone to silence before `call.update`; deafen
+      plays no one and mutes. The camera goes out only after the host's yes to `camera: true`
+      (409 `video_limit` is told, and the cap `maxVideoTracks` is checked first), and stops
+      before `camera: false`. A device switch replaces the track, without renegotiating. In
+      `mesh`, `serverMuted` and `serverDeafened` are enforced here: one's own microphone
+      stops, and nothing plays from a participant a moderator silenced.
+    - What native rinch-rtc can't use: `turns:` and TCP TURN servers are left out of its ICE
+      configuration (UDP only), and a candidate's `usernameFragment` is dropped (it has none;
+      a pair's signals are applied in order). This build has no video codec until OpenH264 is
+      loaded (`video::load_h264`), so a camera is refused with `Notice::NoVideo` until then.
+    - Tests (`postrinch-calls/tests/calls/`) run real rinch-rtc peers on loopback with fake
+      devices, signalled through the fake provider, headless: `mesh` with three people, glare,
+      a leave, `sfu` against a rinch-rtc peer standing in for the forwarding unit (answer,
+      re-offer, crossing offers), own and moderated state, and a resume after a dropped socket.
 - **Duplicates:** delivery is at least once (§7.1). An event that changes nothing that is kept
   is neither written nor reported. A reaction event refetches the message's reactions in
   full, so a repeated one changes nothing.
