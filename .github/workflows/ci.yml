@@ -80,15 +80,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
-      # Caches are saved by branch runs only, not by pull requests or tags
-      # (nothing after a tag can use its cache). A pull request restores the
-      # one its base branch saved, which holds everything its own would:
-      # rust-cache keeps dependencies, never the workspace's crates. Saving
-      # one per PR went over the repository's 10 GB and pushed out the
-      # branches' caches, Windows' among them, so their runs started cold.
+      # Caches are saved by runs on `develop` only: not by pull requests,
+      # tags or `main`. Every other run restores what `develop` saved, as
+      # `develop` is the default branch: a pull request the one its base
+      # saved, which holds everything its own would (rust-cache keeps
+      # dependencies, never the workspace's crates); `main` and tags the same
+      # caches, Windows' from the nightly run. Saving one per PR went over the
+      # repository's 10 GB and pushed out the branches' caches; saving on
+      # `main` too kept a second copy of the Windows caches (about 3 GB) for
+      # no run that `develop`'s couldn't serve.
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/') }}
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # Every failing test binary in one run, not only the first.
@@ -110,7 +113,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/') }}
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
       - name: The window prints its version
         shell: pwsh
         run: |
@@ -139,7 +142,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/') }}
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
       - name: Cache GreenMail's jar
         uses: actions/cache@v4
         with:
@@ -166,7 +169,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/') }}
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
       # The cached binaries link the image's glibc, so the key names the image
       # (ubuntu24...): a new runner image builds them afresh.
       - id: image
@@ -200,13 +203,38 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/') }}
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
       - run: cargo test -p postrinch --bin postrinch -- --ignored rule_field_ink_tests
 
-  # The video library (libmpv-build.yml), cached by its sources' hash.
+  # The video library (libmpv-build.yml), reused by its sources' hash from
+  # the cache or the store. On a push to `develop` or `main` it also leaves
+  # what the store lacks for `libmpv-store`.
   libmpv:
     if: ${{ !(github.event_name == 'pull_request' && github.base_ref != 'main') }}
+    permissions:
+      contents: read
+      attestations: read
     uses: ./.github/workflows/libmpv-build.yml
+    with:
+      store: true
+
+  # Into the store (libmpv-store.yml), on a push to `develop` or `main`. Kept
+  # out of `landing`'s needs on purpose: storing is for later runs, so its
+  # failure or cancellation must not judge this commit. Its own failures that
+  # need fixing turn the run red without touching the `landing` status
+  # (docs/merging.md).
+  libmpv-store:
+    needs: libmpv
+    if: ${{ needs.libmpv.outputs.store-linux == 'true' || needs.libmpv.outputs.store-windows == 'true' }}
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/libmpv-store.yml
+    with:
+      hash: ${{ needs.libmpv.outputs.hash }}
+      linux: ${{ needs.libmpv.outputs.store-linux == 'true' }}
+      windows: ${{ needs.libmpv.outputs.store-windows == 'true' }}
 
   # The window built as a release builds it, carrying the library; its test
   # unpacks the library as the app does, loads it from there and plays a
@@ -251,7 +279,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/') }}
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
           key: video
       - run: cargo test --locked -p libmpv-bundle
         env:

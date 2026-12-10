@@ -16,7 +16,11 @@ permissions:
 
 jobs:
   # The video library for both systems and its sources (libmpv-build.yml).
+  # A release only reads the store (attested assets only, docs/merging.md).
   libmpv:
+    permissions:
+      contents: read
+      attestations: read
     uses: ./.github/workflows/libmpv-build.yml
 
   # One package per system (DESIGN.md, "Installing and updating"). The
@@ -54,7 +58,14 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # Saved on `develop` only, as in ci.yml, so a tag never saves: a tag
+      # reads only its own caches and `develop`'s, so its cache served no
+      # later run and only took room from the caches that do. Only a run by
+      # hand on `develop` saves one (keyed by this job), which later tags
+      # then restore; otherwise a tag's build starts cold, as it did before.
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
 
       # Postrinch's own Google client is built in (google/config.rs). A
       # release without it could not sign in to Google, so a tag needs it.
@@ -139,6 +150,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
 
       # The same Google client as Linux's build, and the same guard.
       - name: Build (release)

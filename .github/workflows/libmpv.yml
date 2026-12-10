@@ -16,8 +16,12 @@ permissions:
   contents: read
 
 jobs:
-  # The library, its sources and the clips (libmpv-build.yml).
+  # The library, its sources and the clips (libmpv-build.yml). It reads the
+  # store but leaves storing to ci.yml, which runs on the same pushes.
   build:
+    permissions:
+      contents: read
+      attestations: read
     uses: ./.github/workflows/libmpv-build.yml
 
   works:
