@@ -203,15 +203,34 @@ jobs:
       - run: cargo test -p postrinch --bin postrinch -- --ignored rule_field_ink_tests
 
   # The video library (libmpv-build.yml), reused by its sources' hash from
-  # the cache or the store. The writes are for its store jobs, which run on a
-  # push to `develop` or `main` only; its build jobs read.
+  # the cache or the store. On a push to `develop` or `main` it also leaves
+  # what the store lacks for `libmpv-store`.
   libmpv:
     if: ${{ !(github.event_name == 'pull_request' && github.base_ref != 'main') }}
+    permissions:
+      contents: read
+      attestations: read
+    uses: ./.github/workflows/libmpv-build.yml
+    with:
+      store: true
+
+  # Into the store (libmpv-store.yml), on a push to `develop` or `main`. Kept
+  # out of `landing`'s needs on purpose: storing is for later runs, so its
+  # failure or cancellation must not judge this commit. Its own failures that
+  # need fixing turn the run red without touching the `landing` status
+  # (docs/merging.md).
+  libmpv-store:
+    needs: libmpv
+    if: ${{ needs.libmpv.outputs.store-linux == 'true' || needs.libmpv.outputs.store-windows == 'true' }}
     permissions:
       contents: write
       id-token: write
       attestations: write
-    uses: ./.github/workflows/libmpv-build.yml
+    uses: ./.github/workflows/libmpv-store.yml
+    with:
+      hash: ${{ needs.libmpv.outputs.hash }}
+      linux: ${{ needs.libmpv.outputs.store-linux == 'true' }}
+      windows: ${{ needs.libmpv.outputs.store-windows == 'true' }}
 
   # The window built as a release builds it, carrying the library; its test
   # unpacks the library as the app does, loads it from there and plays a

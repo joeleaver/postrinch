@@ -16,12 +16,11 @@ permissions:
 
 jobs:
   # The video library for both systems and its sources (libmpv-build.yml).
-  # A tag only reads its store, but the call grants what its store jobs ask.
+  # A release only reads the store (attested assets only, docs/merging.md).
   libmpv:
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
+      contents: read
+      attestations: read
     uses: ./.github/workflows/libmpv-build.yml
 
   # One package per system (DESIGN.md, "Installing and updating"). The

@@ -11,19 +11,34 @@ name: libmpv build
 # - the Actions cache, the fast layer, which the repository's other caches
 #   can push out (GitHub keeps 10 GB in all);
 # - the store, assets of the prerelease `libmpv-builds`
-#   (tools/libmpv-store.sh), which nothing pushes out. A push to `develop` or
-#   `main` stores the library when the store doesn't have it yet, however the
-#   run got it, with a build-provenance attestation; pull requests, tags and
-#   runs by hand never write to it. An asset without that attestation, from
-#   this workflow on `develop` or `main`, is not used (docs/merging.md).
+#   (tools/libmpv-store.sh), which nothing pushes out. Only an asset that
+#   libmpv-store.yml attested in a run of `develop` or `main`, under the
+#   asset's own name, is used (docs/merging.md).
 # A change under tools/libmpv changes the hash, so neither has it and the
 # landing run builds it afresh: the build is still proven on every change.
 #
-# The caller grants `contents: write`, `id-token: write` and
-# `attestations: write`; only the `store-*` jobs take them, and they run on a
-# push to `develop` or `main` only.
+# With `store` set, on a push to `develop` or `main`, a library the store
+# lacks (however this run got it) is also left as the artifact
+# `libmpv-store-<system>`, and the outputs say so. The caller then runs
+# libmpv-store.yml in a job of its own, which nothing that judges the run
+# waits on (ci.yml). The jobs here never write.
 on:
   workflow_call:
+    inputs:
+      store:
+        description: Leave what the store lacks for libmpv-store.yml (on a push to `develop` or `main` only).
+        type: boolean
+        default: false
+    outputs:
+      hash:
+        description: The hash of tools/libmpv, which names the store's assets.
+        value: ${{ jobs.linux.outputs.hash }}
+      store-linux:
+        description: Whether the artifact `libmpv-store-linux` waits to be stored.
+        value: ${{ jobs.linux.outputs.store }}
+      store-windows:
+        description: Whether the artifact `libmpv-store-windows` waits to be stored.
+        value: ${{ jobs.windows.outputs.store }}
 
 permissions:
   contents: read
@@ -31,8 +46,8 @@ permissions:
   attestations: read
 
 env:
-  # On a push to `develop` or `main`, the run may write to the store.
-  STORES: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') }}
+  # Whether this run leaves what the store lacks for libmpv-store.yml.
+  STORES: ${{ inputs.store && github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') }}
 
 jobs:
   linux:
@@ -159,75 +174,3 @@ jobs:
             target/libmpv-windows/out/licenses
             target/libmpv-windows/out/harness.exe
           if-no-files-found: error
-
-  # Into the store (tools/libmpv-store.sh), in jobs of their own so that the
-  # build never holds a token that may write. One at a time per asset, not
-  # cancelled once running: an unfinished upload the store finds is then a
-  # dead run's, and replacing it is safe. A failure to store is a warning, not a red run: the
-  # library was built and checked, and the next push stores it (a library
-  # only in the cache is stored too).
-  store-linux:
-    needs: linux
-    if: needs.linux.outputs.store == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    concurrency:
-      group: libmpv-store-linux-${{ needs.linux.outputs.hash }}
-      cancel-in-progress: false
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: libmpv-store-linux
-          path: ${{ runner.temp }}/libmpv-store
-      - id: attest
-        continue-on-error: true
-        uses: actions/attest-build-provenance@v2
-        with:
-          subject-path: ${{ runner.temp }}/libmpv-store/libmpv-linux-${{ needs.linux.outputs.hash }}.tar.zst
-      - name: Store
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ "${{ steps.attest.outcome }}" != success ]; then
-            echo "::warning::The linux library was not attested, so it was not stored; the next push to develop or main stores it."
-          elif ! tools/libmpv-store.sh publish linux "${{ needs.linux.outputs.hash }}" "$RUNNER_TEMP/libmpv-store"; then
-            echo "::warning::The linux library could not be stored; the next push to develop or main stores it."
-          fi
-
-  store-windows:
-    needs: windows
-    if: needs.windows.outputs.store == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    concurrency:
-      group: libmpv-store-windows-${{ needs.windows.outputs.hash }}
-      cancel-in-progress: false
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: libmpv-store-windows
-          path: ${{ runner.temp }}/libmpv-store
-      - id: attest
-        continue-on-error: true
-        uses: actions/attest-build-provenance@v2
-        with:
-          subject-path: ${{ runner.temp }}/libmpv-store/libmpv-windows-${{ needs.windows.outputs.hash }}.tar.zst
-      - name: Store
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ "${{ steps.attest.outcome }}" != success ]; then
-            echo "::warning::The windows library was not attested, so it was not stored; the next push to develop or main stores it."
-          elif ! tools/libmpv-store.sh publish windows "${{ needs.windows.outputs.hash }}" "$RUNNER_TEMP/libmpv-store"; then
-            echo "::warning::The windows library could not be stored; the next push to develop or main stores it."
-          fi

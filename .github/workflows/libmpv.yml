@@ -16,13 +16,12 @@ permissions:
   contents: read
 
 jobs:
-  # The library, its sources and the clips (libmpv-build.yml). Write is for
-  # its store jobs, on a push to `develop` or `main` only.
+  # The library, its sources and the clips (libmpv-build.yml). It reads the
+  # store but leaves storing to ci.yml, which runs on the same pushes.
   build:
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
+      contents: read
+      attestations: read
     uses: ./.github/workflows/libmpv-build.yml
 
   works:

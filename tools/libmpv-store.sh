@@ -8,12 +8,13 @@
 # in tools/libmpv, so changing it doesn't change that hash.
 #
 # Trust (docs/merging.md): an asset is used only when GitHub's SHA-256 for it
-# matches the download and a build-provenance attestation says
-# libmpv-build.yml made it, on a GitHub-hosted runner, in a run of `develop`
-# or `main`. Anything with a token that may write the repository's contents
-# can replace an asset; nothing but those runs can attest one. An asset that
-# fails either check is a miss: the caller builds the library, and a push to
-# `develop` or `main` then replaces it.
+# matches the download and a build-provenance attestation, made by
+# libmpv-store.yml on a GitHub-hosted runner in a run of `develop` or `main`,
+# names that file by the asset's own name. Anything with a token that may
+# write the repository's contents can replace or rename an asset; nothing but
+# those runs can attest one, and an attestation binds the name the store job
+# gave the file to its contents. An asset that fails a check is a miss: the
+# caller builds the library, and a push to `develop` or `main` replaces it.
 #
 # Usage:
 #   libmpv-store.sh fetch <linux|windows> <hash> <out folder>
@@ -26,19 +27,25 @@
 #     Writes <out folder> into <folder> as that asset: a zstd-compressed tar,
 #     modes kept (the harness must stay runnable).
 #   libmpv-store.sh publish <linux|windows> <hash> <folder>
-#     Uploads the asset `pack` wrote into <folder> (and the caller attested)
-#     unless the store has a trusted one, replacing an untrusted or unfinished
-#     one. Only libmpv-build.yml's store jobs publish, one at a time per asset
-#     (their `concurrency`), on a push to `develop` or `main`.
+#     Puts the asset `pack` wrote into <folder> (and the caller attested under
+#     that name) into the store, unless it holds a trusted one already. Safe
+#     to run in several jobs at once, so nothing serializes them: each uploads
+#     under a name of its own run and renames it only once complete. Exits 0
+#     when the store has the asset, 3 when GitHub refuses the token (a
+#     setting to fix, not a passing failure), 1 on any other failure.
 #
-# Needs gh and zstd, with GH_TOKEN and GITHUB_REPOSITORY set (as in Actions).
+# Needs gh and zstd, with GH_TOKEN and GITHUB_REPOSITORY set (as in Actions);
+# publish also needs GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT and GITHUB_SHA.
 set -euo pipefail
 tag=libmpv-builds
 repo="${GITHUB_REPOSITORY:?set GITHUB_REPOSITORY to owner/name}"
-# The certificate of a trusted attestation: libmpv-build.yml, called from a
+# The certificate of a trusted attestation: libmpv-store.yml, called from a
 # run of `develop` or `main` (a local reusable workflow runs at its caller's
 # ref, which the identity carries).
-signer="^https://github\\.com/${repo//./\\.}/\\.github/workflows/libmpv-build\\.yml@refs/heads/(develop|main)\$"
+signer="^https://github\\.com/${repo//./\\.}/\\.github/workflows/libmpv-store\\.yml@refs/heads/(develop|main)\$"
+# An upload in progress is named `<asset>.part-<run>-<attempt>`. One older
+# than this is a dead run's (a store job times out after 15 minutes).
+stale_part_seconds=$((6 * 3600))
 
 asset_name() { # system hash
   [[ "$1" == linux || "$1" == windows ]] || { echo "unknown system '$1'" >&2; exit 2; }
@@ -46,14 +53,33 @@ asset_name() { # system hash
   echo "libmpv-$1-$2.tar.zst"
 }
 
-# The store's assets as "id state digest name" lines; nothing when the
-# release doesn't exist yet. Retries a failure that isn't a 404, then fails.
+# Runs a gh command; when it fails, says why and returns 1, or exits 3 when
+# GitHub refused the token (401/403), which no retry will change.
+call() {
+  local err status=0
+  err="$(mktemp)"
+  "$@" 2>"$err" || status=$?
+  if [[ $status != 0 ]]; then
+    cat "$err" >&2
+    if grep -qE 'HTTP 40[13]' "$err"; then
+      rm -f "$err"
+      echo "GitHub refused the token: $*" >&2
+      exit 3
+    fi
+  fi
+  rm -f "$err"
+  return "$status"
+}
+
+# The store's assets as "id state digest created name" lines; nothing when
+# the release doesn't exist yet. Retries a failure that isn't a 404, then
+# fails.
 assets() {
   local tries err
   err="$(mktemp)"
   for tries in 1 2 3 4; do
     if gh api "repos/$repo/releases/tags/$tag" \
-      --jq '.assets[] | "\(.id) \(.state) \(.digest // "-") \(.name)"' 2>"$err"; then
+      --jq '.assets[] | "\(.id) \(.state) \(.digest // "-") \(.created_at) \(.name)"' 2>"$err"; then
       rm -f "$err"; return 0
     fi
     if grep -q 'HTTP 404' "$err"; then rm -f "$err"; return 0; fi
@@ -65,22 +91,25 @@ assets() {
 }
 
 # The line of the asset called $2 in listing $1, if any.
-find_asset() { awk -v n="$2" '$4 == n' <<<"$1"; }
+find_asset() { awk -v n="$2" '$5 == n' <<<"$1"; }
 
-# Downloads asset $1 (an "id state digest name" line) into file $2 and checks
-# it: GitHub's SHA-256, then its provenance. Fails, saying why, otherwise.
+# Downloads asset $1 (a listing line) into file $2 and checks it: GitHub's
+# SHA-256, then its provenance, which must name this very asset. Fails,
+# saying why, otherwise.
 download_trusted() {
-  local id state digest name file="$2" tries
-  read -r id state digest name <<<"$1"
+  local id state digest created name file="$2" tries sha named
+  read -r id state digest created name <<<"$1"
   if [[ "$state" != uploaded ]]; then
     echo "$name is not fully uploaded ($state)" >&2; return 1
   fi
   if [[ "$digest" != sha256:* ]]; then
     echo "$name has no SHA-256 recorded by GitHub" >&2; return 1
   fi
+  sha="${digest#sha256:}"
+  [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "$name: odd digest '$digest'" >&2; return 1; }
   for tries in 1 2 3 4; do
     if gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$id" >"$file" &&
-      echo "${digest#sha256:}  $file" | sha256sum --quiet --strict -c - >&2; then
+      echo "$sha  $file" | sha256sum --quiet --strict -c - >&2; then
       break
     fi
     if [[ $tries == 4 ]]; then
@@ -89,11 +118,29 @@ download_trusted() {
     fi
     sleep $((tries * 10))
   done
-  if ! gh attestation verify "$file" --repo "$repo" --cert-identity-regex "$signer" \
-    --deny-self-hosted-runners >/dev/null; then
-    echo "$name ($digest) has no attestation from libmpv-build.yml on develop or main" >&2
+  # gh verifies the signer and that some subject has the file's digest; the
+  # subject's name must also be this asset's, or a genuine attested library
+  # of another hash or system, uploaded under this name, would pass. Both
+  # values are checked above to hold no character jq would read.
+  if ! named="$(gh attestation verify "$file" --repo "$repo" --cert-identity-regex "$signer" \
+    --deny-self-hosted-runners --format json \
+    --jq "[.[].verificationResult.statement.subject[] | select(.name == \"$name\" and .digest.sha256 == \"$sha\")] | length")"; then
+    echo "$name ($digest) has no attestation from libmpv-store.yml on develop or main" >&2
     return 1
   fi
+  if [[ ! "$named" =~ ^[1-9][0-9]*$ ]]; then
+    echo "$name ($digest) is attested, but under another name: not this asset" >&2
+    return 1
+  fi
+}
+
+# Whether asset $1 (a listing line) is trusted, keeping nothing.
+trusted() {
+  local file status=0
+  file="$(mktemp)"
+  download_trusted "$1" "$file" || status=$?
+  rm -f "$file"
+  return "$status"
 }
 
 # Extracts tar $1 into a fresh folder $2, refusing absolute paths and `..`.
@@ -144,36 +191,92 @@ pack() { # system hash out folder
   tar --zstd -cf "$4/$name" -C "$3" .
 }
 
+# Creates the prerelease when it doesn't exist yet. A prerelease, so never
+# the "latest" release the app's updater and the site read. Two runs may race
+# to create it: the loser finds it made.
+ensure_release() {
+  local err status=0
+  err="$(mktemp)"
+  gh api "repos/$repo/releases/tags/$tag" >/dev/null 2>"$err" || status=$?
+  if [[ $status != 0 ]] && grep -q 'HTTP 404' "$err"; then
+    rm -f "$err"
+    call gh release create "$tag" --repo "$repo" --prerelease --latest=false \
+      --target "${GITHUB_SHA:?}" --title "libmpv builds (CI's store)" \
+      --notes "Built video libraries that CI reuses (tools/libmpv-store.sh, docs/merging.md). Not a release of Postrinch: don't publish, edit or delete it." \
+      >/dev/null || call gh api "repos/$repo/releases/tags/$tag" >/dev/null
+    return
+  fi
+  if [[ $status != 0 ]]; then
+    cat "$err" >&2
+    grep -qE 'HTTP 40[13]' "$err" && { rm -f "$err"; exit 3; }
+  fi
+  rm -f "$err"
+  return "$status"
+}
+
+# Deletes uploads that dead runs left behind: `.part-` assets older than
+# stale_part_seconds. A live run's is younger, so it is never touched.
+drop_stale_parts() { # listing
+  local id state digest created name now
+  now="$(date +%s)"
+  while read -r id state digest created name; do
+    [[ "$name" =~ ^libmpv-(linux|windows)-[0-9a-f]{64}\.tar\.zst\.part- ]] || continue
+    (( now - $(date -d "$created" +%s) > stale_part_seconds )) || continue
+    echo "deleting $name, left by a dead run ($created)" >&2
+    call gh api -X DELETE "repos/$repo/releases/assets/$id" || true
+  done <<<"$1"
+}
+
 publish() { # system hash folder
-  local name file listing line id="" state="" check
+  local name file part listing line tid="" tries
   name="$(asset_name "$1" "$2")"
   file="$3/$name"
   [[ -f "$file" ]] || { echo "no $file: run pack first" >&2; exit 2; }
-  if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
-    # A prerelease, so never the "latest" release the app's updater and the
-    # site read. Two runs may race to create it: the loser finds it made.
-    gh release create "$tag" --repo "$repo" --prerelease --latest=false \
-      --target "${GITHUB_SHA:?}" --title "libmpv builds (CI's store)" \
-      --notes "Built video libraries that CI reuses (tools/libmpv-store.sh, docs/merging.md). Not a release of Postrinch: don't publish, edit or delete it." \
-      || gh release view "$tag" --repo "$repo" >/dev/null
-  fi
-  listing="$(assets)"
+  part="$name.part-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
+  ensure_release
+  listing="$(assets)" || return 1
+  drop_stale_parts "$listing"
   line="$(find_asset "$listing" "$name")"
-  if [[ -n "$line" ]]; then
-    check="$(mktemp)"
-    if download_trusted "$line" "$check"; then
-      rm -f "$check"
-      echo "$name is already in the store" >&2; return 0
-    fi
-    rm -f "$check"
-    # Untrusted or unfinished. Only one store job per asset runs at a time,
-    # so no live upload is behind it.
-    read -r id state _ <<<"$line"
-    echo "replacing $name ($state) in the store" >&2
-    gh api -X DELETE "repos/$repo/releases/assets/$id"
+  if [[ -n "$line" ]] && trusted "$line"; then
+    echo "$name is already in the store" >&2; return 0
   fi
-  gh release upload "$tag" "$file" --repo "$repo"
-  echo "$name stored" >&2
+
+  # Uploaded under a name of this run's, so no other run sees it unfinished
+  # and no two uploads share a name. The attestation names the final name.
+  mkdir -p "$3/upload"
+  cp "$file" "$3/upload/$part"
+  call gh release upload "$tag" "$3/upload/$part" --repo "$repo" || return 1
+  listing="$(assets)" || return 1
+  tid="$(find_asset "$listing" "$part" | awk '{print $1}')"
+  [[ -n "$tid" ]] || { echo "$part was uploaded but isn't listed" >&2; return 1; }
+
+  # The rename is atomic: GitHub refuses it while an asset has the name. An
+  # asset there is then either another run's finished one, which is kept and
+  # ours dropped, or one that fails the checks: only a rename of an attested,
+  # finished upload gives an asset this name, so that one is planted or
+  # broken, never a live upload of ours, and it is deleted. A good asset that
+  # fails a check by a passing error is replaced by ours, equally good.
+  for tries in 1 2 3; do
+    if call gh api -X PATCH "repos/$repo/releases/assets/$tid" -f name="$name" >/dev/null; then
+      echo "$name stored" >&2; return 0
+    fi
+    listing="$(assets)" || break
+    line="$(find_asset "$listing" "$name")"
+    [[ -n "$line" ]] || continue
+    # Renamed after all, its answer lost on the way.
+    if [[ "$(awk '{print $1}' <<<"$line")" == "$tid" ]]; then
+      echo "$name stored" >&2; return 0
+    fi
+    if trusted "$line"; then
+      call gh api -X DELETE "repos/$repo/releases/assets/$tid" || true
+      echo "$name was stored by another run meanwhile" >&2; return 0
+    fi
+    echo "replacing the untrusted $name in the store" >&2
+    call gh api -X DELETE "repos/$repo/releases/assets/$(awk '{print $1}' <<<"$line")" || true
+  done
+  call gh api -X DELETE "repos/$repo/releases/assets/$tid" || true
+  echo "$name could not be stored" >&2
+  return 1
 }
 
 case "${1:-}" in
