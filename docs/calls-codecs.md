@@ -47,7 +47,11 @@ rinch-rtc can't yet capture on macOS or Windows (joeleaver/rinch#3265),
 where `Screen::SUPPORTED` is false and the window shows no Share button.
 
 - **Building:** `apt install libpipewire-0.3-dev` (with clang, which the
-  PipeWire bindings are generated with).
+  PipeWire bindings are generated with). The libclang must be LLVM 21 or
+  older: `libspa-sys` 0.8 generates them with bindgen 0.69, which can't read
+  libclang 22's types (`no field data on type spa_pod_builder`); set
+  `LIBCLANG_PATH=/usr/lib/llvm-21/lib` where 22 is the newest installed, as
+  CI does (joeleaver/rinch#3326).
 - **Running:** the `pipewire` crate links `libpipewire-0.3.so.0`
   dynamically, so a program built with `screen` won't start on a system
   without that library. That is not acceptable for a release (decided
