@@ -2,6 +2,8 @@
 //! use, the person is muted, the host hears muted, and they are told; and
 //! an open that never finishes is given up on.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use postrinch_calls::{DeviceProblem, Link, Microphone, MicrophoneState, Notice};
@@ -80,6 +82,43 @@ fn a_microphone_unplugged_after_it_was_replaced_changes_nothing() {
     assert!(ada.view().notices.is_empty());
     assert!(bob.sees(&ada).is_some_and(|p| !p.muted));
     assert!(bob.hears(&ada));
+}
+
+/// A microphone followed by others besides the call (the getting-ready
+/// screen, before Join hands it on and if it shows it again after): an
+/// unplug tells each of them, those registered before the call's engine
+/// and after it, and the call still mutes.
+#[test]
+fn a_microphone_unplugged_tells_everyone_following_it() {
+    let main = init();
+    let r = room(&main, CallHosting::mesh(), &["ada", "bob"]);
+    let shared = mic(0);
+    let told = Rc::new(Cell::new((0, 0)));
+    let before = told.clone();
+    shared.on_ended(move || before.set((before.get().0 + 1, before.get().1)));
+    let ada = join(
+        &main,
+        &r,
+        0,
+        Some(shared.clone()),
+        None,
+        JoinOptions::default(),
+    );
+    let bob = join(&main, &r, 1, Some(mic(1)), None, JoinOptions::default());
+    until("Bob to hear Ada", || bob.hears(&ada));
+    let after = told.clone();
+    shared.on_ended(move || after.set((after.get().0, after.get().1 + 1)));
+
+    unplug(MICS[0]);
+    until("Bob to see Ada muted", || {
+        bob.sees(&ada).is_some_and(|p| p.muted)
+    });
+    assert_eq!(ada.view().notices, [Notice::MicrophoneLost]);
+    assert_eq!(
+        told.get(),
+        (1, 1),
+        "each following before and after the call is told once"
+    );
 }
 
 /// An open that never finishes is given up on: the view stops saying it

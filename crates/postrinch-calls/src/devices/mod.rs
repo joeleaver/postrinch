@@ -8,6 +8,9 @@
 //!   (echo cancellation, noise suppression and gain control), and
 //!   [`Microphone::on_level`] feeds a meter.
 //! - [`Camera::open`] opens one; its track shows in a `MediaView`.
+//! - [`Microphone::on_ended`] and [`Camera::on_ended`] tell everyone
+//!   following an open device that it went away (unplugged), however
+//!   many follow it: rinch-rtc itself tells only the last.
 //! - [`set_speaker`] chooses where the call's sound plays, and
 //!   [`on_speaker_lost`] says when the one chosen went away.
 //! - A device that will not open says why as a [`DeviceProblem`], which the
@@ -15,6 +18,7 @@
 //! - [`DeviceChoice`] is what the person chose, remembered for next time.
 
 mod choice;
+mod ended;
 mod level;
 mod open;
 mod problem;

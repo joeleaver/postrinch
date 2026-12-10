@@ -1,11 +1,14 @@
 //! The devices themselves, through rinch-rtc: listing, opening, and
 //! choosing where sound plays.
 
+use std::rc::Rc;
+
 use rinch_rtc::media::{
     self, AudioProcessing, CameraOptions, LocalTrack, MediaTrack, MicrophoneOptions,
     VideoSourceOptions, VideoSourceWriter,
 };
 
+use super::ended::Ended;
 use super::{Device, DeviceLists, DeviceProblem, LevelMeter};
 
 /// What is plugged in now. Listing opens no device. The system's default
@@ -46,6 +49,7 @@ pub async fn set_speaker(id: Option<&str>) -> Result<(), DeviceProblem> {
 #[derive(Clone, Debug)]
 pub struct Microphone {
     track: LocalTrack,
+    ended: Rc<Ended>,
 }
 
 impl Microphone {
@@ -59,7 +63,8 @@ impl Microphone {
             processing: AudioProcessing::ON,
         };
         let track = LocalTrack::microphone(options).await?;
-        Ok(Self { track })
+        let ended = Ended::follow(&track);
+        Ok(Self { track, ended })
     }
 
     /// Call `level` with the microphone's level for a meter, 0 to 1
@@ -82,10 +87,11 @@ impl Microphone {
         self.track.enabled()
     }
 
-    /// Call `ended` if the microphone goes away (unplugged). Only the
-    /// last registered is called.
+    /// Call `ended` if the microphone goes away (unplugged). Each
+    /// registered on it, through any clone, is called, while the
+    /// component that registered it is mounted.
     pub fn on_ended(&self, ended: impl FnMut() + 'static) {
-        self.track.on_ended(ended);
+        self.ended.add(ended);
     }
 
     /// Whether it went away already: an `on_ended` registered now would
@@ -105,6 +111,7 @@ impl Microphone {
 #[derive(Clone, Debug)]
 pub struct Camera {
     track: LocalTrack,
+    ended: Rc<Ended>,
 }
 
 impl Camera {
@@ -117,7 +124,8 @@ impl Camera {
             ..CameraOptions::default()
         };
         let track = LocalTrack::camera(options).await?;
-        Ok(Self { track })
+        let ended = Ended::follow(&track);
+        Ok(Self { track, ended })
     }
 
     /// A camera whose pictures Postrinch draws itself, `options` in size
@@ -125,12 +133,15 @@ impl Camera {
     /// behind it, sent as a camera is.
     pub fn drawn(options: VideoSourceOptions) -> Result<(Self, VideoSourceWriter), DeviceProblem> {
         let (track, writer) = LocalTrack::video_source(options)?;
-        Ok((Self { track }, writer))
+        let ended = Ended::follow(&track);
+        Ok((Self { track, ended }, writer))
     }
 
-    /// Call `ended` if the camera goes away (unplugged).
+    /// Call `ended` if the camera goes away (unplugged). Each registered
+    /// on it, through any clone, is called, while the component that
+    /// registered it is mounted.
     pub fn on_ended(&self, ended: impl FnMut() + 'static) {
-        self.track.on_ended(ended);
+        self.ended.add(ended);
     }
 
     /// Its track, to send in a call.

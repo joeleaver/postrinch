@@ -77,8 +77,8 @@ set -a; . <(tools/codecs/libvpx-linux.sh target/libvpx); set +a
 cargo build --release -p postrinch
 ```
 
-Any job that builds `postrinch-calls`, or later the window once it links
-calls, uses the action first.
+Any job that builds `postrinch-calls`, or the window, which links it,
+uses the action first.
 
 ## What checks it
 
@@ -95,14 +95,15 @@ frames and fails too.
 |---|---|
 | Per PR | `test`: the calls tests, video among them (`tests/calls/video.rs`: a drawn camera decoded on the far side in `mesh` and at the forwarding unit in `sfu`), in VP8 (`calls`) and H.264 (`calls_h264`), with libvpx linked statically |
 | Per landing | `codecs (ubuntu-24.04)`: both calls test programs ask the system for no codec library and carry libvpx's VP8 encoder and OpenH264 (`tools/codecs/check-linux.sh --calls`), and their video tests pass in a bare `ubuntu:24.04` container with no libvpx, OpenH264 or Opus (`tools/codecs/clean-machine.sh`) |
-| Per release | `codecs (windows-latest)`: the same programs import no codec DLL and carry both codecs (`tools/codecs/check-windows.ps1 -calls`), and their video tests pass on the runner, which has none. `release.yml` checks the three shipped programs' imports the same way on both systems, and the Linux install and the Windows Setup and zip installs carry the codec licenses |
+| Per release | `codecs (windows-latest)`: the same programs import no codec DLL and carry both codecs (`tools/codecs/check-windows.ps1 -calls`), and their video tests pass on the runner, which has none. `release.yml` checks the three shipped programs' imports the same way on both systems, and that the window (`postrinch`, `postrinch.exe`), which links calls, carries both codecs (`--calls`/`-calls`), and the Linux install and the Windows Setup and zip installs carry the codec licenses |
 
 Each check also requires the C library (`libc.so.6`, `KERNEL32.dll`) among
 what a program asks for, so a program it could not read fails rather than
-passing on an empty list. The shipped programs are checked without
-`--calls`/`-calls` until the window links calls (PR 4): until then
-`release.yml`'s check shows only that they ask for no codec library, and it
-becomes the check that they carry both codecs when that PR adds the flag.
+passing on an empty list. Of the shipped programs only the window links
+calls (through `postrinch-calls`), so `release.yml` names only it after
+`--calls`/`-calls`: the window a person installs carries both codecs, not
+just the test programs. `postrinch-mcp` and `postrinch-cli` are checked for
+their imports alone.
 
 Only a release run builds the shipped programs with the action and checks
 their imports and packages: `gh workflow run release.yml --ref <branch>`

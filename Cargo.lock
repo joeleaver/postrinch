@@ -5600,6 +5600,7 @@ dependencies = [
 name = "postrinch-calls"
 version = "0.1.45"
 dependencies = [
+ "postrinch-calls",
  "postrinch-ofscp",
  "postrinch-ofscp-fake",
  "postrinch-social",
