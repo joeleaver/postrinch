@@ -5,32 +5,76 @@ name: libmpv build
 # libmpv.yml tests them, ci.yml plays a clip with them from the app's own
 # unpacking, and release.yml carries them inside the window's program. The
 # same file comes out of the same folder, so its hash names the result and a
-# cached one is reused. All of the folder: it is in the source bundle too.
+# built one is reused. All of the folder: it is in the source bundle too.
+#
+# A built library is looked for in two places before it is built again:
+# - the Actions cache, the fast layer, which the repository's other caches
+#   can push out (GitHub keeps 10 GB in all);
+# - the store, assets of the prerelease `libmpv-builds`
+#   (tools/libmpv-store.sh), which nothing pushes out. A push to `develop` or
+#   `main` stores the library when the store doesn't have it yet, however the
+#   run got it; pull requests, tags and runs by hand never write to it.
+# A change under tools/libmpv changes the hash, so neither has it and the
+# landing run builds it afresh: the build is still proven on every change.
+#
+# The caller grants `contents: write`; only the `store-*` jobs take it, and
+# they run on a push to `develop` or `main` only.
 on:
   workflow_call:
 
 permissions:
   contents: read
 
+env:
+  # On a push to `develop` or `main`, the run may write to the store.
+  STORES: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') }}
+
 jobs:
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    outputs:
+      hash: ${{ steps.hash.outputs.hash }}
+      store: ${{ steps.pack.outcome == 'success' }}
     steps:
       - uses: actions/checkout@v4
+      - id: hash
+        run: echo "hash=${{ hashFiles('tools/libmpv/**') }}" >> "$GITHUB_OUTPUT"
       - id: cache
         uses: actions/cache@v4
         with:
           path: target/libmpv/out
-          key: libmpv-${{ hashFiles('tools/libmpv/**') }}
+          key: libmpv-${{ steps.hash.outputs.hash }}
+      - id: store
+        name: Look in the store
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ steps.cache.outputs.cache-hit }}" != true ]; then
+            tools/libmpv-store.sh fetch linux "${{ steps.hash.outputs.hash }}" target/libmpv/out >> "$GITHUB_OUTPUT"
+          elif [ "$STORES" = true ]; then
+            # Cached but maybe not stored: store it now, before it's pushed out.
+            tools/libmpv-store.sh has linux "${{ steps.hash.outputs.hash }}" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-hit != 'true' && steps.store.outputs.stored != 'true'
         run: tools/libmpv/build.sh
       - name: Check
         run: tools/libmpv/check-linux.sh target/libmpv/out/libmpv.so.2
       - name: Sizes
         shell: bash
         run: tools/libmpv/sizes.sh target/libmpv/out/libmpv.so.2 | tee -a "$GITHUB_STEP_SUMMARY"
+      - id: pack
+        name: Pack for the store
+        if: env.STORES == 'true' && steps.store.outputs.stored == 'false'
+        run: tools/libmpv-store.sh pack linux "${{ steps.hash.outputs.hash }}" target/libmpv/out "$RUNNER_TEMP/libmpv-store"
+      - if: steps.pack.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: libmpv-store-linux
+          path: ${{ runner.temp }}/libmpv-store
+          if-no-files-found: error
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
           name: libmpv-linux-x86_64
@@ -61,21 +105,47 @@ jobs:
   windows:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    outputs:
+      hash: ${{ steps.hash.outputs.hash }}
+      store: ${{ steps.pack.outcome == 'success' }}
     steps:
       - uses: actions/checkout@v4
+      - id: hash
+        run: echo "hash=${{ hashFiles('tools/libmpv/**') }}" >> "$GITHUB_OUTPUT"
       - id: cache
         uses: actions/cache@v4
         with:
           path: target/libmpv-windows/out
-          key: libmpv-windows-${{ hashFiles('tools/libmpv/**') }}
+          key: libmpv-windows-${{ steps.hash.outputs.hash }}
+      - id: store
+        name: Look in the store
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ steps.cache.outputs.cache-hit }}" != true ]; then
+            tools/libmpv-store.sh fetch windows "${{ steps.hash.outputs.hash }}" target/libmpv-windows/out >> "$GITHUB_OUTPUT"
+          elif [ "$STORES" = true ]; then
+            tools/libmpv-store.sh has windows "${{ steps.hash.outputs.hash }}" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-hit != 'true' && steps.store.outputs.stored != 'true'
         run: tools/libmpv/build.sh --windows
       - name: Check
         run: tools/libmpv/check-windows.sh target/libmpv-windows/out/libmpv-2.dll
       - name: Sizes
         shell: bash
         run: tools/libmpv/sizes.sh target/libmpv-windows/out/libmpv-2.dll | tee -a "$GITHUB_STEP_SUMMARY"
+      - id: pack
+        name: Pack for the store
+        if: env.STORES == 'true' && steps.store.outputs.stored == 'false'
+        run: tools/libmpv-store.sh pack windows "${{ steps.hash.outputs.hash }}" target/libmpv-windows/out "$RUNNER_TEMP/libmpv-store"
+      - if: steps.pack.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: libmpv-store-windows
+          path: ${{ runner.temp }}/libmpv-store
+          if-no-files-found: error
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
           name: libmpv-windows-x86_64
@@ -84,3 +154,40 @@ jobs:
             target/libmpv-windows/out/licenses
             target/libmpv-windows/out/harness.exe
           if-no-files-found: error
+
+  # Into the store (tools/libmpv-store.sh), in jobs of their own so that the
+  # build never holds a token that may write. A run that loses a race with
+  # another run of the same hash finds the asset there and succeeds.
+  store-linux:
+    needs: linux
+    if: needs.linux.outputs.store == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: libmpv-store-linux
+          path: ${{ runner.temp }}/libmpv-store
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/libmpv-store.sh publish linux "${{ needs.linux.outputs.hash }}" "$RUNNER_TEMP/libmpv-store"
+
+  store-windows:
+    needs: windows
+    if: needs.windows.outputs.store == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: libmpv-store-windows
+          path: ${{ runner.temp }}/libmpv-store
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/libmpv-store.sh publish windows "${{ needs.windows.outputs.hash }}" "$RUNNER_TEMP/libmpv-store"

@@ -28,6 +28,28 @@ Linux distribution and on Windows) runs on a push to `develop` or `main` that
 changes the library's sources, never on a pull request. Run it on a branch
 by hand: `gh workflow run libmpv.yml --ref <branch>`.
 
+### Caches, and the video library's store
+
+The repository's Actions caches share GitHub's 10 GB, and past it the least
+recently used go first. Two rules keep that from costing runs:
+
+- **rust-cache saves on `develop` only** (`save-if` in `ci.yml` and
+  `release.yml`). Every other run restores `develop`'s, the default branch's:
+  pull requests, `main` (Windows' caches come from the nightly run) and tags,
+  whose own caches no later run could read.
+- **The video library is built once per change of `tools/libmpv`**, not once
+  per eviction (`libmpv-build.yml`). After the cache, a run looks in the
+  store: assets of the prerelease `libmpv-builds`, one
+  `libmpv-<linux|windows>-<hash of tools/libmpv>.tar.zst` each, checked
+  against the SHA-256 GitHub records for the asset
+  (`tools/libmpv-store.sh`). A push to `develop` or `main` adds what the store
+  lacks; pull requests, tags and runs by hand only read it. A change under
+  `tools/libmpv` gives a new hash, so its landing run still builds the library
+  afresh. The prerelease is never the latest release, so the app's updater and
+  the site don't see it; don't publish, edit or delete it. Old assets can be
+  deleted once no branch or release tag still has their hash: a run that needs
+  one again just builds it.
+
 ## An ordinary pull request
 
 1. Branch from `develop` and open the pull request against `develop`.

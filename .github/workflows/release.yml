@@ -50,7 +50,12 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # Saved on `develop` only, as in ci.yml: a tag's cache serves no later
+      # run (each tag sees only its own and `develop`'s), and only took room
+      # from the caches that do.
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
 
       # Postrinch's own Google client is built in (google/config.rs). A
       # release without it could not sign in to Google, so a tag needs it.
@@ -106,6 +111,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
 
       # The same Google client as Linux's build, and the same guard.
       - name: Build (release)
