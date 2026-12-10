@@ -94,6 +94,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/develop' }}
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      # Without its dev-dependencies, so without the `testing` hooks, as the
+      # release window builds it: a warning only that build has still fails.
+      - run: cargo clippy -p postrinch-calls --lib -- -D warnings
       # Every failing test binary in one run, not only the first.
       - run: cargo test --workspace --no-fail-fast
 

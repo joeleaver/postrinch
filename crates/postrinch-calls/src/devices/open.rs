@@ -100,7 +100,9 @@ impl Microphone {
         self.track.ended()
     }
 
-    /// Its track, to send in a call.
+    /// Its track, to send in a call. To hear the device go, use
+    /// [`Self::on_ended`], never the track's own `on_ended`: rinch-rtc keeps
+    /// one slot there, and the fan-out to every follower holds it.
     pub fn track(&self) -> &LocalTrack {
         &self.track
     }
@@ -144,7 +146,9 @@ impl Camera {
         self.ended.add(ended);
     }
 
-    /// Its track, to send in a call.
+    /// Its track, to send in a call. To hear the device go, use
+    /// [`Self::on_ended`], never the track's own `on_ended`: rinch-rtc keeps
+    /// one slot there, and the fan-out to every follower holds it.
     pub fn track(&self) -> &LocalTrack {
         &self.track
     }
