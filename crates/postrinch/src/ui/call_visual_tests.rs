@@ -417,14 +417,14 @@ fn notices_show_over_the_stage() {
     let mut on = OnStandup::open(CallPowers::default());
     on.in_call(&standup(), 10);
     let mut seen = on.w.state.social.call.view.get().unwrap();
-    seen.notices = vec![Notice::NoVideo];
+    seen.notices = vec![Notice::VideoLimit];
     on.w.state.social.call.view.set(Some(seen));
     on.w.app.settle();
     let app = &on.w.app;
     let banner = reads_at(
         app,
         ".cstage-banner",
-        "Your camera stays off: this version of Postrinch can't send video yet.",
+        "Your camera stays off: the call has as many cameras on as it allows.",
     );
     let tiles = seen_at(app, ".cstage-tiles");
     assert!(banner.y + banner.height <= tiles.y + 1.0, "over the stage");

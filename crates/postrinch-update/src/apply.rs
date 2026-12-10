@@ -1,5 +1,6 @@
 //! "Restart to update": the staged programs moved into place together, the
-//! new window started, and (at its start) the old one waited out.
+//! new window started, and (at its start) the old one waited out and the
+//! files shipped beside the programs put in place (`shipped`).
 
 use std::path::Path;
 use std::time::Duration;
@@ -32,6 +33,17 @@ pub fn at_start() -> Option<String> {
     }
     if let Some(dir) = managed_dir() {
         clean_up(&dir);
+        // An update was applied by the window it replaced, which moved only
+        // the programs if it was an older one: the README and licenses this
+        // build ships with are put beside them here.
+        if let Err(e) = crate::shipped::write_into(&dir) {
+            let shipped =
+                format!("the files shipped beside the programs are not all in place: {e}");
+            said = Some(match said {
+                Some(waited) => format!("{waited}; {shipped}"),
+                None => shipped,
+            });
+        }
     }
     #[cfg(windows)]
     crate::win::uninstall::clear_leftovers();

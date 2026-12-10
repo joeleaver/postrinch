@@ -6,6 +6,10 @@
 //!   rinch-rtc's peers deliver their callbacks to the thread that made
 //!   them, through that one queue: tests take turns ([`init`] returns the
 //!   turn, held for the whole test).
+//! - Every peer offers the video codec the test program is for
+//!   ([`crate::VIDEO_CODEC`]): VP8 first, as an app does, in `calls`, and
+//!   H.264 alone in `calls_h264` (`rinch_rtc::testing::h264_only`, which
+//!   is process-wide, hence a program of its own).
 //! - Every peer binds to loopback (`rinch_rtc::testing::set_bind_addrs`),
 //!   and the devices are rinch-rtc's fakes: a microphone per participant,
 //!   each hearing a voice-loud tone of its own, and one speaker. No device of the machine is
@@ -72,6 +76,9 @@ pub fn init() -> Main {
     rinch_rtc::testing::reset_devices();
     fake_devices();
     rinch_rtc::testing::set_bind_addrs(&["127.0.0.1:0"]);
+    // Set before any of the test's peers exists, the same in every test of
+    // a program: `clear_overrides` leaves it as it is.
+    rinch_rtc::testing::h264_only(crate::VIDEO_CODEC == "H264");
     // What an earlier test left queued is for peers that are gone.
     let stale: Vec<Job> = QUEUE
         .lock()
@@ -88,17 +95,7 @@ pub fn init() -> Main {
 }
 
 /// The fake devices of the test that holds the turn.
-static DEVICES: Mutex<Option<rinch_rtc::testing::FakeDevices>> = Mutex::new(None);
-
-/// Unplug fake device `id`: an open microphone on it ends.
-pub fn unplug(id: &str) {
-    DEVICES
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .as_ref()
-        .expect("the fake devices are installed")
-        .remove(id);
-}
+pub static DEVICES: Mutex<Option<rinch_rtc::testing::FakeDevices>> = Mutex::new(None);
 
 /// Fresh fake devices: the microphones, each hearing a voice-loud tone
 /// of its own, and a speaker.

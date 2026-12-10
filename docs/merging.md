@@ -15,8 +15,8 @@ or once per release (`.github/workflows/ci.yml`).
 | Tier | When it runs | What runs |
 |---|---|---|
 | **Per PR** | a pull request into `develop` | one job on Linux: `cargo fmt --check`, `clippy -D warnings`, `cargo test --workspace` (which includes the Social window's visual tests over the demo store, `ui/social_visual_*`, 8 to 11 seconds each, run in parallel) |
-| **Per landing** | every push to `develop`; a pull request into `main` | the above, plus the GreenMail smoke test (`tools/greenmail-smoke.sh`), the OFSCP interop test against Forumall and re-ofscp (`tools/ofscp-interop.sh`), the Linux video test and the ink sweep (every character the rule editor shows is drawn with ink, `rule_field_ink_tests.rs`) |
-| **Per release** | every push to `main` (a promotion); tags; nightly on `develop`; on demand (`gh workflow run ci.yml --ref <branch>`) | everything on Linux and Windows: tests, the Windows version check, video on both, the OFSCP interop test and the ink sweep on Linux. macOS too on a major release tag (`v1.0.0`…) |
+| **Per landing** | every push to `develop`; a pull request into `main` | the above, plus the GreenMail smoke test (`tools/greenmail-smoke.sh`), the OFSCP interop test against Forumall and re-ofscp (`tools/ofscp-interop.sh`), the Linux video test, the ink sweep (every character the rule editor shows is drawn with ink, `rule_field_ink_tests.rs`) and calls' codecs on a machine without them (`codecs`, `docs/calls-codecs.md`) |
+| **Per release** | every push to `main` (a promotion); tags; nightly on `develop`; on demand (`gh workflow run ci.yml --ref <branch>`) | everything on Linux and Windows: tests, the Windows version check, video on both, the OFSCP interop test and the ink sweep on Linux, calls' codecs (`codecs`) on both. macOS too on a major release tag (`v1.0.0`…) |
 
 A newer push to `develop` (or to a PR) cancels the run it supersedes, so
 while merges come in quickly each landing run covers several of them. Runs
@@ -27,6 +27,74 @@ The libmpv workflow (`libmpv.yml`, the video library built and run in each
 Linux distribution and on Windows) runs on a push to `develop` or `main` that
 changes the library's sources, never on a pull request. Run it on a branch
 by hand: `gh workflow run libmpv.yml --ref <branch>`.
+
+### Caches, and the video library's store
+
+The repository's Actions caches share GitHub's 10 GB, and past it the least
+recently used go first. Two rules keep that from costing runs:
+
+- **rust-cache saves on `develop` only** (`save-if` in `ci.yml` and
+  `release.yml`). Every other run restores `develop`'s, the default branch's:
+  pull requests, `main` (Windows' caches come from the nightly run) and tags,
+  whose own caches no later run could read.
+- **The video library is built once per change of `tools/libmpv`**, not once
+  per eviction (`libmpv-build.yml`). After the cache, a run looks in the
+  store: assets of the prerelease `libmpv-builds`, one
+  `libmpv-<linux|windows>-<hash of tools/libmpv>.tar.zst` each
+  (`tools/libmpv-store.sh`). A change under `tools/libmpv` gives a new hash,
+  so its landing run still builds the library afresh. The prerelease is never
+  the latest release, so the app's updater and the site don't see it; don't
+  publish, edit or delete it. Old assets can be deleted once no branch or
+  release tag still has their hash: a run that needs one again just builds
+  it.
+
+  **Who writes it.** Only `ci.yml`, on a push to `develop` or `main`: its
+  `libmpv-store` job (`libmpv-store.yml`) stores what the store lacks, however
+  the run got it. Pull requests, tags, `libmpv.yml` and runs by hand only
+  read. That job is not among the `landing` job's needs, so storing can never
+  make a good commit's landing red, nor hold it up. A brief outage is a
+  warning and the next push stores the library. A failure no retry fixes (the
+  caller stopped granting `id-token: write`, `attestations: write` or
+  `contents: write`) fails the `libmpv-store` job and says why in the run's
+  summary. That run is red while `landing` stays green: the commit is fine,
+  so don't revert it, fix the store.
+
+  **Trust.** A release ships, and signs, the library it gets from the store,
+  so an asset must be one our reviewed code built. Any run whose token may
+  write the repository's contents could replace or rename an asset: a pull
+  request from this repository that edits a workflow, or a modified workflow
+  run by hand. None of them can forge where it came from. So the store job
+  attests each asset (`actions/attest-build-provenance`, signed through
+  Sigstore with the run's OIDC identity) under the asset's name, and a run
+  uses an asset only when all of these hold:
+  - its download matches the SHA-256 GitHub recorded for it;
+  - `gh attestation verify` finds an attestation whose signer is
+    `.github/workflows/libmpv-store.yml` at `refs/heads/develop` or
+    `refs/heads/main` of this repository, made on a GitHub-hosted runner;
+  - that attestation's certificate says whose run called the store: its
+    `sourceRepositoryRef` is `refs/heads/develop` or `refs/heads/main`, its
+    `buildTrigger` is `push`, and its `buildConfigURI` is
+    `https://github.com/<repo>/.github/workflows/ci.yml@` followed by that same
+    ref. The signer alone isn't enough: any workflow on any branch, or a pull
+    request from this repository that edits `ci.yml`, can call
+    `libmpv-store.yml@develop` and so sign as it. The caller fields refuse
+    those runs, and dispatched or scheduled ones;
+  - that same attestation's subject has both the file's SHA-256 and the
+    asset's own name, so a genuine library of another hash or system,
+    re-uploaded under this name, is refused.
+
+  Anything else, including an unreadable store, is a miss: the run builds the
+  library, and a push to `develop` or `main` replaces the asset. Extraction
+  refuses absolute paths and `..`, and doesn't keep the archive's owners.
+
+  **Concurrent stores.** Nothing serializes store jobs, so none waits in a
+  queue that could cancel it. Each uploads under a name of its own run
+  (`<asset>.part-<run>-<attempt>`) and renames it to the asset's name only
+  once complete. GitHub refuses the rename while an asset has that name: if
+  that one is trusted, the job drops its own upload; if not, it was planted
+  or is broken (only finished, attested uploads are ever renamed), so the job
+  deletes it and renames again. `.part-` uploads older than six hours belong
+  to dead runs and are deleted.
 
 ## An ordinary pull request
 
@@ -52,6 +120,10 @@ git revert -m 1 <merge commit>   # on a branch from develop, through a PR
 
 The failure goes back to that PR's author, who fixes it in a new pull request.
 Don't fix forward on a red `develop` while others keep merging on top of it.
+
+The verdict is the `landing` status. A run whose only failure is the
+`libmpv-store` job, with `landing` green, is not a red landing: fix the store
+("Caches, and the video library's store" above) without reverting anything.
 
 ## Promotion
 

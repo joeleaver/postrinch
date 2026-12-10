@@ -149,6 +149,8 @@ fn the_uninstall_removes_only_what_postrinch_put_in_the_folder() {
     ] {
         std::fs::write(path(name), "x").unwrap();
     }
+    // The README and licenses `--install` writes beside the programs.
+    crate::shipped::write_into(dir.path()).unwrap();
     std::fs::create_dir(path(crate::STAGE)).unwrap();
     std::fs::write(path(crate::STAGE).join("ready.json"), "{}").unwrap();
     let library = path(crate::VIDEO).join("0123456789abcdef0123456789abcdef");

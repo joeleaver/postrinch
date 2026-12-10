@@ -94,15 +94,20 @@ not give the same file twice.
 
 ## Reproducible
 
-The container is Ubuntu 24.04 by digest with packages from its archive on one
-day, the Windows toolchain is checked by its checksum, sources are checked,
-and the build has no network. Two builds of the same folder give the same
-file. To update a library, change its line in `sources.txt`.
+The container is Ubuntu 24.04 by digest with the packages `packages.txt` pins
+by SHA-256, the Windows toolchain is checked by its checksum, sources are
+checked, and neither the container's build nor the library's has network.
+Two builds of the same folder give the same file. To update a library,
+change its line in `sources.txt`.
 
-The snapshot server often fails for a while with 5xx errors, so the container
-tells apt to retry each file 10 times with growing waits (`Dockerfile`). That
-setting is part of `tools/libmpv/`, so changing it changes CI's cache key and
-rebuilds the library.
+`packages.txt` is what apt chose from Ubuntu's archive as it was on one day
+(snapshot.ubuntu.com), with the SHA-256 from Ubuntu's signed index; `fetch.sh`
+gets each file from Launchpad's librarian, which keeps every package Ubuntu
+published. The snapshot server builds each answer on demand, often taking
+20 s a file or failing with 5xx for a while, so builds don't use it: only
+`packages.sh` does, when the packages or the day change:
+
+    tools/libmpv/packages.sh 20261130T000000Z   # rewrites packages.txt
 
 ## Tests
 

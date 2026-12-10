@@ -30,7 +30,7 @@ fn the_unit_answers_the_client_then_offers_it_another_s_voice() {
     assert_eq!(ada.view().sfu, Some(Link::Connected));
 
     // The unit re-offers with Bob's voice, labelled his; Ada answers.
-    let offer = host.forward_voice_of(&bob.session());
+    let (offer, _voice) = host.forward_voice_of(&bob.session());
     host.send(offer);
     host.take_answer();
     host.serve_until("Ada to hear Bob through the unit", |_| {
@@ -58,7 +58,7 @@ fn offers_crossing_with_the_unit_leave_the_client_answering() {
 
     // Both offer at once: the unit Bob's voice, Ada her new microphone.
     // The unit holds its offer until Ada's has arrived, so they cross.
-    let offer = host.forward_voice_of(&bob.session());
+    let (offer, _voice) = host.forward_voice_of(&bob.session());
     ada.media.switch_microphone(mic(0));
     let _ignored = host.next_offer();
     host.send(offer);

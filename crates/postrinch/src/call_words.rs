@@ -13,9 +13,6 @@ pub fn notice(notice: &Notice) -> String {
         Notice::VideoLimit => {
             "Your camera stays off: the call has as many cameras on as it allows.".into()
         }
-        Notice::NoVideo => {
-            "Your camera stays off: this version of Postrinch can't send video yet.".into()
-        }
         Notice::CameraStopped => {
             "Your camera was turned off: the call had no room for it when you came back.".into()
         }
@@ -23,6 +20,7 @@ pub fn notice(notice: &Notice) -> String {
             "Your microphone went away, so you're muted. Choose another with \u{25be}.".into()
         }
         Notice::NotSaved(why) => format!("That didn't change: {why}"),
+        Notice::MediaFailed(why) => format!("Sound or video stopped on a connection: {why}"),
     }
 }
 
@@ -156,7 +154,9 @@ mod tests {
 
     #[test]
     fn every_notice_says_why_in_words() {
-        assert!(notice(&Notice::NoVideo).contains("can't send video"));
+        assert!(
+            notice(&Notice::MediaFailed("the codec failed".into())).ends_with("the codec failed")
+        );
         assert!(notice(&Notice::VideoLimit).contains("as many cameras"));
         assert!(notice(&Notice::CameraStopped).contains("turned off"));
         assert!(notice(&Notice::MicrophoneLost).contains("you're muted"));

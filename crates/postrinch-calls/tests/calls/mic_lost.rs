@@ -8,7 +8,9 @@ use postrinch_calls::{DeviceProblem, Link, Microphone, MicrophoneState, Notice};
 use postrinch_ofscp_fake::CallHosting;
 use postrinch_social::JoinOptions;
 
-use crate::harness::{MICS, drive, init, mic, pump_for, unplug, until};
+use std::sync::PoisonError;
+
+use crate::harness::{DEVICES, MICS, drive, init, mic, pump_for, until};
 use crate::room::{join, room};
 
 /// Long enough for an update to cross the provider, had one been sent.
@@ -106,4 +108,14 @@ fn an_open_that_never_finishes_is_given_up_on() {
     assert!(me.muted);
     pump_for(SETTLE);
     assert!(bob.sees(&ada).is_some_and(|p| p.muted));
+}
+
+/// Unplug fake device `id`: an open microphone on it ends.
+fn unplug(id: &str) {
+    DEVICES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .expect("the fake devices are installed")
+        .remove(id);
 }
