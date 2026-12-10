@@ -19,7 +19,8 @@
 //! - keeps what arrives ([`events`], [`apply`]): messages, edits,
 //!   deletes, reactions, private messages, the home provider's read
 //!   markers ([`markers`]), notifications ([`notices`]), group changes,
-//!   presence ([`presence`]) and a call channel's call ([`calls`]).
+//!   presence ([`presence`]), a call channel's call ([`calls`]) and,
+//!   on home, the direct calls ringing the account ([`ringing`]).
 //!   Delivery is at least once (§7.1), so what is already kept as it
 //!   arrives is a duplicate, and dropped.
 //!
@@ -42,6 +43,7 @@ mod following;
 pub(crate) mod markers;
 mod notices;
 mod presence;
+mod ringing;
 mod sent;
 mod session;
 mod subscribe;
@@ -165,6 +167,18 @@ pub enum LiveEvent {
     /// The groups and places were read again (§5.7 `groups.updated`, or
     /// a reconnect).
     Groups { account: String },
+    /// A direct call rings the account (§9.7): answer it with
+    /// [`crate::Social::answer_call`], or decline it.
+    Ringing {
+        account: String,
+        call: crate::IncomingCall,
+    },
+    /// A ring stopped (§9.7), and why: `call` is its id.
+    RingEnded {
+        account: String,
+        call: String,
+        end: crate::RingEnd,
+    },
     /// Someone's presence changed (§7.5). Kept in memory only.
     Presence {
         account: String,

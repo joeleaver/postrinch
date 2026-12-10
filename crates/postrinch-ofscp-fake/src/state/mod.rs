@@ -103,6 +103,8 @@ pub(crate) struct State {
     pub(crate) uploads: HashMap<LocalId, Upload>,
     /// Capability URL token → upload id (§5.8 *Serving attachments*).
     pub(crate) served: HashMap<String, LocalId>,
+    /// Call participations and direct calls (§9).
+    pub(crate) calls: crate::calls::book::Book,
 }
 
 impl State {

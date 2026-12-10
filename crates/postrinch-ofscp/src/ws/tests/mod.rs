@@ -173,6 +173,38 @@ async fn an_error_rejects_the_request() {
 }
 
 #[tokio::test]
+async fn a_frame_sent_as_a_taken_id_has_it_and_its_refusal_is_an_event() {
+    let (connection, mut events, mut peer) = open(WsOptions::default()).await;
+    let taken = connection.next_id();
+    connection
+        .send_as(taken.clone(), Command::Ping(Empty {}))
+        .await
+        .unwrap();
+    assert_eq!(command(&mut peer).await.id, taken);
+    // Ids taken and ids the driver gives out never meet.
+    let ask = tokio::spawn({
+        let connection = connection.clone();
+        async move { connection.request(Command::Ping(Empty {})).await }
+    });
+    let asked = command(&mut peer).await;
+    assert_ne!(asked.id, taken);
+    say(&mut peer, "s1", Some(&asked.id), Event::Pong(Empty {})).await;
+    ask.await.unwrap().unwrap();
+    let error = WsError {
+        code: ErrorCode::Forbidden,
+        message: "no".into(),
+        status: 403,
+        details: None,
+    };
+    say(&mut peer, "s2", Some(&taken), Event::Error(error.clone())).await;
+    let Some(Incoming::Event(frame)) = events.recv().await else {
+        panic!("the refusal is an event");
+    };
+    assert_eq!(frame.correlation_id.as_deref(), Some(taken.as_str()));
+    assert_eq!(frame.body, Event::Error(error));
+}
+
+#[tokio::test]
 async fn a_malformed_reply_fails_the_request_and_is_not_answered() {
     let (connection, _events, mut peer) = open(WsOptions::default()).await;
     let ask = tokio::spawn(async move { connection.request(subscribe()).await });

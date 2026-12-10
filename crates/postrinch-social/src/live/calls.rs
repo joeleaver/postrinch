@@ -1,7 +1,8 @@
 //! A call channel's call, kept live (§9.8): `call.started`,
 //! `call.participant` and `call.ended` change the `call` of the channel's
 //! kept record, which the window reads (`call_record`). Calls of private
-//! conversations (§9.7) are not kept here: Postrinch can't take calls yet.
+//! conversations (§9.7) are not kept here: their rings are `ringing`'s,
+//! and taking part in any call is `crate::calls`'.
 //!
 //! Call events carry no cursor, so none missed while a socket was down is
 //! replayed. Home's session reads every place again on connecting (its
@@ -12,7 +13,7 @@ use postrinch_ofscp::ofscp_core::LocalId;
 use postrinch_ofscp::ofscp_core::wire::{
     Call, CallParticipant, CallScope, CallScopeIds, CallSummaryParticipant,
 };
-use postrinch_ofscp::ofscp_core::ws::{Event, ParticipantChange};
+use postrinch_ofscp::ofscp_core::ws::{Event, ParticipantChange, ParticipantLeftReason};
 
 use postrinch_ofscp::http::Client;
 use postrinch_store::PlaceKind;
@@ -33,8 +34,9 @@ pub(crate) struct CallEvent {
 
 impl CallEvent {
     /// The change to a channel's call that `event` tells of; `None` when it
-    /// tells of none: it is no call event, is of a direct call, or is a
-    /// participant change this version does not know.
+    /// tells of none: it is no call event, is of a direct call, is a
+    /// participant change this version does not know, or a participant
+    /// leaving as the call ends, which the call's end tells.
     pub(crate) fn of(event: Event) -> Option<Self> {
         match event {
             Event::CallStarted(started) => Self::started(started.call),
@@ -44,6 +46,12 @@ impl CallEvent {
                         call: p.call_id,
                         who: summarized(&p.participant),
                     },
+                    // The call ends around it, and its `call.ended`
+                    // follows (§9.8): the record goes from the call as it
+                    // was to no call, never through one with nobody in it.
+                    ParticipantChange::Left if p.reason == Some(ParticipantLeftReason::Ended) => {
+                        return None;
+                    }
                     ParticipantChange::Left => CallChange::Left {
                         call: p.call_id,
                         user: p.participant.user,

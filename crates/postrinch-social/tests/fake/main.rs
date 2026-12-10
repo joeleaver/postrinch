@@ -2,6 +2,7 @@
 //! 127.0.0.1, device keys in memory, the store in a temporary folder.
 
 mod accounts;
+mod calls;
 mod common;
 mod errors;
 mod history;
