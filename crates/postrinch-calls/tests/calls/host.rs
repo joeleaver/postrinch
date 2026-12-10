@@ -1,31 +1,31 @@
 //! A stand-in for an `sfu` call's forwarding unit: a rinch-rtc peer on
 //! the test's main thread, reading what clients send to `"sfu"` from the
 //! fake provider's inbox and answering through it (§9.4 *SFU*).
+//!
+//! Forwarding another participant's voice to the client is in `forward`,
+//! apart, since `calls_h264` uses the unit for video alone.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
 use postrinch_ofscp::ofscp_core::LocalId;
 use postrinch_ofscp::ofscp_core::wire::{
-    IceCandidate as WireCandidate, SessionId, Signal, TrackLabel, TrackSource,
+    IceCandidate as WireCandidate, SessionId, Signal, TrackLabel,
 };
 use postrinch_ofscp_fake::{FakeProvider, SfuSignal};
-use rinch_rtc::media::{AudioSourceOptions, Direction, LocalTrack, MediaKind, VadOptions};
+use rinch_rtc::media::{Direction, MediaKind, VadOptions};
 use rinch_rtc::{Description, IceCandidate, Peer, RtcConfig};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::drawn::Seen;
-use crate::harness::{drive, pump, tone, until};
+use crate::harness::{drive, pump, until};
 
 pub struct Host<'a> {
     provider: &'a FakeProvider,
-    call: LocalId,
-    client: SessionId,
-    peer: Peer,
-    inbox: UnboundedReceiver<SfuSignal>,
+    pub(crate) call: LocalId,
+    pub(crate) client: SessionId,
+    pub(crate) peer: Peer,
+    pub(crate) inbox: UnboundedReceiver<SfuSignal>,
     /// Candidates gathered, not yet sent.
     gathered: Rc<RefCell<Vec<Option<IceCandidate>>>>,
     /// Whether the client's microphone is heard speaking.
@@ -34,13 +34,9 @@ pub struct Host<'a> {
     video: Rc<RefCell<Option<Seen>>>,
     /// Whether an offer of ours is made and not sent: its candidates wait
     /// for it.
-    holding: Cell<bool>,
+    pub(crate) holding: Cell<bool>,
     /// The section forwarding another participant's voice, once added.
-    forwarded: RefCell<Option<TrackLabel>>,
-    /// The voice forwarded, kept: a sender holds its track weakly.
-    voice: RefCell<Option<LocalTrack>>,
-    /// Feeds the voice forwarded for another participant, while set.
-    feeding: Arc<AtomicBool>,
+    pub(crate) forwarded: RefCell<Option<TrackLabel>>,
 }
 
 impl<'a> Host<'a> {
@@ -88,8 +84,6 @@ impl<'a> Host<'a> {
             hears,
             video,
             forwarded: RefCell::new(None),
-            voice: RefCell::new(None),
-            feeding: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -101,32 +95,6 @@ impl<'a> Host<'a> {
     /// The client's camera as the unit decodes it, once it has arrived.
     pub fn client_video(&self) -> Option<Seen> {
         self.video.borrow().clone()
-    }
-
-    /// The next signal the client sent, waiting for it.
-    #[track_caller]
-    pub fn next(&mut self) -> Signal {
-        let mut got = None;
-        until("a signal to the forwarding unit", || {
-            self.flush();
-            got = self.inbox.try_recv().ok();
-            got.is_some()
-        });
-        let signal = got.unwrap();
-        assert_eq!(signal.call, self.call);
-        assert_eq!(signal.from, self.client);
-        signal.signal
-    }
-
-    /// The next offer the client sent, applying candidates before it.
-    #[track_caller]
-    pub fn next_offer(&mut self) -> String {
-        loop {
-            match self.next() {
-                Signal::Offer { sdp, .. } => return sdp,
-                other => self.apply(other),
-            }
-        }
     }
 
     /// Serve the client until `done` holds: answer its offers, apply its
@@ -157,46 +125,6 @@ impl<'a> Host<'a> {
         self.flush();
     }
 
-    /// Start forwarding `whose` voice (a tone of our own), and make the
-    /// offer that adds it; not sent yet.
-    pub fn forward_voice_of(&self, whose: &SessionId) -> Signal {
-        let (track, writer) =
-            LocalTrack::audio_source(AudioSourceOptions::default()).expect("a voice to forward");
-        self.feeding.store(true, Ordering::SeqCst);
-        let feeding = self.feeding.clone();
-        std::thread::spawn(move || {
-            let mut t = 0u64;
-            while feeding.load(Ordering::SeqCst) {
-                let block: Vec<f32> = (0..480)
-                    .map(|_| {
-                        t += 1;
-                        tone(3, t)
-                    })
-                    .collect();
-                writer.push(&block);
-                std::thread::sleep(Duration::from_millis(10));
-            }
-        });
-        let t = self
-            .peer
-            .add_transceiver(MediaKind::Audio, Direction::SendOnly)
-            .expect("a section for the voice");
-        drive(t.sender().replace_track(Some(&track))).expect("the voice is sent");
-        *self.voice.borrow_mut() = Some(track);
-        self.holding.set(true);
-        let offer = drive(self.peer.create_offer()).expect("the host's offer");
-        let mid = t.mid().expect("the section has a mid once offered");
-        *self.forwarded.borrow_mut() = Some(TrackLabel {
-            mid,
-            source: TrackSource::Microphone,
-            session: Some(whose.clone()),
-        });
-        Signal::Offer {
-            sdp: offer.sdp,
-            tracks: self.labels(),
-        }
-    }
-
     /// Send `signal` to the client, as the unit.
     pub fn send(&self, signal: Signal) {
         if matches!(signal, Signal::Offer { .. }) {
@@ -209,36 +137,17 @@ impl<'a> Host<'a> {
         );
     }
 
-    /// Wait for the client's answer to our offer, and apply it.
-    #[track_caller]
-    pub fn take_answer(&mut self) {
-        loop {
-            match self.next() {
-                Signal::Answer { sdp, .. } => {
-                    drive(self.peer.set_remote_description(Description::answer(sdp)))
-                        .expect("the answer applies");
-                    return;
-                }
-                Signal::Offer { .. } => {
-                    // Ours crossed the client's: the unit is impolite and
-                    // ignores it (§9.4 *SFU*); the client rolls back.
-                }
-                other => self.apply(other),
-            }
-        }
-    }
-
-    fn apply(&self, signal: Signal) {
+    pub(crate) fn apply(&self, signal: Signal) {
         if let Signal::Ice { candidate } = signal {
             self.peer.add_ice_candidate(from_wire(candidate));
         }
     }
 
-    fn labels(&self) -> Vec<TrackLabel> {
+    pub(crate) fn labels(&self) -> Vec<TrackLabel> {
         self.forwarded.borrow().iter().cloned().collect()
     }
 
-    fn flush(&self) {
+    pub(crate) fn flush(&self) {
         pump();
         if self.holding.get() {
             return;
@@ -254,7 +163,6 @@ impl<'a> Host<'a> {
 
 impl Drop for Host<'_> {
     fn drop(&mut self) {
-        self.feeding.store(false, Ordering::SeqCst);
         self.peer.close();
     }
 }

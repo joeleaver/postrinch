@@ -7,6 +7,7 @@
 const VIDEO_CODEC: &str = "VP8";
 
 mod drawn;
+mod forward;
 mod harness;
 mod host;
 mod mesh;
