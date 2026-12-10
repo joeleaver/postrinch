@@ -5508,6 +5508,7 @@ dependencies = [
  "open",
  "png 0.18.1",
  "postrinch-agents",
+ "postrinch-calls",
  "postrinch-commands",
  "postrinch-demo",
  "postrinch-discover",

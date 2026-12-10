@@ -37,6 +37,13 @@ pub const LIGHT: &str = r#"
     --red-line: #e8b4ae;
     --green-tint: #d7f0e0;
     --green-ink: #1d5b36;
+    /* A call: who is in one, a lit meter; and the dark stage it is on. */
+    --live: #2f8a55;
+    --stage: #14161b;
+    /* On the stage, in both themes: its words, its buttons, a button off. */
+    --on-stage: #c4c8d0;
+    --stage-control: #2d3139;
+    --on-stage-control: #e7e9ee;
     --rinch-primary-color: #2456b8;
     /* A title bar in the window's own colours, not rinch's blue one. */
     --rinch-titlebar-bg: var(--surface);
@@ -83,6 +90,11 @@ pub const DARK: &str = r#"
     --red-line: #6b3a36;
     --green-tint: #1f3d2c;
     --green-ink: #a8dcbc;
+    --live: #4fb07a;
+    --stage: #0d0f12;
+    --on-stage: #c4c8d0;
+    --stage-control: #2d3139;
+    --on-stage-control: #e7e9ee;
     --rinch-titlebar-hover: rgba(231, 233, 238, 0.08);
     --rinch-titlebar-active: rgba(231, 233, 238, 0.14);
 }

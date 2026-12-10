@@ -39,6 +39,14 @@ pub enum Icon {
     OldestFirst,
     /// An envelope with a dot: unread first.
     UnreadFirst,
+    /// A microphone: join with it on.
+    Mic,
+    /// A microphone struck through: join with it off.
+    MicOff,
+    /// A video camera: join with it on.
+    Camera,
+    /// A video camera struck through: off, or not allowed.
+    CameraOff,
 }
 
 #[component]
@@ -119,6 +127,28 @@ pub fn icon(which: Icon) -> NodeHandle {
             __scope,
             "M3 8h13v11H3zM3 10l6.5 4 6.5-4",
             "M19.5 3.5a2 2 0 1 0 0 4a2 2 0 1 0 0-4",
+            "none",
+        ),
+        Icon::Mic => two(
+            __scope,
+            "M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0z",
+            "M5 11a7 7 0 0 0 14 0M12 18v3",
+            "none",
+        ),
+        Icon::MicOff => one(
+            __scope,
+            "M15 9.3V6a3 3 0 0 0-5.7-1.3M9 9v2a3 3 0 0 0 4.6 2.5M5 11a7 7 0 0 0 11.3 5.5M19 11a7 7 0 0 1-.6 2.8M12 18v3M3 3l18 18",
+            "none",
+        ),
+        Icon::Camera => two(
+            __scope,
+            "M5 6h9a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z",
+            "M16 10l5-3v10l-5-3z",
+            "none",
+        ),
+        Icon::CameraOff => one(
+            __scope,
+            "M16 16v1a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h2M10 6h5a1 1 0 0 1 1 1v3l5-3v10M3 3l18 18",
             "none",
         ),
     }
