@@ -14,7 +14,7 @@ use postrinch_social::{CallEnd, JoinOptions, SelfChange};
 use rinch_rtc::media::MediaTrack;
 
 use crate::drawn::{self, Feed, Seen};
-use crate::failures::{drop_line, quick_room};
+use crate::failures::{back, drop_line, quick_room};
 use crate::harness::{init, mic, pump_for, until};
 use crate::room::{Client, all_hear, join, join_bare, room};
 
@@ -49,14 +49,27 @@ fn assert_released(feed: &Feed) {
 #[test]
 fn a_shared_screen_reaches_the_other_participant_apart_from_the_camera() {
     let main = init();
-    let r = room(&main, CallHosting::mesh(), &["ada", "bob"]);
+    let r = quick_room(&main);
     let ada = join(&main, &r, 0, Some(mic(0)), None, JoinOptions::default());
     let bob = join(&main, &r, 1, Some(mic(1)), None, JoinOptions::default());
     all_hear(&[&ada, &bob]);
 
-    // Held where the share has just been put on Ada's connection: by
-    // then the host must have said yes to `screen: true` (§9.5).
+    // Held where the share would be put on Ada's connection. Asked with
+    // her line to the host down, no yes can come (§9.5): her connection
+    // to Bob is still up, and nothing may be put on it.
     let hold = postrinch_calls::testing::hold_video_attach();
+    drop_line(&r, &ada);
+    let (unasked, unasked_feed) = screen();
+    ada.media.set_screen(Some(unasked));
+    pump_for(Duration::from_millis(600));
+    assert!(!hold.reached(), "the share was sent before the host's yes");
+    assert_eq!(ada.view().me.screen, CameraState::Off, "no yes: not shared");
+    assert_released(&unasked_feed);
+    back(&r);
+    until("Ada's line to come back", || ada.view().line == Line::Up);
+
+    // Asked again with the line up: by the time it is put on the
+    // connection, the host has said yes.
     let (shared, _feed) = screen();
     ada.media.set_screen(Some(shared));
     assert_eq!(ada.view().me.screen, CameraState::Starting);
