@@ -13,17 +13,22 @@ name: libmpv build
 # - the store, assets of the prerelease `libmpv-builds`
 #   (tools/libmpv-store.sh), which nothing pushes out. A push to `develop` or
 #   `main` stores the library when the store doesn't have it yet, however the
-#   run got it; pull requests, tags and runs by hand never write to it.
+#   run got it, with a build-provenance attestation; pull requests, tags and
+#   runs by hand never write to it. An asset without that attestation, from
+#   this workflow on `develop` or `main`, is not used (docs/merging.md).
 # A change under tools/libmpv changes the hash, so neither has it and the
 # landing run builds it afresh: the build is still proven on every change.
 #
-# The caller grants `contents: write`; only the `store-*` jobs take it, and
-# they run on a push to `develop` or `main` only.
+# The caller grants `contents: write`, `id-token: write` and
+# `attestations: write`; only the `store-*` jobs take them, and they run on a
+# push to `develop` or `main` only.
 on:
   workflow_call:
 
 permissions:
   contents: read
+  # To verify the store's attestations.
+  attestations: read
 
 env:
   # On a push to `develop` or `main`, the run may write to the store.
@@ -156,38 +161,73 @@ jobs:
           if-no-files-found: error
 
   # Into the store (tools/libmpv-store.sh), in jobs of their own so that the
-  # build never holds a token that may write. A run that loses a race with
-  # another run of the same hash finds the asset there and succeeds.
+  # build never holds a token that may write. One at a time per asset, not
+  # cancelled once running: an unfinished upload the store finds is then a
+  # dead run's, and replacing it is safe. A failure to store is a warning, not a red run: the
+  # library was built and checked, and the next push stores it (a library
+  # only in the cache is stored too).
   store-linux:
     needs: linux
     if: needs.linux.outputs.store == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    concurrency:
+      group: libmpv-store-linux-${{ needs.linux.outputs.hash }}
+      cancel-in-progress: false
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: libmpv-store-linux
           path: ${{ runner.temp }}/libmpv-store
-      - env:
+      - id: attest
+        continue-on-error: true
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ runner.temp }}/libmpv-store/libmpv-linux-${{ needs.linux.outputs.hash }}.tar.zst
+      - name: Store
+        env:
           GH_TOKEN: ${{ github.token }}
-        run: tools/libmpv-store.sh publish linux "${{ needs.linux.outputs.hash }}" "$RUNNER_TEMP/libmpv-store"
+        run: |
+          if [ "${{ steps.attest.outcome }}" != success ]; then
+            echo "::warning::The linux library was not attested, so it was not stored; the next push to develop or main stores it."
+          elif ! tools/libmpv-store.sh publish linux "${{ needs.linux.outputs.hash }}" "$RUNNER_TEMP/libmpv-store"; then
+            echo "::warning::The linux library could not be stored; the next push to develop or main stores it."
+          fi
 
   store-windows:
     needs: windows
     if: needs.windows.outputs.store == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    concurrency:
+      group: libmpv-store-windows-${{ needs.windows.outputs.hash }}
+      cancel-in-progress: false
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: libmpv-store-windows
           path: ${{ runner.temp }}/libmpv-store
-      - env:
+      - id: attest
+        continue-on-error: true
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ runner.temp }}/libmpv-store/libmpv-windows-${{ needs.windows.outputs.hash }}.tar.zst
+      - name: Store
+        env:
           GH_TOKEN: ${{ github.token }}
-        run: tools/libmpv-store.sh publish windows "${{ needs.windows.outputs.hash }}" "$RUNNER_TEMP/libmpv-store"
+        run: |
+          if [ "${{ steps.attest.outcome }}" != success ]; then
+            echo "::warning::The windows library was not attested, so it was not stored; the next push to develop or main stores it."
+          elif ! tools/libmpv-store.sh publish windows "${{ needs.windows.outputs.hash }}" "$RUNNER_TEMP/libmpv-store"; then
+            echo "::warning::The windows library could not be stored; the next push to develop or main stores it."
+          fi

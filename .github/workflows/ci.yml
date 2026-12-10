@@ -203,12 +203,14 @@ jobs:
       - run: cargo test -p postrinch --bin postrinch -- --ignored rule_field_ink_tests
 
   # The video library (libmpv-build.yml), reused by its sources' hash from
-  # the cache or the store. `contents: write` is for its store jobs, which run
-  # on a push to `develop` or `main` only; its build jobs read.
+  # the cache or the store. The writes are for its store jobs, which run on a
+  # push to `develop` or `main` only; its build jobs read.
   libmpv:
     if: ${{ !(github.event_name == 'pull_request' && github.base_ref != 'main') }}
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/libmpv-build.yml
 
   # The window built as a release builds it, carrying the library; its test

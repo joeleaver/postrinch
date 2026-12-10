@@ -7,25 +7,38 @@
 # change of tools/libmpv, not again after every eviction. This script is not
 # in tools/libmpv, so changing it doesn't change that hash.
 #
+# Trust (docs/merging.md): an asset is used only when GitHub's SHA-256 for it
+# matches the download and a build-provenance attestation says
+# libmpv-build.yml made it, on a GitHub-hosted runner, in a run of `develop`
+# or `main`. Anything with a token that may write the repository's contents
+# can replace an asset; nothing but those runs can attest one. An asset that
+# fails either check is a miss: the caller builds the library, and a push to
+# `develop` or `main` then replaces it.
+#
 # Usage:
 #   libmpv-store.sh fetch <linux|windows> <hash> <out folder>
-#     Prints `stored=true` and fills <out folder> when the store has it,
-#     `stored=false` when it hasn't, or when GitHub can't be reached (the
-#     caller then builds it). A download whose SHA-256 is not the one GitHub
-#     recorded for the asset is retried, then fails the step.
+#     Prints `stored=true` and fills <out folder> when the store has a
+#     trusted asset, `stored=false` otherwise, also when GitHub can't be
+#     reached (the caller then builds it).
 #   libmpv-store.sh has <linux|windows> <hash>
-#     Prints `stored=true` or `stored=false` as fetch does, downloading nothing.
+#     Prints `stored=true` or `stored=false` as fetch does, extracting nothing.
 #   libmpv-store.sh pack <linux|windows> <hash> <out folder> <folder>
 #     Writes <out folder> into <folder> as that asset: a zstd-compressed tar,
 #     modes kept (the harness must stay runnable).
 #   libmpv-store.sh publish <linux|windows> <hash> <folder>
-#     Uploads the asset `pack` wrote into <folder>, unless the store has it.
-#     Only CI on a push to `develop` or `main` publishes (libmpv-build.yml).
+#     Uploads the asset `pack` wrote into <folder> (and the caller attested)
+#     unless the store has a trusted one, replacing an untrusted or unfinished
+#     one. Only libmpv-build.yml's store jobs publish, one at a time per asset
+#     (their `concurrency`), on a push to `develop` or `main`.
 #
 # Needs gh and zstd, with GH_TOKEN and GITHUB_REPOSITORY set (as in Actions).
 set -euo pipefail
 tag=libmpv-builds
 repo="${GITHUB_REPOSITORY:?set GITHUB_REPOSITORY to owner/name}"
+# The certificate of a trusted attestation: libmpv-build.yml, called from a
+# run of `develop` or `main` (a local reusable workflow runs at its caller's
+# ref, which the identity carries).
+signer="^https://github\\.com/${repo//./\\.}/\\.github/workflows/libmpv-build\\.yml@refs/heads/(develop|main)\$"
 
 asset_name() { # system hash
   [[ "$1" == linux || "$1" == windows ]] || { echo "unknown system '$1'" >&2; exit 2; }
@@ -54,44 +67,73 @@ assets() {
 # The line of the asset called $2 in listing $1, if any.
 find_asset() { awk -v n="$2" '$4 == n' <<<"$1"; }
 
-fetch() { # system hash out (or "" only to ask)
-  local name out="$3" listing id="" state="" digest="" file tries
-  name="$(asset_name "$1" "$2")"
-  if ! listing="$(assets)"; then
-    echo "::warning::the libmpv store could not be read" >&2
-    echo stored=false; return 0
-  fi
-  read -r id state digest _ < <(find_asset "$listing" "$name") || true
-  if [[ -z "$id" || "$state" != uploaded ]]; then
-    echo "$name is not in the store" >&2
-    echo stored=false; return 0
-  fi
-  if [[ -z "$out" ]]; then
-    echo "$name is in the store" >&2
-    echo stored=true; return 0
+# Downloads asset $1 (an "id state digest name" line) into file $2 and checks
+# it: GitHub's SHA-256, then its provenance. Fails, saying why, otherwise.
+download_trusted() {
+  local id state digest name file="$2" tries
+  read -r id state digest name <<<"$1"
+  if [[ "$state" != uploaded ]]; then
+    echo "$name is not fully uploaded ($state)" >&2; return 1
   fi
   if [[ "$digest" != sha256:* ]]; then
-    echo "::warning::$name has no SHA-256 recorded by GitHub; building instead" >&2
-    echo stored=false; return 0
+    echo "$name has no SHA-256 recorded by GitHub" >&2; return 1
   fi
-  file="$(mktemp)"
   for tries in 1 2 3 4; do
     if gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$id" >"$file" &&
       echo "${digest#sha256:}  $file" | sha256sum --quiet --strict -c - >&2; then
       break
     fi
     if [[ $tries == 4 ]]; then
-      rm -f "$file"
-      echo "::error::$name could not be downloaded with the SHA-256 GitHub recorded for it ($digest)" >&2
-      exit 1
+      echo "$name could not be downloaded with the SHA-256 GitHub recorded ($digest)" >&2
+      return 1
     fi
     sleep $((tries * 10))
   done
-  rm -rf "$out"
-  mkdir -p "$out"
-  tar --zstd -xf "$file" -C "$out"
+  if ! gh attestation verify "$file" --repo "$repo" --cert-identity-regex "$signer" \
+    --deny-self-hosted-runners >/dev/null; then
+    echo "$name ($digest) has no attestation from libmpv-build.yml on develop or main" >&2
+    return 1
+  fi
+}
+
+# Extracts tar $1 into a fresh folder $2, refusing absolute paths and `..`.
+extract() {
+  local entries
+  entries="$(tar --zstd -tf "$1")" || return 1
+  if grep -qE '^/|(^|/)\.\.(/|$)' <<<"$entries"; then
+    echo "the asset holds an absolute path or '..'; refused" >&2; return 1
+  fi
+  rm -rf "$2"
+  mkdir -p "$2" || return 1
+  tar --zstd -xf "$1" -C "$2" --no-same-owner
+}
+
+fetch() { # system hash out (or "" only to ask)
+  local name out="$3" listing line file
+  name="$(asset_name "$1" "$2")"
+  if ! listing="$(assets)"; then
+    echo "::warning::the libmpv store could not be read" >&2
+    echo stored=false; return 0
+  fi
+  line="$(find_asset "$listing" "$name")"
+  if [[ -z "$line" ]]; then
+    echo "$name is not in the store" >&2
+    echo stored=false; return 0
+  fi
+  file="$(mktemp)"
+  if ! download_trusted "$line" "$file"; then
+    rm -f "$file"
+    echo "::warning::$name in the store is not trusted; not using it" >&2
+    echo stored=false; return 0
+  fi
+  if [[ -n "$out" ]] && ! extract "$file" "$out"; then
+    rm -f "$file"
+    rm -rf "$out"
+    echo "::warning::$name could not be extracted; not using it" >&2
+    echo stored=false; return 0
+  fi
   rm -f "$file"
-  echo "$name ($digest) from the store into $out" >&2
+  echo "$name is in the store${out:+, now in $out}" >&2
   echo stored=true
 }
 
@@ -103,7 +145,7 @@ pack() { # system hash out folder
 }
 
 publish() { # system hash folder
-  local name file listing id="" state=""
+  local name file listing line id="" state="" check
   name="$(asset_name "$1" "$2")"
   file="$3/$name"
   [[ -f "$file" ]] || { echo "no $file: run pack first" >&2; exit 2; }
@@ -116,21 +158,21 @@ publish() { # system hash folder
       || gh release view "$tag" --repo "$repo" >/dev/null
   fi
   listing="$(assets)"
-  read -r id state _ < <(find_asset "$listing" "$name") || true
-  if [[ "$state" == uploaded ]]; then
-    echo "$name is already in the store" >&2; return 0
-  fi
-  if [[ -n "$id" ]]; then
-    # An upload that never finished holds the name; it is no library.
-    echo "removing the unfinished upload of $name ($state)" >&2
+  line="$(find_asset "$listing" "$name")"
+  if [[ -n "$line" ]]; then
+    check="$(mktemp)"
+    if download_trusted "$line" "$check"; then
+      rm -f "$check"
+      echo "$name is already in the store" >&2; return 0
+    fi
+    rm -f "$check"
+    # Untrusted or unfinished. Only one store job per asset runs at a time,
+    # so no live upload is behind it.
+    read -r id state _ <<<"$line"
+    echo "replacing $name ($state) in the store" >&2
     gh api -X DELETE "repos/$repo/releases/assets/$id"
   fi
-  if ! gh release upload "$tag" "$file" --repo "$repo"; then
-    # Another run of the same hash may have uploaded it in the meantime.
-    listing="$(assets)"
-    read -r id state _ < <(find_asset "$listing" "$name") || true
-    [[ "$state" == uploaded ]] || { echo "::error::$name could not be stored" >&2; exit 1; }
-  fi
+  gh release upload "$tag" "$file" --repo "$repo"
   echo "$name stored" >&2
 }
 

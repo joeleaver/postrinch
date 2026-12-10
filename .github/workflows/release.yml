@@ -16,7 +16,12 @@ permissions:
 
 jobs:
   # The video library for both systems and its sources (libmpv-build.yml).
+  # A tag only reads its store, but the call grants what its store jobs ask.
   libmpv:
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/libmpv-build.yml
 
   # One package per system (DESIGN.md, "Installing and updating"). The
@@ -50,9 +55,11 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      # Saved on `develop` only, as in ci.yml: a tag's cache serves no later
-      # run (each tag sees only its own and `develop`'s), and only took room
-      # from the caches that do.
+      # Saved on `develop` only, as in ci.yml, so a tag never saves: a tag
+      # reads only its own caches and `develop`'s, so its cache served no
+      # later run and only took room from the caches that do. Only a run by
+      # hand on `develop` saves one (keyed by this job), which later tags
+      # then restore; otherwise a tag's build starts cold, as it did before.
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/develop' }}

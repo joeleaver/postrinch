@@ -40,15 +40,34 @@ recently used go first. Two rules keep that from costing runs:
 - **The video library is built once per change of `tools/libmpv`**, not once
   per eviction (`libmpv-build.yml`). After the cache, a run looks in the
   store: assets of the prerelease `libmpv-builds`, one
-  `libmpv-<linux|windows>-<hash of tools/libmpv>.tar.zst` each, checked
-  against the SHA-256 GitHub records for the asset
+  `libmpv-<linux|windows>-<hash of tools/libmpv>.tar.zst` each
   (`tools/libmpv-store.sh`). A push to `develop` or `main` adds what the store
   lacks; pull requests, tags and runs by hand only read it. A change under
   `tools/libmpv` gives a new hash, so its landing run still builds the library
-  afresh. The prerelease is never the latest release, so the app's updater and
-  the site don't see it; don't publish, edit or delete it. Old assets can be
-  deleted once no branch or release tag still has their hash: a run that needs
-  one again just builds it.
+  afresh. Failing to store is a warning, not a red landing: the next push
+  stores it. The prerelease is never the latest release, so the app's updater
+  and the site don't see it; don't publish, edit or delete it. Old assets can
+  be deleted once no branch or release tag still has their hash: a run that
+  needs one again just builds it.
+
+  **Trust.** A release ships, and signs, the library it gets from the store,
+  so an asset must be one our reviewed code built. Any run whose token may
+  write the repository's contents could replace an asset: a pull request from
+  this repository that edits a workflow, or a modified workflow run by hand.
+  None of them can forge where it came from. So the store jobs attest each
+  asset (`actions/attest-build-provenance`, signed through Sigstore with the
+  run's OIDC identity), and a run uses an asset only when both hold:
+  - its download matches the SHA-256 GitHub recorded for it;
+  - `gh attestation verify` finds an attestation whose signer is
+    `.github/workflows/libmpv-build.yml` at `refs/heads/develop` or
+    `refs/heads/main` of this repository, made on a GitHub-hosted runner.
+
+  Anything else, including an unreadable store, is a miss: the run builds the
+  library, and a push to `develop` or `main` replaces the asset. Only one store
+  job per asset runs at a time (`concurrency`, never cancelled once running), so an
+  unfinished upload it finds belongs to a dead run and is safe to replace.
+  Extraction refuses absolute paths and `..`, and doesn't keep the archive's
+  owners.
 
 ## An ordinary pull request
 
