@@ -13,6 +13,8 @@ pub enum DeviceProblem {
     Missing,
     /// Another program has it.
     InUse,
+    /// It hadn't opened after as long as is waited for one.
+    TimedOut,
     /// It failed to open for another reason, given for the log.
     Failed(String),
 }
@@ -34,6 +36,7 @@ impl std::fmt::Display for DeviceProblem {
             Self::Refused => write!(f, "not allowed"),
             Self::Missing => write!(f, "not found"),
             Self::InUse => write!(f, "in use by another program"),
+            Self::TimedOut => write!(f, "didn't open in time"),
             Self::Failed(why) => write!(f, "failed: {why}"),
         }
     }

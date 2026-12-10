@@ -19,6 +19,9 @@ pub fn notice(notice: &Notice) -> String {
         Notice::CameraStopped => {
             "Your camera was turned off: the call had no room for it when you came back.".into()
         }
+        Notice::MicrophoneLost => {
+            "Your microphone went away, so you're muted. Choose another with \u{25be}.".into()
+        }
         Notice::NotSaved(why) => format!("That didn't change: {why}"),
     }
 }
@@ -156,6 +159,7 @@ mod tests {
         assert!(notice(&Notice::NoVideo).contains("can't send video"));
         assert!(notice(&Notice::VideoLimit).contains("as many cameras"));
         assert!(notice(&Notice::CameraStopped).contains("turned off"));
+        assert!(notice(&Notice::MicrophoneLost).contains("you're muted"));
         assert_eq!(
             notice(&Notice::NotSaved("You are muted by a moderator.".into())),
             "That didn't change: You are muted by a moderator."

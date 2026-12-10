@@ -10,7 +10,10 @@
 //!   applies a mute or deafen of its own, so a Mute or Deafen pressed
 //!   while it opened holds;
 //! - only the microphone asked for last is ever put in use: an earlier
-//!   one that opens later is let go.
+//!   one that opens later is let go;
+//! - a microphone in use that goes away (unplugged) is let go, and one is
+//!   muted, as with one that would not open; one that went away after
+//!   another replaced it changes nothing.
 //!
 //! Generic over the device, so the rules are tested with none.
 
@@ -27,6 +30,9 @@ pub(crate) struct OwnAudio<M> {
     /// Whether one was muted before deafening, to be again after.
     muted_before_deafening: bool,
     mic: Option<M>,
+    /// The ticket `mic` was put in use under: what its going away is
+    /// matched by.
+    using: u64,
     /// The open asked for last, while it is under way.
     opening: Option<u64>,
     /// The opens asked for so far.
@@ -80,15 +86,16 @@ impl Told {
 
 impl<M> OwnAudio<M> {
     /// As joined: `muted` and `deafened` as the host admitted one, with
-    /// `mic` if one was open.
+    /// `mic` if one was open (in use under the first ticket).
     pub(crate) fn new(muted: bool, deafened: bool, mic: Option<M>) -> Self {
         Self {
             muted: muted || deafened,
             deafened,
             muted_before_deafening: muted,
             mic,
+            using: 1,
             opening: None,
-            asked: 0,
+            asked: 1,
         }
     }
 
@@ -103,6 +110,12 @@ impl<M> OwnAudio<M> {
 
     pub(crate) fn mic(&self) -> Option<&M> {
         self.mic.as_ref()
+    }
+
+    /// The microphone in use, with the ticket it is in use under: what
+    /// [`lost`](Self::lost) is to be told if it goes away.
+    pub(crate) fn in_use(&self) -> Option<(Ticket, &M)> {
+        self.mic.as_ref().map(|mic| (Ticket(self.using), mic))
     }
 
     /// Where the microphone is: an open under way shows, even with
@@ -163,7 +176,13 @@ impl<M> OwnAudio<M> {
     /// Use `mic`, open already: it supersedes any open under way. The one
     /// it replaces is handed back, to be let go.
     pub(crate) fn use_now(&mut self, mic: M) -> Option<M> {
+        let ticket = self.ask();
         self.opening = None;
+        self.put_in_use(ticket, mic)
+    }
+
+    fn put_in_use(&mut self, ticket: Ticket, mic: M) -> Option<M> {
+        self.using = ticket.0;
         self.mic.replace(mic)
     }
 
@@ -174,15 +193,34 @@ impl<M> OwnAudio<M> {
         }
         self.opening = None;
         match result {
-            Ok(mic) => Opened::Used(self.mic.replace(mic)),
+            Ok(mic) => Opened::Used(self.put_in_use(ticket, mic)),
             Err(problem) => {
                 if self.mic.is_none() {
-                    self.muted = true;
-                    self.muted_before_deafening = true;
+                    self.mute_for_want_of_a_mic();
                 }
                 Opened::Failed(problem)
             }
         }
+    }
+
+    /// The microphone put in use under `ticket` went away. If it is still
+    /// the one in use, it is handed back to be let go, and one is muted:
+    /// heard by nobody, one is not left looking heard. An open under way
+    /// goes on. A microphone replaced already changes nothing (`None`).
+    pub(crate) fn lost(&mut self, ticket: Ticket) -> Option<M> {
+        if self.using != ticket.0 {
+            return None;
+        }
+        let gone = self.mic.take()?;
+        self.mute_for_want_of_a_mic();
+        Some(gone)
+    }
+
+    /// No microphone to be heard through: muted, and still muted after
+    /// an undeafen.
+    fn mute_for_want_of_a_mic(&mut self) {
+        self.muted = true;
+        self.muted_before_deafening = true;
     }
 
     /// The call is over: nothing opening is put in use, and the

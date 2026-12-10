@@ -128,6 +128,9 @@ pub enum Notice {
     /// came back as a new participation, or since a move (past the
     /// call's `maxVideoTracks`, or not joined with, §9.5).
     CameraStopped,
+    /// The microphone in use went away (unplugged): one is muted, and
+    /// heard by nobody until another is chosen.
+    MicrophoneLost,
     /// A change to one's state wasn't taken by the host, in words to show.
     NotSaved(String),
 }

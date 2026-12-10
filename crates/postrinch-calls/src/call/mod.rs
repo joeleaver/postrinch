@@ -76,9 +76,14 @@ pub use view::{
 };
 
 use std::future::Future;
+use std::time::Duration;
 
 use crate::{Camera, DeviceProblem, Microphone};
 use engine::Engine;
+
+/// How long a microphone is waited for to open, in the call, before it is
+/// given up on: long enough for the system to ask the person's leave.
+pub const OPEN_WAIT: Duration = Duration::from_secs(30);
 
 /// A joined call's media, on the window's thread. Dropping it closes the
 /// call's connections and leaves the call.
@@ -161,12 +166,24 @@ impl CallMedia {
     /// so.
     ///
     /// Comes to an error only when the microphone asked for last would
-    /// not open; with none in use, one is muted again.
+    /// not open, or hadn't after [`OPEN_WAIT`]
+    /// ([`DeviceProblem::TimedOut`]); with none in use, one is muted
+    /// again, and the view no longer says it is opening.
     pub fn use_microphone(
         &self,
         opening: impl Future<Output = Result<Microphone, DeviceProblem>> + 'static,
     ) -> impl Future<Output = Result<(), DeviceProblem>> + 'static {
-        self.engine.use_microphone(opening)
+        self.use_microphone_within(opening, OPEN_WAIT)
+    }
+
+    /// [`use_microphone`](Self::use_microphone), giving up on the open
+    /// after `wait` rather than [`OPEN_WAIT`].
+    pub fn use_microphone_within(
+        &self,
+        opening: impl Future<Output = Result<Microphone, DeviceProblem>> + 'static,
+        wait: Duration,
+    ) -> impl Future<Output = Result<(), DeviceProblem>> + 'static {
+        self.engine.use_microphone(opening, wait)
     }
 
     /// Whether one has a microphone in the call: `false` when it was

@@ -210,3 +210,66 @@ fn the_change_sent_follows_section_9_5() {
         SelfChange::default()
     );
 }
+
+/// The microphone in use under `ticket` is the one named.
+fn in_use(a: &Audio) -> Option<(super::Ticket, &'static str)> {
+    a.in_use().map(|(t, mic)| (t, *mic))
+}
+
+/// Unplugged while unmuted: let go, muted, and the host is told muted.
+#[test]
+fn a_microphone_lost_while_unmuted_mutes() {
+    let mut a = OwnAudio::new(false, false, Some("usb"));
+    assert_eq!(a.told(), told(false, false));
+    let (ticket, _) = in_use(&a).expect("joined with one");
+    assert_eq!(a.lost(ticket), Some("usb"), "handed back to be let go");
+    assert_eq!(a.microphone(), MicrophoneState::Missing);
+    assert!(a.muted(), "not left looking heard");
+    assert_eq!(a.told(), told(true, false), "the host hears muted");
+    assert!(!a.sending());
+    assert_eq!(a.lost(ticket), None, "lost once");
+}
+
+/// One that went away after another replaced it changes nothing, whether
+/// the other was switched to or opened.
+#[test]
+fn a_microphone_lost_after_it_was_replaced_changes_nothing() {
+    let mut a = OwnAudio::new(false, false, Some("usb"));
+    let (first, _) = in_use(&a).unwrap();
+    a.use_now("desk");
+    let (switched, _) = in_use(&a).unwrap();
+    assert_ne!(first, switched);
+    assert_eq!(a.lost(first), None);
+    let t = a.ask();
+    assert_eq!(a.opened::<()>(t, Ok("headset")), Opened::Used(Some("desk")));
+    assert_eq!(a.lost(switched), None);
+    assert_eq!(in_use(&a).map(|(_, m)| m), Some("headset"));
+    assert!(!a.muted() && a.sending());
+    assert_eq!(a.told(), told(false, false));
+}
+
+/// Lost while another opens: muted now; the open goes on, and once it
+/// finishes one stays muted, as with no microphone one asked for nothing.
+#[test]
+fn a_microphone_lost_while_another_opens_leaves_the_open_going() {
+    let mut a = OwnAudio::new(false, false, Some("usb"));
+    let (ticket, _) = in_use(&a).unwrap();
+    let t = a.ask();
+    assert_eq!(a.lost(ticket), Some("usb"));
+    assert_eq!(a.microphone(), MicrophoneState::Opening);
+    assert_eq!(a.opened::<()>(t, Ok("desk")), Opened::Used(None));
+    assert!(a.muted());
+    assert_eq!(a.told(), told(true, false));
+}
+
+/// Lost while deafened: undeafening leaves one muted.
+#[test]
+fn a_microphone_lost_while_deafened_stays_muted_after() {
+    let mut a = OwnAudio::new(false, false, Some("usb"));
+    let (ticket, _) = in_use(&a).unwrap();
+    a.set_deafened(true);
+    a.lost(ticket);
+    a.set_deafened(false);
+    assert!(a.muted());
+    assert_eq!(a.told(), told(true, false));
+}

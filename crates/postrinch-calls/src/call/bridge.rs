@@ -18,18 +18,21 @@
 //!   the host holds of oneself (a moderator's `serverMuted` above all) is
 //!   read from the news alone, which comes in the host's order.
 //!
-//! Leaving goes at once, from a task of its own ([`Bridge::leave`]).
-//! When the engine drops, the channel closes, the task ends, and with it
+//! Leaving goes at once, from a task of its own ([`Bridge::leave`]), and
+//! what was queued before it and not yet sent is dropped: nothing reaches
+//! the host after the leave. When the engine drops, the channel closes, the task ends, and with it
 //! the last handle: the call is left.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Weak;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use postrinch_ofscp::ofscp_core::wire::{CallParticipant, ErrorCode, Signal, SignalPeer};
 use postrinch_ofscp::ws::RequestError;
 use postrinch_social::{CallEvents, CallHandle, CallNews, SelfChange, SocialError, said};
+use std::future::Future;
 use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot};
@@ -133,6 +136,8 @@ fn deliver(id: u64, back: Back) {
 /// The engine's way out to the call's socket.
 pub(crate) struct Bridge {
     out: mpsc::UnboundedSender<Out>,
+    /// Set as the leave is sent: the outbox sends nothing more.
+    left: Arc<AtomicBool>,
     handle: CallHandle,
     runtime: tokio::runtime::Handle,
 }
@@ -151,11 +156,12 @@ impl Bridge {
             }
             deliver(id, Back::Over);
         });
-        let (out, mut outbox) = mpsc::unbounded_channel::<Out>();
+        let (out, outbox) = mpsc::unbounded_channel::<Out>();
+        let left = Arc::new(AtomicBool::new(false));
         let sending = handle.clone();
-        runtime.spawn(async move {
-            let handle = sending;
-            while let Some(next) = outbox.recv().await {
+        runtime.spawn(send_in_order(outbox, left.clone(), move |next| {
+            let handle = sending.clone();
+            async move {
                 match next {
                     Out::Signal(to, signal) => {
                         // A signal refused or lost while the line is down
@@ -174,9 +180,10 @@ impl Bridge {
                     }
                 }
             }
-        });
+        }));
         Self {
             out,
+            left,
             handle,
             runtime: runtime.clone(),
         }
@@ -188,6 +195,7 @@ impl Bridge {
     /// to the end; the [`Leaving`] stops waiting for it after
     /// [`LEAVE_WAIT`].
     pub(crate) fn leave(&self) -> Leaving {
+        self.left.store(true, Ordering::Release);
         let (heard, leaving) = oneshot::channel();
         let handle = self.handle.clone();
         let runtime = self.runtime.clone();
@@ -218,5 +226,88 @@ impl Bridge {
     /// nothing goes.
     pub(crate) fn send(&self, out: Out) {
         let _ = self.out.send(out);
+    }
+}
+
+/// Send what comes through `outbox` with `send`, each after the one
+/// before it is done, until the outbox closes or the call is `left`: what
+/// was queued before the leave and is taken after it is dropped, with all
+/// that follows it.
+async fn send_in_order<F, Sent>(
+    mut outbox: mpsc::UnboundedReceiver<Out>,
+    left: Arc<AtomicBool>,
+    mut send: F,
+) where
+    F: FnMut(Out) -> Sent,
+    Sent: Future<Output = ()>,
+{
+    while let Some(next) = outbox.recv().await {
+        if left.load(Ordering::Acquire) {
+            break;
+        }
+        send(next).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use super::*;
+
+    fn muted(muted: bool) -> Out {
+        Out::Update(SelfChange {
+            muted: Some(muted),
+            ..SelfChange::default()
+        })
+    }
+
+    /// Two updates queued; the leave comes while the first is on its way:
+    /// the second never goes.
+    #[test]
+    fn nothing_queued_goes_after_the_leave() {
+        let (out, outbox) = mpsc::unbounded_channel();
+        out.send(muted(true)).unwrap();
+        out.send(muted(false)).unwrap();
+        drop(out);
+        let left = Arc::new(AtomicBool::new(false));
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let (leaving, log) = (left.clone(), sent.clone());
+        let run = send_in_order(outbox, left, move |next| {
+            if let Out::Update(change) = next {
+                log.borrow_mut().push(change.muted);
+            }
+            // The leave, while this one waits for its answer.
+            leaving.store(true, Ordering::Release);
+            async {}
+        });
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(run);
+        assert_eq!(*sent.borrow(), [Some(true)]);
+    }
+
+    /// Not left: everything goes, in order.
+    #[test]
+    fn everything_goes_in_order_until_the_leave() {
+        let (out, outbox) = mpsc::unbounded_channel();
+        out.send(muted(true)).unwrap();
+        out.send(muted(false)).unwrap();
+        drop(out);
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let log = sent.clone();
+        let run = send_in_order(outbox, Arc::default(), move |next| {
+            if let Out::Update(change) = next {
+                log.borrow_mut().push(change.muted);
+            }
+            async {}
+        });
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(run);
+        assert_eq!(*sent.borrow(), [Some(true), Some(false)]);
     }
 }

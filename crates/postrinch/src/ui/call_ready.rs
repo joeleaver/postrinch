@@ -184,6 +184,7 @@ fn trouble(kind: Kind, problem: &DeviceProblem) -> &'static str {
         (DeviceProblem::Missing, Kind::Speaker) => "No speaker found",
         (DeviceProblem::Refused, _) => "Not allowed",
         (DeviceProblem::InUse, _) => "In use by another program",
+        (DeviceProblem::TimedOut, _) => "Didn't start in time",
         (DeviceProblem::Failed(_), _) => "Didn't start",
     }
 }

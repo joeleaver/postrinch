@@ -90,6 +90,7 @@ impl Engine {
         engine.listen_to_mic();
         engine.newcomer();
         engine.told_as_joined();
+        engine.watch_mic();
         Some(engine)
     }
 

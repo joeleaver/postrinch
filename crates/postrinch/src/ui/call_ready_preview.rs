@@ -91,6 +91,7 @@ pub fn camera_trouble(problem: &DeviceProblem) -> &'static str {
         DeviceProblem::Refused => "Postrinch isn't allowed to use the camera.",
         DeviceProblem::Missing => "No camera found.",
         DeviceProblem::InUse => "Another program is using the camera.",
+        DeviceProblem::TimedOut => "The camera didn't start in time.",
         DeviceProblem::Failed(_) => "The camera didn't start.",
     }
 }

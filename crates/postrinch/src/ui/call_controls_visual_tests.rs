@@ -1,7 +1,8 @@
 //! The microphone control while a microphone opens (case 5 of
 //! `call_audio_tests.rs`): the mockup has no such state, so the pill
 //! says "Opening…" beside the microphone, and its title says so; a press
-//! meanwhile still mutes or unmutes, as it shows.
+//! meanwhile still mutes or unmutes, as it shows. Unmuted with no
+//! microphone, it shows muted and says "No microphone".
 
 use postrinch_calls::MicrophoneState;
 use postrinch_commands::CallPowers;
@@ -59,4 +60,41 @@ fn the_microphone_control_shows_it_opening_and_a_press_counts() {
     microphone(&mut on, false, MicrophoneState::Open);
     assert!(!opening_shown(&on));
     assert_eq!(mute_title(&on), "Mute");
+}
+
+fn none_shown(on: &OnStandup) -> bool {
+    on.w.app.bounds(".cctl-none").width > 0.0
+}
+
+fn icon_shown(on: &OnStandup, nth: usize) -> bool {
+    let icons = on.w.app.query_all(".cctl-main .cctl-icon");
+    on.w.app.bounds(&icons[nth]).width > 0.0
+}
+
+#[test]
+fn unmuted_with_no_microphone_shows_muted_and_says_so() {
+    let mut on = OnStandup::open(CallPowers::default());
+    on.in_call(&standup(), 10);
+    assert!(!none_shown(&on), "a microphone is open");
+
+    // Unmuted, none open (unplugged, or joined with none): heard by
+    // nobody, so the muted icon shows, marked, and a press opens one.
+    microphone(&mut on, false, MicrophoneState::Missing);
+    let note = reads_at(&on.w.app, ".cctl-none", "No microphone");
+    within(
+        note,
+        seen_at(&on.w.app, ".cctl-bar"),
+        "the no-microphone note",
+    );
+    assert!(!icon_shown(&on, 0), "the live microphone isn't shown");
+    assert!(icon_shown(&on, 1), "the muted microphone is");
+    assert!(mute_title(&on).starts_with("No microphone"));
+    on.w.app.click_on(".cctl-main");
+    on.w.app.settle();
+    assert_eq!(on.acts(), [Act::Mute(false)]);
+
+    // Muted with none: plain muted, unmarked.
+    microphone(&mut on, true, MicrophoneState::Missing);
+    assert!(!none_shown(&on));
+    assert!(icon_shown(&on, 1));
 }
