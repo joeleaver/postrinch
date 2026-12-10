@@ -113,6 +113,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      # The window links postrinch-calls, so it needs calls' codecs too.
+      - uses: ./.github/actions/codecs
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -203,6 +205,8 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends \
             libgtk-3-dev libglib2.0-dev libatk1.0-dev libcairo2-dev \
             libpango1.0-dev libgdk-pixbuf-2.0-dev libxdo-dev libasound2-dev
+      # The window links postrinch-calls, so it needs calls' codecs too.
+      - uses: ./.github/actions/codecs
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -279,6 +283,8 @@ jobs:
         with:
           name: libmpv-clips
           path: ${{ runner.temp }}/libmpv-clips
+      # The window links postrinch-calls, so it needs calls' codecs too.
+      - uses: ./.github/actions/codecs
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
