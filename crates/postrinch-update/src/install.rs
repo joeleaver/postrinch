@@ -1,13 +1,13 @@
-//! The install: a folder of the person's own holding the three programs and
-//! the marker, plus its place on the desktop (`desktop`): on Linux links on
+//! The install: a folder of the person's own holding the three programs, the
+//! files shipped beside them (`shipped`) and the marker, plus its place on the desktop (`desktop`): on Linux links on
 //! the PATH and a menu entry, on Windows a Start-menu entry, the PATH and
 //! Apps & features.
 
 use std::path::{Path, PathBuf};
 
-use crate::busy;
 use crate::desktop::{self, Icons};
 use crate::{CURRENT, MARKER, PROGRAMS, exe};
+use crate::{busy, shipped};
 
 /// The folder `--install` puts Postrinch in: `~/.local/share/postrinch-app`
 /// on Linux, `%LOCALAPPDATA%\Programs\Postrinch` on Windows. Mail and
@@ -47,12 +47,20 @@ pub struct Installed {
 }
 
 /// `postrinch --install`: copy the three programs from the running one's
-/// folder into [`install_dir`], mark it, and put it on the PATH and in the
-/// menu.
+/// folder into [`install_dir`] with the files shipped beside them, mark it,
+/// and put it on the PATH and in the menu.
 pub fn install(icons: &Icons) -> Result<Installed, String> {
     let dir = install_dir().ok_or("this system has no local data folder to install into")?;
     let exe_path = std::env::current_exe().map_err(|e| format!("finding this program: {e}"))?;
     let from = exe_path.parent().ok_or("this program has no folder")?;
+    put_in(from, &dir)?;
+    let notes = desktop::integrate(&dir, icons)?;
+    Ok(Installed { dir, notes })
+}
+
+/// Fill `dir` from the package unpacked in `from`: the three programs, the
+/// README and licenses this build carries (`shipped`), and the marker.
+fn put_in(from: &Path, dir: &Path) -> Result<(), String> {
     let missing: Vec<String> = PROGRAMS
         .iter()
         .map(|name| exe(name))
@@ -65,20 +73,19 @@ pub fn install(icons: &Icons) -> Result<Installed, String> {
             from.display()
         ));
     }
-    std::fs::create_dir_all(&dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
     let same = |a: &Path, b: &Path| {
         a.canonicalize()
             .ok()
             .is_some_and(|a| b.canonicalize().ok() == Some(a))
     };
-    if !same(from, &dir) {
+    if !same(from, dir) {
         for name in PROGRAMS.map(exe) {
             copy_over(&from.join(&name), &dir.join(&name))?;
         }
     }
-    write_marker(&dir, CURRENT)?;
-    let notes = desktop::integrate(&dir, icons)?;
-    Ok(Installed { dir, notes })
+    shipped::write_into(dir)?;
+    write_marker(dir, CURRENT)
 }
 
 pub(crate) fn write_marker(dir: &Path, version: &str) -> Result<(), String> {
@@ -132,6 +139,43 @@ pub(crate) fn replace_file(new: &Path, dest: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What `--install` leaves from an unpacked package: the programs, the
+    /// README and every license beside them (OpenH264's BSD license must
+    /// travel with a program carrying it), and the marker.
+    #[test]
+    fn an_install_holds_the_programs_their_licenses_and_the_marker() {
+        let package = tempfile::tempdir().unwrap();
+        for name in PROGRAMS.map(exe) {
+            std::fs::write(package.path().join(&name), name.as_bytes()).unwrap();
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let install = dir.path().join("Postrinch");
+        put_in(package.path(), &install).unwrap();
+        let mut held: Vec<String> = std::fs::read_dir(&install)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        held.sort();
+        let mut expected: Vec<String> = PROGRAMS.map(exe).to_vec();
+        expected.extend(shipped::SHIPPED.iter().map(|(name, _)| name.to_string()));
+        expected.push(MARKER.to_owned());
+        expected.sort();
+        assert_eq!(held, expected);
+        assert!(held.contains(&"LICENSE-OpenH264.txt".to_owned()));
+        let cli = std::fs::read_to_string(install.join(exe("postrinch-cli"))).unwrap();
+        assert_eq!(cli, exe("postrinch-cli"));
+    }
+
+    #[test]
+    fn an_install_refuses_a_package_without_all_three_programs() {
+        let package = tempfile::tempdir().unwrap();
+        std::fs::write(package.path().join(exe("postrinch")), "").unwrap();
+        let install = package.path().join("install");
+        let refused = put_in(package.path(), &install).unwrap_err();
+        assert!(refused.contains(&exe("postrinch-mcp")), "{refused}");
+        assert!(!install.exists());
+    }
 
     #[test]
     fn a_file_is_replaced_whole_and_runnable() {

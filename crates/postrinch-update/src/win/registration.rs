@@ -100,12 +100,18 @@ pub(crate) fn deregister(user: &Key) -> Result<(), String> {
     }
 }
 
-/// The three programs' size and the video library's, in KiB as Apps &
-/// features reads it.
+/// The three programs' size, the files shipped beside them and the video
+/// library's, in KiB as Apps & features reads it.
 pub(crate) fn size_kib(dir: &Path) -> u32 {
     let programs: u64 = crate::PROGRAMS
         .iter()
-        .filter_map(|name| std::fs::metadata(dir.join(crate::exe(name))).ok())
+        .map(|name| crate::exe(name))
+        .chain(
+            crate::shipped::SHIPPED
+                .iter()
+                .map(|(name, _)| name.to_string()),
+        )
+        .filter_map(|name| std::fs::metadata(dir.join(name)).ok())
         .map(|m| m.len())
         .sum();
     let bytes = programs + folder_size(&dir.join(crate::VIDEO));

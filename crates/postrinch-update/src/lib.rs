@@ -2,7 +2,8 @@
 //! signed GitHub releases (DESIGN.md, "Installing and updating").
 //!
 //! `postrinch --install` copies the three programs (the window,
-//! `postrinch-mcp` and `postrinch-cli`) into [`install_dir`], marks it and
+//! `postrinch-mcp` and `postrinch-cli`) into [`install_dir`] with the README
+//! and licenses shipped beside them (`shipped`), marks it and
 //! puts it on the desktop as the system expects (`desktop`). A
 //! window running from a marked folder checks the latest release, downloads
 //! and verifies its package, and stages it inside the install; "Restart to
@@ -18,6 +19,7 @@ mod install;
 #[cfg(any(windows, test))]
 mod path_list;
 mod process;
+mod shipped;
 #[cfg(windows)]
 mod win;
 

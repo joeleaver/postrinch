@@ -14,9 +14,10 @@ with rinch-rtc's `media` and `media-vp8` features (the workspace's
 
 Building H.264 from source means Cisco's binary licence does not cover the
 H.264 patents for Postrinch: their licensing is Postrinch's own concern.
-Every package carries the three codecs' licenses and libvpx's patent grant
-(`crates/postrinch-calls/licenses/`, copied by `tools/package.sh` and
-`tools/windows/package.ps1`).
+Every package and every install carries the three codecs' licenses and
+libvpx's patent grant (`crates/postrinch-calls/licenses/`, listed in
+`crates/postrinch-update/shipped.txt`: packaged by `tools/package.sh` and
+`tools/windows/package.ps1`, and written into the install by the window).
 
 ## Building
 
@@ -94,7 +95,7 @@ frames and fails too.
 |---|---|
 | Per PR | `test`: the calls tests, video among them (`tests/calls/video.rs`: a drawn camera decoded on the far side in `mesh` and at the forwarding unit in `sfu`), in VP8 (`calls`) and H.264 (`calls_h264`), with libvpx linked statically |
 | Per landing | `codecs (ubuntu-24.04)`: both calls test programs ask the system for no codec library and carry libvpx's VP8 encoder and OpenH264 (`tools/codecs/check-linux.sh --calls`), and their video tests pass in a bare `ubuntu:24.04` container with no libvpx, OpenH264 or Opus (`tools/codecs/clean-machine.sh`) |
-| Per release | `codecs (windows-latest)`: the same programs import no codec DLL and carry both codecs (`tools/codecs/check-windows.ps1 -calls`), and their video tests pass on the runner, which has none. `release.yml` checks the three shipped programs' imports the same way on both systems, and the Windows Setup and zip installs carry the codec licenses |
+| Per release | `codecs (windows-latest)`: the same programs import no codec DLL and carry both codecs (`tools/codecs/check-windows.ps1 -calls`), and their video tests pass on the runner, which has none. `release.yml` checks the three shipped programs' imports the same way on both systems, and the Linux install and the Windows Setup and zip installs carry the codec licenses |
 
 Each check also requires the C library (`libc.so.6`, `KERNEL32.dll`) among
 what a program asks for, so a program it could not read fails rather than

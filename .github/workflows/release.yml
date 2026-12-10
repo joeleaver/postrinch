@@ -89,6 +89,26 @@ jobs:
       - name: Package
         run: tools/package.sh "" target/release dist
 
+      # Install from the package, as tools/install-release.sh does, into a
+      # home of its own: the programs, the README and licenses
+      # (crates/postrinch-update/shipped.txt) and the marker must be there,
+      # in the package and in the install.
+      - name: Check the package and its install
+        run: |
+          version="$(target/release/postrinch --version | awk '{print $2}')"
+          unpacked="$(mktemp -d)"
+          home="$(mktemp -d)"
+          tar -xzf "dist/postrinch-$version-linux-$(uname -m).tar.gz" -C "$unpacked"
+          HOME="$home" XDG_DATA_HOME="$home/.local/share" XDG_BIN_HOME="$home/.local/bin" "$unpacked/postrinch" --install
+          app="$home/.local/share/postrinch-app"
+          shipped="$(grep -v -e '^#' -e '^[[:space:]]*$' crates/postrinch-update/shipped.txt | xargs -n1 basename)"
+          for f in postrinch postrinch-mcp postrinch-cli $shipped; do
+            [ -f "$unpacked/$f" ] || { echo "the package does not hold $f" >&2; exit 1; }
+            cmp -s "$unpacked/$f" "$app/$f" || { echo "postrinch --install did not put $f in $app" >&2; exit 1; }
+          done
+          said="$(jq -r .version "$app/postrinch-install.json")"
+          [ "$said" = "$version" ] || { echo "the install's marker says $said, not $version" >&2; exit 1; }
+
       - uses: actions/upload-artifact@v4
         with:
           name: linux-package
@@ -175,8 +195,8 @@ jobs:
           . tools/windows/invoke.ps1
           $app = "$env:LOCALAPPDATA\Programs\Postrinch"
           $programs = "postrinch.exe", "postrinch-mcp.exe", "postrinch-cli.exe"
-          # The licenses of calls' built-in codecs travel with the programs.
-          $codecLicenses = "LICENSE-OpenH264.txt", "LICENSE-libvpx.txt", "PATENTS-libvpx.txt", "LICENSE-Opus.txt"
+          # The README and licenses travel with the programs (the one list).
+          $shipped = @(Get-Content crates/postrinch-update/shipped.txt | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith("#") } | ForEach-Object { Split-Path $_ -Leaf })
           $lnk = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Postrinch.lnk"
           $uninstall = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall"
           $setupKey = "$uninstall\{18A87A0C-8DA8-4CF8-98D3-AE6B5E169DF9}_is1"
@@ -184,7 +204,7 @@ jobs:
           function User-Path { (Get-ItemProperty HKCU:\Environment -Name Path -ErrorAction SilentlyContinue).Path }
           function Path-Entries { @((User-Path) -split ';' | Where-Object { $_.TrimEnd('\') -ieq $app }).Count }
           function Check-Install($how, $entryKey) {
-            foreach ($f in $programs + $codecLicenses + "postrinch-install.json") {
+            foreach ($f in $programs + $shipped + "postrinch-install.json") {
               if (-not (Test-Path "$app\$f")) { throw "$how did not put $f in $app" }
             }
             $marker = Get-Content "$app\postrinch-install.json" | ConvertFrom-Json

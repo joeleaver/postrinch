@@ -12,6 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::PCWSTR;
 
 use super::{Places, deintegrate, registration, wide};
+use crate::shipped::SHIPPED;
 use crate::{MARKER, PROGRAMS, STAGE, VIDEO, exe, install_dir, managed_dir};
 
 /// The running `postrinch.exe` cannot be deleted, but it can be moved: it
@@ -96,8 +97,8 @@ pub(crate) fn remove_programs(dir: &Path) -> Result<(), String> {
 }
 
 /// The rest of what the install, the updater and the window put in `dir`
-/// (a staged update, the video library, the marker), but the running
-/// window.
+/// (a staged update, the video library, the README and licenses shipped
+/// beside the programs, the marker), but the running window.
 pub(crate) fn remove_files(dir: &Path) -> Result<(), String> {
     for folder in [STAGE, VIDEO] {
         let folder = dir.join(folder);
@@ -112,7 +113,9 @@ pub(crate) fn remove_files(dir: &Path) -> Result<(), String> {
         let left_over = path
             .extension()
             .is_some_and(|ext| ext == "old" || ext == "incoming");
-        if left_over || entry.file_name() == MARKER {
+        let name = entry.file_name();
+        let shipped = SHIPPED.iter().any(|(file, _)| name == *file);
+        if left_over || shipped || name == MARKER {
             crate::busy::retry(|| std::fs::remove_file(&path))
                 .map_err(|e| format!("removing {}: {e}", path.display()))?;
         }
