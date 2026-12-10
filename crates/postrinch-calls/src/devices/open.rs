@@ -3,6 +3,7 @@
 
 use rinch_rtc::media::{
     self, AudioProcessing, CameraOptions, LocalTrack, MediaTrack, MicrophoneOptions,
+    VideoSourceOptions, VideoSourceWriter,
 };
 
 use super::{Device, DeviceLists, DeviceProblem, LevelMeter};
@@ -110,6 +111,14 @@ impl Camera {
         };
         let track = LocalTrack::camera(options).await?;
         Ok(Self { track })
+    }
+
+    /// A camera whose pictures Postrinch draws itself, `options` in size
+    /// and rate, fed through the returned writer: one with no device
+    /// behind it, sent as a camera is.
+    pub fn drawn(options: VideoSourceOptions) -> Result<(Self, VideoSourceWriter), DeviceProblem> {
+        let (track, writer) = LocalTrack::video_source(options)?;
+        Ok((Self { track }, writer))
     }
 
     /// Call `ended` if the camera goes away (unplugged).

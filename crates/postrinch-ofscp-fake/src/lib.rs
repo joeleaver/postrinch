@@ -47,7 +47,7 @@ mod tls;
 mod verify;
 mod ws;
 
-pub use calls::{CallHosting, SfuSignal};
+pub use calls::{CallHosting, MeshSignal, SfuSignal};
 pub use faults::{Faults, Hold};
 pub use provider::FakeProvider;
 pub use record::{Authentication, RecordedRequest};

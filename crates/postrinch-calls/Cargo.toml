@@ -1,14 +1,26 @@
 [package]
 name = "postrinch-calls"
-description = "Postrinch's calls, below the window: the microphones, cameras and speakers a call uses, on rinch-rtc."
+description = "Postrinch's calls, below the window: the microphones, cameras and speakers a call uses, and the call's media between its participants, on rinch-rtc."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
 [dependencies]
+postrinch-ofscp = { workspace = true }
+postrinch-social = { workspace = true }
+rinch-core = { workspace = true }
 rinch-rtc = { workspace = true }
 serde = { workspace = true }
+# The call's socket lives on sync's runtime: news from it is read there and
+# handed to the window's thread, and what the call sends goes out from there.
+tokio = { version = "1", features = ["rt", "sync"] }
+tracing = { workspace = true }
 
 [dev-dependencies]
+postrinch-ofscp-fake = { path = "../postrinch-ofscp-fake" }
+postrinch-store = { workspace = true }
+postrinch-sync-core = { workspace = true }
 serde_json = { workspace = true }
+tempfile = { workspace = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }

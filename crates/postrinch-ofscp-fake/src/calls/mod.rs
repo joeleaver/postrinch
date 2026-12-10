@@ -15,7 +15,9 @@
 //!   `resume` rebinds a participation that is suspended or still bound
 //!   ([`join`]);
 //! - `call.signal` is relayed to the one connection of the session named,
-//!   with `from` and `fromUser`, or, in `sfu`, handed to the test's
+//!   with `from` and `fromUser` (a test may watch or hold these,
+//!   [`FakeProvider::mesh_signals`], [`FakeProvider::hold_mesh_signals`]),
+//!   or, in `sfu`, handed to the test's
 //!   forwarding unit ([`FakeProvider::sfu_inbox`]), which answers with
 //!   [`FakeProvider::signal_from_sfu`] ([`commands`]);
 //! - `call.update`, `call.leave` and `call.decline`, with the video cap
@@ -35,6 +37,7 @@ mod direct;
 mod enter;
 mod join;
 mod moderate;
+mod relay;
 pub(crate) mod routes;
 mod seeded;
 mod suspend;
@@ -51,6 +54,8 @@ use tokio::sync::mpsc;
 
 pub(crate) use commands::handle;
 pub(crate) use direct::ring_on_authenticate;
+pub use relay::MeshSignal;
+pub(crate) use relay::Relay;
 pub(crate) use suspend::disconnected;
 
 use crate::provider::FakeProvider;

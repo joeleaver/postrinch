@@ -46,6 +46,11 @@ rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", branch = "
 # Postrinch: H.264 video waits for Cisco's own binary, loaded at run time,
 # whose licence covers the codec's patents.
 rinch-rtc = { git = "https://github.com/joeleaver/rinch.git", branch = "main", features = ["media-cisco-openh264"] }
+# rinch's main-thread runtime, which rinch-rtc's callbacks and futures
+# run on: `spawn_local` for a call's negotiation and `run_on_main_thread`
+# for news from the call's socket (postrinch-calls). rinch re-exports it
+# whole, but a library below the window names it directly.
+rinch-core = { git = "https://github.com/joeleaver/rinch.git", branch = "main" }
 
 # The OFSCP protocol core, shared with Joe's provider (docs/ofscp.md,
 # "Shared with re-ofscp"): re-ofscp v34, whose notifications read their

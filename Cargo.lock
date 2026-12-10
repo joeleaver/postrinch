@@ -5565,9 +5565,18 @@ dependencies = [
 name = "postrinch-calls"
 version = "0.1.45"
 dependencies = [
+ "postrinch-ofscp",
+ "postrinch-ofscp-fake",
+ "postrinch-social",
+ "postrinch-store",
+ "postrinch-sync-core",
+ "rinch-core",
  "rinch-rtc",
  "serde",
  "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
