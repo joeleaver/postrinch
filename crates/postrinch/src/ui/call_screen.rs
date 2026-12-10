@@ -26,6 +26,8 @@ pub struct Screen {
     pub stage: Memo<Option<Stage>>,
     /// What one may do as a moderator here.
     pub powers: Memo<CallPowers>,
+    /// The group's owner, whom no moderator's action targets (§9.6).
+    pub owner: Memo<Option<String>>,
     /// The account in the call.
     pub account: Memo<String>,
     /// The call's place, as its clock names it.
@@ -67,6 +69,7 @@ pub fn call_screen(state: State, act: OnAct) -> NodeHandle {
             ui.view.with(|v| v.as_ref().map(|v| stage(v, &choices)))
         }),
         powers: Memo::new(move || place.get().map(|p| p.call_powers).unwrap_or_default()),
+        owner: Memo::new(move || place.get().and_then(|p| p.group_owner)),
         account,
         name,
     };

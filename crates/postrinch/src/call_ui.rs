@@ -24,6 +24,9 @@ pub struct Live {
     pub direct: bool,
     /// When it started, for its clock; `None` until it is joined.
     pub since: Option<jiff::Timestamp>,
+    /// Which join it is, so an answer to an earlier one, left before it
+    /// came, is not taken for it.
+    pub join: u64,
 }
 
 /// What a place shows of the window's call.
@@ -71,6 +74,8 @@ pub struct Reach {
     pub devices: fn(crate::state::State, crate::call_ready::Ready),
     /// What the call screen hands what the person does to.
     pub acting: fn(crate::state::State) -> crate::call_act::OnAct,
+    /// Asks the host to join a place's call (`call_line.rs`).
+    pub join: crate::call_line::JoinCall,
 }
 
 impl Reach {
@@ -78,6 +83,7 @@ impl Reach {
     pub const REAL: Reach = Reach {
         devices: real_devices,
         acting: crate::call_act::acting,
+        join: crate::call_line::join_at_host,
     };
 }
 
@@ -123,6 +129,12 @@ impl CallUi {
             e.remove(&place);
         });
         self.ready.set(Some(place));
+    }
+
+    /// Whether a call may be got ready for: none is on, and none is
+    /// being got ready for anywhere.
+    pub fn free(self) -> bool {
+        self.live.with(Option::is_none) && self.ready.with(Option::is_none)
     }
 
     /// Stop getting ready.
@@ -216,11 +228,14 @@ mod tests {
             place: standup.clone(),
             direct: false,
             since: None,
+            join: 1,
         }));
+        assert!(!ui.free());
         ui.cancel();
         assert_eq!(ui.here(&standup), Here::Live);
         ui.clear();
         assert_eq!(ui.here(&standup), Here::Nothing);
+        assert!(ui.free());
     }
 
     #[test]

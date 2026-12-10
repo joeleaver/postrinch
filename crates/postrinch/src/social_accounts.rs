@@ -118,6 +118,9 @@ impl SocialAccountsUi {
         let attempt = state
             .notice
             .start("remove a social account", Object::social_account(&actor));
+        // Its call can't go on without it: left first, so the others see
+        // one leave. (With sync off there is no engine, and no call.)
+        crate::call_join::account_going(state, &actor);
         if crate::actions::sync().is_none() {
             return attempt.failed("Groups and messages are off: sync is not running.");
         }

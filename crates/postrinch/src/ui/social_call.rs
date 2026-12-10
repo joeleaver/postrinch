@@ -120,8 +120,9 @@ fn channel(state: State) -> NodeHandle {
     let people = Memo::new(move || call.get().map(|c| c.people).unwrap_or_default());
     let started_by = Memo::new(move || call.get().and_then(|c| c.started_by));
     let takes = Memo::new(move || at.get().and_then(|at| ui.takes_calls(&at)));
-    // One call at a time: none is offered while one is in another.
-    let may_go = Memo::new(move || takes.get() == Some(true) && ui.live.with(Option::is_none));
+    // One call at a time: none is offered while one is on, or getting
+    // ready, in another place.
+    let may_go = Memo::new(move || takes.get() == Some(true) && ui.free());
     let ended = Memo::new(move || at.get().and_then(|at| ui.ended_in(&at)));
     let go = move || {
         if let Some(at) = at.get() {

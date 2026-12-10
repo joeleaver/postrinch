@@ -18,16 +18,17 @@
 //! [`CallMedia`] is neither `Clone` nor `Send`, and dropping it leaves the
 //! call.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::Duration;
 
-use postrinch_calls::{CallMedia, Camera, CameraState, Line, MediaTrack, Microphone};
-use postrinch_ofscp::ofscp_core::wire::CallScope;
-use postrinch_social::{CallEnd, CallEvents, CallHandle, JoinOptions};
+use postrinch_calls::{Camera, CameraState, Line, MediaTrack, Microphone};
+use postrinch_social::{CallEnd, JoinOptions};
 use postrinch_store::PlaceRef;
 use rinch::prelude::*;
 
+use crate::call_line::{InCall, Joined};
 use crate::call_ready::Joining;
 use crate::call_stage::{Seen, Video, track_id};
 use crate::call_ui::{CallUi, Live, channel_beside, channel_id};
@@ -35,18 +36,25 @@ use crate::state::State;
 
 /// The call one is in.
 pub(crate) struct Session {
-    pub media: CallMedia,
-    /// The participation, for the call's start and where it is.
-    pub handle: CallHandle,
+    /// The join it came of ([`Live::join`]).
+    pub join: u64,
+    pub media: Rc<dyn InCall>,
     /// One's own camera while it is on, for its preview.
     pub camera: RefCell<Option<Camera>>,
+    /// Whether a microphone is opening for it, to be heard unmuted.
+    pub opening: Cell<bool>,
 }
 
 thread_local! {
     static SESSION: RefCell<Option<Rc<Session>>> = const { RefCell::new(None) };
     /// The call's video tracks by id, for the tiles to show.
     static TRACKS: RefCell<HashMap<String, MediaTrack>> = RefCell::new(HashMap::new());
+    /// The last join's id.
+    static JOINS: Cell<u64> = const { Cell::new(0) };
 }
+
+/// How long quitting waits for the host to hear one left a call.
+const QUIT_WAIT: Duration = Duration::from_secs(2);
 
 /// The video track `id` of the call one is in, if it is still there.
 pub fn track(id: &str) -> Option<MediaTrack> {
@@ -75,7 +83,7 @@ pub fn learn_takes(state: State, place: PlaceRef) {
         return;
     }
     let (account, id) = (place.account.clone(), place.id.clone());
-    crate::social_accounts::on_engine(
+    let asked = crate::social_accounts::on_engine(
         move |social| async move { social.call_place(&account, &id).await },
         move |answer| match crate::social_join::flat(answer) {
             Ok(call_place) => ui.takes.update(|t| {
@@ -84,6 +92,9 @@ pub fn learn_takes(state: State, place: PlaceRef) {
             Err(why) => tracing::info!("whether a place takes calls is not known: {why}"),
         },
     );
+    if !asked {
+        tracing::info!("whether a place takes calls is not known: the engine is not running");
+    }
 }
 
 /// Join the call of `place` with what getting ready opened and chose.
@@ -93,6 +104,10 @@ pub fn join(state: State, place: PlaceRef, direct: bool, joining: Joining) {
         // One call at a time: the screen offers no Join while in one.
         return;
     }
+    let join = JOINS.with(|j| {
+        j.set(j.get() + 1);
+        j.get()
+    });
     ui.ready.set(None);
     ui.forget_ended(&place);
     ui.choice.set(joining.choice.clone());
@@ -100,6 +115,7 @@ pub fn join(state: State, place: PlaceRef, direct: bool, joining: Joining) {
         place: place.clone(),
         direct,
         since: None,
+        join,
     }));
     let Joining {
         microphone,
@@ -111,73 +127,69 @@ pub fn join(state: State, place: PlaceRef, direct: bool, joining: Joining) {
         camera: Some(false),
         ..JoinOptions::default()
     };
-    let (account, id) = (place.account.clone(), place.id.clone());
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    let asked = crate::social_accounts::on_engine(
-        move |social| async move { social.join_call(&account, &id, options).await },
-        move |answer| {
-            let _ = tx.send(answer);
-        },
+    let wanted_camera = camera.filter(|_| choice.camera_on);
+    let asked = (ui.reach.get().join)(
+        place,
+        options,
+        Box::new(move |answer| match answer {
+            Ok(start) => joined(state, join, start, microphone, wanted_camera),
+            Err(why) => not_joined(ui, join, why),
+        }),
     );
     if !asked {
-        not_joined(ui, &place, crate::social_said::STOPPED.to_owned());
-        return;
+        not_joined(ui, join, crate::social_said::STOPPED.to_owned());
     }
-    let wanted_camera = camera.filter(|_| choice.camera_on);
-    detached(async move {
-        let Ok(answer) = rx.await else {
-            not_joined(ui, &place, crate::social_said::STOPPED.to_owned());
-            return;
-        };
-        match crate::social_join::flat(answer) {
-            Ok((handle, events)) => joined(state, place, handle, events, microphone, wanted_camera),
-            Err(why) => not_joined(ui, &place, why),
-        }
-    });
 }
 
-/// The join was refused: back to the place, which says why.
-fn not_joined(ui: CallUi, place: &PlaceRef, why: String) {
-    if !is_live(ui, place) {
+/// Join `join` was refused: back to the place, which says why. Nothing
+/// is cleared for a join since left or superseded, or once a call is
+/// held.
+fn not_joined(ui: CallUi, join: u64, why: String) {
+    let Some(place) = joining(ui, join) else {
+        return;
+    };
+    if session().is_some() {
         return;
     }
     ui.clear();
     ui.ended.update(|e| {
-        e.insert(place.clone(), format!("The call wasn't joined: {why}"));
+        e.insert(place, format!("The call wasn't joined: {why}"));
     });
 }
 
-fn is_live(ui: CallUi, place: &PlaceRef) -> bool {
-    ui.live
-        .with(|l| l.as_ref().is_some_and(|l| &l.place == place))
+/// The place of the call `join` is joining, while it is the window's.
+fn joining(ui: CallUi, join: u64) -> Option<PlaceRef> {
+    ui.live.with(|l| {
+        l.as_ref()
+            .filter(|l| l.join == join)
+            .map(|l| l.place.clone())
+    })
 }
 
-/// The host took the join: start its media. Left at once (the handle
-/// dropped) if the person left while it was on its way.
+/// The host took join `join`: start its media. Left at once (`start`
+/// dropped, and with it the participation) if the person left while it
+/// was on its way, or joined again since.
 fn joined(
     state: State,
-    place: PlaceRef,
-    handle: CallHandle,
-    events: CallEvents,
+    join: u64,
+    start: Joined,
     microphone: Option<Microphone>,
     camera: Option<Camera>,
 ) {
     let ui = state.social.call;
-    if !is_live(ui, &place) {
+    if joining(ui, join).is_none() || session().is_some() {
         return;
     }
-    let Some(engine) = crate::actions::engine() else {
-        return not_joined(ui, &place, crate::social_said::STOPPED.to_owned());
+    let media = match start(microphone) {
+        Ok(media) => media,
+        Err(why) => return not_joined(ui, join, why),
     };
-    let since = handle.call().started_at;
-    let Some(media) = CallMedia::start(handle.clone(), events, &engine.runtime, microphone, None)
-    else {
-        return not_joined(ui, &place, "the call was over before it was joined.".into());
-    };
+    let since = media.started_at();
     let session = Rc::new(Session {
+        join,
         media,
-        handle,
         camera: RefCell::new(None),
+        opening: Cell::new(false),
     });
     SESSION.with(|s| *s.borrow_mut() = Some(session.clone()));
     ui.live.update(|l| {
@@ -186,11 +198,11 @@ fn joined(
         }
     });
     let weak = Rc::downgrade(&session);
-    session.media.on_change(move || {
+    session.media.on_change(Box::new(move || {
         if let Some(session) = weak.upgrade() {
             changed(state, &session);
         }
-    });
+    }));
     changed(state, &session);
     if let Some(camera) = camera {
         turn_camera_on(state, &session, camera);
@@ -212,9 +224,9 @@ pub(crate) fn changed(state: State, session: &Session) {
     let ui = state.social.call;
     let view = session.media.view();
     if let Line::Ended(end) = &view.line {
-        let end = end.clone();
+        let (end, join) = (end.clone(), session.join);
         // Let the call go once the media is done telling of it.
-        detached(async move { finish(state, Some(end)) });
+        detached(async move { finish(state, join, Some(end)) });
         return;
     }
     if view.me.camera == CameraState::Off {
@@ -241,14 +253,14 @@ pub(crate) fn changed(state: State, session: &Session) {
             c.last_spoke = speaking;
         }
     });
-    follow(state, &session.handle);
+    follow(state, session.media.channel());
     ui.view.set(Some(seen));
 }
 
-/// Follow the call to the channel a moderator moved one to (§9.6).
-fn follow(state: State, handle: &CallHandle) {
+/// Follow the call to the channel `to` a moderator moved one to (§9.6).
+fn follow(state: State, to: Option<String>) {
     let ui = state.social.call;
-    let CallScope::Channel { channel_id: to, .. } = handle.call().scope else {
+    let Some(to) = to else {
         return;
     };
     let Some(from) = ui.live.with(|l| l.as_ref().map(|l| l.place.clone())) else {
@@ -281,15 +293,50 @@ fn follow(state: State, handle: &CallHandle) {
     }
 }
 
-/// Let the call go: its place says how it ended, if it says anything.
-pub(crate) fn finish(state: State, end: Option<CallEnd>) {
+/// Leave the call one is in, or is joining.
+pub(crate) fn leave(state: State) {
+    let Some(join) = state.social.call.live.with(|l| l.as_ref().map(|l| l.join)) else {
+        return;
+    };
+    if let Some(session) = session() {
+        session.media.leave();
+    }
+    finish(state, join, None);
+}
+
+/// Leave the call of `account`'s, or stop getting ready for one: the
+/// account is going.
+pub(crate) fn account_going(state: State, account: &str) {
     let ui = state.social.call;
+    let ours = |place: &PlaceRef| place.account.eq_ignore_ascii_case(account);
+    if ui.live.with(|l| l.as_ref().is_some_and(|l| ours(&l.place))) {
+        leave(state);
+    }
+    if ui.ready.with(|r| r.as_ref().is_some_and(ours)) {
+        ui.cancel();
+    }
+}
+
+/// The app is quitting: leave the call one is in at the host first, so
+/// the others see one leave rather than drop, waiting briefly.
+pub fn leave_on_quit() {
+    if let Some(session) = session() {
+        session.media.leave_before_quitting(QUIT_WAIT);
+    }
+}
+
+/// Let the call of `join` go, if it is still the window's: its place says
+/// how it ended, if it says anything.
+pub(crate) fn finish(state: State, join: u64, end: Option<CallEnd>) {
+    let ui = state.social.call;
+    let Some(place) = joining(ui, join) else {
+        return;
+    };
     let gone = SESSION.with(|s| s.borrow_mut().take());
     TRACKS.with(|t| t.borrow_mut().clear());
-    let place = ui.live.with(|l| l.as_ref().map(|l| l.place.clone()));
     ui.clear();
     let said = end.and_then(|end| crate::call_words::ended(&end, &crate::dates::now()));
-    if let (Some(place), Some(said)) = (place, said) {
+    if let Some(said) = said {
         ui.ended.update(|e| {
             e.insert(place, said);
         });

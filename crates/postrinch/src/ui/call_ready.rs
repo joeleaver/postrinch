@@ -60,6 +60,12 @@ pub fn call_ready(
 ) -> NodeHandle {
     let in_call = Memo::new(move || matches!(heading.get(), Heading::InCall(_)));
     let mic_open = Memo::new(move || ready.microphone.get() == Status::Open);
+    // Not while the microphone is still starting (`Ready::may_join`).
+    let join = Rc::new(move || {
+        if ready.may_join() {
+            on_join(ready.joining());
+        }
+    });
     let meter: Vec<NodeHandle> = (0..SEGMENTS)
         .map(|n| {
             rsx! {
@@ -98,7 +104,8 @@ pub fn call_ready(
                         variant: "filled",
                         size: "sm",
                         class: "cready-go",
-                        onclick: move || on_join(ready.joining()),
+                        disabled: {move || !ready.may_join()},
+                        onclick: { let join = join.clone(); move || join() },
                         {move || heading.get().go()}
                     }
                 }

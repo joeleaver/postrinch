@@ -126,6 +126,13 @@ impl CallMedia {
         self.engine.switch_microphone(microphone);
     }
 
+    /// Whether one has a microphone in the call: `false` when it was
+    /// joined with none, until [`switch_microphone`](Self::switch_microphone)
+    /// gives it one. Unmuted with none, one is heard by nobody.
+    pub fn has_microphone(&self) -> bool {
+        self.engine.st.borrow().mic.is_some()
+    }
+
     /// Clear the view's notices, once shown.
     pub fn dismiss(&self) {
         self.engine.dismiss();

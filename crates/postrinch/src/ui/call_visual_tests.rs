@@ -259,7 +259,8 @@ fn a_moderator_acts_on_a_tile() {
         }]
     );
 
-    // Another call channel in the group: Move to lists it.
+    // Another call channel in the group: Move to lists it once one may
+    // move people there too (`call:move` in both, §9.6).
     let group = on.w.state.social.places.with(|(_, places)| {
         let standup = places.iter().find(|p| place_ref(p) == on.standup).unwrap();
         standup.place.group.clone()
@@ -276,6 +277,20 @@ fn a_moderator_acts_on_a_tile() {
     on.w.app.settle();
     on.w.app.click_on(&mores[1]);
     on.w.app.settle();
+    assert!(
+        !items(&on).iter().any(|i| i.starts_with("Move to")),
+        "no Move to a channel one may not move people into"
+    );
+    on.w.app.click_on(&mores[1]);
+    on.w.app.settle();
+    on.w.state.social.places.update(|(_, places)| {
+        for p in places.iter_mut().filter(|p| p.place.id == id) {
+            p.call_powers.move_out = true;
+        }
+    });
+    on.w.app.settle();
+    on.w.app.click_on(&mores[1]);
+    on.w.app.settle();
     click_item(&mut on, "Move to \u{25b8}");
     let title = postrinch_model::name_for_window(&name);
     assert_eq!(items(&on), std::slice::from_ref(&title));
@@ -287,6 +302,24 @@ fn a_moderator_acts_on_a_tile() {
             user: "tomas@sonic.example".into(),
             what: Moderation::Move { to },
         }]
+    );
+}
+
+/// The group's owner is never a moderator's target (§9.6): their tile
+/// has no ⋯.
+#[test]
+fn the_group_owner_tile_offers_no_moderator_actions() {
+    let mut on = OnStandup::open(everything());
+    on.w.state.social.places.update(|(_, places)| {
+        for p in places.iter_mut().filter(|p| place_ref(p) == on.standup) {
+            p.group_owner = Some("Mira@forumall.example".into());
+        }
+    });
+    on.in_call(&standup(), 10);
+    assert_eq!(
+        on.w.app.query_all(".ctile-more-btn").len(),
+        2,
+        "on Tomás's and Ada's tiles, not Mira's"
     );
 }
 

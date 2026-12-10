@@ -39,3 +39,18 @@ fn call_powers_follow_the_channel_then_the_group_then_moderate() {
         CallPowers::default()
     );
 }
+
+#[test]
+fn a_channel_names_its_groups_owner_whom_no_call_action_targets() {
+    let world = world();
+    let owner = |w: &World| w.commands.social_place(ADA, GENERAL).unwrap().group_owner;
+    let mut group = world.store.social_group(ADA, GROUP).unwrap().unwrap();
+    group.group["owner"] = json!("mira@groups.example");
+    world.store.put_social_group(&group).unwrap();
+    assert_eq!(owner(&world).as_deref(), Some("mira@groups.example"));
+    assert_eq!(
+        world.commands.social_place(ADA, DM).unwrap().group_owner,
+        None,
+        "a private conversation has no group"
+    );
+}

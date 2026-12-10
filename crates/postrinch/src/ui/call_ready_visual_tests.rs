@@ -357,6 +357,32 @@ fn join_hands_on_the_choice_and_cancel_cancels() {
     assert_eq!(*v.cancelled.borrow(), 1);
 }
 
+/// Join waits for the microphone: pressed while it is still starting,
+/// the call would be joined with none to be heard through.
+#[test]
+fn join_waits_while_the_microphone_starts() {
+    let mut v = View::open(in_the_call(), |ready| {
+        ready.set_lists(plugged_in());
+        ready.camera.set(Status::Open);
+        ready.speaker.set(Status::Open);
+    });
+    let join = |v: &View| {
+        (v.app.query_all(".cready-foot button").into_iter())
+            .find(|b| v.app.text(b).contains("Join"))
+            .expect("Join, as the mockup words it")
+    };
+    let button = join(&v);
+    v.app.click_on(&button);
+    v.app.settle();
+    assert!(v.joined.borrow().is_empty(), "not while it starts");
+    v.ready.microphone.set(Status::Open);
+    v.app.settle();
+    let button = join(&v);
+    v.app.click_on(&button);
+    v.app.settle();
+    assert_eq!(v.joined.borrow().len(), 1, "once it is open");
+}
+
 /// Picking another microphone chooses it.
 #[test]
 fn picking_a_microphone_chooses_it() {

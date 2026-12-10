@@ -62,7 +62,13 @@ pub fn call_tile(screen: Screen, key: String, in_strip: bool, act: OnAct) -> Nod
         flag(|t| t.deafened),
         flag(|t| t.speaking),
     );
-    let moderates = Memo::new(move || !me && !in_strip && screen.powers.get().over_people());
+    // The group's owner is never the target of a moderator's action.
+    let owner = {
+        let user = first.user.clone();
+        Memo::new(move || (screen.owner.get()).is_some_and(|o| o.eq_ignore_ascii_case(&user)))
+    };
+    let moderates =
+        Memo::new(move || !me && !in_strip && !owner.get() && screen.powers.get().over_people());
     let pin = key.clone();
     let ui = screen.ui;
     rsx! {
@@ -218,8 +224,9 @@ fn moderator_menu(
     }
 }
 
-/// The group's other call channels, to move someone to: by name, with
-/// their own ids, as the provider names them in a move (§9.6).
+/// The group's other call channels one may move someone to (`call:move`
+/// in each, as in the call's own, §9.6): by name, with their own ids, as
+/// the provider names them in a move.
 fn move_targets(screen: Screen) -> Vec<(String, String)> {
     let state = screen.state;
     let Some(here) = screen.ui.live.with(|l| l.as_ref().map(|l| l.place.clone())) else {
@@ -239,7 +246,8 @@ fn move_targets(screen: Screen) -> Vec<(String, String)> {
         let ours = info.place.account.eq_ignore_ascii_case(&here.account)
             && info.place.group.as_deref() == Some(group.as_str())
             && info.place.id != here.id
-            && is_call_channel(&info);
+            && is_call_channel(&info)
+            && info.call_powers.move_out;
         let Some(id) = channel_id(&info.place.id).filter(|_| ours) else {
             continue;
         };

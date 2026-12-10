@@ -8,10 +8,10 @@
 
 use std::rc::Rc;
 
-use postrinch_calls::{Camera, Microphone};
+use postrinch_calls::Camera;
 use postrinch_social::Moderation;
 
-use crate::call_join::{Session, finish, session, turn_camera_on};
+use crate::call_join::{Session, detached, session, turn_camera_on};
 use crate::state::State;
 
 /// Something done in the call.
@@ -53,19 +53,14 @@ pub fn acting(state: State) -> OnAct {
 pub fn act(state: State, what: Act) {
     let ui = state.social.call;
     match what {
-        Act::Leave => {
-            if let Some(session) = session() {
-                session.media.leave();
-            }
-            finish(state, None);
-        }
+        Act::Leave => crate::call_join::leave(state),
         Act::ListDevices => spawn_list(state),
         Act::EndForEveryone => end_for_everyone(state),
         Act::Moderate { user, what } => moderate(state, user, what),
         Act::Microphone(id) => {
             ui.choice.update(|c| c.microphone = id.clone());
             remember(state);
-            with_session(move |_| switch_microphone(state, id));
+            switch_microphone(state, id);
         }
         Act::CameraDevice(id) => {
             ui.choice.update(|c| c.camera = id.clone());
@@ -78,7 +73,7 @@ pub fn act(state: State, what: Act) {
         Act::Speaker(id) => {
             ui.choice.update(|c| c.speaker = id.clone());
             remember(state);
-            crate::call_join::detached(async move {
+            detached(async move {
                 if let Err(problem) = postrinch_calls::set_speaker(id.as_deref()).await {
                     tracing::info!("the speaker was not chosen: {problem}");
                     ui.refused
@@ -91,7 +86,8 @@ pub fn act(state: State, what: Act) {
             s.camera.borrow_mut().take();
             s.media.set_camera(None);
         }),
-        Act::Mute(muted) => with_session(|s| s.media.set_muted(muted)),
+        Act::Mute(true) => with_session(|s| s.media.set_muted(true)),
+        Act::Mute(false) => unmute(state),
         Act::Deafen(deafened) => with_session(|s| s.media.set_deafened(deafened)),
         Act::Dismiss => {
             ui.refused.set(None);
@@ -113,19 +109,67 @@ fn remember(state: State) {
 }
 
 fn spawn_list(state: State) {
-    crate::call_join::detached(async move {
+    detached(async move {
         let lists = postrinch_calls::list().await;
         state.social.call.devices.set(lists);
     });
 }
 
+/// Unmute. A call joined with no microphone open (it was still starting,
+/// or would not open) has none to be heard through: the one chosen opens
+/// first, and one is unmuted only once it is. If it won't open, one stays
+/// muted and the stage says so.
+fn unmute(state: State) {
+    let Some(session) = session() else {
+        return;
+    };
+    if session.media.has_microphone() {
+        session.media.set_muted(false);
+        return;
+    }
+    if session.opening.replace(true) {
+        return;
+    }
+    let ui = state.social.call;
+    let id = ui.choice.with(|c| c.microphone.clone());
+    let opening = session.media.clone().use_microphone(id);
+    let join = session.join;
+    let session = Rc::downgrade(&session);
+    detached(async move {
+        let opened = opening.await;
+        let Some(session) = session.upgrade() else {
+            return;
+        };
+        session.opening.set(false);
+        if !is_current(join) {
+            return;
+        }
+        match opened {
+            Ok(()) => session.media.set_muted(false),
+            Err(problem) => {
+                tracing::info!("the microphone did not open to unmute: {problem}");
+                ui.refused.set(Some(format!("No microphone: {problem}")));
+            }
+        }
+    });
+}
+
+/// Whether the call of `join` is still the one one is in.
+fn is_current(join: u64) -> bool {
+    session().is_some_and(|s| s.join == join)
+}
+
 /// Open the microphone `id` and be heard through it.
 fn switch_microphone(state: State, id: Option<String>) {
-    crate::call_join::detached(async move {
-        match Microphone::open(id.as_deref()).await {
-            Ok(microphone) => with_session(|s| s.media.switch_microphone(microphone)),
-            Err(problem) => {
-                tracing::info!("the microphone did not open: {problem}");
+    let Some(session) = session() else {
+        return;
+    };
+    let join = session.join;
+    let opening = session.media.clone().use_microphone(id);
+    detached(async move {
+        if let Err(problem) = opening.await {
+            tracing::info!("the microphone did not open: {problem}");
+            if is_current(join) {
                 let said = format!("That microphone can't be used: {problem}");
                 state.social.call.refused.set(Some(said));
             }
@@ -135,7 +179,7 @@ fn switch_microphone(state: State, id: Option<String>) {
 
 /// Open the camera `id` and turn it on, or switch to it.
 fn open_camera(state: State, id: Option<String>) {
-    crate::call_join::detached(async move {
+    detached(async move {
         match Camera::open(id.as_deref()).await {
             Ok(camera) => {
                 if let Some(session) = session() {
@@ -161,20 +205,32 @@ fn end_for_everyone(state: State) {
     let Some((account, place)) = live_place(state) else {
         return;
     };
-    crate::social_accounts::on_engine(
+    let asked = crate::social_accounts::on_engine(
         move |social| async move { social.end_call(&account, &place).await },
         move |answer| refused(state, answer),
     );
+    if !asked {
+        stopped(state);
+    }
 }
 
 fn moderate(state: State, user: String, what: Moderation) {
     let Some((account, place)) = live_place(state) else {
         return;
     };
-    crate::social_accounts::on_engine(
+    let asked = crate::social_accounts::on_engine(
         move |social| async move { social.moderate_call(&account, &place, &user, what).await },
         move |answer| refused(state, answer),
     );
+    if !asked {
+        stopped(state);
+    }
+}
+
+/// The engine is not running: nothing reaches the host.
+fn stopped(state: State) {
+    let said = crate::social_said::STOPPED.to_owned();
+    state.social.call.refused.set(Some(said));
 }
 
 /// Show why the host refused, if it did.

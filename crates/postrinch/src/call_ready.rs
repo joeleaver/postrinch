@@ -207,6 +207,14 @@ impl Ready {
         id.filter(|id| lost.as_ref() != Some(id))
     }
 
+    /// Whether Join goes now: not while the microphone one joins with is
+    /// still starting, or the call would be joined with none to be heard
+    /// through. One that won't open doesn't hold it: the call is joined
+    /// listening only.
+    pub fn may_join(self) -> bool {
+        !(self.choice.with(|c| c.microphone_on) && self.microphone.get() == Status::Starting)
+    }
+
     /// What Join hands on now.
     pub fn joining(self) -> Joining {
         Joining {
@@ -295,7 +303,14 @@ mod tests {
         ready.choose_microphone(Some("mic-a".into()));
         ready.choose_microphone(None);
         assert_eq!(ready.microphone_id(), None, "the default chosen");
+        assert!(!ready.may_join(), "the microphone is still starting");
+        ready
+            .microphone
+            .set(Status::Problem(DeviceProblem::Missing));
+        assert!(ready.may_join(), "with none, listening only");
+        ready.microphone.set(Status::Starting);
         ready.toggle_microphone();
+        assert!(ready.may_join(), "joining with it off");
         ready.toggle_camera();
         let joining = ready.joining();
         assert!(!joining.choice.microphone_on && !joining.choice.camera_on);

@@ -26,6 +26,7 @@ thread_local! {
 const KEPT: Reach = Reach {
     devices: |_, _| {},
     acting: |_| std::rc::Rc::new(|act| ACTS.with(|a| a.borrow_mut().push(act))),
+    join: |_, _, _| false,
 };
 
 /// The window on standup.
@@ -66,6 +67,7 @@ impl OnStandup {
             place: self.standup.clone(),
             direct: false,
             since: Some(now.timestamp() - jiff::SignedDuration::from_secs(since)),
+            join: 1,
         }));
         self.show(people);
     }

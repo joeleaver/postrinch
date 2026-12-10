@@ -326,11 +326,7 @@ fn call_button(state: State, place: PlaceRef) -> CallButton {
     let ui = state.social.call;
     let (asked, here, gone, forgotten) = (place.clone(), place.clone(), place.clone(), place);
     CallButton {
-        may: Memo::new(move || {
-            ui.takes_calls(&asked) == Some(true)
-                && ui.live.with(Option::is_none)
-                && ui.ready.with(Option::is_none)
-        }),
+        may: Memo::new(move || ui.takes_calls(&asked) == Some(true) && ui.free()),
         ended: Memo::new(move || ui.ended_in(&gone)),
         go: Rc::new(move || ui.get_ready(here.clone())),
         forget: Rc::new(move || ui.forget_ended(&forgotten)),

@@ -58,6 +58,7 @@ fn channel(name: &str) -> SocialPlaceInfo {
         may_react: true,
         may_moderate: false,
         call_powers: postrinch_commands::CallPowers::default(),
+        group_owner: None,
         pending: None,
     }
 }
