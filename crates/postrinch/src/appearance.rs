@@ -63,6 +63,10 @@ pub struct Settings {
     /// What closing the window does.
     #[serde(default)]
     pub on_close: crate::closing::OnClose,
+    /// The microphone, camera and speaker chosen for calls, and whether
+    /// calls are joined with the microphone and camera on.
+    #[serde(default)]
+    pub call_devices: postrinch_calls::DeviceChoice,
 }
 
 impl Settings {

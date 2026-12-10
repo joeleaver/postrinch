@@ -24,6 +24,8 @@ mod calendar_panel;
 mod calendar_proposals;
 mod calendar_shares;
 mod calendar_ui;
+mod call_ready;
+mod call_ready_devices;
 mod changes;
 mod closing;
 mod conversations;
