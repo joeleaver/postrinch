@@ -275,13 +275,17 @@ fn follow(state: State, to: Option<String>) {
         account: from.account.clone(),
         id,
     };
-    let named = Origin::of(state, &moved, false);
+    // Named as its account knows it; one it doesn't know yet keeps the
+    // name it had rather than show its id.
+    let named = Origin::known(state, &moved, false);
     ui.live.update(|l| {
         if let Some(l) = l {
             l.place = moved.clone();
             // Still the view it was joined in, the channel now the one moved to.
-            l.from.name = named.name.clone();
-            l.from.group = named.group.clone().or(l.from.group.take());
+            if let Some(named) = &named {
+                l.from.name = named.name.clone();
+                l.from.group = named.group.clone().or(l.from.group.take());
+            }
         }
     });
     let shown = state.social.shown_place();

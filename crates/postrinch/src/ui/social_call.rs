@@ -37,6 +37,11 @@ pub fn shows_call(state: State) -> bool {
     call_shown(state).is_some()
 }
 
+/// Whether the place shown is the one whose call one is in.
+pub fn live_here(state: State) -> bool {
+    call_shown(state).is_some_and(|(_, here)| here == Here::Live)
+}
+
 #[component]
 pub fn social_call(state: State) -> NodeHandle {
     // Each place, and each of its states, built anew: what one shows is

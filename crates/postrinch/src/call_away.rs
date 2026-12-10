@@ -11,21 +11,12 @@ use rinch::batch;
 use crate::call_stage::{Other, Seen};
 use crate::social_ui::is_place;
 use crate::state::{State, View};
+use crate::ui::social::call_screen_shown;
 
 /// Whether the call is on and away from what is shown: in another mode,
-/// or in Social on another place.
+/// or in Social with anything but its call screen in front.
 pub fn away(state: State) -> bool {
-    let Some(place) = state
-        .social
-        .call
-        .live
-        .with(|l| l.as_ref().map(|l| l.place.clone()))
-    else {
-        return false;
-    };
-    let here = state.view.get() == View::Social
-        && (state.social.shown_place()).is_some_and(|p| is_place(&p, &place));
-    !here
+    state.social.call.live.with(Option::is_some) && !call_screen_shown(state)
 }
 
 /// Go back to the call: Social, on the view the call was joined in, on
@@ -42,12 +33,19 @@ pub fn go_back(state: State) {
         (false, false) => ALL_CHANNELS,
     };
     // Already open on a view that lists it: only its tab is chosen, so
-    // what the view shows stays as it was.
+    // what the view shows stays as it was, but for what stands in front
+    // of the call screen: a panel in a narrow window, and the writer,
+    // whose post is kept as its draft.
     let listed = state.social.open.get() == view
         && (state.social.open_places().iter()).any(|p| is_place(p, &live.place));
+    if listed {
+        state.close_social_panel();
+    }
     batch(|| {
         state.view.set(View::Social);
-        if !listed {
+        if listed {
+            state.social.writer.close();
+        } else {
             state.open_social_view(view);
         }
         state.choose_social_tab(Some(live.place.clone()));

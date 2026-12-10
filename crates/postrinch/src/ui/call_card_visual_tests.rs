@@ -197,3 +197,37 @@ fn no_call_no_card() {
         "the call over, the card goes"
     );
 }
+
+#[test]
+fn writing_in_the_calls_channel_shows_the_card() {
+    let mut on = OnStandup::open(Default::default());
+    on.in_call(&standup(), 10);
+    assert!(!card_shown(&on.w), "no card on the call screen");
+    // "✎ New post" from the call's own channel: the writer takes the
+    // pane, the place still standup, and the call goes to the card.
+    on.w.state.new_post();
+    on.w.until("the writer", |w| {
+        w.app.query(".swr").is_some() && w.app.query(".cstage").is_none()
+    });
+    let standup = on.standup.clone();
+    let shown = on.w.state.social.shown_place();
+    assert!(
+        shown.is_some_and(|p| is_place(&p, &standup)),
+        "still on standup"
+    );
+    on.w.until("the card beside the writer", card_shown);
+    on.w.app.click_on(".ccard-top");
+    back_on_the_call(&mut on);
+}
+
+#[test]
+fn no_card_while_getting_ready() {
+    let mut on = OnStandup::open(Default::default());
+    on.w.state.social.call.get_ready(on.standup.clone());
+    on.w.app.settle();
+    assert!(on.w.app.query(".ccard").is_none(), "getting ready, no card");
+    let general = general(&on);
+    on.w.state.choose_social_tab(Some(general));
+    on.w.app.settle();
+    assert!(on.w.app.query(".ccard").is_none(), "nor away from it");
+}

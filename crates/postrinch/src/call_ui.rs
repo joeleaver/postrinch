@@ -45,27 +45,41 @@ pub struct Origin {
 }
 
 impl Origin {
-    /// `place` as the open view lists it, joined there; by its channel id
-    /// when the view doesn't list it.
+    /// `place` as the open view lists it, or as its account knows it,
+    /// joined in the open view; by its channel id when neither knows it.
     pub fn of(state: crate::state::State, place: &PlaceRef, direct: bool) -> Self {
+        Self::known(state, place, direct).unwrap_or_else(|| Self {
+            view: rinch::untracked(|| state.social.open.get()),
+            name: channel_id(&place.id).unwrap_or(&place.id).to_owned(),
+            group: None,
+        })
+    }
+
+    /// `place` as the open view lists it, else as its account knows it
+    /// (a channel the view doesn't list, or Social not open), joined in
+    /// the open view; `None` while neither knows it.
+    pub fn known(state: crate::state::State, place: &PlaceRef, direct: bool) -> Option<Self> {
         rinch::untracked(|| Self::read(state, place, direct))
     }
 
-    fn read(state: crate::state::State, place: &PlaceRef, direct: bool) -> Self {
+    fn read(state: crate::state::State, place: &PlaceRef, direct: bool) -> Option<Self> {
         let listed = (state.social.open_places())
             .into_iter()
             .find(|p| crate::social_ui::is_place(p, place));
-        let name = match &listed {
-            Some(info) if direct => state.person_name(&place.account, &info.name),
-            Some(info) => postrinch_model::name_for_window(&info.name),
-            None => channel_id(&place.id).unwrap_or(&place.id).to_owned(),
+        let info = listed.or_else(|| {
+            let commands = crate::actions::commands()?;
+            (commands.find_social_place(&place.account, &place.id)).ok()?
+        })?;
+        let name = if direct {
+            state.person_name(&place.account, &info.name)
+        } else {
+            postrinch_model::name_for_window(&info.name)
         };
-        Self {
+        Some(Self {
             view: state.social.open.get(),
             name,
-            group: (listed.and_then(|p| p.group_name))
-                .map(|g| postrinch_model::name_for_window(&g)),
-        }
+            group: (info.group_name).map(|g| postrinch_model::name_for_window(&g)),
+        })
     }
 }
 

@@ -66,6 +66,8 @@ pub struct Fake {
     /// Whether it was left, and how.
     pub left: Cell<bool>,
     pub left_quitting: Cell<bool>,
+    /// The channel a moderator moved one to, if one did.
+    moved_to: RefCell<Option<String>>,
     /// The host hearing the leave, once asked: the test sends it.
     heard_leave: RefCell<Option<oneshot::Sender<()>>>,
     changed: RefCell<Option<Box<dyn FnMut()>>>,
@@ -82,6 +84,7 @@ impl Fake {
             opens: RefCell::default(),
             left: Cell::new(false),
             left_quitting: Cell::new(false),
+            moved_to: RefCell::new(None),
             heard_leave: RefCell::new(None),
             changed: RefCell::new(None),
         })
@@ -129,6 +132,12 @@ impl Fake {
 
     pub fn muted(&self) -> bool {
         self.view.borrow().me.muted
+    }
+
+    /// A moderator moves one to the channel `to` of the same group.
+    pub fn move_to(&self, to: &str) {
+        *self.moved_to.borrow_mut() = Some(to.to_owned());
+        self.tell();
     }
 
     /// The call ends as `end` says.
@@ -192,7 +201,7 @@ impl InCall for Fake {
     }
 
     fn channel(&self) -> Option<String> {
-        None
+        self.moved_to.borrow().clone()
     }
 
     fn leave_before_quitting(&self, _wait: Duration) {

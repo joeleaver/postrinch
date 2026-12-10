@@ -84,7 +84,7 @@ mod share_card;
 mod sheets;
 mod sidebar;
 mod sign_in_again;
-mod social;
+pub(crate) mod social;
 mod social_account;
 mod social_add;
 mod social_ask;
