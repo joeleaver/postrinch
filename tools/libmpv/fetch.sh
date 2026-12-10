@@ -14,7 +14,9 @@ wanted=()
 fetch() {
   local sum="$1" url="$2" file="$3"
   echo "fetching $url"
-  curl -fsSL --retry 5 --retry-all-errors -o "$file.part" "$url"
+  # A stalled transfer counts as a failure, so --retry tries it again.
+  curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 \
+    --speed-limit 10240 --speed-time 60 -o "$file.part" "$url"
   if ! echo "$sum  $file.part" | sha256sum --check --status; then
     echo "$url is not the file ${list##*/} names" >&2
     rm -f "$file.part"

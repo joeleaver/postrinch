@@ -21,7 +21,10 @@ wanted=(gcc g++ make patch nasm ninja-build pkgconf gperf python3 python3-jinja2
 
 lines="$(docker run --rm -i -e SNAPSHOT="$snapshot" "$base" bash -euo pipefail -s "${wanted[@]}" <<'EOF'
 # apt needs certificates to reach the snapshot server, and they come from
-# today's archive. Nothing wanted needs them, so the list doesn't change.
+# today's archive. Anything installing them pulls in that a wanted package needs
+# (such as libssl3t64, which python3.12-minimal needs) counts as installed
+# and is left out of the list. The --network none build then fails loudly on
+# it rather than fetching it, so check a regenerated list with a build.
 printf '%s\n' 'Acquire::Retries "10";' 'Acquire::http::Timeout "120";' \
   'Acquire::https::Timeout "120";' > /etc/apt/apt.conf.d/80retries
 apt-get update -qq
