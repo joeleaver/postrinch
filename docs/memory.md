@@ -85,14 +85,24 @@ leaves both) are judged apart.
 
 ### Opening mail
 
-Heaptrack, opening ten mails one after another (peak heap 199 MB before the
-scans were streamed):
+Heaptrack, opening ten mails one after another, peak heap 115 MB with the
+scans streamed. Of it, 66 MB was Postrinch's own rendering:
 
-- 30 MB `postrinch_render::with_pictures`: a mail's `cid:` pictures inlined
-  into its HTML as base64 `data:` URLs, one copy of the whole document per
-  picture replaced.
-- 18 MB sanitizing (`rinch_html` clean).
-- 4 MB reading the message (`reader::mail`).
+- 25 MB: the reader looked each message up by cloning the open thread's
+  whole map of rendered messages (every document, pictures inlined), twice
+  per message drawn.
+- 21 MB: inlining a mail's `cid:` pictures as base64 `data:` URLs copied
+  the whole document once per picture.
+- 12 MB: sanitizing (`rinch_html` clean), its picture rule holding a copy
+  of every picture.
+
+The reader now reads the map in place, and the map holds each message
+behind an `Arc`, so drawing one copies nothing. Pictures are inlined in one
+pass into a string sized for all of them. The sanitizer's picture rule
+shares the message's pictures. Peak heap opening the same ten mails:
+115 → 88 MB, Postrinch's rendering 66 → 29 MB. (Footprint at that peak is
+too noisy to show it: 161, 179 MB after, against 178, 177 before, because
+swap and the window's own allocations move more than this.)
 
 ### Fixed costs
 

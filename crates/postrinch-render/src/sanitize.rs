@@ -4,27 +4,38 @@
 //! message carries (`cid:`) inline, `data:` pictures kept, and pictures on the
 //! web only when the person asked for them, counting the ones held back.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rinch_html::{Policy, clean, clean_at};
 
-use crate::{Options, Rendered};
+use crate::{Inline, Options, Rendered};
 
 /// Sanitize an HTML document (or fragment) into the inside of its body.
 /// `inline` maps Content-IDs to `data:` URLs for the pictures the message
 /// carries.
 pub fn sanitize(html: &str, inline: &[(String, String)], options: Options) -> Rendered {
+    sanitize_shared(html, &Inline::from(inline), options)
+}
+
+/// [`sanitize`], with the message's pictures shared rather than copied: the
+/// picture rule holds them for as long as the cleaner runs.
+pub(crate) fn sanitize_shared(html: &str, inline: &Inline, options: Options) -> Rendered {
     let hidden = Arc::new(AtomicUsize::new(0));
-    let inline: HashMap<String, String> = inline.iter().cloned().collect();
+    let inline = inline.clone();
     let counted = hidden.clone();
     let policy = Policy {
         picture: Arc::new(move |src| {
             let src = src.trim();
             let lower = src.to_ascii_lowercase();
             if lower.starts_with("cid:") {
-                return inline.get(&src[4..]).cloned();
+                // Of two parts with one id, the last, as a map of them by
+                // id kept.
+                let id = &src[4..];
+                return inline
+                    .iter()
+                    .rfind(|(i, _)| i == id)
+                    .map(|(_, url)| url.clone());
             }
             if lower.starts_with("data:image/") {
                 return Some(src.to_owned());

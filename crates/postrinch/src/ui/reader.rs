@@ -4,6 +4,8 @@
 //! icons in its own header. Its messages show newest or oldest first, as
 //! set, and those the setting does not open in full fold to one line.
 
+use std::sync::Arc;
+
 use jiff::tz::TimeZone;
 use postrinch_commands::{Rendered, Start, Thread};
 use postrinch_model::{Message, ProviderMessageId};
@@ -187,12 +189,12 @@ fn message(state: State, message: Message, when: String) -> NodeHandle {
             div {
                 // Redrawn when the window turns light or dark, for mail
                 // drawn in its colours.
-                for drawn in state.rendered.get().get(&id).cloned().map(|r| { let dark = r.plain && state.dark(); (r, dark) }) {
+                for drawn in state.rendered.with(|r| r.get(&id).cloned()).map(|r| { let dark = r.plain && state.dark(); (r, dark) }) {
                     div { key: format!("{}|{}|{}", drawn.0.remote_hidden, drawn.0.html.len(), drawn.1),
                         {mail(__scope, state, shown.clone(), drawn.0.clone(), drawn.1)}
                     }
                 }
-                if !state.rendered.get().contains_key(&unrendered) {
+                if !state.rendered.with(|r| r.contains_key(&unrendered)) {
                     {plain(__scope, text.clone())}
                 }
             }
@@ -233,7 +235,7 @@ fn message(state: State, message: Message, when: String) -> NodeHandle {
 /// dark ones (postrinch_render::for_dark); other mail on the white it was
 /// designed on. View › Open in browser shows it there.
 #[component]
-fn mail(state: State, message: Message, rendered: Rendered, dark: bool) -> NodeHandle {
+fn mail(state: State, message: Message, rendered: Arc<Rendered>, dark: bool) -> NodeHandle {
     // The mail's own body (its style, its contents) inside the white card,
     // so a body with no padding of its own still sits off the card's edge.
     // HTML mail is cleaned by the view at the card's width, and again when a
