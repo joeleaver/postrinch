@@ -414,7 +414,7 @@ fn search_after_a_moment_finds_what_came_since() {
         let m = message(&me, id, id, at, "hello", "a");
         store.put_message(&m, None).unwrap();
     }
-    // A message changed after it came keeps its one place in the index.
+    // A message put again after it came is found once.
     let mut read = message(&me, "m2", "m2", 2_000, "hello", "a");
     read.flags.unread = false;
     store.put_message(&read, None).unwrap();
