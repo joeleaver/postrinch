@@ -120,3 +120,47 @@ fn a_damaged_skeleton_is_an_error() {
     flat[0].line_len = 0;
     assert!(rebuild(&flat, &split.skeleton, |_| Ok(png.clone())).is_err());
 }
+
+#[test]
+fn bodies_of_every_length_and_line_length_rebuild() {
+    // Decoding goes a few thousand characters at a time: lengths on and
+    // around those pieces, each padding, and lines that do and do not
+    // divide them.
+    for n in [49_152, 49_153, 49_154, 65_535, 65_536, 98_305] {
+        let png = picture(n, 9);
+        for len in [4, 76, 77, 1000, 4096, 4097] {
+            let raw = message("\r\n", &lines(&png, len, "\r\n"));
+            assert_eq!(
+                round_trip(raw.as_bytes()).parts,
+                std::slice::from_ref(&png),
+                "{n}, {len}"
+            );
+        }
+    }
+}
+
+#[test]
+fn padding_inside_a_body_keeps_it_whole() {
+    // Two encodings run together, the first padded: every piece of it
+    // decodes, but no single encoding gives it back.
+    let (a, b) = (picture(3_071, 10), picture(70_000, 11));
+    let text = format!("{}{}", STANDARD.encode(&a), STANDARD.encode(&b));
+    assert!(text[..4096].ends_with('='), "the padding ends a piece");
+    let body: Vec<&str> = text
+        .as_bytes()
+        .chunks(76)
+        .map(|line| std::str::from_utf8(line).unwrap())
+        .collect();
+    let raw = message("\r\n", &body.join("\r\n"));
+    assert!(split(raw.as_bytes(), sha).is_none());
+}
+
+#[test]
+fn a_message_that_goes_on_after_its_last_cut_rebuilds_to_the_end() {
+    let png = picture(80_000, 12);
+    let raw = format!(
+        "{}\r\n--b--\r\nan epilogue that is not base64\r\n",
+        message("\r\n", &lines(&png, 76, "\r\n"))
+    );
+    round_trip(raw.as_bytes());
+}

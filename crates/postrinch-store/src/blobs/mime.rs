@@ -174,7 +174,7 @@ fn multipart_parts(raw: &[u8], body: Range<usize>, boundary: &[u8]) -> Vec<Range
     parts
 }
 
-fn memchr(needle: u8, haystack: &[u8]) -> Option<usize> {
+pub(super) fn memchr(needle: u8, haystack: &[u8]) -> Option<usize> {
     haystack.iter().position(|&b| b == needle)
 }
 

@@ -16,6 +16,7 @@
 //! temporary file, which the next open removes.
 
 mod collect;
+mod lines;
 mod mime;
 mod skeletons;
 mod split;
@@ -181,11 +182,11 @@ impl Blobs {
         // never share a temporary file.
         let n = NEXT_TMP.fetch_add(1, Ordering::Relaxed);
         let tmp = parent.join(format!("{hash}.{}-{n}{TMP_SUFFIX}", std::process::id()));
-        let compressed = zstd::encode_all(contents, LEVEL)?;
         {
-            let mut file = fs::File::create(&tmp)?;
-            file.write_all(&compressed)?;
-            file.sync_all()?;
+            // Compressed straight into the file, never whole in memory.
+            let mut encoder = zstd::Encoder::new(fs::File::create(&tmp)?, LEVEL)?;
+            encoder.write_all(contents)?;
+            encoder.finish()?.sync_all()?;
         }
         match fs::rename(&tmp, &path) {
             Ok(()) => {}

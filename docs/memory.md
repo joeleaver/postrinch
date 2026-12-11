@@ -104,6 +104,49 @@ shares the message's pictures. Peak heap opening the same ten mails:
 too noisy to show it: 161, 179 MB after, against 178, 177 before, because
 swap and the window's own allocations move more than this.)
 
+### Sync
+
+Measured on a test server, not real mail: Dovecot (`tools/memory/sync-server.sh`)
+holding 6,000 synthetic messages, 2.0 GB, from `tools/memory/fill-mailbox.py`.
+Most are 2–30 KB of text and HTML, one in ten carries 1–4 pictures of
+50–600 KB, and one in thirty carries 1–2 attachments of 1–5 MB.
+`crates/postrinch-sync/tests/sync_load` syncs it as the window does, on the
+same runtime (a worker per core), and `tools/memory/sample.py` samples it.
+Footprint in MB, peak; CPU in seconds, user + system.
+
+The headers (the first pass, 6,000 messages) peak at 8.5 MB. Downloading the
+bodies afterwards is what costs memory:
+
+| downloading 6,000 bodies | footprint | CPU | wall |
+|---|---|---|---|
+| before (develop fc79c5e) | 120, 120 | 24.8, 24.2 | 212, 193 |
+| streamed blob split | 92.5, 92.5 | 23.5, 25.4 | 134, 196 |
+| streamed blob split, again | 92.8, 93.1 | 26.0, 27.5 | 235, 263 |
+
+The first two rows are one sitting, the last another; the machine's load
+moves wall time by a minute between sittings.
+
+Heaptrack before, peak heap 71 MB:
+
+- 25 MB: a batch of twenty bodies, all held from the fetch until they are
+  stored. Twenty messages with attachments of a few MB each are 100 MB.
+- 42 MB: storing one 5 MB message. Splitting its attachments out of the
+  message (`blobs::split`) decoded each into a growing vector, encoded it
+  again to check it rebuilds the same bytes, rebuilt the whole message to
+  check that, and compressed each piece into a vector before writing it.
+
+The split now decodes into a vector sized once, compares the re-encoding
+with the message as it goes instead of building it, and compresses each
+piece straight into its file.
+
+What made no difference here: fewer sync workers (`TOKIO_WORKER_THREADS=4`:
+119.8 MB, the work is one connection's). `MALLOC_ARENA_MAX=2` took 19 MB off
+before the fixes, but cost wall time (253 s).
+
+The first pass's wall time (313–565 s for headers Dovecot sends in 25 s) is
+the store's: rhypedb syncs its log to disk on every commit, and storing a
+message is several commits.
+
 ### Fixed costs
 
 - 18 MB winit's event loop and 14 MB opening the store (rhypedb
@@ -147,3 +190,19 @@ repository and delete it after.
 
 Run each build at least twice: swapping on a loaded machine moves single
 runs by 10–20 MB.
+
+### Measuring sync
+
+1. Start the test server and fill it, in a folder outside the repository:
+   `tools/memory/sync-server.sh start <dir>`, then
+   `tools/memory/fill-mailbox.py 39993 <dir>/ssl/ca.pem 6000` (the
+   same messages every time). `stop <dir>` removes it.
+2. Build the harness: `cargo test --release -p postrinch-sync --test sync_load --no-run`.
+3. Run it under the sampler, with `<dir>/env.sh` sourced and a fresh store
+   folder: `POSTRINCH_LOAD_STORE=<store> tools/memory/sample.py <out> -- <sync_load binary> --ignored --nocapture`.
+   `POSTRINCH_LOAD_STEPS=sync` stops after the headers; copying that store
+   and running `backfill` on each copy measures the bodies alone, the same
+   work every time. `<out>/summary.json` holds the peak footprint, CPU and
+   wall time. Heaptrack runs the binary the same way.
+4. Adding messages after a sync (`fill-mailbox.py ... COUNT START`, START the
+   number already there) and running again measures an incremental sync.
