@@ -176,8 +176,10 @@ pub struct State {
     pub agent_dialog: Signal<Option<crate::agents::AgentDialog>>,
     /// The agent the person asked to remove, until they confirm.
     pub agent_removing: Signal<Option<postrinch_agents::Agent>>,
-    /// The open thread's messages as they show, by message id.
-    pub rendered: Signal<std::collections::HashMap<String, postrinch_commands::Rendered>>,
+    /// The open thread's messages as they show, by message id. Shared, so
+    /// drawing a message takes no copy of its document.
+    pub rendered:
+        Signal<std::collections::HashMap<String, std::sync::Arc<postrinch_commands::Rendered>>>,
     /// The open thread's attached pictures, small, by
     /// `crate::attachments::key`.
     pub thumbnails: Signal<std::collections::HashMap<String, String>>,

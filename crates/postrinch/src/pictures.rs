@@ -4,6 +4,7 @@
 //! on, remembered in the settings.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use postrinch_commands::{Commands, Rendered, Thread};
 use postrinch_model::Message;
@@ -40,13 +41,13 @@ pub fn render(
     commands: &Commands,
     thread: &Thread,
     pictures: &Pictures,
-) -> HashMap<String, Rendered> {
+) -> HashMap<String, Arc<Rendered>> {
     let account = &thread.summary.account;
     let mut out = HashMap::new();
     for message in thread.messages.iter().filter(|m| m.downloaded) {
         match commands.render_message(account, &message.id, pictures.load_for(message)) {
             Ok(Some(rendered)) => {
-                out.insert(message.id.0.clone(), rendered);
+                out.insert(message.id.0.clone(), Arc::new(rendered));
             }
             Ok(None) => {}
             Err(e) => tracing::warn!("message {} does not render: {e}", message.id.0),
@@ -89,20 +90,21 @@ impl State {
         let Some(thread) = self.thread.get() else {
             return;
         };
-        let rendered = self.rendered.get();
-        let chosen = match self.open_message_id() {
-            Some(id) => thread.messages.iter().find(|m| m.id == id),
-            None => thread
-                .messages
-                .iter()
-                .filter(|m| rendered.contains_key(&m.id.0))
-                .max_by_key(|m| m.received),
-        };
-        if let Some(message) = chosen
-            && let Some(drawn) = rendered.get(&message.id.0)
+        let (chosen, drawn) = self.rendered.with(|rendered| {
+            let chosen = match self.open_message_id() {
+                Some(id) => thread.messages.iter().find(|m| m.id == id),
+                None => thread
+                    .messages
+                    .iter()
+                    .filter(|m| rendered.contains_key(&m.id.0))
+                    .max_by_key(|m| m.received),
+            };
+            (chosen, chosen.and_then(|m| rendered.get(&m.id.0).cloned()))
+        });
+        if let (Some(message), Some(drawn)) = (chosen, drawn)
             && let Some(commands) = commands()
         {
-            open_in_browser(&commands, message, drawn);
+            open_in_browser(&commands, message, &drawn);
         }
     }
 }
