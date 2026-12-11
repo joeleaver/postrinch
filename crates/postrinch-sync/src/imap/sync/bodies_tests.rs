@@ -32,6 +32,14 @@ fn big_messages_go_by_the_bytes_in_order() {
 }
 
 #[test]
+fn a_batch_may_hold_its_bytes_exactly() {
+    assert_eq!(
+        cut(&[500, 500, 1, 999, 1], 20, 1_000),
+        [vec![0, 1], vec![2, 3], vec![4]]
+    );
+}
+
+#[test]
 fn a_message_bigger_than_a_batch_goes_alone() {
     assert_eq!(
         cut(&[10, 5_000, 20, 6_000], 20, 1_000),

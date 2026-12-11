@@ -322,8 +322,14 @@ fn headers_only(m: &Message) -> Message {
 #[test]
 fn headers_only_messages_are_listed_newest_first_for_download() {
     let (_dir, store, me) = setup();
-    let old = headers_only(&message(&me, "old", "t1", 1_000, "old", "b"));
-    let new = headers_only(&message(&me, "new", "t2", 3_000, "new", "b"));
+    let old = Message {
+        size: 7_000_000,
+        ..headers_only(&message(&me, "old", "t1", 1_000, "old", "b"))
+    };
+    let new = Message {
+        size: 2_500,
+        ..headers_only(&message(&me, "new", "t2", 3_000, "new", "b"))
+    };
     let done = message(&me, "done", "t3", 2_000, "done", "b");
     for m in [&old, &new, &done] {
         store.put_message(m, None).unwrap();
@@ -331,6 +337,11 @@ fn headers_only_messages_are_listed_newest_first_for_download() {
     assert_eq!(
         store.undownloaded(&me).unwrap(),
         [new.id.clone(), old.id.clone()]
+    );
+    // With the sizes the headers gave, for batching downloads by bytes.
+    assert_eq!(
+        store.undownloaded_sizes(&me).unwrap(),
+        [(new.id.clone(), 2_500), (old.id.clone(), 7_000_000)]
     );
     assert_eq!(store.message(&me, &old.id).unwrap(), Some(old.clone()));
 
