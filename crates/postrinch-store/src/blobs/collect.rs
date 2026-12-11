@@ -52,7 +52,7 @@ impl Blobs {
         grace: Duration,
     ) -> io::Result<Vec<(String, PathBuf)>> {
         let now = SystemTime::now();
-        let mut going: HashMap<String, (PathBuf, bool)> = HashMap::new();
+        let mut going: Going = HashMap::new();
         self.each_file(|hash, path, skeleton| {
             let stays = keep(&hash)
                 || match path.metadata().and_then(|m| m.modified()) {
@@ -63,7 +63,7 @@ impl Blobs {
                 }
                 || self.stored().as_ref().is_some_and(|s| s.contains(&hash));
             if !stays {
-                going.insert(hash, (path, skeleton));
+                going.insert((hash, skeleton), path);
             }
             Ok(())
         })?;
@@ -73,8 +73,8 @@ impl Blobs {
         let needed = self.needed(&going)?;
         Ok(going
             .into_iter()
-            .filter(|(hash, _)| !needed.contains(hash))
-            .map(|(hash, (path, _))| (hash, path))
+            .filter(|((hash, _), _)| !needed.contains(hash))
+            .map(|((hash, _), path)| (hash, path))
             .collect())
     }
 
@@ -97,11 +97,11 @@ impl Blobs {
         Ok(deleted)
     }
 
-    /// Of the `going` files, those a staying skeleton needs as a part,
-    /// and the parts those need in turn when they are skeletons too. A
-    /// skeleton stays when it is not going (one stored since the choice
-    /// stays too, so it is read as well).
-    fn needed(&self, going: &HashMap<String, (PathBuf, bool)>) -> io::Result<HashSet<String>> {
+    /// Of the `going` files' hashes, those a staying skeleton needs as a
+    /// part, and the parts those need in turn when they are skeletons too.
+    /// A skeleton stays when it is not going; its message's whole file may
+    /// be going all the same (a split interrupted leaves both).
+    fn needed(&self, going: &Going) -> io::Result<HashSet<String>> {
         let mut needed = HashSet::new();
         let mut to_read: Vec<PathBuf> = Vec::new();
         let mut read = |skeleton: &PathBuf, to_read: &mut Vec<PathBuf>| -> io::Result<()> {
@@ -117,19 +117,24 @@ impl Blobs {
                 Err(e) => return Err(e),
             };
             for part in parts {
-                // Only a part that was going matters, and stays, with its
-                // own parts.
-                let Some((path, skeleton)) = going.get(&part) else {
+                // Only a part that was going matters, and stays (its whole
+                // file and its skeleton both), with its skeleton's own parts.
+                let key = (part, true);
+                let whole = going.contains_key(&(key.0.clone(), false));
+                let skeleton = going.get(&key);
+                if !whole && skeleton.is_none() {
                     continue;
-                };
-                if needed.insert(part) && *skeleton {
+                }
+                if needed.insert(key.0)
+                    && let Some(path) = skeleton
+                {
                     to_read.push(path.clone());
                 }
             }
             Ok(())
         };
         self.each_file(|hash, path, skeleton| {
-            if skeleton && !going.contains_key(&hash) {
+            if skeleton && !going.contains_key(&(hash, true)) {
                 read(&path, &mut to_read)?;
             }
             Ok(())
@@ -140,6 +145,10 @@ impl Blobs {
         Ok(needed)
     }
 }
+
+/// The files that would go, by hash and whether each is a skeleton: a
+/// message can have both its whole file and its skeleton at once.
+type Going = HashMap<(String, bool), PathBuf>;
 
 #[cfg(test)]
 #[path = "collect_tests.rs"]
