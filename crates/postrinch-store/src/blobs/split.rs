@@ -21,15 +21,14 @@ use std::ops::Range;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
-use super::mime;
+use super::lines::{self, FLAG_CRLF, FLAG_LAST_EOL};
+use super::mime::{self, memchr};
 
 const SKELETON_MAGIC: &[u8] = b"postrinch skeleton 1\n";
 /// Bodies smaller than this stay in the skeleton: past it, cutting saves
 /// nearly all there is to save (3.02 of 3.05 GB on a real store) with a
 /// fifth of the files.
 pub(crate) const MIN_CUT: usize = 64 * 1024;
-const FLAG_CRLF: u8 = 1;
-const FLAG_LAST_EOL: u8 = 2;
 const CUT_LEN: usize = 8 + 32 + 4 + 1;
 
 /// Where an attachment goes back, and how it was laid out.
@@ -50,6 +49,11 @@ pub(crate) struct Split {
 
 /// `raw` split at its big base64 bodies, or `None` when it has none that
 /// rebuild exactly.
+///
+/// Holds the skeleton and the decoded attachments, and no other copy of
+/// the message: each body is decoded a piece at a time, and the split is
+/// checked against `raw` by writing it out as [`rebuild`] does and
+/// comparing as it goes.
 pub(crate) fn split(raw: &[u8], sha256: impl Fn(&[u8]) -> [u8; 32]) -> Option<Split> {
     let mut cuts = Vec::new();
     let mut parts = Vec::new();
@@ -79,8 +83,28 @@ pub(crate) fn split(raw: &[u8], sha256: impl Fn(&[u8]) -> [u8; 32]) -> Option<Sp
         parts,
     };
     // Kept split only when it is the message.
-    (rebuild(&split.cuts, &split.skeleton, |i| Ok(split.parts[i].clone())).ok()? == raw)
-        .then_some(split)
+    is_message(&split, raw).then_some(split)
+}
+
+/// Whether `split` rebuilds to exactly `raw`. Each cut's layout is
+/// already checked against its text, so this is the backstop: the one
+/// check that the stored pieces are the message, whatever a bug in the
+/// cutting might do.
+fn is_message(split: &Split, raw: &[u8]) -> bool {
+    let mut rest = raw;
+    let same = write_out(
+        &split.cuts,
+        &split.skeleton,
+        |i| Ok(split.parts[i].as_slice()),
+        |piece| match rest.strip_prefix(piece) {
+            Some(after) => {
+                rest = after;
+                true
+            }
+            None => false,
+        },
+    );
+    matches!(same, Ok(true)) && rest.is_empty()
 }
 
 /// A base64 body that can be cut out: where it is, how it is laid out, and
@@ -92,42 +116,47 @@ struct Found {
     decoded: Vec<u8>,
 }
 
+/// Base64 characters decoded at a time: a multiple of 4.
+const DECODE_CHUNK: usize = 4096;
+
 /// The run of base64 lines at the start of `body`, if it is big enough and
 /// encoding its bytes again gives it back.
 fn cut(raw: &[u8], body: Range<usize>) -> Option<Found> {
     let text = &raw[body.clone()];
-    let first_end = text.iter().position(|&b| b == b'\n').unwrap_or(text.len());
+    let first_end = memchr(b'\n', text).unwrap_or(text.len());
     let crlf = first_end > 0 && text[first_end - 1] == b'\r' && first_end < text.len();
     let line_len = if crlf { first_end - 1 } else { first_end };
     if line_len == 0 {
         return None;
     }
-    // The base64 lines, up to the first that is not one.
-    let mut data = Vec::with_capacity(text.len());
-    let mut at = 0;
-    while at < text.len() {
-        let end = text[at..]
-            .iter()
-            .position(|&b| b == b'\n')
-            .map_or(text.len(), |i| at + i);
-        let line = text[at..end].strip_suffix(b"\r").unwrap_or(&text[at..end]);
-        if line.is_empty() || !line.iter().all(|&b| is_base64(b)) {
-            break;
-        }
-        data.extend_from_slice(line);
-        at = (end + 1).min(text.len());
-    }
-    if data.len() < MIN_CUT {
+    // The base64 lines, up to the first that is not one: first how many
+    // characters they hold, so nothing is decoded for a small body.
+    let chars: usize = base64_lines(text).map(<[u8]>::len).sum();
+    if chars < MIN_CUT {
         return None;
     }
-    let decoded = STANDARD.decode(&data).ok()?;
+    let mut decoded = Vec::with_capacity(chars / 4 * 3);
+    let mut chunk = [0u8; DECODE_CHUNK];
+    let mut filled = 0;
+    for mut line in base64_lines(text) {
+        while !line.is_empty() {
+            let take = line.len().min(DECODE_CHUNK - filled);
+            chunk[filled..filled + take].copy_from_slice(&line[..take]);
+            filled += take;
+            line = &line[take..];
+            if filled == DECODE_CHUNK {
+                STANDARD.decode_vec(&chunk[..], &mut decoded).ok()?;
+                filled = 0;
+            }
+        }
+    }
+    STANDARD.decode_vec(&chunk[..filled], &mut decoded).ok()?;
     let line_len = u32::try_from(line_len).ok()?;
     let crlf_flag = if crlf { FLAG_CRLF } else { 0 };
     for flags in [crlf_flag | FLAG_LAST_EOL, crlf_flag] {
-        let encoded = encode(&decoded, line_len, flags);
-        if text.starts_with(&encoded) {
+        if lines::starts_with_laid_out(text, &decoded, line_len, flags) {
             return Some(Found {
-                range: body.start..body.start + encoded.len(),
+                range: body.start..body.start + lines::laid_out_len(decoded.len(), line_len, flags),
                 line_len,
                 flags,
                 decoded,
@@ -137,27 +166,27 @@ fn cut(raw: &[u8], body: Range<usize>) -> Option<Found> {
     None
 }
 
-fn is_base64(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=')
+/// The base64 lines at the start of `text`, each without its line ending,
+/// up to the first empty line or one that is not base64.
+fn base64_lines(text: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        if at >= text.len() {
+            return None;
+        }
+        let end = memchr(b'\n', &text[at..]).map_or(text.len(), |i| at + i);
+        let line = text[at..end].strip_suffix(b"\r").unwrap_or(&text[at..end]);
+        if line.is_empty() || !line.iter().all(|&b| is_base64(b)) {
+            at = text.len();
+            return None;
+        }
+        at = (end + 1).min(text.len());
+        Some(line)
+    })
 }
 
-/// `bytes` in base64, laid out as a cut says.
-fn encode(bytes: &[u8], line_len: u32, flags: u8) -> Vec<u8> {
-    let text = STANDARD.encode(bytes);
-    let eol: &[u8] = if flags & FLAG_CRLF != 0 {
-        b"\r\n"
-    } else {
-        b"\n"
-    };
-    let lines: Vec<&[u8]> = text.as_bytes().chunks(line_len as usize).collect();
-    let mut out = Vec::with_capacity(text.len() + lines.len() * 2);
-    for (i, line) in lines.iter().enumerate() {
-        out.extend_from_slice(line);
-        if i + 1 < lines.len() || flags & FLAG_LAST_EOL != 0 {
-            out.extend_from_slice(eol);
-        }
-    }
-    out
+fn is_base64(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=')
 }
 
 /// The message `cuts` and `skeleton` make, with `part(i)` giving the
@@ -168,6 +197,22 @@ pub(crate) fn rebuild(
     mut part: impl FnMut(usize) -> io::Result<Vec<u8>>,
 ) -> io::Result<Vec<u8>> {
     let mut out = Vec::with_capacity(skeleton.len() * 2);
+    write_out(cuts, skeleton, &mut part, |piece| {
+        out.extend_from_slice(piece);
+        true
+    })?;
+    Ok(out)
+}
+
+/// Writes the message `cuts` and `skeleton` make to `sink`, a piece at a
+/// time, with `part(i)` giving the decoded bytes of cut `i`. Returns
+/// whether `sink` took every piece; fails when the cuts are damaged.
+fn write_out<P: AsRef<[u8]>>(
+    cuts: &[Cut],
+    skeleton: &[u8],
+    mut part: impl FnMut(usize) -> io::Result<P>,
+    mut sink: impl FnMut(&[u8]) -> bool,
+) -> io::Result<bool> {
     let mut copied = 0usize;
     for (i, cut) in cuts.iter().enumerate() {
         let offset = usize::try_from(cut.offset)
@@ -177,12 +222,15 @@ pub(crate) fn rebuild(
         if cut.line_len == 0 {
             return Err(damaged("a cut has no line length"));
         }
-        out.extend_from_slice(&skeleton[copied..offset]);
-        out.extend_from_slice(&encode(&part(i)?, cut.line_len, cut.flags));
+        if !sink(&skeleton[copied..offset]) {
+            return Ok(false);
+        }
+        if !lines::lay_out(part(i)?.as_ref(), cut.line_len, cut.flags, &mut sink) {
+            return Ok(false);
+        }
         copied = offset;
     }
-    out.extend_from_slice(&skeleton[copied..]);
-    Ok(out)
+    Ok(sink(&skeleton[copied..]))
 }
 
 /// A skeleton file's contents, before compression.
