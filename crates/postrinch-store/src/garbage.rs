@@ -13,6 +13,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use crate::blobs::hash_bytes;
 use crate::{Store, StoreResult, messages};
 
 /// Files something being written holds, which nothing stored refers to
@@ -152,24 +153,34 @@ impl Store {
         let mut held = self.held_now(grace.is_none());
         #[cfg(test)]
         self.faults.collecting();
-        let mut referenced: HashSet<String> = HashSet::new();
+        // Every message's raw blob is referenced: held as 32 bytes each, not
+        // as hex, for a store's tens of thousands.
+        let mut referenced: HashSet<[u8; 32]> = HashSet::new();
         self.each_projected(messages::TYPE, &["raw_sha256"], |message| {
-            referenced.extend(message.opt_str("raw_sha256")?);
+            referenced.extend(
+                message
+                    .opt_str("raw_sha256")?
+                    .as_deref()
+                    .and_then(hash_bytes),
+            );
             Ok(true)
         })?;
-        for outgoing in self.outgoing()? {
-            referenced.extend(outgoing.draft.attachments.into_iter().map(|a| a.blob));
-        }
-        referenced.extend(self.social_draft_blobs()?);
-        referenced.extend(self.social_outbox_blobs()?);
+        let others = self
+            .outgoing()?
+            .into_iter()
+            .flat_map(|outgoing| outgoing.draft.attachments.into_iter().map(|a| a.blob))
+            .chain(self.social_draft_blobs()?)
+            .chain(self.social_outbox_blobs()?);
+        referenced.extend(others.filter_map(|blob| hash_bytes(&blob)));
+        let referenced = |h: &str| hash_bytes(h).is_some_and(|h| referenced.contains(&h));
         // ...and after, for a hold taken while something referred to it,
         // that has stopped since (a picture taken out of a draft opened).
         held.extend(self.held_now(grace.is_none()));
         let kept = blobs.retain(
-            |h| referenced.contains(h) || held.contains(h),
+            |h| referenced(h) || held.contains(h),
             grace.unwrap_or_default(),
         )?;
-        let spared = held.iter().any(|h| !referenced.contains(h));
+        let spared = held.iter().any(|h| !referenced(h));
         let Some(grace) = grace else {
             return Ok((kept, spared));
         };

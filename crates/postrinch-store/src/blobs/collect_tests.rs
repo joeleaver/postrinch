@@ -158,3 +158,59 @@ fn a_damaged_skeleton_does_not_stop_a_collection() {
     assert_eq!(blobs.collecting().retain(keep, Duration::ZERO).unwrap(), 2);
     assert!(!blobs.contains(&dropped));
 }
+
+/// Set a file's modification time back two hours.
+fn age(path: &std::path::Path) {
+    let long_ago = std::time::SystemTime::now() - Duration::from_secs(7200);
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(long_ago)
+        .unwrap();
+}
+
+#[test]
+fn a_whole_file_beside_a_staying_skeleton_goes_alone() {
+    // A split interrupted leaves a message's whole file beside its new
+    // skeleton: the old whole file goes, the skeleton in its grace stays,
+    // and so do the parts it needs.
+    let dir = tempfile::tempdir().unwrap();
+    let blobs = Blobs::open(dir.path().to_path_buf()).unwrap();
+    let png = picture(100_000, 8);
+    let raw = mail_with(&png, "the picture");
+    let hash = blobs.put_message(&raw).unwrap();
+    let whole = blobs.file(&hash, crate::blobs::WHOLE);
+    fs::write(&whole, b"the message, whole").unwrap();
+    age(&whole);
+    let part = blobs.path_of(&hex(&Sha256::digest(&png)));
+    age(&part);
+    let grace = Duration::from_secs(3600);
+    assert_eq!(blobs.collecting().retain(|_| false, grace).unwrap(), 1);
+    assert!(!whole.exists());
+    assert!(part.exists(), "the staying skeleton's part");
+    assert_eq!(blobs.get(&hash).unwrap().unwrap(), raw);
+}
+
+#[test]
+fn a_message_kept_both_ways_loses_both() {
+    let dir = tempfile::tempdir().unwrap();
+    let blobs = Blobs::open(dir.path().to_path_buf()).unwrap();
+    let hash = blobs
+        .put_message(&mail_with(&picture(100_000, 9), "the picture"))
+        .unwrap();
+    fs::write(
+        blobs.file(&hash, crate::blobs::WHOLE),
+        b"the message, whole",
+    )
+    .unwrap();
+    // The whole file, the skeleton and its picture.
+    assert_eq!(
+        blobs
+            .collecting()
+            .retain(|_| false, Duration::ZERO)
+            .unwrap(),
+        3
+    );
+    assert!(blobs.files().unwrap().is_empty());
+}

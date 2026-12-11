@@ -23,13 +23,13 @@ Measured on a copy of a real store: five accounts, about 64,000 messages,
 2.3 GB of store files and 4.6 GB of blobs, in a 2560×1440 window, with
 `tools/memory/run.sh` (below). Footprint in MB; each "before" is two runs.
 
-| | before (develop b774ab2) | streamed store passes |
-|---|---|---|
-| startup peak | 292, 299 | 137, 135 |
-| settled, 2 min after start | 158, 159 | 96, 99 |
-| at each half-minute notices check | 188, 189 | 102, 100 |
-| opening 10 mails, peak | 191, 201 | 181, 176 |
-| `VmHWM` (RSS high-water, files included) | 616, 627 | 444, 449 |
+| | before (develop b774ab2) | streamed store passes | + garbage collection |
+|---|---|---|---|
+| startup peak | 292, 299 | 137, 135 | 109, 107 |
+| settled, 2 min after start | 158, 159 | 96, 99 | 97, 99 |
+| at each half-minute notices check | 188, 189 | 102, 100 | 99, 102 |
+| opening 10 mails, peak | 191, 201 | 181, 176 | 178, 177 |
+| `VmHWM` (RSS high-water, files included) | 616, 627 | 444, 449 | 418, 474 |
 
 ### At startup, and every half minute: whole-table scans
 
@@ -72,6 +72,16 @@ each half minute on this store, though no longer any memory. Narrowing it by
 the `received` index needs an exact ids-only index range from rhypedb (the
 limited index scan can return fewer entries than match when deletions sit in
 a newer layer): rhypedb#119.
+
+### At startup: garbage collection
+
+The start-up garbage collection listed every blob file (about 64,000 here)
+with its path, held every referenced hash as a string, and then chose: 39 MB
+at once (heaptrack). It now holds the referenced hashes as 32 bytes each,
+and reads the blob directory twice, holding only the files that would go:
+once to choose them, once over the skeletons that stay, for the parts they
+still need. A message's whole file and its skeleton (an interrupted split
+leaves both) are judged apart.
 
 ### Opening mail
 
