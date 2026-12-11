@@ -128,6 +128,14 @@ The first two rows are one sitting, the last two another, their runs taken
 in turn; the machine's load moves wall time by a minute between sittings.
 Peak heap (heaptrack): 71 → 37 MB.
 
+An incremental sync, 300 new messages on the synced store (headers and
+bodies, runs taken in turn):
+
+| 300 new messages | footprint | CPU | wall |
+|---|---|---|---|
+| before (develop fc79c5e) | 99.7, 98.7 | 1.8, 1.8 | 26, 29 |
+| both fixes | 44.6, 56.3 | 1.8, 2.1 | 25, 28 |
+
 Heaptrack before, peak heap 71 MB:
 
 - 25 MB: a batch of twenty bodies, all held from the fetch until they are
