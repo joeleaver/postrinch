@@ -129,14 +129,19 @@ fn bodies_of_every_length_and_line_length_rebuild() {
     for n in [49_152, 49_153, 49_154, 65_535, 65_536, 98_305] {
         let png = picture(n, 9);
         for len in [4, 76, 77, 1000, 4096, 4097] {
-            let raw = message("\r\n", &lines(&png, len, "\r\n"));
-            assert_eq!(
-                round_trip(raw.as_bytes()).parts,
-                std::slice::from_ref(&png),
-                "{n}, {len}"
-            );
+            for eol in ["\r\n", "\n"] {
+                let raw = message(eol, &lines(&png, len, eol));
+                assert_eq!(
+                    round_trip(raw.as_bytes()).parts,
+                    std::slice::from_ref(&png),
+                    "{n}, {len}, {eol:?}"
+                );
+            }
         }
     }
+    // One encoding of 65,532 characters, just short of MIN_CUT, stays.
+    let short = message("\r\n", &lines(&picture(49_149, 9), 76, "\r\n"));
+    assert!(split(short.as_bytes(), sha).is_none());
 }
 
 #[test]

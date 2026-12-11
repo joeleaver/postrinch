@@ -86,7 +86,10 @@ pub(crate) fn split(raw: &[u8], sha256: impl Fn(&[u8]) -> [u8; 32]) -> Option<Sp
     is_message(&split, raw).then_some(split)
 }
 
-/// Whether `split` rebuilds to exactly `raw`.
+/// Whether `split` rebuilds to exactly `raw`. Each cut's layout is
+/// already checked against its text, so this is the backstop: the one
+/// check that the stored pieces are the message, whatever a bug in the
+/// cutting might do.
 fn is_message(split: &Split, raw: &[u8]) -> bool {
     let mut rest = raw;
     let same = write_out(
