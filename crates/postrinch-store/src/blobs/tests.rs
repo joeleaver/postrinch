@@ -103,3 +103,12 @@ fn a_skeleton_that_names_itself_as_its_part_is_an_error() {
     // Nor does storing it again go round for ever.
     assert!(blobs.refresh(&hash, 0).is_err());
 }
+
+#[test]
+fn a_hash_is_held_as_its_bytes() {
+    let hash = hex(&[0xab; 32]);
+    assert_eq!(hash_bytes(&hash), Some([0xab; 32]));
+    assert_eq!(hash_bytes(&hash.to_uppercase()), None, "no file has one");
+    assert_eq!(hash_bytes(&hash[1..]), None);
+    assert_eq!(hash_bytes(&format!("{}zz", &hash[..62])), None);
+}

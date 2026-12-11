@@ -42,36 +42,39 @@ impl Blobs {
 
     /// The files that go: those `keep` rejects, not modified within
     /// `grace`, not stored since the collection began, and not a part a
-    /// skeleton that stays needs.
+    /// skeleton that stays needs. Only those are held: the files that stay
+    /// are looked at one at a time as the directory is read, twice when
+    /// some go (once to choose, once for the parts the staying skeletons
+    /// need).
     fn doomed(
         &self,
         keep: impl Fn(&str) -> bool,
         grace: Duration,
     ) -> io::Result<Vec<(String, PathBuf)>> {
         let now = SystemTime::now();
-        // What stays of itself, then what those that stay need.
-        let mut staying = Vec::new();
-        let mut going = Vec::new();
-        for (hash, path, skeleton) in self.files()? {
+        let mut going: HashMap<String, (PathBuf, bool)> = HashMap::new();
+        self.each_file(|hash, path, skeleton| {
             let stays = keep(&hash)
                 || match path.metadata().and_then(|m| m.modified()) {
                     Ok(modified) => now.duration_since(modified).unwrap_or_default() < grace,
                     // Gone since it was listed.
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
                     Err(e) => return Err(e),
                 }
                 || self.stored().as_ref().is_some_and(|s| s.contains(&hash));
-            if stays {
-                staying.push((hash, path, skeleton));
-            } else {
-                going.push((hash, path, skeleton));
+            if !stays {
+                going.insert(hash, (path, skeleton));
             }
+            Ok(())
+        })?;
+        if going.is_empty() {
+            return Ok(Vec::new());
         }
-        let needed = self.needed(&staying, &going)?;
+        let needed = self.needed(&going)?;
         Ok(going
             .into_iter()
-            .filter(|(hash, ..)| !needed.contains(hash))
-            .map(|(hash, path, _)| (hash, path))
+            .filter(|(hash, _)| !needed.contains(hash))
+            .map(|(hash, (path, _))| (hash, path))
             .collect())
     }
 
@@ -94,45 +97,45 @@ impl Blobs {
         Ok(deleted)
     }
 
-    /// The parts the staying skeletons need, and the parts those need in
-    /// turn when they are skeletons too.
-    fn needed(
-        &self,
-        staying: &[(String, PathBuf, bool)],
-        going: &[(String, PathBuf, bool)],
-    ) -> io::Result<HashSet<String>> {
-        let going_skeletons: HashMap<&str, &PathBuf> = going
-            .iter()
-            .filter(|(.., skeleton)| *skeleton)
-            .map(|(hash, path, _)| (hash.as_str(), path))
-            .collect();
+    /// Of the `going` files, those a staying skeleton needs as a part,
+    /// and the parts those need in turn when they are skeletons too. A
+    /// skeleton stays when it is not going (one stored since the choice
+    /// stays too, so it is read as well).
+    fn needed(&self, going: &HashMap<String, (PathBuf, bool)>) -> io::Result<HashSet<String>> {
         let mut needed = HashSet::new();
-        let mut to_read: Vec<PathBuf> = staying
-            .iter()
-            .filter(|(.., skeleton)| *skeleton)
-            .map(|(_, path, _)| path.clone())
-            .collect();
-        while let Some(skeleton) = to_read.pop() {
-            let parts = match skeletons::parts_of(&skeleton) {
+        let mut to_read: Vec<PathBuf> = Vec::new();
+        let mut read = |skeleton: &PathBuf, to_read: &mut Vec<PathBuf>| -> io::Result<()> {
+            let parts = match skeletons::parts_of(skeleton) {
                 Ok(Some(parts)) => parts,
-                Ok(None) => continue,
+                Ok(None) => return Ok(()),
                 // Its message reads as damaged whatever stays; the rest of
                 // the collection goes on.
                 Err(e) if e.kind() == io::ErrorKind::InvalidData => {
                     tracing::warn!("{e}");
-                    continue;
+                    return Ok(());
                 }
                 Err(e) => return Err(e),
             };
             for part in parts {
-                if !needed.insert(part.clone()) {
+                // Only a part that was going matters, and stays, with its
+                // own parts.
+                let Some((path, skeleton)) = going.get(&part) else {
                     continue;
-                }
-                // A part that was going stays, and so do its own parts.
-                if let Some(path) = going_skeletons.get(part.as_str()) {
-                    to_read.push((*path).clone());
+                };
+                if needed.insert(part) && *skeleton {
+                    to_read.push(path.clone());
                 }
             }
+            Ok(())
+        };
+        self.each_file(|hash, path, skeleton| {
+            if skeleton && !going.contains_key(&hash) {
+                read(&path, &mut to_read)?;
+            }
+            Ok(())
+        })?;
+        while let Some(skeleton) = to_read.pop() {
+            read(&skeleton, &mut to_read)?;
         }
         Ok(needed)
     }

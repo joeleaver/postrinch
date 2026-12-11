@@ -218,6 +218,19 @@ impl Blobs {
     /// skeleton.
     fn files(&self) -> io::Result<Vec<(String, PathBuf, bool)>> {
         let mut out = Vec::new();
+        self.each_file(|hash, path, skeleton| {
+            out.push((hash, path, skeleton));
+            Ok(())
+        })?;
+        Ok(out)
+    }
+
+    /// Each file of a blob here, as [`Blobs::files`] lists them, handed to
+    /// `f` one at a time: a store has hundreds of thousands.
+    fn each_file(
+        &self,
+        mut f: impl FnMut(String, PathBuf, bool) -> io::Result<()>,
+    ) -> io::Result<()> {
         for shard in fs::read_dir(&self.dir)? {
             let shard = shard?.path();
             let Some(prefix) = shard.file_name().and_then(|n| n.to_str()) else {
@@ -241,11 +254,11 @@ impl Blobs {
                 };
                 let hash = format!("{prefix}{rest}");
                 if is_hash(&hash) {
-                    out.push((hash, path, skeleton));
+                    f(hash, path, skeleton)?;
                 }
             }
         }
-        Ok(out)
+        Ok(())
     }
 
     fn remove_stray_temporaries(&self) -> io::Result<()> {
@@ -314,6 +327,21 @@ fn check_hash(hash: &str) -> io::Result<()> {
         io::ErrorKind::InvalidInput,
         format!("not a blob hash: {hash:?}"),
     ))
+}
+
+/// A blob's hash as its 32 bytes, for holding many of them: a third of the
+/// memory of the hex. `None` for anything that is not a blob's hash, which
+/// no file here has.
+pub(crate) fn hash_bytes(hash: &str) -> Option<[u8; 32]> {
+    if !is_hash(hash) {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for (byte, pair) in out.iter_mut().zip(hash.as_bytes().chunks(2)) {
+        let pair = std::str::from_utf8(pair).ok()?;
+        *byte = u8::from_str_radix(pair, 16).ok()?;
+    }
+    Some(out)
 }
 
 fn is_hash(s: &str) -> bool {
