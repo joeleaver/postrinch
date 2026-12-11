@@ -24,9 +24,15 @@ use crate::giving_way::{Backfilled, Unfinished};
 use crate::{Envelope, SyncResult, parse_message};
 use crate::{Phase, Progress, ProgressFn, SyncReport};
 
-/// How many messages are downloaded per command, and per hold of the
+/// The most messages downloaded per command, and per hold of the
 /// account's sync connection, so a pass waits for at most one batch.
 const BODY_BATCH: usize = 20;
+
+/// The most bytes a batch brings, by the sizes the headers gave, unless
+/// one message alone is bigger. A batch's messages are all held until
+/// they are stored: twenty 5 MB attachments were 100 MB at once, and
+/// past a few MB a batch's round trip is a small part of its time.
+const BODY_BATCH_BYTES: u64 = 4 << 20;
 
 /// A copy to fetch a message from.
 #[derive(Debug, Clone)]
@@ -64,9 +70,9 @@ impl ImapSync {
         mut give_way: impl FnMut() -> bool + Send,
     ) -> Result<Backfilled, Unfinished> {
         let a = account.clone();
-        let ids = self.with_store(move |s| s.undownloaded(&a)).await?;
+        let waiting = self.with_store(move |s| s.undownloaded_sizes(&a)).await?;
         let mut out = Backfilled::default();
-        let total = ids.len();
+        let total = waiting.len();
         if total == 0 {
             return Ok(out);
         }
@@ -76,8 +82,7 @@ impl ImapSync {
             total,
         };
         progress(working(0));
-        for batch in ids.chunks(BODY_BATCH) {
-            let batch = batch.to_vec();
+        for batch in batches(waiting, BODY_BATCH, BODY_BATCH_BYTES) {
             let count = batch.len();
             let result = self
                 .over(account, Lane::Sync, async |conn| {
@@ -198,6 +203,30 @@ impl ImapSync {
     }
 }
 
+/// `waiting` cut into batches, in order, of at most `count` messages and
+/// `bytes` bytes by their sizes, or of one message bigger than that.
+fn batches(
+    waiting: Vec<(ProviderMessageId, u64)>,
+    count: usize,
+    bytes: u64,
+) -> impl Iterator<Item = Vec<ProviderMessageId>> {
+    let mut waiting = waiting.into_iter().peekable();
+    std::iter::from_fn(move || {
+        let mut batch = Vec::new();
+        let mut held = 0u64;
+        while let Some((_, size)) = waiting.peek() {
+            let full = batch.len() == count || held.saturating_add(*size) > bytes;
+            if full && !batch.is_empty() {
+                break;
+            }
+            let (id, size) = waiting.next().expect("peeked");
+            held = held.saturating_add(size);
+            batch.push(id);
+        }
+        (!batch.is_empty()).then_some(batch)
+    })
+}
+
 /// Each message's copies to fetch it from, best first: those whose
 /// UIDVALIDITY the folder's state has, then those of another (a folder
 /// not read yet, or read before its UIDVALIDITY changed), each in the
@@ -291,3 +320,7 @@ fn store_bodies(
     }
     Ok(stored)
 }
+
+#[cfg(test)]
+#[path = "bodies_tests.rs"]
+mod tests;

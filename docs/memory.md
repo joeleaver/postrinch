@@ -122,9 +122,19 @@ bodies afterwards is what costs memory:
 | before (develop fc79c5e) | 120, 120 | 24.8, 24.2 | 212, 193 |
 | streamed blob split | 92.5, 92.5 | 23.5, 25.4 | 134, 196 |
 | streamed blob split, again | 92.8, 93.1 | 26.0, 27.5 | 235, 263 |
+| + batches bounded by bytes | 68.1, 66.5 | 26.7, 28.1 | 242, 267 |
 
-The first two rows are one sitting, the last another; the machine's load
-moves wall time by a minute between sittings.
+The first two rows are one sitting, the last two another, their runs taken
+in turn; the machine's load moves wall time by a minute between sittings.
+Peak heap (heaptrack): 71 → 37 MB.
+
+An incremental sync, 300 new messages on the synced store (headers and
+bodies, runs taken in turn):
+
+| 300 new messages | footprint | CPU | wall |
+|---|---|---|---|
+| before (develop fc79c5e) | 99.7, 98.7 | 1.8, 1.8 | 26, 29 |
+| both fixes | 44.6, 56.3 | 1.8, 2.1 | 25, 28 |
 
 Heaptrack before, peak heap 71 MB:
 
@@ -137,7 +147,8 @@ Heaptrack before, peak heap 71 MB:
 
 The split now decodes into a vector sized once, compares the re-encoding
 with the message as it goes instead of building it, and compresses each
-piece straight into its file.
+piece straight into its file. A batch now stops at 4 MiB by the sizes the
+headers gave (one bigger message goes alone), still at most twenty.
 
 What made no difference here: fewer sync workers (`TOKIO_WORKER_THREADS=4`:
 119.8 MB, the work is one connection's). `MALLOC_ARENA_MAX=2` took 19 MB off
