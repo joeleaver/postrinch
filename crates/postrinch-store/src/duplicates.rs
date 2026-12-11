@@ -84,12 +84,11 @@ impl Store {
     ) -> StoreResult<(usize, HashMap<String, usize>)> {
         let mut seen: HashMap<String, usize> = HashMap::new();
         let mut total = 0;
-        for object in self.db.scan_type_projected(type_name, &[field])? {
+        self.each_projected(type_name, &[field], |object| {
             total += 1;
-            *seen
-                .entry(Fields::new(type_name, object).str(field)?)
-                .or_default() += 1;
-        }
+            *seen.entry(object.str(field)?).or_default() += 1;
+            Ok(true)
+        })?;
         seen.retain(|_, n| *n > 1);
         seen.values_mut().for_each(|n| *n -= 1);
         Ok((total, seen))

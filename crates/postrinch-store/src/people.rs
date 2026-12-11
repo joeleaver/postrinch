@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use postrinch_model::Mailbox;
 
-use crate::codec::{Fields, FieldsBuilder};
+use crate::codec::FieldsBuilder;
 use crate::messages::TYPE as MESSAGE;
 use crate::people_written::Wrote;
 use crate::{Store, StoreResult};
@@ -77,13 +77,12 @@ impl Store {
         }
         let mut found = Vec::new();
         let fields = ["address", "name", "wrote", "wrote_at"];
-        for object in self.db.scan_type_projected(TYPE, &fields)? {
-            let person = Fields::new(TYPE, object);
+        self.each_projected(TYPE, &fields, |person| {
             let address = person.str("address")?;
             let name = person.opt_str("name")?;
             let lower = name.as_deref().unwrap_or_default().to_lowercase();
             if !address.contains(&part) && !lower.contains(&part) || except.contains(&address) {
-                continue;
+                return Ok(true);
             }
             let starts = address.starts_with(&part)
                 || lower.split_whitespace().any(|w| w.starts_with(&part));
@@ -93,7 +92,8 @@ impl Store {
                 starts,
                 entry: PersonEntry { address, name },
             });
-        }
+            Ok(true)
+        })?;
         found.sort_by(Found::order);
         Ok(found.into_iter().take(limit).map(|f| f.entry).collect())
     }
@@ -130,13 +130,13 @@ impl Store {
     /// many copies were removed.
     pub fn merge_duplicate_people(&self) -> StoreResult<usize> {
         let mut by_address: HashMap<String, Vec<u64>> = HashMap::new();
-        for object in self.db.scan_type_projected(TYPE, &["address"])? {
-            let fields = Fields::new(TYPE, object);
+        self.each_projected(TYPE, &["address"], |fields| {
             by_address
                 .entry(fields.str("address")?)
                 .or_default()
                 .push(fields.id());
-        }
+            Ok(true)
+        })?;
         let mut removed = 0;
         for (_, mut copies) in by_address.into_iter().filter(|(_, c)| c.len() > 1) {
             copies.sort_unstable();

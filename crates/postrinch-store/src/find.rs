@@ -176,74 +176,32 @@ impl Store {
         // A few candidates are read one by one; past BY_ONE, one pass over
         // every message's small fields is quicker.
         let keep = |id: u64| !set_aside.contains(&id) && !without.contains(&id);
-        let objects: Vec<Fields> = match candidates {
-            Some(ids) if ids.len() <= BY_ONE => {
-                let ids: Vec<u64> = ids.into_iter().filter(|&id| keep(id)).collect();
-                self.get_many(TYPE, &ids)?
-            }
-            candidates => self
-                .db
-                .scan_type_projected(TYPE, &FIELDS)?
-                .into_iter()
-                .map(|o| Fields::new(TYPE, o))
-                .filter(|f| keep(f.id()))
-                .filter(|f| candidates.as_ref().is_none_or(|c| c.contains(&f.id())))
-                .collect(),
-        };
-
         let subject: Vec<String> = find.subject.iter().map(|s| s.to_lowercase()).collect();
         let mut found = Vec::new();
-        for fields in objects {
-            let key = fields.str("key")?;
-            let Some((account_key, id)) = key.split_once('\u{1f}') else {
-                continue;
-            };
-            if !wanted.is_empty() && !wanted.contains(account_key) {
-                continue;
+        // Each message is looked at as it is read, never all held at once.
+        let mut look = |fields: Fields| -> StoreResult<bool> {
+            if let Some(f) = matching(find, &fields, &wanted, &accounts, &subject)? {
+                found.push(Found {
+                    score: scores.get(&fields.id()).copied().unwrap_or(0.0),
+                    ..f
+                });
             }
-            let Some(account) = accounts.get(account_key) else {
-                continue;
-            };
-            let received = fields.datetime("received")?;
-            if find.after.is_some_and(|t| received < t.as_millis())
-                || find.before.is_some_and(|t| received >= t.as_millis())
-            {
-                continue;
-            }
-            let unread = fields.bool("unread")?;
-            let starred = fields.bool("starred")?;
-            // Old stores may lack it; no attachments then.
-            let attachments = fields.bool("has_attachments").unwrap_or(false);
-            if find.unread.is_some_and(|v| unread != v)
-                || find.starred.is_some_and(|v| starred != v)
-                || find.attachments.is_some_and(|v| attachments != v)
-            {
-                continue;
-            }
-            // Old stores may lack it; no size is known then.
-            let size = fields.opt_u64("size")?;
-            if find.larger.is_some_and(|n| size.is_none_or(|s| s <= n))
-                || find.smaller.is_some_and(|n| size.is_none_or(|s| s >= n))
-            {
-                continue;
-            }
-            if !subject.is_empty() {
-                let have = fields
-                    .opt_str("subject")?
-                    .unwrap_or_default()
-                    .to_lowercase();
-                if !subject.iter().all(|s| have.contains(s.as_str())) {
-                    continue;
+            Ok(true)
+        };
+        match candidates {
+            Some(ids) if ids.len() <= BY_ONE => {
+                let ids: Vec<u64> = ids.into_iter().filter(|&id| keep(id)).collect();
+                for fields in self.get_many_projected(TYPE, &ids, &FIELDS)? {
+                    look(fields)?;
                 }
             }
-            found.push(Found {
-                account: account.clone(),
-                id: ProviderMessageId(id.to_owned()),
-                received: Timestamp::from_millis(received),
-                unread,
-                score: scores.get(&fields.id()).copied().unwrap_or(0.0),
-                object: fields.id(),
-            });
+            candidates => self.each_projected(TYPE, &FIELDS, |fields| {
+                let id = fields.id();
+                if !keep(id) || candidates.as_ref().is_some_and(|c| !c.contains(&id)) {
+                    return Ok(true);
+                }
+                look(fields)
+            })?,
         }
         // A message still being written is not found (written.rs). A match
         // on words is written already, as words are in its content.
@@ -310,17 +268,14 @@ impl Store {
     fn people_messages(&self, part: &str, relation: &str) -> StoreResult<HashSet<u64>> {
         let part = part.to_lowercase();
         let mut messages = HashSet::new();
-        for object in self
-            .db
-            .scan_type_projected("Person", &["address", "name"])?
-        {
-            let person = Fields::new("Person", object);
+        self.each_projected("Person", &["address", "name"], |person| {
             let address = person.str("address")?;
             let name = person.opt_str("name")?.unwrap_or_default().to_lowercase();
             if address.contains(&part) || name.contains(&part) {
                 messages.extend(self.links("Person", person.id(), relation)?);
             }
-        }
+            Ok(true)
+        })?;
         Ok(messages)
     }
 
@@ -395,4 +350,66 @@ impl Store {
         }
         Ok(contents)
     }
+}
+
+/// The message `fields` (of [`FIELDS`]) as found, if it is in the accounts
+/// wanted and passes `find`'s checks of its own fields (dates, flags, size,
+/// subject); its score is the caller's.
+fn matching(
+    find: &Find,
+    fields: &Fields,
+    wanted: &HashSet<String>,
+    accounts: &HashMap<String, EmailAddress>,
+    subject: &[String],
+) -> StoreResult<Option<Found>> {
+    let key = fields.str("key")?;
+    let Some((account_key, id)) = key.split_once('\u{1f}') else {
+        return Ok(None);
+    };
+    if !wanted.is_empty() && !wanted.contains(account_key) {
+        return Ok(None);
+    }
+    let Some(account) = accounts.get(account_key) else {
+        return Ok(None);
+    };
+    let received = fields.datetime("received")?;
+    if find.after.is_some_and(|t| received < t.as_millis())
+        || find.before.is_some_and(|t| received >= t.as_millis())
+    {
+        return Ok(None);
+    }
+    let unread = fields.bool("unread")?;
+    let starred = fields.bool("starred")?;
+    // Old stores may lack it; no attachments then.
+    let attachments = fields.bool("has_attachments").unwrap_or(false);
+    if find.unread.is_some_and(|v| unread != v)
+        || find.starred.is_some_and(|v| starred != v)
+        || find.attachments.is_some_and(|v| attachments != v)
+    {
+        return Ok(None);
+    }
+    // Old stores may lack it; no size is known then.
+    let size = fields.opt_u64("size")?;
+    if find.larger.is_some_and(|n| size.is_none_or(|s| s <= n))
+        || find.smaller.is_some_and(|n| size.is_none_or(|s| s >= n))
+    {
+        return Ok(None);
+    }
+    if !subject.is_empty() {
+        let have = fields
+            .opt_str("subject")?
+            .unwrap_or_default()
+            .to_lowercase();
+        if !subject.iter().all(|s| have.contains(s.as_str())) {
+            return Ok(None);
+        }
+    }
+    Ok(Some(Found {
+        account: account.clone(),
+        id: ProviderMessageId(id.to_owned()),
+        received: Timestamp::from_millis(received),
+        unread,
+        score: 0.0,
+        object: fields.id(),
+    }))
 }

@@ -65,6 +65,35 @@ impl Store {
             .collect())
     }
 
+    /// Every object of `type_name`, decoding only `fields`, handed to `f`
+    /// one at a time as the store is read; `f` returns false to stop.
+    ///
+    /// Use this, not `scan_type_projected`, for a type that grows with the
+    /// mail (messages, threads, people, contents, events, social messages):
+    /// that one builds every object's fields at once before the first is
+    /// looked at, so a search or a count over all mail held a field map per
+    /// message (86 MB at the sidebar's counts on a 60,000-message store,
+    /// docs/memory.md). Here what is held is one chunk of the engine's scan
+    /// and whatever `f` keeps.
+    ///
+    /// Everything comes from one snapshot, held as a read transaction for
+    /// the whole walk, so a compaction meanwhile cannot drop a version it
+    /// still has to read: writes `f` makes are not seen, as with a scan read
+    /// whole first.
+    pub(crate) fn each_projected(
+        &self,
+        type_name: &'static str,
+        fields: &[&str],
+        mut f: impl FnMut(Fields) -> StoreResult<bool>,
+    ) -> StoreResult<()> {
+        let held = self.db.storage().begin_txn();
+        self.db
+            .for_each_raw_object(type_name, held.snapshot(), |id, data| {
+                let object = self.db.decode_object_projected(type_name, id, data, fields);
+                f(Fields::new(type_name, object))
+            })
+    }
+
     /// Create the object whose unique `field` is `key`, or update it if it
     /// exists. `create` is only used for a new object, so it can carry the
     /// to-one relations that are fixed at creation; `update` is applied to
@@ -295,4 +324,64 @@ fn conflicts_again<T>(mut write: impl FnMut() -> StoreResult<T>) -> StoreResult<
         }
     }
     write()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::codec::FieldsBuilder;
+
+    fn person(store: &Store, address: &str) -> u64 {
+        let fields = || {
+            FieldsBuilder::new()
+                .str("address", address)
+                .str("name", "Someone")
+                .build()
+        };
+        store
+            .upsert("Person", "address", address, fields(), fields())
+            .unwrap()
+    }
+
+    #[test]
+    fn each_projected_reads_every_object_once_as_of_its_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        // More than one chunk of the engine's walk (1,024 objects).
+        let mut made: Vec<(u64, String)> = (0..2_500)
+            .map(|i| format!("p{i}@example.org"))
+            .map(|a| (person(&store, &a), a))
+            .collect();
+        let mut seen = Vec::new();
+        store
+            .each_projected("Person", &["address"], |p| {
+                if seen.is_empty() {
+                    // Written during the walk: after its snapshot.
+                    person(&store, "late@example.org");
+                }
+                assert!(p.opt_str("name")?.is_none(), "only the fields asked for");
+                seen.push((p.id(), p.str("address")?));
+                Ok(true)
+            })
+            .unwrap();
+        made.sort();
+        assert_eq!(seen, made);
+    }
+
+    #[test]
+    fn each_projected_stops_when_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        for i in 0..10 {
+            person(&store, &format!("p{i}@example.org"));
+        }
+        let mut seen = 0;
+        store
+            .each_projected("Person", &["address"], |_| {
+                seen += 1;
+                Ok(seen < 3)
+            })
+            .unwrap();
+        assert_eq!(seen, 3);
+    }
 }

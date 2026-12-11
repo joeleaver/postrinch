@@ -321,12 +321,12 @@ impl Store {
             }
             let prefix = format!("{}{SEP}", social_account_key(account));
             let mut ids = Vec::new();
-            for object in self.db.scan_type_projected(MESSAGE, &[KEY])? {
-                let scalars = Fields::new(MESSAGE, object);
+            self.each_projected(MESSAGE, &[KEY], |scalars| {
                 if scalars.str(KEY)?.starts_with(&prefix) {
                     ids.push(scalars.id());
                 }
-            }
+                Ok(true)
+            })?;
             for &id in &ids {
                 self.db_delete(MESSAGE, id)?;
             }

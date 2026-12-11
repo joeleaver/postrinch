@@ -247,13 +247,13 @@ impl Store {
                 }
             }
         }
-        for person in self.db.scan_type_projected(TYPE, &["wrote"])? {
-            let person = Fields::new(TYPE, person);
+        self.each_projected(TYPE, &["wrote"], |person| {
             if person.opt_f64("wrote")?.is_some() && !wrote.contains_key(&person.id()) {
                 let none = FieldsBuilder::new().null("wrote").null("wrote_at");
                 self.db_update(TYPE, person.id(), none.build())?;
             }
-        }
+            Ok(true)
+        })?;
         for (person, wrote) in wrote {
             self.db_update(TYPE, person, wrote.fields().build())?;
         }
