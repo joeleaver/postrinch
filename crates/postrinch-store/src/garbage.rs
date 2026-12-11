@@ -13,7 +13,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use crate::{Store, StoreResult, codec, messages};
+use crate::{Store, StoreResult, messages};
 
 /// Files something being written holds, which nothing stored refers to
 /// yet. They are held until Postrinch closes: which of what is written with
@@ -152,14 +152,11 @@ impl Store {
         let mut held = self.held_now(grace.is_none());
         #[cfg(test)]
         self.faults.collecting();
-        let mut referenced: HashSet<String> = self
-            .db
-            .scan_type_projected(messages::TYPE, &["raw_sha256"])?
-            .into_iter()
-            .map(|o| codec::Fields::new(messages::TYPE, o))
-            .map(|f| f.opt_str("raw_sha256"))
-            .filter_map(|r| r.transpose())
-            .collect::<StoreResult<_>>()?;
+        let mut referenced: HashSet<String> = HashSet::new();
+        self.each_projected(messages::TYPE, &["raw_sha256"], |message| {
+            referenced.extend(message.opt_str("raw_sha256")?);
+            Ok(true)
+        })?;
         for outgoing in self.outgoing()? {
             referenced.extend(outgoing.draft.attachments.into_iter().map(|a| a.blob));
         }

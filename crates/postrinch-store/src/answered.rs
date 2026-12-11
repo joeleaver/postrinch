@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use postrinch_model::{EmailAddress, Message, answered, is_draft};
 use rhypedb_engine::object::Value;
 
-use crate::codec::{Fields, FieldsBuilder};
+use crate::codec::FieldsBuilder;
 use crate::messages::{THREAD, TYPE};
 use crate::{Found, Store, StoreResult};
 
@@ -54,10 +54,9 @@ impl Store {
     /// returns how many were filled.
     pub fn fill_replied_last(&self) -> StoreResult<usize> {
         let mut filled = 0;
-        for object in self.db.scan_type_projected(THREAD, &["replied_last"])? {
-            let fields = Fields::new(THREAD, object);
+        self.each_projected(THREAD, &["replied_last"], |fields| {
             if !matches!(fields.value("replied_last"), Value::Null) {
-                continue;
+                return Ok(true);
             }
             let _one_at_a_time = self.thread_lock.lock().unwrap_or_else(|e| e.into_inner());
             // Read again under the lock: a message may have filled it.
@@ -68,7 +67,8 @@ impl Store {
                 self.work_out_answered(fields.id())?;
                 filled += 1;
             }
-        }
+            Ok(true)
+        })?;
         Ok(filled)
     }
 

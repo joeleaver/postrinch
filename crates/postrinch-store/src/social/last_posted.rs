@@ -118,19 +118,17 @@ impl Store {
     /// finds the same.
     pub(crate) fn keep_last_posts(&self) -> StoreResult<()> {
         let mut newest: HashMap<String, Newest> = HashMap::new();
-        for object in self
-            .db
-            .scan_type_projected(MESSAGE, &[KEY, "place", "author", "created"])?
-        {
-            let scalars = Fields::new(MESSAGE, object);
+        let fields = [KEY, "place", "author", "created"];
+        self.each_projected(MESSAGE, &fields, |scalars| {
             let place = scalars.str("place")?;
             if !written_by_its_account(&place, &scalars.str("author")?) {
-                continue;
+                return Ok(true);
             }
             let found = (scalars.datetime("created")?, scalars.str(KEY)?);
             let last = newest.entry(place).or_insert_with(|| found.clone());
             *last = found.max(last.clone());
-        }
+            Ok(true)
+        })?;
         for (place, last) in &newest {
             self.keep_last_post(place, last)?;
         }

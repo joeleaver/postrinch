@@ -22,7 +22,7 @@ use std::time::Duration;
 use postrinch_model::{EmailAddress, MessageHeaders, SavedView};
 use rhypedb_engine::EngineError;
 
-use crate::codec::{Fields, FieldsBuilder};
+use crate::codec::FieldsBuilder;
 use crate::gate::{self, OWNED};
 use crate::messages::{CONTENT, THREAD, TYPE as MESSAGE};
 use crate::people::TYPE as PERSON;
@@ -213,11 +213,12 @@ impl Store {
 
     /// Everyone mail here is from or to, by [`EmailAddress::key`].
     pub fn known_people(&self) -> StoreResult<HashSet<String>> {
-        self.db
-            .scan_type_projected(PERSON, &["address"])?
-            .into_iter()
-            .map(|o| Fields::new(PERSON, o).str("address"))
-            .collect()
+        let mut known = HashSet::new();
+        self.each_projected(PERSON, &["address"], |person| {
+            known.insert(person.str("address")?);
+            Ok(true)
+        })?;
+        Ok(known)
     }
 
     fn erase(&self, key: &str) -> StoreResult<usize> {
@@ -275,29 +276,28 @@ impl Store {
     /// everyone no other mail is from or to.
     fn forget_names(&self, key: &str) -> StoreResult<Vec<String>> {
         let mut going = HashSet::new();
-        for object in self.db.scan_type_projected(MESSAGE, &["key"])? {
-            let fields = Fields::new(MESSAGE, object);
-            if gate::account_in(&fields.str("key")?) == key {
-                going.insert(fields.id());
+        self.each_projected(MESSAGE, &["key"], |message| {
+            if gate::account_in(&message.str("key")?) == key {
+                going.insert(message.id());
             }
-        }
+            Ok(true)
+        })?;
         let mut only_its = Vec::new();
-        for object in self.db.scan_type_projected(PERSON, &["address", "name"])? {
-            let person = Fields::new(PERSON, object);
+        self.each_projected(PERSON, &["address", "name"], |person| {
             let mut mail = self.links(PERSON, person.id(), "sent")?;
             mail.extend(self.links(PERSON, person.id(), "received")?);
             let (theirs, others): (Vec<u64>, Vec<u64>) =
                 mail.into_iter().partition(|id| going.contains(id));
             if theirs.is_empty() {
-                continue;
+                return Ok(true);
             }
             let address = person.str("address")?;
             if others.is_empty() {
                 only_its.push(person_mark(&address));
-                continue;
+                return Ok(true);
             }
             let Some(name) = person.opt_str("name")? else {
-                continue;
+                return Ok(true);
             };
             let given = self.name_given(&address, &name, others)?;
             if given.as_ref() != Some(&name) {
@@ -307,7 +307,8 @@ impl Store {
                 };
                 self.db_update(PERSON, person.id(), update.build())?;
             }
-        }
+            Ok(true)
+        })?;
         Ok(only_its)
     }
 
@@ -410,12 +411,12 @@ impl Store {
     /// Delete the people no mail is from or to.
     pub(crate) fn remove_unused_people(&self) -> StoreResult<()> {
         let mut unused = Vec::new();
-        for object in self.db.scan_type_projected(PERSON, &["address"])? {
-            let id = Fields::new(PERSON, object).id();
-            if self.is_unused(id)? {
-                unused.push(id);
+        self.each_projected(PERSON, &["address"], |person| {
+            if self.is_unused(person.id())? {
+                unused.push(person.id());
             }
-        }
+            Ok(true)
+        })?;
         for id in unused {
             // Not between a message's being given its people and being
             // linked to them.
@@ -455,14 +456,14 @@ impl Store {
         wanted: impl Fn(&str) -> bool,
     ) -> StoreResult<Vec<(u64, String)>> {
         let mut found = Vec::new();
-        for object in self.db.scan_type_projected(type_name, &[field])? {
-            let fields = Fields::new(type_name, object);
+        self.each_projected(type_name, &[field], |fields| {
             let key = fields.str(field)?;
             let owner = gate::account_in(&key);
             if wanted(owner) {
                 found.push((fields.id(), owner.to_owned()));
             }
-        }
+            Ok(true)
+        })?;
         Ok(found)
     }
 }

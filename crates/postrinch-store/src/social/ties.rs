@@ -176,16 +176,13 @@ impl Store {
     /// again: it gives each the same `seq` again.
     pub(crate) fn order_kept_ties(&self) -> StoreResult<()> {
         let mut instants: HashMap<(String, i64), Vec<(String, u64)>> = HashMap::new();
-        for object in self
-            .db
-            .scan_type_projected(MESSAGE, &[KEY, "place", "created"])?
-        {
-            let scalars = Fields::new(MESSAGE, object);
+        self.each_projected(MESSAGE, &[KEY, "place", "created"], |scalars| {
             instants
                 .entry((scalars.str("place")?, scalars.datetime("created")?))
                 .or_default()
                 .push((scalars.str(KEY)?, scalars.id()));
-        }
+            Ok(true)
+        })?;
         for mut objects in instants.into_values() {
             objects.sort_unstable();
             for (seq, (_, object)) in (0..).zip(objects) {

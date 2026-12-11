@@ -128,12 +128,12 @@ impl Store {
     pub fn clear_events(&self, account: &EmailAddress, calendar: &str) -> StoreResult<()> {
         let calendar = calendar_key(account, calendar);
         let mut ids = Vec::new();
-        for object in self.db.scan_type_projected(EVENT, &["calendar"])? {
-            let event = Fields::new(EVENT, object);
+        self.each_projected(EVENT, &["calendar"], |event| {
             if event.str("calendar")? == calendar {
                 ids.push(event.id());
             }
-        }
+            Ok(true)
+        })?;
         for id in ids {
             self.db_delete(EVENT, id)?;
         }
@@ -151,17 +151,17 @@ impl Store {
         let calendar = calendar_key(account, calendar);
         let prefix = format!("{calendar}{SEP}");
         let mut ids = Vec::new();
-        for object in self.db.scan_type_projected(EVENT, &["key", "calendar"])? {
-            let event = Fields::new(EVENT, object);
+        self.each_projected(EVENT, &["key", "calendar"], |event| {
             if event.str("calendar")? != calendar {
-                continue;
+                return Ok(true);
             }
             let key = event.str("key")?;
             let id = key.strip_prefix(&prefix).unwrap_or(&key);
             if !keep.contains(id) {
                 ids.push(event.id());
             }
-        }
+            Ok(true)
+        })?;
         let gone = ids.len();
         for id in ids {
             self.db_delete(EVENT, id)?;
@@ -173,16 +173,13 @@ impl Store {
     pub fn events(&self, account: &EmailAddress) -> StoreResult<Vec<(String, EventRecord)>> {
         let prefix = format!("{}{SEP}", account.key());
         let mut found = Vec::new();
-        for object in self
-            .db
-            .scan_type_projected(EVENT, &["calendar", "record"])?
-        {
-            let event = Fields::new(EVENT, object);
+        self.each_projected(EVENT, &["calendar", "record"], |event| {
             let calendar = event.str("calendar")?;
             if let Some(id) = calendar.strip_prefix(&prefix) {
                 found.push((id.to_owned(), event.json("record")?));
             }
-        }
+            Ok(true)
+        })?;
         Ok(found)
     }
 }

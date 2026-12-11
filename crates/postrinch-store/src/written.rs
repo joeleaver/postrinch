@@ -26,6 +26,9 @@ use crate::keys::scoped;
 use crate::messages::{THREAD, TYPE};
 use crate::{Store, StoreResult};
 
+/// How many messages' content links [`Store::written`] reads at once.
+const WRITTEN_BATCH: usize = 4_096;
+
 /// How much of an account's mail is stored ([`Store::message_counts`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MessageCounts {
@@ -44,16 +47,22 @@ impl Store {
     }
 
     /// Of the messages `ids`, those that are written: those with their
-    /// content. One batched read of the content links, not a read per
-    /// message.
+    /// content. Batched reads of the content links, not a read per message,
+    /// and at most WRITTEN_BATCH at a time, so a whole account's messages
+    /// never have their links in memory at once.
     pub(crate) fn written(&self, ids: &[u64]) -> StoreResult<HashSet<u64>> {
-        let contents = self.db.get_links_many(TYPE, ids, "content")?;
-        Ok(ids
-            .iter()
-            .zip(contents)
-            .filter(|(_, content)| !content.is_empty())
-            .map(|(id, _)| *id)
-            .collect())
+        let mut written = HashSet::with_capacity(ids.len());
+        for batch in ids.chunks(WRITTEN_BATCH) {
+            let contents = self.db.get_links_many(TYPE, batch, "content")?;
+            written.extend(
+                batch
+                    .iter()
+                    .zip(contents)
+                    .filter(|(_, content)| !content.is_empty())
+                    .map(|(id, _)| *id),
+            );
+        }
+        Ok(written)
     }
 
     /// `ids` without the messages that are not written yet, in their order.
@@ -70,9 +79,9 @@ impl Store {
         account: &EmailAddress,
     ) -> StoreResult<Vec<ProviderMessageId>> {
         Ok(self
-            .account_messages(account, &["key"])?
+            .account_messages(account, &["key"], |_| Ok(()))?
             .into_iter()
-            .map(|(id, _)| id)
+            .map(|(id, ())| id)
             .collect())
     }
 
@@ -80,31 +89,44 @@ impl Store {
     /// are downloaded (not headers alone), counting only written ones.
     pub fn message_counts(&self, account: &EmailAddress) -> StoreResult<MessageCounts> {
         let mut counts = MessageCounts::default();
-        for (_, fields) in self.account_messages(account, &["key", "downloaded"])? {
+        let found = self.account_messages(account, &["key", "downloaded"], |fields| {
+            fields.bool("downloaded")
+        })?;
+        for (_, downloaded) in found {
             counts.messages += 1;
-            counts.downloaded += usize::from(fields.bool("downloaded")?);
+            counts.downloaded += usize::from(downloaded);
         }
         Ok(counts)
     }
 
     /// An account's written messages, by provider id in order, each with
-    /// `projected` of its fields (which must include its key).
-    fn account_messages(
+    /// what `keep` takes from its `projected` fields (which must include its
+    /// key). Only what `keep` takes is held, never every message's fields.
+    fn account_messages<T>(
         &self,
         account: &EmailAddress,
         projected: &[&str],
-    ) -> StoreResult<Vec<(ProviderMessageId, Fields)>> {
+        mut keep: impl FnMut(&Fields) -> StoreResult<T>,
+    ) -> StoreResult<Vec<(ProviderMessageId, T)>> {
         let prefix = scoped(account, "");
         let mut found = Vec::new();
-        for object in self.db.scan_type_projected(TYPE, projected)? {
-            let fields = Fields::new(TYPE, object);
+        self.each_projected(TYPE, projected, |fields| {
             if let Some(id) = fields.str("key")?.strip_prefix(&prefix) {
-                found.push((ProviderMessageId(id.to_owned()), fields));
+                found.push((
+                    fields.id(),
+                    ProviderMessageId(id.to_owned()),
+                    keep(&fields)?,
+                ));
             }
-        }
-        let objects: Vec<u64> = found.iter().map(|(_, f)| f.id()).collect();
+            Ok(true)
+        })?;
+        let objects: Vec<u64> = found.iter().map(|(object, _, _)| *object).collect();
         let written = self.written(&objects)?;
-        found.retain(|(_, f)| written.contains(&f.id()));
+        let mut found: Vec<(ProviderMessageId, T)> = found
+            .into_iter()
+            .filter(|(object, _, _)| written.contains(object))
+            .map(|(_, id, kept)| (id, kept))
+            .collect();
         found.sort_by(|a, b| a.0.cmp(&b.0));
         Ok(found)
     }
@@ -127,5 +149,52 @@ impl Store {
         Ok(Some(ProviderThreadId(
             self.get(THREAD, thread)?.str("provider_id")?,
         )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use postrinch_model::{Account, Message, Provider, ProviderThreadId, Timestamp};
+
+    use super::*;
+
+    #[test]
+    fn written_reads_past_one_batch() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let me = EmailAddress::parse("me@example.org").unwrap();
+        store
+            .put_account(&Account::new(me.clone(), Provider::Google))
+            .unwrap();
+        let mut objects = Vec::new();
+        for n in 0..2 {
+            let id = ProviderMessageId(format!("m{n}"));
+            let m = Message {
+                account: me.clone(),
+                id: id.clone(),
+                thread: ProviderThreadId(format!("t{n}")),
+                headers: Default::default(),
+                received: Timestamp::from_millis(1_000),
+                labels: Vec::new(),
+                flags: Default::default(),
+                snippet: String::new(),
+                body_text: String::new(),
+                downloaded: true,
+                attachments: Vec::new(),
+                size: 1,
+            };
+            store.put_message(&m, None).unwrap();
+            objects.push(store.message_id(&me, &id).unwrap());
+        }
+        // One message in the first batch, ids of no message between, the
+        // other in the third batch.
+        let mut ids = vec![objects[0]];
+        ids.extend((0..2 * WRITTEN_BATCH as u64).map(|n| u64::MAX - n));
+        ids.push(objects[1]);
+        let written = store.written(&ids).unwrap();
+        assert_eq!(written, objects.iter().copied().collect());
+        let counts = store.message_counts(&me).unwrap();
+        assert_eq!((counts.messages, counts.downloaded), (2, 2));
+        assert_eq!(store.written_message_ids(&me).unwrap().len(), 2);
     }
 }

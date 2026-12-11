@@ -406,3 +406,28 @@ fn search_narrows_by_size_and_to_named_messages() {
     };
     assert!(ids(none).is_empty());
 }
+
+#[test]
+fn search_after_a_moment_finds_what_came_since() {
+    let (_dir, store, me) = setup();
+    for (id, at) in [("m1", 1_000), ("m2", 2_000), ("m3", 3_000)] {
+        let m = message(&me, id, id, at, "hello", "a");
+        store.put_message(&m, None).unwrap();
+    }
+    // A message put again after it came is found once.
+    let mut read = message(&me, "m2", "m2", 2_000, "hello", "a");
+    read.flags.unread = false;
+    store.put_message(&read, None).unwrap();
+    let ids = |after: i64, before: Option<i64>| -> Vec<String> {
+        let find = Find {
+            after: Some(postrinch_model::Timestamp::from_millis(after)),
+            before: before.map(postrinch_model::Timestamp::from_millis),
+            ..Default::default()
+        };
+        let found = store.find_messages(&find).unwrap();
+        found.into_iter().map(|f| f.id.0).collect()
+    };
+    assert_eq!(ids(2_000, None), ["m3", "m2"], "at or after, newest first");
+    assert_eq!(ids(2_000, Some(3_000)), ["m2"]);
+    assert_eq!(ids(3_001, None), Vec::<String>::new());
+}

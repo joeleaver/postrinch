@@ -283,12 +283,12 @@ impl Store {
     pub fn message_ids(&self, account: &EmailAddress) -> StoreResult<Vec<ProviderMessageId>> {
         let prefix = scoped(account, "");
         let mut ids = Vec::new();
-        for object in self.db.scan_type_projected(TYPE, &["key"])? {
-            let key = Fields::new(TYPE, object).str("key")?;
-            if let Some(id) = key.strip_prefix(&prefix) {
+        self.each_projected(TYPE, &["key"], |message| {
+            if let Some(id) = message.str("key")?.strip_prefix(&prefix) {
                 ids.push(ProviderMessageId(id.to_owned()));
             }
-        }
+            Ok(true)
+        })?;
         ids.sort();
         Ok(ids)
     }

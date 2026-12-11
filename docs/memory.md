@@ -1,0 +1,129 @@
+# Memory
+
+Where Postrinch's memory goes, what has been done about it, and how to
+measure it again. Raw measurements stay out of the repository; this page
+keeps the numbers that decide things.
+
+## What to count
+
+**Footprint = `RssAnon` + `VmSwap`**: the memory only this process holds,
+whether the kernel has it in RAM or swapped it out. `RSS` also counts file
+pages (the binary, the GPU driver's libraries, the store's mapped SST files)
+that the kernel drops under pressure and reads back from the page cache, so
+RSS swings by hundreds of MB on a busy machine without meaning anything.
+`VmHWM` is the most RSS the process ever held, file pages included.
+
+`tools/memory/report.py PID` breaks a running window down: anonymous memory
+by kind (glibc arenas, big blocks), the store's mapped files, GPU driver
+libraries, fonts, the binary, and threads by name.
+
+## Where it goes
+
+Measured on a copy of a real store: five accounts, about 64,000 messages,
+2.3 GB of store files and 4.6 GB of blobs, in a 2560×1440 window, with
+`tools/memory/run.sh` (below). Footprint in MB; each "before" is two runs.
+
+| | before (develop b774ab2) | streamed store passes |
+|---|---|---|
+| startup peak | 292, 299 | 137, 135 |
+| settled, 2 min after start | 158, 159 | 96, 99 |
+| at each half-minute notices check | 188, 189 | 102, 100 |
+| opening 10 mails, peak | 191, 201 | 181, 176 |
+| `VmHWM` (RSS high-water, files included) | 616, 627 | 444, 449 |
+
+### At startup, and every half minute: whole-table scans
+
+The largest cost was the store reading a whole object type into memory to
+look at a few fields of each. `scan_type_projected` returns every object at
+once, each with a `HashMap` of its fields: for the sidebar's counts on this
+store, 86 MB at once (heaptrack: 70.6 MB of field maps, 14.7 MB of vector
+growth), from `Commands::view_counts` → `query_threads` →
+`Store::find_messages`. The same shape ran in the start-up upkeep
+(`fill_thread_latest`, `fill_replied_last`, `collect_garbage`), the
+people and calendar code, and the half-minute notices check
+(`Commands::arrived`), which spiked anonymous memory by 100 MB and the
+store's file pages by 110 MB every 30 s, and took 1.5–4.5 s of CPU each time.
+The biggest single start-up cost was `Store::message_counts` (the accounts'
+counts, read when rules run at start): every message of an account with its
+fields, then all their content links in one read, about 70 MB.
+
+Now every such pass goes through `Store::each_projected`, which reads the
+type in rhypedb's chunks of 1,024 and hands each object to a closure: one
+object's fields are held at a time. The pass pins one snapshot (a read
+transaction) so compaction cannot drop versions it still reads.
+`Store::written` reads content links 4,096 messages at a time, and
+`message_counts` keeps only what it counts. Small types (accounts, views,
+drafts, the outbox) still use `scan_type_projected`.
+
+Searching got no slower: CPU time per query, median of three, two
+sittings, `tools/memory/bench.sh` (peak RSS of `postrinch-cli` in brackets):
+
+| | before | streamed |
+|---|---|---|
+| `in:inbox` | 0.59, 0.63 s (405 MB) | 0.46, 0.52 s (340 MB) |
+| `is:unread` | 0.51, 0.54 s (417 MB) | 0.44, 0.49 s (337 MB) |
+| `invoice` (words) | 0.36, 0.38 s | 0.33, 0.36 s |
+| `newer_than:2d` | 0.50, 0.59 s (412 MB) | 0.44, 0.49 s (336 MB) |
+| the sidebar's counts (`views`) | 6.1, 7.6 s (487 MB) | 5.1, 5.7 s (409 MB) |
+
+The notices check asks for mail received since the window opened, and
+still makes one streamed pass over every message to find it: 1.5–4 s of CPU
+each half minute on this store, though no longer any memory. Narrowing it by
+the `received` index needs an exact ids-only index range from rhypedb (the
+limited index scan can return fewer entries than match when deletions sit in
+a newer layer): rhypedb#119.
+
+### Opening mail
+
+Heaptrack, opening ten mails one after another (peak heap 199 MB before the
+scans were streamed):
+
+- 30 MB `postrinch_render::with_pictures`: a mail's `cid:` pictures inlined
+  into its HTML as base64 `data:` URLs, one copy of the whole document per
+  picture replaced.
+- 18 MB sanitizing (`rinch_html` clean).
+- 4 MB reading the message (`reader::mail`).
+
+### Fixed costs
+
+- 18 MB winit's event loop and 14 MB opening the store (rhypedb
+  `Database::open`), held for the life of the process.
+- The GPU driver's libraries are 100–200 MB of file pages: shared, dropped
+  under pressure, not footprint.
+
+### What made no difference
+
+glibc tuning, as Pimble did (`MALLOC_ARENA_MAX=8`, mmap and trim thresholds
+of 1 MiB, via `GLIBC_TUNABLES`): settled footprint 158/157 MB against
+158/159 MB, and the same peaks. Postrinch already trims after loads
+(`Store::release_memory`: `malloc_trim` and `MADV_DONTNEED` on the store's
+mapped files).
+
+## Measuring
+
+Never open the real store with a development build: copy it, with the
+window closed (`~/.local/share/postrinch/{db,blobs,social-media,window.json}`
+into `<dir>/postrinch/`). The copy carries mail, so keep it off the
+repository and delete it after.
+
+1. Build: `cargo build --release -p postrinch -p postrinch-cli --features postrinch/debug`.
+2. Run: `tools/memory/run.sh <out> target/release/postrinch <dir>`. The
+   window runs in rinch's isolated session (headless KWin, its own D-Bus, no
+   secret service, so sync stays off and nothing reaches the desktop), and
+   `tools/memory/drive.py` samples `/proc/<pid>/status` every 0.25 s while it
+   settles for two minutes, opens ten mails (`j`) and settles for one more.
+   Each `report:` phase writes `report.py --json`.
+3. Sum up: `tools/memory/summary.py <out>...`, one line per run.
+4. Attribute the heap: run under heaptrack with a wrapper as the binary
+   (`exec heaptrack -o "$PWD/heaptrack" <real binary> "$@"`; the driver finds
+   the window through rinch's discovery file). For what is live at a moment,
+   end the plan with `kill`: heaptrack then reports what was still allocated
+   as leaked. `heaptrack_print --flamegraph-cost-type peak -F <file>` gives
+   the peak by stack.
+5. Speed: `tools/memory/bench.sh target/release/postrinch-cli <dir>` times
+   searches and the sidebar's counts, so a memory change is checked for
+   making listing or search slower. Compare builds in one sitting; the
+   machine's load makes wall-clock time noisy.
+
+Run each build at least twice: swapping on a loaded machine moves single
+runs by 10–20 MB.

@@ -29,10 +29,9 @@ impl Store {
     /// returns how many were filled.
     pub fn fill_thread_latest(&self) -> StoreResult<usize> {
         let mut filled = 0;
-        for object in self.db.scan_type_projected(THREAD, &["latest"])? {
-            let fields = crate::codec::Fields::new(THREAD, object);
+        self.each_projected(THREAD, &["latest"], |fields| {
             if fields.opt_datetime("latest")?.is_some() {
-                continue;
+                return Ok(true);
             }
             let _one_at_a_time = self.thread_lock.lock().unwrap_or_else(|e| e.into_inner());
             // Read again under the lock: a message may have filled it.
@@ -44,7 +43,8 @@ impl Store {
             {
                 filled += 1;
             }
-        }
+            Ok(true)
+        })?;
         Ok(filled)
     }
 
