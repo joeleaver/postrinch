@@ -178,12 +178,15 @@ fn with_pictures(html: String, inline: &Inline) -> String {
     let mut from = 0;
     while let Some(at) = html[from..].find("cid:").map(|at| from + at) {
         let rest = &html[at + 4..];
-        // The longest Content-ID that matches here, as replacing them one
-        // by one would have matched it whatever the order: ids do not
-        // usually prefix one another, and when they do the longer is meant.
+        // The longest Content-ID that matches here: ids rarely prefix one
+        // another, and when they do the longer is meant (replacing one id
+        // at a time let a shorter one eat the start of a longer, by the
+        // order of the parts). Of two parts with the same id, the first,
+        // as before.
         let picture = inline
             .iter()
             .filter(|(id, _)| rest.starts_with(id.as_str()))
+            .rev()
             .max_by_key(|(id, _)| id.len());
         match picture {
             Some((id, url)) => {
@@ -321,6 +324,15 @@ mod picture_tests {
                 &pictures
             ),
             r#"<img src="data:LONG"><img src="data:SHORT">"#
+        );
+    }
+
+    #[test]
+    fn of_two_parts_with_one_id_the_first_is_shown() {
+        let pictures = inline(&[("a", "data:FIRST"), ("a", "data:SECOND")]);
+        assert_eq!(
+            with_pictures(r#"<img src="cid:a">"#.to_owned(), &pictures),
+            r#"<img src="data:FIRST">"#
         );
     }
 

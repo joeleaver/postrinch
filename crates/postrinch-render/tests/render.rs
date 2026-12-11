@@ -89,6 +89,17 @@ iVBORw0KGgo=\r\n--b1--\r\n";
 }
 
 #[test]
+fn of_two_pictures_with_one_id_the_cleaner_takes_the_last() {
+    let inline = [
+        ("logo".to_owned(), "data:image/png;base64,Rk9P".to_owned()),
+        ("logo".to_owned(), "data:image/png;base64,QkFS".to_owned()),
+    ];
+    let out = sanitize(r#"<img src="cid:logo">"#, &inline, Options::default()).html;
+    assert!(out.contains("base64,QkFS"), "{out}");
+    assert!(!out.contains("base64,Rk9P"), "{out}");
+}
+
+#[test]
 fn text_mail_is_escaped() {
     let raw = "From: a@example.org\r\nSubject: hi\r\n\r\nUse <b> & keep\r\n  spacing\r\n";
     let out = render(raw.as_bytes(), Options::default()).unwrap();

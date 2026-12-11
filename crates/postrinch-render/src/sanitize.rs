@@ -29,10 +29,12 @@ pub(crate) fn sanitize_shared(html: &str, inline: &Inline, options: Options) -> 
             let src = src.trim();
             let lower = src.to_ascii_lowercase();
             if lower.starts_with("cid:") {
+                // Of two parts with one id, the last, as a map of them by
+                // id kept.
                 let id = &src[4..];
                 return inline
                     .iter()
-                    .find(|(i, _)| i == id)
+                    .rfind(|(i, _)| i == id)
                     .map(|(_, url)| url.clone());
             }
             if lower.starts_with("data:image/") {
