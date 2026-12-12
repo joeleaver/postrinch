@@ -173,6 +173,47 @@ of 1 MiB, via `GLIBC_TUNABLES`): settled footprint 158/157 MB against
 (`Store::release_memory`: `malloc_trim` and `MADV_DONTNEED` on the store's
 mapped files).
 
+## Upgrading to rhypedb 0.3
+
+rhypedb 0.3 changes the store's files: `db/sst/MANIFEST` lists the live
+files and those superseded, with a `continuity=` line in `db/LOCK`
+(rhypedb#73), and the full-text indexes move to a shorter key layout
+(#110). Nothing is done by hand. The first open of an older store rebuilds
+both full-text indexes (mail and Social) in the background; then
+`compact_once` (upkeep.rs, layout 5) waits for the rebuild and the sweep of
+the old rows, and compacts once.
+
+On a copy of the real store (`db` 2.3 GB, 76,941 messages and social
+messages indexed), on a loaded machine (load 15–30), 2026-12-12:
+
+| | |
+|---|---|
+| open | 1.4 s |
+| search by words ready | 91 s (116 s in an earlier run) |
+| sweep and compaction done | 241 s from open (the compaction 150 s of it) |
+| CPU | 110 s |
+| peak footprint (RssAnon + VmSwap) | 131 MB |
+| VmHWM (with the files' pages) | 870 MB |
+| `db` after | 1.5 GB (2.3 GB before; 2.9 GB after the rebuild alone) |
+
+Meanwhile everything but search by words works. Lists and searches without
+words answer as usual, if slower while the rebuild competes for the disk
+(`in:inbox` 0.1–9 s); the sidebar counts every view that has no words in
+its search. A search by words, or a list whose search has words (a view's,
+or the list's filter box), shows "Search is getting ready: 41% indexed.
+Mail found by words shows when it is done." in place of its results; once
+it is done the window loads them again (search_ready.rs). Agents and the
+CLI get "search is getting ready (41% indexed); try again in a moment".
+
+Without the compaction after the sweep, searches took 0.4–0.65 s of CPU
+and the sidebar's counts 5–6 s, against 0.25–0.4 s and 3.6 s on 0.2.1;
+with it, 0.18–0.33 s and 2.1–2.3 s, with 270–340 MB peak RSS against
+300–410 MB.
+
+An older build still opens the store afterwards: it rebuilds the full-text
+indexes in its own layout (search by words fails until then, as it does
+there), and 0.3 rebuilds them again at its next open.
+
 ## Measuring
 
 Never open the real store with a development build: copy it, with the
