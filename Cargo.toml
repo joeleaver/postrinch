@@ -61,10 +61,13 @@ rinch-core = { git = "https://github.com/joeleaver/rinch.git", branch = "main" }
 # with group avatars, `ProviderInfo.icon` and a resumed call participant.
 ofscp-core = { git = "https://github.com/joeleaver/re-ofscp", rev = "0abac08cb91f6baa3b8430aaf2dd7a67e0181d39" }
 
-# rhypedb v0.2.1: link-peer ordering (rhypedb#52, #55) and the
-# generation-race fix for relation copies (rhypedb#54, #56). The
-# ONNX/fastembed stack stays off until semantic search turns it on
-# deliberately.
+# rhypedb v0.3.1: multi-object write transactions (`Database::write_txn`,
+# rhypedb#86), for storing a sync's batch of headers in one commit; the SST
+# manifest (#73), so a file a compaction superseded never loads again; and
+# a shorter full-text key layout (#110), rebuilt in the background on the
+# first open of an older store (search says it is getting ready meanwhile:
+# search_ready.rs). The ONNX/fastembed stack stays off until semantic
+# search turns it on deliberately.
 rhypedb-engine = { git = "https://github.com/joeleaver/rhypedb", tag = "v0.3.1", default-features = false }
 rhypedb-schema = { git = "https://github.com/joeleaver/rhypedb", tag = "v0.3.1" }
 

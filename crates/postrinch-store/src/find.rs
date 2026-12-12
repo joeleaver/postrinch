@@ -312,9 +312,10 @@ impl Store {
         limit: usize,
         restrict: Option<&HashSet<u64>>,
     ) -> StoreResult<HashMap<u64, f32>> {
-        let result =
-            self.db
-                .fulltext_search(CONTENT, "search_text", text, limit, restrict, None)?;
+        let result = self
+            .db
+            .fulltext_search(CONTENT, "search_text", text, limit, restrict, None)
+            .map_err(|e| self.search_error(e))?;
         let mut hits = HashMap::with_capacity(result.hits.len());
         for hit in &result.hits {
             if let Some(message) = self.link(CONTENT, hit.object_id, "message")? {

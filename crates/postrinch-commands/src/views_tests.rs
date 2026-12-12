@@ -251,6 +251,8 @@ fn counts_and_everything_else() {
         .map(|e| e.view)
         .collect();
     let counts = commands.view_counts(&views).unwrap();
+    assert_eq!(counts.uncounted, None);
+    let counts = counts.tallies;
     let count = |key: &str| {
         let view = views.iter().find(|v| v.key == key).unwrap();
         counts

@@ -30,7 +30,7 @@ const OUTSIDE_INBOX: [&str; 3] = ["all-mail", "sent", "drafts"];
 const RETIRED: [&str; 1] = ["primary"];
 
 /// Searches already run, by query and accounts.
-type Found = HashMap<(String, Vec<EmailAddress>), Vec<ThreadEntry>>;
+pub(crate) type Found = HashMap<(String, Vec<EmailAddress>), Vec<ThreadEntry>>;
 
 /// Where in the sidebar a view is listed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -325,29 +325,12 @@ impl Commands {
         })
     }
 
-    /// What the sidebar needs to know of each view: how many
-    /// conversations are in it and how many have unread mail. Views that
-    /// count nothing and show while empty are left out. A search several
-    /// views share (Everything else reads them all) is run once.
-    pub fn view_counts(&self, views: &[SavedView]) -> CommandResult<Vec<ViewTally>> {
-        let mut found = Found::new();
-        let mut counts = Vec::new();
-        for view in views {
-            if view.count == ViewCount::None && !view.hide_when_empty {
-                continue;
-            }
-            let threads = self.view_threads(view, &mut found)?;
-            counts.push(ViewTally {
-                key: view.key.clone(),
-                all: threads.len(),
-                unread: threads.iter().filter(|t| t.unread).count(),
-            });
-        }
-        Ok(counts)
-    }
-
     /// Every conversation a view shows, each once, latest activity first.
-    fn view_threads(&self, view: &SavedView, found: &mut Found) -> CommandResult<Vec<ThreadEntry>> {
+    pub(crate) fn view_threads(
+        &self,
+        view: &SavedView,
+        found: &mut Found,
+    ) -> CommandResult<Vec<ThreadEntry>> {
         let mut threads = self.query_threads(&view.query, &view.accounts, found)?;
         if view.key == EVERYTHING_ELSE {
             let mut elsewhere: HashSet<(String, String)> = HashSet::new();

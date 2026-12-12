@@ -63,6 +63,18 @@ pub enum StoreError {
     /// batch's own writes, or a write after the batch ended. A bug.
     #[error("{0} cannot be done inside one write with others")]
     NotInOneWrite(&'static str),
+    /// A search by words while the full-text index is still being built
+    /// (search_ready.rs). Not a failure: the same search works once it is.
+    #[error("{}", not_ready_text(.0))]
+    SearchNotReady(crate::IndexProgress),
+    /// A search by words after the full-text index's build failed
+    /// (search_ready.rs): it is unavailable until the store is next opened,
+    /// when the build runs again.
+    #[error(
+        "search by words is unavailable: building its index failed; \
+         it is built again the next time the mail store is opened"
+    )]
+    SearchFailed,
     /// A stored object does not decode to what the schema promises: a bug,
     /// or a database written by a different version of Postrinch.
     #[error("stored {type_name} {object_id} is malformed: {detail}")]
@@ -71,6 +83,16 @@ pub enum StoreError {
         object_id: u64,
         detail: String,
     },
+}
+
+fn not_ready_text(progress: &crate::IndexProgress) -> String {
+    match progress.total {
+        0 => "search is getting ready; try again in a moment".to_string(),
+        _ => format!(
+            "search is getting ready ({}% indexed); try again in a moment",
+            progress.percent()
+        ),
+    }
 }
 
 impl StoreError {

@@ -25,9 +25,10 @@ impl Store {
         let mut places: HashMap<String, bool> = HashMap::new();
         let mut asked = limit;
         loop {
-            let result =
-                self.db
-                    .fulltext_search(CONTENT, "search_text", text, asked, None, None)?;
+            let result = self
+                .db
+                .fulltext_search(CONTENT, "search_text", text, asked, None, None)
+                .map_err(|e| self.search_error(e))?;
             let found = self.shown_hits(&result.hits, limit, &mut places)?;
             if found.len() >= limit || result.hits.len() < asked {
                 return Ok(found);
