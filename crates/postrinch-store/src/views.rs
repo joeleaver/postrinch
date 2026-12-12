@@ -16,7 +16,8 @@ impl Store {
     /// Save a view, replacing the one with the same key. Refused if it is
     /// of an account that is not here.
     pub fn put_view(&self, view: &SavedView) -> StoreResult<()> {
-        let _referring = self.referring.read().unwrap_or_else(|e| e.into_inner());
+        let _referring =
+            self.unless_batched(|| self.referring.read().unwrap_or_else(|e| e.into_inner()));
         self.check_view(view)?;
         self.write_view(view)
     }
@@ -98,7 +99,8 @@ impl Store {
 
     /// Remove a view by key. Removing one that is not there does nothing.
     pub fn remove_view(&self, key: &str) -> StoreResult<()> {
-        let _referring = self.referring.read().unwrap_or_else(|e| e.into_inner());
+        let _referring =
+            self.unless_batched(|| self.referring.read().unwrap_or_else(|e| e.into_inner()));
         self.drop_view(key)
     }
 

@@ -58,6 +58,11 @@ pub enum StoreError {
         from: u32,
         cause: Box<StoreError>,
     },
+    /// Something asked of a store inside [`crate::Store::in_one_write`]
+    /// that a batch cannot do: a deletion, a read that would not see the
+    /// batch's own writes, or a write after the batch ended. A bug.
+    #[error("{0} cannot be done inside one write with others")]
+    NotInOneWrite(&'static str),
     /// A search by words while the full-text index is still being built
     /// (search_ready.rs). Not a failure: the same search works once it is.
     #[error("{}", not_ready_text(.0))]

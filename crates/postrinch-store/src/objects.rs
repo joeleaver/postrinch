@@ -7,14 +7,14 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use rhypedb_engine::object::{FieldMap, Value};
-use rhypedb_engine::{EngineError, EngineResult};
+use rhypedb_engine::{CompareOp, EngineError, EngineResult};
 
 use crate::codec::Fields;
 use crate::gate::{self, Here};
 use crate::{Store, StoreError, StoreResult};
 
 /// How many times a write is tried before a conflict is returned.
-const CONFLICT_ATTEMPTS: u32 = 20;
+pub(crate) const CONFLICT_ATTEMPTS: u32 = 20;
 
 /// How long a deletion of many objects holds other writers up at a time.
 const ERASE_FOR: Duration = Duration::from_millis(50);
@@ -27,6 +27,9 @@ impl Store {
         field: &str,
         key: &str,
     ) -> StoreResult<Option<Fields>> {
+        if let Some(batch) = &self.batch {
+            return self.staged_find(batch, type_name, field, key);
+        }
         let found = self
             .db
             .find_by_unique(type_name, field, &Value::String(key.to_owned()))?;
@@ -34,6 +37,9 @@ impl Store {
     }
 
     pub(crate) fn get(&self, type_name: &'static str, id: u64) -> StoreResult<Fields> {
+        if let Some(batch) = &self.batch {
+            return self.staged_get(batch, type_name, id);
+        }
         Ok(Fields::new(type_name, self.db.get(type_name, id)?))
     }
 
@@ -42,6 +48,9 @@ impl Store {
         type_name: &'static str,
         ids: &[u64],
     ) -> StoreResult<Vec<Fields>> {
+        if let Some(batch) = &self.batch {
+            return self.staged_get_many(batch, type_name, ids, None);
+        }
         let objects = self.db.get_many(type_name, ids)?;
         Ok(objects
             .into_iter()
@@ -58,6 +67,9 @@ impl Store {
         ids: &[u64],
         fields: &[&str],
     ) -> StoreResult<Vec<Fields>> {
+        if let Some(batch) = &self.batch {
+            return self.staged_get_many(batch, type_name, ids, Some(fields));
+        }
         let objects = self.db.get_many_projected(type_name, ids, fields)?;
         Ok(objects
             .into_iter()
@@ -86,6 +98,9 @@ impl Store {
         fields: &[&str],
         mut f: impl FnMut(Fields) -> StoreResult<bool>,
     ) -> StoreResult<()> {
+        if self.batch.is_some() {
+            return Err(StoreError::NotInOneWrite("a walk over every object"));
+        }
         let held = self.db.storage().begin_txn();
         self.db
             .for_each_raw_object(type_name, held.snapshot(), |id, data| {
@@ -128,7 +143,30 @@ impl Store {
 
     /// The ids `relation` on object `id` links to.
     pub(crate) fn links(&self, type_name: &str, id: u64, relation: &str) -> StoreResult<Vec<u64>> {
+        if let Some(batch) = &self.batch {
+            return self.staged_links(batch, type_name, id, relation);
+        }
         Ok(self.db.get_link_ids(type_name, id, relation)?)
+    }
+
+    /// The objects of `type_name` whose indexed string `field` is `value`,
+    /// by id.
+    pub(crate) fn filter_str(
+        &self,
+        type_name: &'static str,
+        field: &str,
+        value: &str,
+    ) -> StoreResult<Vec<Fields>> {
+        if let Some(batch) = &self.batch {
+            return self.staged_filter_str(batch, type_name, field, value);
+        }
+        let found = self
+            .db
+            .filter_scan_str(type_name, field, CompareOp::Eq, value, None)?;
+        Ok(found
+            .into_iter()
+            .map(|o| Fields::new(type_name, o))
+            .collect())
     }
 
     /// The written messages (written.rs) that carry a label, each with its
@@ -136,6 +174,11 @@ impl Store {
     /// message's thread in its link, and looks up any it cannot trust
     /// (rhypedb#52).
     pub(crate) fn label_message_threads(&self, label: u64) -> StoreResult<Vec<(u64, Option<u64>)>> {
+        if self.batch.is_some() {
+            return Err(StoreError::NotInOneWrite(
+                "a read of links with their peers",
+            ));
+        }
         let mut links =
             self.db
                 .get_link_peer_ids(crate::labels::TYPE, label, "messages", "thread")?;
@@ -186,6 +229,9 @@ impl Store {
         self.faults.check_create(type_name)?;
         #[cfg(any(test, feature = "faults"))]
         self.faults.write(type_name)?;
+        if let Some(batch) = &self.batch {
+            return self.staged_create(batch, type_name, fields);
+        }
         let owner = gate::owner_in(type_name, &fields).map(str::to_owned);
         self.retrying(owner.as_deref(), || {
             self.db.create(type_name, fields.clone()).map(|o| o.id)
@@ -197,6 +243,9 @@ impl Store {
         self.faults.check(type_name)?;
         #[cfg(any(test, feature = "faults"))]
         self.faults.write(type_name)?;
+        if let Some(batch) = &self.batch {
+            return self.staged_update(batch, type_name, id, fields);
+        }
         self.retrying(None, || {
             self.db.update(type_name, id, fields.clone()).map(drop)
         })
@@ -205,6 +254,9 @@ impl Store {
     pub(crate) fn db_delete(&self, type_name: &str, id: u64) -> StoreResult<()> {
         #[cfg(any(test, feature = "faults"))]
         self.faults.write(type_name)?;
+        if self.batch.is_some() {
+            return Err(StoreError::NotInOneWrite("a deletion"));
+        }
         self.retrying(None, || self.db.delete(type_name, id))
     }
 
@@ -215,6 +267,9 @@ impl Store {
         relation: &str,
         target: u64,
     ) -> StoreResult<()> {
+        if let Some(batch) = &self.batch {
+            return self.staged_link(batch, type_name, id, relation, target);
+        }
         self.retrying(None, || self.db.link(type_name, id, relation, target, None))
     }
 
@@ -225,6 +280,9 @@ impl Store {
         relation: &str,
         target: u64,
     ) -> StoreResult<()> {
+        if let Some(batch) = &self.batch {
+            return self.staged_unlink(batch, type_name, id, relation, target);
+        }
         self.retrying(None, || self.db.unlink(type_name, id, relation, target))
     }
 
@@ -238,6 +296,9 @@ impl Store {
         id: u64,
         may: impl Fn(&Here) -> bool,
     ) -> StoreResult<bool> {
+        if self.batch.is_some() {
+            return Err(StoreError::NotInOneWrite("a deletion"));
+        }
         let _gate = self.gate.write().unwrap_or_else(|e| e.into_inner());
         if !may(&self.here()) {
             return Ok(false);
@@ -253,6 +314,9 @@ impl Store {
         objects: &[(u64, String)],
         may: impl Fn(&Here, &str) -> bool,
     ) -> StoreResult<()> {
+        if self.batch.is_some() {
+            return Err(StoreError::NotInOneWrite("a deletion"));
+        }
         let mut left = objects.iter();
         while left.len() > 0 {
             {
@@ -302,7 +366,7 @@ impl Store {
 
     /// Count a write that went through, so what was read before it is
     /// known to be out of date ([`Store::writes`]).
-    fn count_write(&self) {
+    pub(crate) fn count_write(&self) {
         self.writes
             .fetch_add(1, std::sync::atomic::Ordering::Release);
     }

@@ -109,16 +109,13 @@ impl GmailSync {
             )
             .await?;
             let overall = across_pages(progress, done + whole_count, total);
-            let (account_for, header_labels) = (account.clone(), Arc::clone(&labels));
-            self.for_each(
+            self.fetch_headers(
+                account,
                 headers,
+                &labels,
                 Phase::Headers,
                 &overall,
                 &mut report,
-                move |sync, id| {
-                    let (account, labels) = (account_for.clone(), Arc::clone(&header_labels));
-                    async move { sync.fetch_headers(&account, &id, &labels).await }
-                },
             )
             .await?;
             done += missing;

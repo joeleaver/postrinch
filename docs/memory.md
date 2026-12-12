@@ -270,3 +270,16 @@ runs by 10–20 MB.
    wall time. Heaptrack runs the binary the same way.
 4. Adding messages after a sync (`fill-mailbox.py ... COUNT START`, START the
    number already there) and running again measures an incremental sync.
+
+The harness prints `load: synced ... wall=` when `mail.sync()` returns,
+counted from its start: connecting, signing in, listing folders, fetching
+every header and storing it. The sampler's `wall_s` is the whole process,
+including opening the store and closing it, which waits for rhypedb's
+background cover refreshes. Compare `wall_s` between builds run in turn in
+one sitting: the same build's time swings two-fold between sittings.
+
+Storing each batch of 100 headers in one write (`Store::in_one_write`,
+batch.rs) took the 6,000-message first sync from 126–272 s to 4.5–5.0 s
+(2026-12-12, one sitting; develop with rhypedb 0.3.1 took 176–263 s). Each
+commit costs an fsync, and storing one message takes 10 to 16 writes: one
+commit per write made the sync wait on that many fsyncs per message.
