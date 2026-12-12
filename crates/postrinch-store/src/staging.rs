@@ -241,20 +241,26 @@ impl Staging {
         // of this batch, which sees the object as staged, and the database
         // copies of it (a relation's covers) made after it is created have
         // to be refreshed for each change, one commit each, after the
-        // batch's (rhypedb's cover refresh).
+        // batch's (rhypedb's cover refresh). Not a change of a unique
+        // value: one freed by a write between them would be claimed before
+        // it is free, and the commit refused.
+        let moves_unique = fields.keys().any(|name| is_unique(schema, type_name, name));
         if let Some(created) = self.created.get_mut(&key) {
             created.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
-            let at = self.create_at[&key];
-            let Op::Create { fields: made, .. } = &mut self.ops[at] else {
-                unreachable!("create_at names a creation");
-            };
-            made.extend(fields);
-            return Ok(());
+            if !moves_unique {
+                let at = self.create_at[&key];
+                let Op::Create { fields: made, .. } = &mut self.ops[at] else {
+                    unreachable!("create_at names a creation");
+                };
+                made.extend(fields);
+                return Ok(());
+            }
+        } else {
+            self.patched
+                .entry(key)
+                .or_default()
+                .extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
         }
-        self.patched
-            .entry(key)
-            .or_default()
-            .extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
         self.ops.push(Op::Update {
             type_name: type_name.to_owned(),
             id,

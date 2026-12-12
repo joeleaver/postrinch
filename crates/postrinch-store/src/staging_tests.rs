@@ -123,6 +123,26 @@ fn an_update_of_a_created_object_changes_its_fields() {
 }
 
 #[test]
+fn a_created_object_given_another_unique_value_is_changed_after() {
+    // The value may be one a write between them frees: claimed at the
+    // creation, it would not be free yet.
+    let (schema, mut staging) = (schema(), Staging::default());
+    let id = staging.create(&schema, "Thread", thread("t1")).unwrap();
+    let renamed = FieldsBuilder::new().str("key", "t2").build();
+    let before = staging.created("Thread", id).cloned();
+    staging
+        .update(&schema, "Thread", id, renamed, before.as_ref())
+        .unwrap();
+    let fields = staging.created("Thread", id).unwrap();
+    assert_eq!(fields.get("key"), Some(&Value::String("t2".into())));
+    let (ops, _) = staging.close();
+    let [Op::Create { fields, .. }, Op::Update { .. }] = &ops[..] else {
+        panic!("a creation, then a change, not {ops:?}");
+    };
+    assert_eq!(fields.get("key"), Some(&Value::String("t1".into())));
+}
+
+#[test]
 fn nothing_is_written_once_closed() {
     let (schema, mut staging) = (schema(), Staging::default());
     staging.close();
