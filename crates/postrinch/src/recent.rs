@@ -36,6 +36,13 @@ fn with<R>(f: impl FnOnce(&mut Recent) -> R) -> R {
     f(&mut RECENT.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
+/// Tests that change which list is wanted take turns: there is one.
+#[cfg(test)]
+pub fn serial() -> std::sync::MutexGuard<'static, ()> {
+    static TURN: Mutex<()> = Mutex::new(());
+    TURN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// The window now shows `key`. Returns its list as last loaded when it is
 /// another list than before, to show until the loader's answer comes; on
 /// the same list (sync changed the store, or more is shown) returns `None`.
@@ -52,6 +59,12 @@ pub fn want(key: ListKey) -> Option<Option<ThreadPage>> {
         r.wanted = Some(key);
         Some(page)
     })
+}
+
+/// Whether `key` is the list the window shows now: an answer for one the
+/// person has left is not shown.
+pub fn wanted(key: &ListKey) -> bool {
+    with(|r| r.wanted.as_ref() == Some(key))
 }
 
 /// Keep a loaded list. Returns whether it is the one the window shows now,
@@ -90,6 +103,7 @@ mod tests {
     // One test: they share the one cache.
     #[test]
     fn a_list_comes_back_at_once_and_a_left_one_is_not_shown() {
+        let _turn = serial();
         assert_eq!(want(key("Inbox")), Some(None));
         assert!(loaded(key("Inbox"), &page(1)));
         // The same list again (sync, or more shown): nothing to swap in.
@@ -98,6 +112,7 @@ mod tests {
         assert_eq!(want(key("Sent")), Some(None));
         assert_eq!(want(key("Inbox")), Some(Some(page(1))));
         // Sent's answer arrives after the person went back to the inbox.
+        assert!(wanted(&key("Inbox")) && !wanted(&key("Sent")));
         assert!(!loaded(key("Sent"), &page(2)));
         // Only KEPT lists are kept, the oldest going first.
         for n in 0..KEPT {

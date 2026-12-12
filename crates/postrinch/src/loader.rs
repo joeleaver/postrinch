@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use std::collections::HashMap;
 
-use postrinch_commands::{Commands, Grouping};
+use postrinch_commands::{Commands, Grouping, SearchResults, SearchState};
 use postrinch_model::{EmailAddress, ProviderThreadId, SavedView};
 
 use crate::changes;
@@ -207,26 +207,21 @@ fn answer(commands: &Commands, state: State, request: Request) {
                 Grouping::Conversations => commands.list_view(&view, view.order, 0, shown),
                 Grouping::Messages => commands.list_view_messages(&view, view.order, 0, shown),
             };
-            if let Some(page) = loading.ended(page) {
-                let key = crate::recent::ListKey { view, grouping };
-                // Not a list the person has since left.
-                if crate::recent::loaded(key, &page) {
-                    state.page.send(Some(page));
-                    state
-                        .pending
-                        .update_send(move |p| p.retain(|c| c.number > as_of));
-                }
-            }
+            let key = crate::recent::ListKey { view, grouping };
+            crate::list_shown::show(commands, state, key, page, loading, as_of);
             if let Some(sidebar) = load_all("load the sidebar").ended(commands.sidebar()) {
                 state.sidebar.send(Some(sidebar));
             }
             if let Some(views) = load_all(LOAD_VIEWS).ended(commands.views()) {
                 let saved: Vec<SavedView> = views.iter().map(|e| e.view.clone()).collect();
                 state.views.send(views);
+                // A view not counted until search by words is ready shows
+                // no count meanwhile.
                 let counts = load_all("count the views").ended(commands.view_counts(&saved));
                 if let Some(counts) = counts {
                     state.view_counts.send(
                         counts
+                            .tallies
                             .into_iter()
                             .map(|t| (t.key.clone(), t))
                             .collect::<HashMap<_, _>>(),
@@ -263,6 +258,7 @@ fn answer(commands: &Commands, state: State, request: Request) {
             }
         }
         Request::Search { query: None, .. } => {
+            state.search_waits.send(false);
             state.search_error.send(None);
             state.results.send(None);
         }
@@ -274,20 +270,40 @@ fn answer(commands: &Commands, state: State, request: Request) {
             match commands.search_grouped(&query, &accounts, SEARCH_LIMIT, grouping) {
                 Ok(results) => {
                     search.done();
+                    state.search_waits.send(false);
                     state.search_error.send(None);
                     state.results.send(Some(results));
                 }
                 // Nothing was searched; the search itself says why.
                 Err(postrinch_commands::CommandError::Invalid(why)) => {
+                    state.search_waits.send(false);
                     state.search_error.send(Some(why));
-                    state.results.send(Some(postrinch_commands::SearchResults {
-                        query,
-                        threads: Vec::new(),
-                        more: false,
-                        remote: None,
-                    }));
+                    state.results.send(Some(no_results(query)));
                 }
-                Err(e) => search.failed(e),
+                // The index is being built: the window says so in place
+                // of the results, and searches again when it is done.
+                Err(e) if let Some(SearchState::Building(_)) = e.search_unavailable() => {
+                    search.done();
+                    crate::search_ready::watch_after_not_ready(commands, state);
+                    state.search_waits.send(true);
+                    state.search_error.send(None);
+                    state.results.send(Some(no_results(query)));
+                }
+                // Its build failed: said in place of the results, as a
+                // search that cannot run is.
+                Err(e) if let Some(SearchState::Failed) = e.search_unavailable() => {
+                    search.done();
+                    state.search_ready.send(SearchState::Failed);
+                    state.search_waits.send(false);
+                    state
+                        .search_error
+                        .send(Some(crate::search_ready::wait_line(&SearchState::Failed)));
+                    state.results.send(Some(no_results(query)));
+                }
+                Err(e) => {
+                    state.search_waits.send(false);
+                    search.failed(e);
+                }
             }
         }
         Request::People(PeopleFind { part, except }) => {
@@ -400,5 +416,15 @@ fn answer(commands: &Commands, state: State, request: Request) {
                 state.label_choices.send(choices);
             }
         }
+    }
+}
+
+/// A search's answer when nothing was searched: no results, for `query`.
+fn no_results(query: String) -> SearchResults {
+    SearchResults {
+        query,
+        threads: Vec::new(),
+        more: false,
+        remote: None,
     }
 }

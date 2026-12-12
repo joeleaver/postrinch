@@ -11,7 +11,7 @@ use postrinch_model::{
     EmailAddress, ImapSearch, Message, Provider, ProviderMessageId, ProviderThreadId,
     ThreadSummary, Timestamp,
 };
-use postrinch_store::PersonEntry;
+use postrinch_store::{PersonEntry, SearchState};
 use serde::{Deserialize, Serialize};
 
 use crate::messages::message_row;
@@ -78,6 +78,15 @@ impl Commands {
     /// threads come back, newest first.
     pub fn search(&self, query: &str, limit: usize) -> CommandResult<SearchResults> {
         self.search_grouped(query, &[], limit, Grouping::Conversations)
+    }
+
+    /// Whether search by words is ready, still being built (and how far it
+    /// has come), or failed to build. Until it is ready a search by words
+    /// fails as [`CommandError::search_unavailable`] says.
+    ///
+    /// [`CommandError::search_unavailable`]: crate::CommandError::search_unavailable
+    pub fn search_state(&self) -> SearchState {
+        self.store.search_state()
     }
 
     /// [`Commands::search`] in only these accounts (every account for

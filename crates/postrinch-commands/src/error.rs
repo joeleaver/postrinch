@@ -1,5 +1,5 @@
 use postrinch_model::{EmailAddress, SystemLabel};
-use postrinch_store::StoreError;
+use postrinch_store::{SearchState, StoreError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum CommandError {
@@ -33,6 +33,23 @@ pub enum CommandError {
         account: EmailAddress,
         label: SystemLabel,
     },
+}
+
+impl CommandError {
+    /// Why a search by words could not be answered, when this is one made
+    /// while the full-text index is being built
+    /// ([`StoreError::SearchNotReady`], not a failure: the same search works
+    /// once it is) or after its build failed ([`StoreError::SearchFailed`]).
+    /// Never [`SearchState::Ready`].
+    pub fn search_unavailable(&self) -> Option<SearchState> {
+        match self {
+            Self::Store(StoreError::SearchNotReady(progress)) => {
+                Some(SearchState::Building(*progress))
+            }
+            Self::Store(StoreError::SearchFailed) => Some(SearchState::Failed),
+            _ => None,
+        }
+    }
 }
 
 pub type CommandResult<T> = Result<T, CommandError>;

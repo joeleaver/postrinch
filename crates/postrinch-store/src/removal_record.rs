@@ -1,10 +1,16 @@
 //! The notes the store keeps of removals (removal.rs), as StoreInfo
 //! objects.
 //!
-//! A note may come back. rhypedb deletes a file it has compacted only if it
-//! can (Windows may refuse while it is open) and drops deletions as it
-//! compacts, so a file that stays can bring back, at the next start, what
-//! was deleted since. So no note is believed for what it says of an
+//! A note may come back. rhypedb drops deletions as it compacts, so a file
+//! a compaction superseded that is loaded again brings back what was
+//! deleted since. rhypedb 0.3's SST manifest lists such a file as obsolete
+//! until its delete succeeds and never loads it, but a release from before
+//! the manifest takes every file in the directory as live: after a
+//! rollback to one (a Postrinch built on rhypedb 0.2), or a copy of the store
+//! that loses `LOCK` and the files' times, a superseded file that had not
+//! been deleted yet (Windows refuses while it is open) is live again, and
+//! rhypedb 0.3 keeps loading it, since that release's open breaks the
+//! chain by which the manifest knows it is current. So no note is believed for what it says of an
 //! address. A removal's record names the one Account it is of, by the
 //! Account's `mark`, and is ignored if that address is another's now; what
 //! is to be tidied of an account that is here again counts only if that

@@ -32,6 +32,7 @@ impl State {
             }
         };
         self.watch_gone();
+        crate::search_ready::watch(commands, self);
         // The views at once, so the first list can load.
         let loading = self.error.start_unasked(loader::LOAD_VIEWS, "");
         if let Some(views) = loading.ended(commands.views()) {

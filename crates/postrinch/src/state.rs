@@ -91,6 +91,14 @@ pub struct State {
     /// Why the search as typed could not run (an unknown operator, a bad
     /// date), shown in place of its results.
     pub search_error: Signal<Option<String>>,
+    /// Whether search by words is ready: while the full-text index is
+    /// being built, how far it has come, and whether its build failed.
+    /// Searches by words wait for it (search_ready.rs).
+    pub search_ready: Signal<postrinch_commands::SearchState>,
+    /// The list shown searches by words, and waits for the index.
+    pub list_waits: Signal<bool>,
+    /// Likewise the search.
+    pub search_waits: Signal<bool>,
     /// Gmail's part of the search, for mail not downloaded yet.
     pub remote: Signal<Option<crate::remote_search::RemoteSearch>>,
     /// Where each row of the list is loaded, from `page`, or from
@@ -258,6 +266,9 @@ impl State {
             people: Signal::new((String::new(), Vec::new())),
             results,
             search_error: Signal::new(None),
+            search_ready: Signal::new(postrinch_commands::SearchState::Ready),
+            list_waits: Signal::new(false),
+            search_waits: Signal::new(false),
             remote,
             loaded,
             show_all: Signal::new(false),

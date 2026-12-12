@@ -55,11 +55,21 @@ pub fn search_notes(state: State) -> NodeHandle {
                 }},
                 {move || remote_line(state.remote.get().as_ref())}
             }
+            div {
+                class: "search-note",
+                style: {move || if state.search_waits.get() { String::new() } else { "display: none".to_owned() }},
+                {move || waiting_line(state)}
+            }
             for why in state.search_error.get() {
                 div { key: why.clone(), class: "search-error", {why.clone()} }
             }
         }
     }
+}
+
+/// What a search or list that waits for the full-text index says.
+pub fn waiting_line(state: State) -> String {
+    crate::search_ready::wait_line(&state.search_ready.get())
 }
 
 pub const CSS: &str = r#"
