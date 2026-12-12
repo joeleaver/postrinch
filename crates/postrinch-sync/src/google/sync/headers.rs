@@ -1,27 +1,29 @@
-//! Storing messages by their headers, a batch at a time.
+//! Storing messages by their headers, a chunk at a time.
 //!
-//! The headers are fetched [`CONCURRENT_FETCHES`] at a time, and each
-//! batch of them is stored in one write ([`Store::in_one_write`]): one
-//! sync to disk for the batch rather than a dozen for each message, and
-//! none of the batch stored if storing any of it fails.
+//! The headers are fetched [`CONCURRENT_FETCHES`] at a time, all the way
+//! through, and each chunk of [`BATCH`] of them is stored in one write
+//! ([`Store::in_one_write`], headers_store.rs): one sync to disk for the
+//! chunk rather than a dozen for each message, and none of it stored if
+//! storing any of it fails. Fetching goes on while a chunk is stored, so
+//! neither waits for the other: one chunk is stored at a time, and while
+//! it is, fetching runs ahead until the next chunk is ready.
 //!
 //! [`Store::in_one_write`]: postrinch_store::Store::in_one_write
 
-use postrinch_model::{EmailAddress, Message, ProviderMessageId, ProviderThreadId};
-use postrinch_store::StoreError;
-use std::collections::HashSet;
-use std::sync::Arc;
+use postrinch_model::EmailAddress;
+use std::future::Future;
+use std::pin::Pin;
 use tokio::task::JoinSet;
 
-use super::messages::{KnownLabels, note_failure, received};
+use super::headers_store::Stored;
+use super::messages::{KnownLabels, note_failure};
 use super::{CONCURRENT_FETCHES, GmailSync};
 use crate::google::api::MetadataMessage;
-use crate::google::labels::split_label_ids;
-use crate::{Envelope, SyncError, SyncResult, parse_headers};
 use crate::{Phase, Progress, ProgressFn, SyncReport};
+use crate::{SyncError, SyncResult};
 
 /// How many messages are stored in one write.
-const BATCH: usize = 100;
+pub(super) const BATCH: usize = 100;
 
 /// What fetching one message's headers came to.
 enum Fetched {
@@ -31,9 +33,8 @@ enum Fetched {
     Removed,
 }
 
-/// What storing a batch came to: how many were stored, and the first
-/// message whose headers did not read, if any (the rest were stored).
-type Stored = (usize, Option<SyncError>);
+/// The chunk being stored.
+type Storing<'a> = Pin<Box<dyn Future<Output = Stored> + Send + 'a>>;
 
 impl GmailSync {
     /// Fetch the headers of the messages `ids` and store them, to be
@@ -41,7 +42,7 @@ impl GmailSync {
     /// `report`.
     ///
     /// The first failure stops the rest: no fetch is started after it,
-    /// those under way are seen through, and what they fetched is stored
+    /// those under way are seen through, and what was fetched is stored
     /// and counted before the failure is returned.
     pub(super) async fn fetch_headers(
         &self,
@@ -55,63 +56,64 @@ impl GmailSync {
         let total = ids.len();
         let mut done = 0;
         progress(Progress::Working { phase, done, total });
-        for batch in ids.chunks(BATCH) {
-            let (fetched, mut failed) = self.fetch_metadata(account, batch).await;
-            let mut metas = Vec::new();
-            for f in fetched {
-                match f {
-                    Fetched::Headers(meta) => metas.push(meta),
-                    Fetched::Removed => {
-                        report.removed += 1;
-                        done += 1;
-                    }
-                }
-            }
-            let (stored, unread) = self.store_metadata(account, metas, labels).await;
-            report.headers += stored;
-            done += stored;
-            progress(Progress::Working { phase, done, total });
-            if let Some(error) = unread {
-                note_failure(&mut failed, error);
-            }
-            if let Some(error) = failed {
-                return Err(error);
-            }
-        }
-        Ok(())
-    }
-
-    /// Fetch the headers of the messages `ids`, [`CONCURRENT_FETCHES`] at
-    /// a time, in the order of `ids`, with the failure that stopped it.
-    async fn fetch_metadata(
-        &self,
-        account: &EmailAddress,
-        ids: &[String],
-    ) -> (Vec<Fetched>, Option<SyncError>) {
-        let mut tasks = JoinSet::new();
-        let mut ids = ids.iter().cloned().enumerate();
-        let mut fetched = Vec::new();
+        let mut ids = ids.into_iter().enumerate();
+        let mut fetching = JoinSet::new();
+        // Headers fetched and not being stored yet, by their place in `ids`.
+        let mut ready: Vec<(usize, MetadataMessage)> = Vec::new();
+        let mut storing: Option<Storing<'_>> = None;
         let mut failed = None;
         loop {
+            // While a chunk is stored, fetch until the next one is ready.
             while failed.is_none()
-                && tasks.len() < CONCURRENT_FETCHES
+                && fetching.len() < CONCURRENT_FETCHES
+                && !(storing.is_some() && ready.len() >= BATCH)
                 && let Some((i, id)) = ids.next()
             {
                 let (sync, account) = (self.clone(), account.clone());
-                tasks.spawn(async move { (i, sync.fetch_one(&account, &id).await) });
+                fetching.spawn(async move { (i, sync.fetch_one(&account, &id).await) });
             }
-            let Some(joined) = tasks.join_next().await else {
+            let fetched_all = fetching.is_empty() && (failed.is_some() || ids.len() == 0);
+            if storing.is_none() && (ready.len() >= BATCH || (fetched_all && !ready.is_empty())) {
+                ready.sort_unstable_by_key(|(i, _)| *i);
+                let chunk = ready.drain(..ready.len().min(BATCH));
+                let chunk = chunk.map(|(_, meta)| meta).collect();
+                storing = Some(Box::pin(self.store_metadata(account, chunk, labels)));
+            }
+            if fetched_all && storing.is_none() {
                 break;
-            };
-            match joined {
-                Ok((i, Ok(f))) => fetched.push((i, f)),
-                Ok((_, Err(error))) => note_failure(&mut failed, error),
-                Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
-                Err(e) => note_failure(&mut failed, SyncError::Io(std::io::Error::other(e))),
+            }
+            tokio::select! {
+                Some(joined) = fetching.join_next(), if !fetching.is_empty() => match joined {
+                    Ok((i, Ok(Fetched::Headers(meta)))) => ready.push((i, meta)),
+                    Ok((_, Ok(Fetched::Removed))) => {
+                        report.removed += 1;
+                        done += 1;
+                        progress(Progress::Working { phase, done, total });
+                    }
+                    Ok((_, Err(error))) => note_failure(&mut failed, error),
+                    Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
+                    Err(e) => note_failure(&mut failed, SyncError::Io(std::io::Error::other(e))),
+                },
+                (stored, unread) = async {
+                    match storing.as_mut() {
+                        Some(chunk) => chunk.await,
+                        None => std::future::pending().await,
+                    }
+                }, if storing.is_some() => {
+                    storing = None;
+                    report.headers += stored;
+                    done += stored;
+                    progress(Progress::Working { phase, done, total });
+                    if let Some(error) = unread {
+                        note_failure(&mut failed, error);
+                    }
+                }
             }
         }
-        fetched.sort_by_key(|(i, _)| *i);
-        (fetched.into_iter().map(|(_, f)| f).collect(), failed)
+        match failed {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
     }
 
     /// Fetch one message's headers, or remove it from the store if Gmail
@@ -131,79 +133,4 @@ impl GmailSync {
         }
         Ok(Fetched::Headers(meta))
     }
-
-    /// Store a batch of messages by their headers in one write, again
-    /// with the labels reloaded if one carries a label created since they
-    /// were read.
-    async fn store_metadata(
-        &self,
-        account: &EmailAddress,
-        metas: Vec<MetadataMessage>,
-        labels: &KnownLabels,
-    ) -> Stored {
-        if metas.is_empty() {
-            return (0, None);
-        }
-        let metas = Arc::new(metas);
-        let mut result = self.store_batch(account, &metas, labels).await;
-        if matches!(
-            result,
-            Err(SyncError::Store(StoreError::UnknownLabel { .. }))
-        ) {
-            if let Err(error) = self.reload_labels(account, labels).await {
-                return (0, Some(error));
-            }
-            result = self.store_batch(account, &metas, labels).await;
-        }
-        result.unwrap_or_else(|error| (0, Some(error)))
-    }
-
-    async fn store_batch(
-        &self,
-        account: &EmailAddress,
-        metas: &Arc<Vec<MetadataMessage>>,
-        labels: &KnownLabels,
-    ) -> SyncResult<Stored> {
-        let known = labels.read().await.clone();
-        let (account, metas) = (account.clone(), Arc::clone(metas));
-        self.blocking(move |s| {
-            let mut unread = None;
-            let mut messages = Vec::with_capacity(metas.len());
-            for meta in metas.iter() {
-                match by_headers(&account, meta, &known) {
-                    Ok(message) => messages.push(message),
-                    Err(error) => {
-                        unread.get_or_insert(error);
-                    }
-                }
-            }
-            s.in_one_write(|s| {
-                for message in &messages {
-                    s.put_message(message, None)?;
-                }
-                Ok::<_, StoreError>(())
-            })?;
-            Ok((messages.len(), unread))
-        })
-        .await
-    }
-}
-
-/// The message `meta` describes, from its headers alone.
-fn by_headers(
-    account: &EmailAddress,
-    meta: &MetadataMessage,
-    known: &HashSet<String>,
-) -> SyncResult<Message> {
-    let (labels, flags) = split_label_ids(&meta.label_ids, known);
-    let envelope = Envelope {
-        account: account.clone(),
-        id: ProviderMessageId(meta.id.clone()),
-        thread: ProviderThreadId(meta.thread_id.clone()),
-        received: received(&meta.id, &meta.internal_date)?,
-        labels,
-        flags,
-        snippet: Some(meta.snippet.clone()),
-    };
-    parse_headers(envelope, &meta.header_block(), meta.size_estimate)
 }

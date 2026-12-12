@@ -42,6 +42,7 @@ mod removal;
 mod removal_record;
 mod rules;
 mod search_terms;
+mod seen;
 mod sent_filing;
 mod social;
 mod staged;

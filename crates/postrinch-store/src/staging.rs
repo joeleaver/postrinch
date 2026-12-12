@@ -18,6 +18,7 @@ use std::collections::{BTreeSet, HashMap};
 use rhypedb_engine::object::{FieldMap, Value};
 use rhypedb_schema::{FieldType, Schema};
 
+use crate::seen::Seen;
 use crate::{StoreError, StoreResult};
 
 /// The first id a batch gives an object it creates.
@@ -142,6 +143,9 @@ pub(crate) struct Staging {
     /// value an object had and no longer has.
     unique: HashMap<UniqueKey, Option<u64>>,
     links: HashMap<LinkKey, Change>,
+    /// What the batch read of the objects already stored, as it first read
+    /// them (seen.rs).
+    pub(crate) seen: Seen,
     /// Committed or given up: nothing more is written through it.
     closed: bool,
 }
@@ -335,11 +339,14 @@ impl Staging {
         ids
     }
 
-    /// The writes to commit, in order; nothing more is written through
-    /// this batch.
-    pub(crate) fn close(&mut self) -> Vec<Op> {
+    /// The writes to commit, in order, and what the batch read; nothing
+    /// more is written through this batch.
+    pub(crate) fn close(&mut self) -> (Vec<Op>, Seen) {
         self.closed = true;
-        std::mem::take(&mut self.ops)
+        (
+            std::mem::take(&mut self.ops),
+            std::mem::take(&mut self.seen),
+        )
     }
 }
 

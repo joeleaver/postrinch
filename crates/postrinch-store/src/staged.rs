@@ -4,6 +4,9 @@
 //! store is a batch's; so does every read that goes to the database
 //! another way on the way a message is stored: [`Store::written`]'s
 //! content links and [`Store::filter_str`]'s scan.
+//!
+//! Each read of an object already stored is noted as the database gave it
+//! (seen.rs), for the commit to check that the object is still so.
 
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard};
@@ -95,10 +98,9 @@ impl Store {
                 let Some(found) = self.db.find_by_unique(type_name, field, &value)? else {
                     return Ok(None);
                 };
-                Ok(Some(Fields::new(
-                    type_name,
-                    patched(&lock(batch), found, None),
-                )))
+                let mut staging = lock(batch);
+                staging.seen.whole(&found);
+                Ok(Some(Fields::new(type_name, patched(&staging, found, None))))
             }
         }
     }
@@ -109,7 +111,7 @@ impl Store {
         type_name: &'static str,
         id: u64,
     ) -> StoreResult<Fields> {
-        let staging = lock(batch);
+        let mut staging = lock(batch);
         if let Some(fields) = staging.created(type_name, id) {
             return Ok(Fields::new(type_name, created(type_name, id, fields, None)));
         }
@@ -120,6 +122,7 @@ impl Store {
             }));
         }
         let object = self.db.get(type_name, id)?;
+        staging.seen.whole(&object);
         Ok(Fields::new(type_name, patched(&staging, object, None)))
     }
 
@@ -139,7 +142,13 @@ impl Store {
             (false, None) => self.db.get_many(type_name, &stored)?,
             (false, Some(only)) => self.db.get_many_projected(type_name, &stored, only)?,
         };
-        let staging = lock(batch);
+        let mut staging = lock(batch);
+        for object in &read {
+            match only {
+                None => staging.seen.whole(object),
+                Some(only) => staging.seen.projected(object, only),
+            }
+        }
         let mut objects: Vec<Fields> = read
             .into_iter()
             .map(|object| Fields::new(type_name, patched(&staging, object, only)))
@@ -162,11 +171,14 @@ impl Store {
         id: u64,
         relation: &str,
     ) -> StoreResult<Vec<u64>> {
-        let mut linked = match is_staged(id) {
-            true => Vec::new(),
-            false => self.db.get_link_ids(type_name, id, relation)?,
-        };
-        lock(batch).links_now(type_name, id, relation, &mut linked);
+        let mut staging = lock(batch);
+        let mut linked = Vec::new();
+        if !is_staged(id) {
+            linked = self.db.get_link_ids(type_name, id, relation)?;
+            let schema = self.db.schema();
+            (staging.seen).links(schema, type_name, id, relation, &linked);
+        }
+        staging.links_now(type_name, id, relation, &mut linked);
         Ok(linked)
     }
 
@@ -184,18 +196,16 @@ impl Store {
             false => self.db.get_links_many(type_name, &stored, relation)?,
         }
         .into_iter();
-        let staging = lock(batch);
+        let mut staging = lock(batch);
+        let schema = self.db.schema();
         let mut all = Vec::with_capacity(ids.len());
         for &id in ids {
-            let mut linked: Vec<u64> = match is_staged(id) {
-                true => Vec::new(),
-                false => read
-                    .next()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|(target, _)| target)
-                    .collect(),
-            };
+            let mut linked: Vec<u64> = Vec::new();
+            if !is_staged(id) {
+                let stored = read.next().unwrap_or_default();
+                linked = stored.into_iter().map(|(target, _)| target).collect();
+                (staging.seen).links(schema, type_name, id, relation, &linked);
+            }
             staging.links_now(type_name, id, relation, &mut linked);
             all.push(linked);
         }
@@ -212,13 +222,14 @@ impl Store {
         let found = self
             .db
             .filter_scan_str(type_name, field, CompareOp::Eq, value, None)?;
-        let staging = lock(batch);
+        let mut staging = lock(batch);
         let wanted = Value::String(value.to_owned());
         let matches = |object: &Object| object.fields.get(field) == Some(&wanted);
         let mut seen = HashSet::new();
         let mut objects = Vec::new();
         for object in found {
             seen.insert(object.id);
+            staging.seen.whole(&object);
             let mut object = patched(&staging, object, None);
             object.ensure_fields_deserialized();
             if matches(&object) {
@@ -232,7 +243,11 @@ impl Store {
             }
             let mut object = match staging.created(type_name, id) {
                 Some(fields) => created(type_name, id, fields, None),
-                None => patched(&staging, self.db.get(type_name, id)?, None),
+                None => {
+                    let stored = self.db.get(type_name, id)?;
+                    staging.seen.whole(&stored);
+                    patched(&staging, stored, None)
+                }
             };
             object.ensure_fields_deserialized();
             if matches(&object) {
@@ -315,10 +330,14 @@ impl Store {
         let before = match touches_unique {
             false => None,
             true => {
-                let staging = lock(batch);
+                let mut staging = lock(batch);
                 Some(match staging.created(type_name, id) {
                     Some(fields) => created(type_name, id, fields, None),
-                    None => patched(&staging, self.db.get(type_name, id)?, None),
+                    None => {
+                        let stored = self.db.get(type_name, id)?;
+                        staging.seen.whole(&stored);
+                        patched(&staging, stored, None)
+                    }
                 })
             }
         }

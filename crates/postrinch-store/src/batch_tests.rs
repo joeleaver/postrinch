@@ -13,15 +13,15 @@ use crate::keys::scoped;
 use crate::messages::{THREAD, TYPE};
 use crate::{Store, StoreError, StoreResult};
 
-const ME: &str = "me@example.org";
+pub(super) const ME: &str = "me@example.org";
 
-fn address(text: &str) -> EmailAddress {
+pub(super) fn address(text: &str) -> EmailAddress {
     EmailAddress::parse(text).unwrap()
 }
 
 /// A store with the account `me@example.org`, its Inbox, Sent and Drafts,
 /// and one IMAP folder.
-fn store(dir: &std::path::Path) -> Store {
+pub(super) fn store(dir: &std::path::Path) -> Store {
     let store = Store::open(dir).unwrap();
     let me = address(ME);
     store
@@ -49,7 +49,14 @@ fn store(dir: &std::path::Path) -> Store {
 }
 
 /// Message `id` in `thread`, from `from` to `to`, at `at`, with `labels`.
-fn message(id: &str, thread: &str, from: &str, to: &[&str], at: i64, labels: &[&str]) -> Message {
+pub(super) fn message(
+    id: &str,
+    thread: &str,
+    from: &str,
+    to: &[&str],
+    at: i64,
+    labels: &[&str],
+) -> Message {
     let named = |a: &str| Mailbox::new(Some(a.split('@').next().unwrap().into()), address(a));
     Message {
         account: address(ME),
@@ -252,12 +259,15 @@ fn a_batch_whose_commit_fails_stores_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let store = store(dir.path());
     let empty = dump(&store, IDS);
+    let mut runs = 0;
     let failed = store.in_one_write(|s| {
+        runs += 1;
         for (uid, m) in (10..).zip(batch()) {
             put(s, uid, &m)?;
         }
-        // Last, a link to a label there is not: the transaction fails at
-        // its last write.
+        // Last, a link to a label there is not, and never was: the
+        // transaction fails at its last write, and running it again would
+        // fail the same way.
         let m1 = s.message_id(&address(ME), &ProviderMessageId("m1".into()))?;
         s.db_link(TYPE, m1, "labels", 1 << 40)
     });
@@ -267,6 +277,7 @@ fn a_batch_whose_commit_fails_stores_nothing() {
             rhypedb_engine::EngineError::ObjectNotFound { .. }
         ))
     ));
+    assert_eq!(runs, 1, "not run again");
     assert_eq!(dump(&store, IDS), empty, "nothing of the batch");
 }
 

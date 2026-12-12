@@ -113,7 +113,7 @@ fn an_update_of_a_created_object_changes_its_fields() {
     let fields = staging.created("Thread", id).unwrap();
     assert_eq!(fields.get("latest"), Some(&Value::DateTime(9)));
     assert!(staging.patch("Thread", id).is_none());
-    let ops = staging.close();
+    let (ops, _) = staging.close();
     assert_eq!(ops.len(), 2);
 }
 
