@@ -327,8 +327,10 @@ impl Commands {
 
     /// What the sidebar needs to know of each view: how many
     /// conversations are in it and how many have unread mail. Views that
-    /// count nothing and show while empty are left out. A search several
-    /// views share (Everything else reads them all) is run once.
+    /// count nothing and show while empty are left out, and so is one
+    /// that searches by words while the full-text index is still being
+    /// built (it is counted once it is). A search several views share
+    /// (Everything else reads them all) is run once.
     pub fn view_counts(&self, views: &[SavedView]) -> CommandResult<Vec<ViewTally>> {
         let mut found = Found::new();
         let mut counts = Vec::new();
@@ -336,7 +338,10 @@ impl Commands {
             if view.count == ViewCount::None && !view.hide_when_empty {
                 continue;
             }
-            let threads = self.view_threads(view, &mut found)?;
+            let threads = match self.view_threads(view, &mut found) {
+                Err(e) if e.search_not_ready().is_some() => continue,
+                threads => threads?,
+            };
             counts.push(ViewTally {
                 key: view.key.clone(),
                 all: threads.len(),

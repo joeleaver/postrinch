@@ -61,8 +61,11 @@ pub fn thread_list(state: State) -> NodeHandle {
             if !searching() && state.page.get().is_some_and(|p| p.threads.is_empty()) {
                 div { class: "empty", "Nothing here." }
             }
-            if searching() && state.search_error.get().is_none() && ids.get().is_empty() && state.results.get().is_some() {
+            if searching() && state.search_error.get().is_none() && !state.search_waits.get() && ids.get().is_empty() && state.results.get().is_some() {
                 div { class: "empty", "No mail matches." }
+            }
+            if !searching() && state.list_waits.get() {
+                div { class: "empty", {move || crate::ui::search::waiting_line(state)} }
             }
             if !searching() && state.page.get().is_some_and(|p| p.total > p.threads.len()) {
                 button {

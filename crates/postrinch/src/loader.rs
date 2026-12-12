@@ -207,7 +207,22 @@ fn answer(commands: &Commands, state: State, request: Request) {
                 Grouping::Conversations => commands.list_view(&view, view.order, 0, shown),
                 Grouping::Messages => commands.list_view_messages(&view, view.order, 0, shown),
             };
-            if let Some(page) = loading.ended(page) {
+            // A list by words waits for the index (search_ready.rs): not
+            // a failure, and not the rows of the list shown before.
+            let page = match page {
+                Err(e) if e.search_not_ready().is_some() => {
+                    loading.done();
+                    crate::search_ready::watch(commands, state);
+                    state.list_waits.send(true);
+                    state.page.send(None);
+                    None
+                }
+                page => {
+                    state.list_waits.send(false);
+                    loading.ended(page)
+                }
+            };
+            if let Some(page) = page {
                 let key = crate::recent::ListKey { view, grouping };
                 // Not a list the person has since left.
                 if crate::recent::loaded(key, &page) {
@@ -263,6 +278,7 @@ fn answer(commands: &Commands, state: State, request: Request) {
             }
         }
         Request::Search { query: None, .. } => {
+            state.search_waits.send(false);
             state.search_error.send(None);
             state.results.send(None);
         }
@@ -274,11 +290,13 @@ fn answer(commands: &Commands, state: State, request: Request) {
             match commands.search_grouped(&query, &accounts, SEARCH_LIMIT, grouping) {
                 Ok(results) => {
                     search.done();
+                    state.search_waits.send(false);
                     state.search_error.send(None);
                     state.results.send(Some(results));
                 }
                 // Nothing was searched; the search itself says why.
                 Err(postrinch_commands::CommandError::Invalid(why)) => {
+                    state.search_waits.send(false);
                     state.search_error.send(Some(why));
                     state.results.send(Some(postrinch_commands::SearchResults {
                         query,
@@ -287,7 +305,24 @@ fn answer(commands: &Commands, state: State, request: Request) {
                         remote: None,
                     }));
                 }
-                Err(e) => search.failed(e),
+                // The index is being built: the window says so in place
+                // of the results, and searches again when it is done.
+                Err(e) if e.search_not_ready().is_some() => {
+                    search.done();
+                    crate::search_ready::watch(commands, state);
+                    state.search_waits.send(true);
+                    state.search_error.send(None);
+                    state.results.send(Some(postrinch_commands::SearchResults {
+                        query,
+                        threads: Vec::new(),
+                        more: false,
+                        remote: None,
+                    }));
+                }
+                Err(e) => {
+                    state.search_waits.send(false);
+                    search.failed(e);
+                }
             }
         }
         Request::People(PeopleFind { part, except }) => {

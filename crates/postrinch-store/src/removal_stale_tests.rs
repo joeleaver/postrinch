@@ -1,15 +1,22 @@
 //! Removals' records that come back: rhypedb drops a deletion when it
-//! compacts, so a file it could not delete brings back what was in it. The
-//! tests put such a file back by hand.
+//! compacts, so a file it superseded that is loaded again brings back what
+//! was in it. Since rhypedb 0.3 its SST manifest keeps such a file from
+//! loading, except after a rollback to a release from before the manifest
+//! (or a copy that loses `LOCK`), so the tests leave the directory as such
+//! a release does.
 
 use std::path::{Path, PathBuf};
 
 use super::*;
 use crate::removal_record::Record;
 
+/// The database's SST files (not its manifest).
 fn sst_files(dir: &Path) -> Vec<PathBuf> {
     let files = std::fs::read_dir(dir.join("db").join("sst")).unwrap();
-    files.map(|f| f.unwrap().path()).collect()
+    let paths = files.map(|f| f.unwrap().path());
+    paths
+        .filter(|p| p.extension().is_some_and(|e| e == "sst"))
+        .collect()
 }
 
 /// The database's files as they are, with all it holds in them.
@@ -19,15 +26,30 @@ fn kept_files(dir: &Path, store: &Store) -> Vec<(PathBuf, Vec<u8>)> {
     sst_files(dir).into_iter().map(read).collect()
 }
 
-/// Open the store again with `files` still there.
+/// Open the store again with `files` still there, as a release from before
+/// rhypedb's manifest leaves the directory after opening it with them: it
+/// takes every SST file there as live, and stamps `LOCK` without the
+/// continuity line, so rhypedb 0.3 no longer trusts its manifest to say
+/// which files were superseded and loads the ones it does not name.
 fn reopened_with(dir: &Path, store: Store, files: Vec<(PathBuf, Vec<u8>)>) -> Store {
     store.db.storage().flush().unwrap();
     drop(store);
+    let back: Vec<PathBuf> = files.iter().map(|(path, _)| path.clone()).collect();
     for (path, bytes) in files {
         assert!(!path.exists(), "it went when the files were rewritten");
         std::fs::write(path, bytes).unwrap();
     }
-    Store::open(dir).unwrap()
+    let lock = dir.join("db").join("LOCK");
+    let stamp = std::fs::read_to_string(&lock).unwrap();
+    assert!(
+        stamp.contains("continuity="),
+        "rhypedb's own stamp: {stamp}"
+    );
+    std::fs::write(&lock, "owner_id=beef\npid=1\nhost=older-release\n").unwrap();
+    let store = Store::open(dir).unwrap();
+    // Taken as live, not deleted as superseded.
+    assert!(back.iter().all(|path| path.exists()), "they were loaded");
+    store
 }
 
 fn rules(store: &Store, account: &EmailAddress) -> usize {

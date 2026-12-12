@@ -15,7 +15,6 @@ export XDG_DATA_HOME=$2
 XDG_CONFIG_HOME=$(mktemp -d)
 export XDG_CONFIG_HOME
 trap 'rm -rf "$XDG_CONFIG_HOME"' EXIT
-rm -f "$XDG_DATA_HOME/postrinch/db/LOCK"
 three() {
     for _ in 1 2 3; do
         /usr/bin/time -f "%U %S %M" "$@" 2>&1 >/dev/null | tail -1

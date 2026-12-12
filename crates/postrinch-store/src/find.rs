@@ -14,6 +14,7 @@ use postrinch_model::{EmailAddress, ProviderMessageId, ProviderThreadId, Timesta
 use crate::codec::Fields;
 use crate::keys::scoped;
 use crate::messages::{CONTENT, THREAD, TYPE};
+use crate::search_ready::search_error;
 use crate::{Store, StoreResult, ThreadEntry, labels};
 
 /// How many full-text matches are looked at when nothing narrows them
@@ -312,9 +313,10 @@ impl Store {
         limit: usize,
         restrict: Option<&HashSet<u64>>,
     ) -> StoreResult<HashMap<u64, f32>> {
-        let result =
-            self.db
-                .fulltext_search(CONTENT, "search_text", text, limit, restrict, None)?;
+        let result = self
+            .db
+            .fulltext_search(CONTENT, "search_text", text, limit, restrict, None)
+            .map_err(search_error)?;
         let mut hits = HashMap::with_capacity(result.hits.len());
         for hit in &result.hits {
             if let Some(message) = self.link(CONTENT, hit.object_id, "message")? {

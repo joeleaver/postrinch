@@ -1,5 +1,5 @@
 use postrinch_model::{EmailAddress, SystemLabel};
-use postrinch_store::StoreError;
+use postrinch_store::{IndexProgress, StoreError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum CommandError {
@@ -33,6 +33,18 @@ pub enum CommandError {
         account: EmailAddress,
         label: SystemLabel,
     },
+}
+
+impl CommandError {
+    /// How far the full-text index's build has come, when this is a search
+    /// by words made before it was done ([`StoreError::SearchNotReady`]):
+    /// not a failure, the same search works once it is.
+    pub fn search_not_ready(&self) -> Option<IndexProgress> {
+        match self {
+            Self::Store(StoreError::SearchNotReady(progress)) => Some(*progress),
+            _ => None,
+        }
+    }
 }
 
 pub type CommandResult<T> = Result<T, CommandError>;

@@ -80,6 +80,7 @@ mod rule_run_now;
 mod rules;
 mod rules_ui;
 mod save_soon;
+mod search_ready;
 mod signals;
 mod social_accounts;
 mod social_actions;

@@ -6,6 +6,7 @@ use rhypedb_engine::fulltext::FulltextHit;
 
 use super::messages::{CONTENT, MESSAGE};
 use super::{SocialMessage, scoped};
+use crate::search_ready::search_error;
 use crate::{Store, StoreResult};
 
 impl Store {
@@ -25,9 +26,10 @@ impl Store {
         let mut places: HashMap<String, bool> = HashMap::new();
         let mut asked = limit;
         loop {
-            let result =
-                self.db
-                    .fulltext_search(CONTENT, "search_text", text, asked, None, None)?;
+            let result = self
+                .db
+                .fulltext_search(CONTENT, "search_text", text, asked, None, None)
+                .map_err(search_error)?;
             let found = self.shown_hits(&result.hits, limit, &mut places)?;
             if found.len() >= limit || result.hits.len() < asked {
                 return Ok(found);

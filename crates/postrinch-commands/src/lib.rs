@@ -62,7 +62,7 @@ pub use postrinch_model::size_text;
 pub use postrinch_render::Part;
 pub use postrinch_render::Rendered;
 pub use postrinch_render::SharedCalendar;
-pub use postrinch_store::PersonEntry;
+pub use postrinch_store::{IndexProgress, PersonEntry};
 pub use query::{LabelName, Last, Query, label_matches};
 pub use received_name::received_name;
 pub use reminders::{Due, ReminderRules};

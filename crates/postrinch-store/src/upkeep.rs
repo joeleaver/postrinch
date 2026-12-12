@@ -11,6 +11,8 @@
 //! Raw messages stored before attachments were kept apart are split once
 //! too, so an attachment many of them carry is kept once (blobs/).
 
+use std::time::Duration;
+
 use rhypedb_engine::EngineError;
 use rhypedb_engine::object::Value;
 
@@ -27,8 +29,16 @@ const COMPACTED_KEY: &str = "compacted";
 /// (rhypedb 122fd73, rewritten by `rewrite_covers` before the compaction);
 /// 4, links whose copies of a message's thread and other to-one peers are
 /// right, which older engines could leave stale (rhypedb v0.2.0, repaired by
-/// the same rewrite).
-const LAYOUT: u32 = 4;
+/// the same rewrite); 5, full-text indexes in rhypedb 0.3's shorter key
+/// layout (rhypedb#110), which it rebuilds in the background at the first
+/// open: the rows it writes and the old ones it sweeps after stay spread
+/// over the files, and lists and searches take nearly twice the CPU time,
+/// until a compaction after the sweep rewrites them.
+const LAYOUT: u32 = 5;
+/// How long [`Store::compact_once`] waits for rhypedb's full-text builds
+/// and sweeps: a couple of minutes on a big store, so past an hour one is
+/// stuck, and the compaction is left for the next start.
+const FULLTEXT_WAIT: Duration = Duration::from_secs(60 * 60);
 /// How many times the link rewrite runs when it loses a write to a
 /// concurrent writer; each run carries on where the last stopped.
 const REWRITE_ATTEMPTS: usize = 5;
@@ -50,6 +60,13 @@ impl Store {
     /// big store: run it off the window's thread.
     pub fn compact_once(&self) -> StoreResult<bool> {
         if !self.needs_compaction()? {
+            return Ok(false);
+        }
+        // After the full-text indexes' rebuild and the sweep of their old
+        // rows (search_ready.rs), or the compaction keeps those rows. A
+        // build that failed runs again at the next open, and so does this.
+        if !self.db.wait_for_fulltext_builds(FULLTEXT_WAIT) {
+            tracing::warn!("full-text indexes not built: compacting at the next start");
             return Ok(false);
         }
         let mut attempt = 1;

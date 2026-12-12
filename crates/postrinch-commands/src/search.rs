@@ -11,7 +11,7 @@ use postrinch_model::{
     EmailAddress, ImapSearch, Message, Provider, ProviderMessageId, ProviderThreadId,
     ThreadSummary, Timestamp,
 };
-use postrinch_store::PersonEntry;
+use postrinch_store::{IndexProgress, PersonEntry};
 use serde::{Deserialize, Serialize};
 
 use crate::messages::message_row;
@@ -78,6 +78,15 @@ impl Commands {
     /// threads come back, newest first.
     pub fn search(&self, query: &str, limit: usize) -> CommandResult<SearchResults> {
         self.search_grouped(query, &[], limit, Grouping::Conversations)
+    }
+
+    /// `None` when search by words is ready; while the full-text index is
+    /// still being built, how far it has come (a search by words fails
+    /// with [`CommandError::search_not_ready`] meanwhile).
+    ///
+    /// [`CommandError::search_not_ready`]: crate::CommandError::search_not_ready
+    pub fn search_progress(&self) -> Option<IndexProgress> {
+        self.store.search_progress()
     }
 
     /// [`Commands::search`] in only these accounts (every account for
