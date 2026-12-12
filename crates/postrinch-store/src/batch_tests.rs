@@ -333,3 +333,41 @@ fn a_batch_cannot_delete_or_walk() {
             .unwrap()
     );
 }
+
+#[test]
+fn a_created_object_takes_a_unique_value_another_frees_in_the_batch() {
+    // Created with "x", then given "z" once the stored thread that had
+    // "z" has let it go: committed in that order, or "z" is not yet free.
+    use crate::codec::FieldsBuilder;
+    let dir = tempfile::tempdir().unwrap();
+    let store = store(dir.path());
+    let me = address(ME);
+    let key = |id: &str| scoped(&me, id);
+    let thread = |id: &str| {
+        FieldsBuilder::new()
+            .str("key", key(id))
+            .str("provider_id", id)
+            .build()
+    };
+    let stored = store.db_create(THREAD, thread("z")).unwrap();
+    store
+        .in_one_write(|s| {
+            let created = s.db_create(THREAD, thread("x"))?;
+            let moved = FieldsBuilder::new().str("key", key("y")).build();
+            s.db_update(THREAD, stored, moved)?;
+            let taken = FieldsBuilder::new()
+                .str("key", key("z"))
+                .datetime("latest", 5)
+                .build();
+            s.db_update(THREAD, created, taken)?;
+            let later = FieldsBuilder::new().datetime("latest", 9).build();
+            s.db_update(THREAD, created, later)?;
+            Ok::<_, StoreError>(())
+        })
+        .unwrap();
+    let created = store.find(THREAD, "key", &key("z")).unwrap().unwrap();
+    let stored = store.get(THREAD, stored).unwrap();
+    assert_eq!(stored.str("key").unwrap(), key("y"));
+    assert_eq!(created.str("key").unwrap(), key("z"));
+    assert_eq!(created.datetime("latest").unwrap(), 9);
+}

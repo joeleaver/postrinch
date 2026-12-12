@@ -214,10 +214,16 @@ impl Staging {
         }
         // The store links relations rather than updating them; a batch
         // would have to stage the update's unlinks and links to show them.
-        if fields
-            .keys()
-            .any(|name| relation(schema, type_name, name).is_some())
-        {
+        // Nor the other side of one (an inverse), which is the database's
+        // to keep, and which a creation, that a change may become part of,
+        // would refuse.
+        let is_relation = |name: &String| {
+            schema
+                .get_type(type_name)
+                .and_then(|t| t.get_field(name))
+                .is_some_and(|def| matches!(def.field_type, FieldType::Relation(_)))
+        };
+        if fields.keys().any(is_relation) {
             return Err(StoreError::NotInOneWrite("an update of a relation"));
         }
         if let Some(before) = before {
