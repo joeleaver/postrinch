@@ -143,6 +143,36 @@ fn a_created_object_given_another_unique_value_is_changed_after() {
 }
 
 #[test]
+fn a_change_after_one_committed_after_the_creation_comes_after_it() {
+    // Made part of the creation, the later change would be undone by the
+    // earlier one, committed after it.
+    let (schema, mut staging) = (schema(), Staging::default());
+    let id = staging.create(&schema, "Thread", thread("t1")).unwrap();
+    let renamed = FieldsBuilder::new()
+        .str("key", "t2")
+        .datetime("latest", 5)
+        .build();
+    let before = staging.created("Thread", id).cloned();
+    staging
+        .update(&schema, "Thread", id, renamed, before.as_ref())
+        .unwrap();
+    let latest = FieldsBuilder::new().datetime("latest", 9).build();
+    staging.update(&schema, "Thread", id, latest, None).unwrap();
+    let fields = staging.created("Thread", id).unwrap();
+    assert_eq!(fields.get("latest"), Some(&Value::DateTime(9)));
+    let (ops, _) = staging.close();
+    let [
+        Op::Create { .. },
+        Op::Update { .. },
+        Op::Update { fields, .. },
+    ] = &ops[..]
+    else {
+        panic!("a creation, then two changes, not {ops:?}");
+    };
+    assert_eq!(fields.get("latest"), Some(&Value::DateTime(9)));
+}
+
+#[test]
 fn nothing_is_written_once_closed() {
     let (schema, mut staging) = (schema(), Staging::default());
     staging.close();

@@ -137,7 +137,8 @@ pub(crate) struct Staging {
     ops: Vec<Op>,
     /// The scalar fields of each object created.
     created: HashMap<ObjectKey, FieldMap>,
-    /// Where in `ops` each object created is created.
+    /// Where in `ops` each object created is created, while its changes
+    /// are made part of it: not once one is committed after it.
     create_at: HashMap<ObjectKey, usize>,
     /// The fields changed of each object already stored.
     patched: HashMap<ObjectKey, FieldMap>,
@@ -243,17 +244,22 @@ impl Staging {
         // to be refreshed for each change, one commit each, after the
         // batch's (rhypedb's cover refresh). Not a change of a unique
         // value: one freed by a write between them would be claimed before
-        // it is free, and the commit refused.
+        // it is free, and the commit refused. Such a change is committed
+        // after, and so is every later one, which must come after it.
         let moves_unique = fields.keys().any(|name| is_unique(schema, type_name, name));
         if let Some(created) = self.created.get_mut(&key) {
             created.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
-            if !moves_unique {
-                let at = self.create_at[&key];
-                let Op::Create { fields: made, .. } = &mut self.ops[at] else {
-                    unreachable!("create_at names a creation");
-                };
-                made.extend(fields);
-                return Ok(());
+            match self.create_at.get(&key).copied() {
+                Some(at) if !moves_unique => {
+                    let Op::Create { fields: made, .. } = &mut self.ops[at] else {
+                        unreachable!("create_at names a creation");
+                    };
+                    made.extend(fields);
+                    return Ok(());
+                }
+                _ => {
+                    self.create_at.remove(&key);
+                }
             }
         } else {
             self.patched
