@@ -67,7 +67,7 @@ pub use outgoing_put_off::PutOff;
 pub use people::PersonEntry;
 pub use removal::Removed;
 pub use removal_record::person_mark;
-pub use search_ready::IndexProgress;
+pub use search_ready::{IndexProgress, SearchState};
 pub use search_terms::{SearchToken, search_tokens, server_texts};
 pub use sent_filing::SentBackOff;
 pub use social::*;

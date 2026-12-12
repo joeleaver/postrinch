@@ -69,11 +69,7 @@ pub fn search_notes(state: State) -> NodeHandle {
 
 /// What a search or list that waits for the full-text index says.
 pub fn waiting_line(state: State) -> String {
-    let progress = state.search_ready.get();
-    progress
-        .as_ref()
-        .map(crate::search_ready::ready_line)
-        .unwrap_or_default()
+    crate::search_ready::wait_line(&state.search_ready.get())
 }
 
 pub const CSS: &str = r#"

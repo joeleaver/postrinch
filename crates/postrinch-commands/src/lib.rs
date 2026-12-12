@@ -40,6 +40,7 @@ mod system_labels;
 mod threads;
 mod views;
 mod views_accounts;
+mod views_counts;
 mod views_labelled;
 mod writing;
 
@@ -62,7 +63,7 @@ pub use postrinch_model::size_text;
 pub use postrinch_render::Part;
 pub use postrinch_render::Rendered;
 pub use postrinch_render::SharedCalendar;
-pub use postrinch_store::{IndexProgress, PersonEntry};
+pub use postrinch_store::{IndexProgress, PersonEntry, SearchState};
 pub use query::{LabelName, Last, Query, label_matches};
 pub use received_name::received_name;
 pub use reminders::{Due, ReminderRules};
@@ -74,6 +75,7 @@ pub use social::*;
 pub use threads::{CATEGORIES, ListOrder, Thread, ThreadPage, ThreadRow};
 pub use views::{EVERYTHING_ELSE, Place, ViewEntry, ViewTally};
 pub use views_accounts::{built_in_holds, followed};
+pub use views_counts::{Uncounted, ViewCounts};
 pub use writing::{Queued, Start};
 
 /// The commands, over one store. Cheap to clone.

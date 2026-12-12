@@ -62,6 +62,14 @@ pub enum StoreError {
     /// (search_ready.rs). Not a failure: the same search works once it is.
     #[error("{}", not_ready_text(.0))]
     SearchNotReady(crate::IndexProgress),
+    /// A search by words after the full-text index's build failed
+    /// (search_ready.rs): it is unavailable until the store is next opened,
+    /// when the build runs again.
+    #[error(
+        "search by words is unavailable: building its index failed; \
+         it is built again the next time the mail store is opened"
+    )]
+    SearchFailed,
     /// A stored object does not decode to what the schema promises: a bug,
     /// or a database written by a different version of Postrinch.
     #[error("stored {type_name} {object_id} is malformed: {detail}")]

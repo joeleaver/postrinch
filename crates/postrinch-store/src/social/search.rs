@@ -6,7 +6,6 @@ use rhypedb_engine::fulltext::FulltextHit;
 
 use super::messages::{CONTENT, MESSAGE};
 use super::{SocialMessage, scoped};
-use crate::search_ready::search_error;
 use crate::{Store, StoreResult};
 
 impl Store {
@@ -29,7 +28,7 @@ impl Store {
             let result = self
                 .db
                 .fulltext_search(CONTENT, "search_text", text, asked, None, None)
-                .map_err(search_error)?;
+                .map_err(|e| self.search_error(e))?;
             let found = self.shown_hits(&result.hits, limit, &mut places)?;
             if found.len() >= limit || result.hits.len() < asked {
                 return Ok(found);

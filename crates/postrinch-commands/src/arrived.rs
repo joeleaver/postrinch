@@ -38,12 +38,32 @@ impl Commands {
     /// Unread mail the `views` show that arrived at or after `since`,
     /// newest first, each once, at most `limit`. `known`: only from people
     /// the person has written to.
+    ///
+    /// A view whose search has words is left out while search by words is
+    /// not ready (being built, or its build failed), and the others are
+    /// told as usual. Asked again with the same `since` once it is ready,
+    /// what that view shows is found then, as the window does: its `since`
+    /// is when it opened.
     pub fn arrived(
         &self,
         views: &[Watched],
         since: Timestamp,
         known: bool,
         limit: usize,
+    ) -> CommandResult<Vec<Arrived>> {
+        self.arrived_from(views, known, limit, |view| {
+            let query = Either::parse(&format!("({}) is:unread", view.query), now())?;
+            self.found_since(&query, since, &view.accounts)
+        })
+    }
+
+    /// [`Commands::arrived`], with `find` giving what a view found.
+    fn arrived_from(
+        &self,
+        views: &[Watched],
+        known: bool,
+        limit: usize,
+        mut find: impl FnMut(&Watched) -> CommandResult<Vec<postrinch_store::Found>>,
     ) -> CommandResult<Vec<Arrived>> {
         let mut out: Vec<Arrived> = Vec::new();
         for (i, view) in views.iter().enumerate() {
@@ -55,8 +75,15 @@ impl Commands {
             if covered {
                 continue;
             }
-            let query = Either::parse(&format!("({}) is:unread", view.query), now())?;
-            for f in self.found_since(&query, since, &view.accounts)? {
+            let found = match find(view) {
+                Ok(found) => found,
+                Err(e) if e.search_unavailable().is_some() => {
+                    tracing::debug!("not looking in {} until search is ready: {e}", view.name);
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
+            for f in found {
                 if out
                     .iter()
                     .any(|a| a.account == f.account && a.message == f.id)
@@ -121,3 +148,7 @@ impl Commands {
             .is_ok_and(|(found, _)| !found.is_empty())
     }
 }
+
+#[cfg(test)]
+#[path = "arrived_tests.rs"]
+mod tests;

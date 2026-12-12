@@ -191,18 +191,26 @@ fn views(cx: &Context) -> Result<()> {
     for entry in commands.views()? {
         let view = &entry.view;
         let started = std::time::Instant::now();
-        let page = commands.list_view(view, view.order, 0, 50)?;
+        // A view that waits for search by words is said, not a failure.
+        let conversations = match commands.list_view(view, view.order, 0, 50) {
+            Ok(page) => format!("{} conversations", page.total),
+            Err(e) if e.search_unavailable().is_some() => format!("not listed yet: {e}"),
+            Err(e) => return Err(e.into()),
+        };
         let listed = started.elapsed();
         let started = std::time::Instant::now();
-        let count = commands.view_counts(std::slice::from_ref(view))?;
+        let counts = commands.view_counts(std::slice::from_ref(view))?;
         let counted = started.elapsed();
-        let count = count
-            .first()
-            .and_then(|t| t.shown(view.count))
-            .map_or("-".to_owned(), |n| n.to_string());
+        let count = match (counts.tallies.first(), &counts.uncounted) {
+            (Some(tally), _) => tally
+                .shown(view.count)
+                .map_or("-".to_owned(), |n| n.to_string()),
+            (None, Some(uncounted)) => format!("not counted yet: {}", uncounted.reason()),
+            (None, None) => "-".to_owned(),
+        };
         println!(
-            "{:?}\t{}\t{}\t{} conversations, counts {count}\tlisted in {listed:?}, counted in {counted:?}",
-            entry.place, view.name, view.query, page.total
+            "{:?}\t{}\t{}\t{conversations}, counts {count}\tlisted in {listed:?}, counted in {counted:?}",
+            entry.place, view.name, view.query
         );
     }
     Ok(())

@@ -53,6 +53,7 @@ mod import_thunderbird;
 mod instance;
 mod invitations;
 mod links;
+mod list_shown;
 mod loader;
 mod mark_of_web;
 mod menus;

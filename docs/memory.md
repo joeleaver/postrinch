@@ -198,12 +198,23 @@ messages indexed), on a loaded machine (load 15–30), 2026-12-12:
 
 Meanwhile everything but search by words works. Lists and searches without
 words answer as usual, if slower while the rebuild competes for the disk
-(`in:inbox` 0.1–9 s); the sidebar counts every view that has no words in
-its search. A search by words, or a list whose search has words (a view's,
-or the list's filter box), shows "Search is getting ready: 41% indexed.
-Mail found by words shows when it is done." in place of its results; once
-it is done the window loads them again (search_ready.rs). Agents and the
-CLI get "search is getting ready (41% indexed); try again in a moment".
+(`in:inbox` 0.1–9 s). A search by words, or a list whose search has words
+(a view's, or the list's filter box), shows "Search is getting ready: 41%
+indexed. Mail found by words shows when it is done." in place of its
+results; once it is done the window loads them again (search_ready.rs).
+Everything else waits too while any other view's search has words, as it
+leaves out what those views show. The sidebar counts every other view;
+those that wait have no count until then. Desktop notices go on for the
+views that don't wait, and those that do tell what came in since the
+window opened once search is ready. Agents and the CLI get "search is
+getting ready (41% indexed); try again in a moment", and list_views and
+`postrinch-cli views` say which views are not counted yet.
+
+If the rebuild fails, rhypedb leaves the index unfinished and builds it
+again at the next open. The window stops following it and says, in the
+same place, "Search by words is unavailable: building its index failed.
+Postrinch builds it again the next time it starts."; agents and the CLI
+get the same in their words.
 
 Without the compaction after the sweep, searches took 0.4–0.65 s of CPU
 and the sidebar's counts 5–6 s, against 0.25–0.4 s and 3.6 s on 0.2.1;

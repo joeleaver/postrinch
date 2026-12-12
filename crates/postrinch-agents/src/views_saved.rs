@@ -112,10 +112,20 @@ fn read_all(commands: &Commands, entries: &[ViewEntry]) -> Result<Vec<Value>, St
             ..e.view.clone()
         })
         .collect();
-    let tallies = commands.view_counts(&counted).map_err(say)?;
+    let counts = commands.view_counts(&counted).map_err(say)?;
     Ok(entries
         .iter()
-        .map(|e| read_one(commands, e, tallies.iter().find(|t| t.key == e.view.key)))
+        .map(|e| {
+            let tally = counts.tallies.iter().find(|t| t.key == e.view.key);
+            let mut shown = read_one(commands, e, tally);
+            // Not counted until search by words is ready: say so, and why.
+            if let Some(uncounted) = &counts.uncounted
+                && uncounted.views.contains(&e.view.key)
+            {
+                shown["not_counted"] = json!(uncounted.reason());
+            }
+            shown
+        })
         .collect())
 }
 
