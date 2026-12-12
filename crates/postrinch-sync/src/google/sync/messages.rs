@@ -11,9 +11,9 @@ use tokio::task::JoinSet;
 
 use super::{CONCURRENT_FETCHES, GmailSync};
 use crate::giving_way::Unfinished;
-use crate::google::api::{MetadataMessage, MinimalMessage, Priority, RawMessage};
+use crate::google::api::{MinimalMessage, Priority, RawMessage};
 use crate::google::labels::split_label_ids;
-use crate::{Envelope, SyncError, SyncResult, parse_headers, parse_message};
+use crate::{Envelope, SyncError, SyncResult, parse_message};
 use crate::{Phase, Progress, ProgressFn, SyncReport};
 
 /// How far [`GmailSync::for_each_until`] went.
@@ -28,8 +28,6 @@ pub(super) struct Ran {
 /// What became of one message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Outcome {
-    /// Stored from its headers alone.
-    Headers,
     /// Downloaded whole and stored.
     Fetched,
     Relabelled,
@@ -42,7 +40,7 @@ pub(super) enum Outcome {
 pub(super) type KnownLabels = Arc<RwLock<Arc<HashSet<String>>>>;
 
 /// Gmail's `internalDate`, milliseconds since the epoch as a string.
-fn received(id: &str, internal_date: &str) -> SyncResult<Timestamp> {
+pub(super) fn received(id: &str, internal_date: &str) -> SyncResult<Timestamp> {
     internal_date
         .parse::<i64>()
         .map(Timestamp::from_millis)
@@ -57,54 +55,6 @@ fn is_unknown_label(result: &SyncResult<()>) -> bool {
 }
 
 impl GmailSync {
-    /// Fetch a message's headers and store it, to be downloaded later.
-    pub(super) async fn fetch_headers(
-        &self,
-        account: &EmailAddress,
-        id: &str,
-        labels: &KnownLabels,
-    ) -> SyncResult<Outcome> {
-        let meta = match self.api.metadata_message(account, id).await {
-            Ok(meta) => Arc::new(meta),
-            Err(e) if e.is_not_found() => return self.remove(account, id).await,
-            Err(e) => return Err(e),
-        };
-        if self.is_settings(account, &meta.label_ids) {
-            return self.remove(account, id).await;
-        }
-        let mut result = self.store_headers(account, &meta, labels).await;
-        if is_unknown_label(&result) {
-            self.reload_labels(account, labels).await?;
-            result = self.store_headers(account, &meta, labels).await;
-        }
-        result.map(|()| Outcome::Headers)
-    }
-
-    async fn store_headers(
-        &self,
-        account: &EmailAddress,
-        meta: &Arc<MetadataMessage>,
-        labels: &KnownLabels,
-    ) -> SyncResult<()> {
-        let known = labels.read().await.clone();
-        let (account, meta) = (account.clone(), Arc::clone(meta));
-        self.blocking(move |s| {
-            let (label_ids, flags) = split_label_ids(&meta.label_ids, &known);
-            let envelope = Envelope {
-                account,
-                id: ProviderMessageId(meta.id.clone()),
-                thread: ProviderThreadId(meta.thread_id.clone()),
-                received: received(&meta.id, &meta.internal_date)?,
-                labels: label_ids,
-                flags,
-                snippet: Some(meta.snippet.clone()),
-            };
-            let message = parse_headers(envelope, &meta.header_block(), meta.size_estimate)?;
-            Ok(s.put_message(&message, None)?)
-        })
-        .await
-    }
-
     /// Fetch a message whole and store it.
     pub(super) async fn fetch(
         &self,
@@ -205,7 +155,11 @@ impl GmailSync {
         Ok(Outcome::Removed)
     }
 
-    async fn reload_labels(&self, account: &EmailAddress, labels: &KnownLabels) -> SyncResult<()> {
+    pub(super) async fn reload_labels(
+        &self,
+        account: &EmailAddress,
+        labels: &KnownLabels,
+    ) -> SyncResult<()> {
         let fresh = self.refresh_labels(account).await?;
         *labels.write().await = fresh;
         Ok(())
@@ -295,7 +249,6 @@ impl GmailSync {
                 }
             };
             match outcome {
-                Outcome::Headers => report.headers += 1,
                 Outcome::Fetched => report.fetched += 1,
                 Outcome::Relabelled => report.relabelled += 1,
                 Outcome::Removed => report.removed += 1,
@@ -314,7 +267,7 @@ impl GmailSync {
 
     /// Run a call that uses the store and may fail with a sync error on a
     /// blocking thread.
-    async fn blocking<T: Send + 'static>(
+    pub(super) async fn blocking<T: Send + 'static>(
         &self,
         call: impl FnOnce(&Store) -> SyncResult<T> + Send + 'static,
     ) -> SyncResult<T> {
@@ -327,12 +280,13 @@ impl GmailSync {
     }
 }
 
-/// Keeps the failure [`GmailSync::for_each_until`]'s work ends with:
+/// Keeps the failure work run many at once ends with
+/// ([`GmailSync::for_each_until`], fetching headers):
 /// the first, the one that stopped it, unless work already under way
 /// then found the account needs signing in again. That one is kept
 /// whatever came before it, as the keep-in-sync loop asks the person to
 /// sign in for it rather than retrying later. Any other is logged.
-fn note_failure(failed: &mut Option<SyncError>, error: SyncError) {
+pub(super) fn note_failure(failed: &mut Option<SyncError>, error: SyncError) {
     let replaces = |first: &SyncError| {
         matches!(error, SyncError::NeedsSignIn(_)) && !matches!(first, SyncError::NeedsSignIn(_))
     };

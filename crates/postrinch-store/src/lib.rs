@@ -11,6 +11,7 @@ mod accounts;
 mod answered;
 mod answers;
 mod backfill;
+mod batch;
 mod blobs;
 mod bodies_once;
 mod calendars;
@@ -43,6 +44,8 @@ mod rules;
 mod search_terms;
 mod sent_filing;
 mod social;
+mod staged;
+mod staging;
 mod threads;
 mod upkeep;
 mod views;
@@ -102,11 +105,12 @@ pub struct Store {
     /// The outbox in memory, once read (outbox_cache.rs).
     outbox_cache: Arc<Mutex<Option<outbox_cache::OutboxCache>>>,
     /// Held while a thread's latest activity is read and written, as sync
-    /// stores several messages of one thread at once.
+    /// stores several messages of one thread at once. Taken after
+    /// `content_lock`, before `people_lock`.
     thread_lock: Arc<Mutex<()>>,
     /// Held while a message the person sent is added to how much its
     /// people were written to, and while that is worked out again
-    /// (people_written.rs).
+    /// (people_written.rs). Taken after `thread_lock`, before `gate`.
     people_lock: Arc<Mutex<()>>,
     /// Held while an account's rules are read and written back.
     rules_lock: Arc<Mutex<()>>,
@@ -145,7 +149,7 @@ pub struct Store {
     referring: Arc<RwLock<()>>,
     /// Read while a message's content is written; written while one
     /// stored before format 6 has its body kept once (bodies_once.rs).
-    /// Taken after `referring`, before `gate`.
+    /// Taken after `referring`, before `thread_lock`.
     content_lock: Arc<RwLock<()>>,
     /// Held while a removed account's data is deleted (removal.rs).
     erase_lock: Arc<Mutex<()>>,
@@ -156,6 +160,10 @@ pub struct Store {
     /// Write failures a test programmed (faults.rs).
     #[cfg(any(test, feature = "faults"))]
     faults: Arc<faults::Faults>,
+    /// The writes staged so far, for a store that is a batch's
+    /// ([`Store::in_one_write`]): it holds `referring`, `content_lock`,
+    /// `thread_lock` and `people_lock` until it commits.
+    batch: Option<Arc<Mutex<staging::Staging>>>,
 }
 
 impl Store {

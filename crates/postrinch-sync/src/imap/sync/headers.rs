@@ -108,7 +108,11 @@ pub(super) fn folder(state: &ImapFolder) -> Folder<'_> {
 /// with their headers, and those in `give_up` without them (with what
 /// the server did say of them, if anything). The others are left for a
 /// later pass (one that went while the batch was read, say).
-fn store_batch(
+///
+/// The whole batch is one write ([`postrinch_store::Store::in_one_write`]):
+/// one sync to disk for its hundred messages rather than a dozen for each,
+/// and none of it stored if any of it fails.
+pub(super) fn store_batch(
     store: &postrinch_store::Store,
     account: &EmailAddress,
     folder: Folder<'_>,
@@ -122,14 +126,20 @@ fn store_batch(
             ..Fetched::default()
         });
     }
-    let mut stored = Vec::new();
-    for f in by_uid.values().rev() {
-        let header = match f.header.as_deref() {
-            Some(header) => header,
-            None if give_up.contains(&f.uid) => &[],
-            None => continue,
-        };
-        stored.push(places::store_copy(store, account, folder, f, header)?);
-    }
-    Ok(stored)
+    store.in_one_write(|store| {
+        let mut stored = Vec::new();
+        for f in by_uid.values().rev() {
+            let header = match f.header.as_deref() {
+                Some(header) => header,
+                None if give_up.contains(&f.uid) => &[],
+                None => continue,
+            };
+            stored.push(places::store_copy(store, account, folder, f, header)?);
+        }
+        Ok(stored)
+    })
 }
+
+#[cfg(test)]
+#[path = "headers_tests.rs"]
+mod tests;
