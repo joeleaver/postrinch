@@ -88,7 +88,8 @@ impl Store {
     /// [`Store::collect_garbage`]).
     pub fn put_attachment(&self, bytes: &[u8]) -> StoreResult<String> {
         // Held while no collection can begin between the two.
-        let _referring = self.referring.read().unwrap_or_else(|e| e.into_inner());
+        let _referring =
+            self.unless_batched(|| self.referring.read().unwrap_or_else(|e| e.into_inner()));
         let hash = self.blobs.put(bytes)?;
         self.held.hold_for_mail(hash.clone());
         Ok(hash)

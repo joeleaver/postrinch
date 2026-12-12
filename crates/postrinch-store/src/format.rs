@@ -136,6 +136,7 @@ pub(crate) fn open(root: &Path) -> StoreResult<Store> {
         held: Default::default(),
         #[cfg(any(test, feature = "faults"))]
         faults: Arc::default(),
+        batch: None,
     };
     // Nothing is written yet: a newer store is left as it is.
     store.read_accounts_here()?;

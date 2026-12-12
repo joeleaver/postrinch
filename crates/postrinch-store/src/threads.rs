@@ -15,7 +15,8 @@ use crate::{Store, StoreResult};
 impl Store {
     /// A message received at `received` (milliseconds) is now in `thread`.
     pub(crate) fn thread_has(&self, thread: u64, received: i64) -> StoreResult<()> {
-        let _one_at_a_time = self.thread_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _one_at_a_time =
+            self.unless_batched(|| self.thread_lock.lock().unwrap_or_else(|e| e.into_inner()));
         match self.get(THREAD, thread)?.opt_datetime("latest")? {
             Some(latest) if latest >= received => Ok(()),
             Some(_) => self.set_latest(thread, received),
@@ -33,7 +34,8 @@ impl Store {
             if fields.opt_datetime("latest")?.is_some() {
                 return Ok(true);
             }
-            let _one_at_a_time = self.thread_lock.lock().unwrap_or_else(|e| e.into_inner());
+            let _one_at_a_time =
+                self.unless_batched(|| self.thread_lock.lock().unwrap_or_else(|e| e.into_inner()));
             // Read again under the lock: a message may have filled it.
             if self
                 .get(THREAD, fields.id())?
@@ -50,7 +52,8 @@ impl Store {
 
     /// Work a thread's latest out from its messages, after one was removed.
     pub(crate) fn thread_lost_one(&self, thread: u64) -> StoreResult<()> {
-        let _one_at_a_time = self.thread_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _one_at_a_time =
+            self.unless_batched(|| self.thread_lock.lock().unwrap_or_else(|e| e.into_inner()));
         self.work_out_latest(thread).map(drop)
     }
 

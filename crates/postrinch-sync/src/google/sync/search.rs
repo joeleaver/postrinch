@@ -38,16 +38,13 @@ impl GmailSync {
             let labels = Arc::new(RwLock::new(self.refresh_labels(account).await?));
             let quiet: ProgressFn = Arc::new(|_| {});
             let mut report = SyncReport::default();
-            let account_for = account.clone();
-            self.for_each(
+            self.fetch_headers(
+                account,
                 missing,
+                &labels,
                 Phase::Headers,
                 &quiet,
                 &mut report,
-                move |sync, id| {
-                    let (account, labels) = (account_for.clone(), Arc::clone(&labels));
-                    async move { sync.fetch_headers(&account, &id, &labels).await }
-                },
             )
             .await?;
         }

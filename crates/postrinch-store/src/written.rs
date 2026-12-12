@@ -14,8 +14,11 @@
 //! threading a reply to a parent still being written
 //! ([`Store::message_thread`]).
 //!
-//! When rhypedb#75 lands, a message and its content are written in one
-//! commit and all of this goes away.
+//! Inside [`Store::in_one_write`] a message and its content are one
+//! commit with the rest of the batch, so sync's header batches leave no
+//! such message; one stored on its own, or by an earlier Postrinch, still
+//! can. Once every write of a message is one commit, all of this goes
+//! away.
 
 use std::collections::HashSet;
 
@@ -52,6 +55,17 @@ impl Store {
     /// never have their links in memory at once.
     pub(crate) fn written(&self, ids: &[u64]) -> StoreResult<HashSet<u64>> {
         let mut written = HashSet::with_capacity(ids.len());
+        if let Some(batch) = &self.batch {
+            // With the batch's own writes (staged.rs).
+            let contents = self.staged_links_many(batch, TYPE, ids, "content")?;
+            written.extend(
+                ids.iter()
+                    .zip(contents)
+                    .filter(|(_, content)| !content.is_empty())
+                    .map(|(id, _)| *id),
+            );
+            return Ok(written);
+        }
         for batch in ids.chunks(WRITTEN_BATCH) {
             let contents = self.db.get_links_many(TYPE, batch, "content")?;
             written.extend(

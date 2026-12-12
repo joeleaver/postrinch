@@ -8,7 +8,6 @@
 //! the place's indexed `message` field.
 
 use postrinch_model::{EmailAddress, FolderRole, ImapFolder, ImapPlace, ProviderMessageId};
-use rhypedb_engine::CompareOp;
 use rhypedb_engine::object::Value;
 
 use crate::codec::{Fields, FieldsBuilder};
@@ -191,16 +190,9 @@ impl Store {
         message: &ProviderMessageId,
     ) -> StoreResult<Vec<ImapPlace>> {
         let prefix = scoped(account, "");
-        let found = self.db.filter_scan_str(
-            PLACE,
-            "message",
-            CompareOp::Eq,
-            &scoped(account, &message.0),
-            None,
-        )?;
-        found
-            .into_iter()
-            .map(|o| decode_place(&prefix, &Fields::new(PLACE, o)))
+        self.filter_str(PLACE, "message", &scoped(account, &message.0))?
+            .iter()
+            .map(|place| decode_place(&prefix, place))
             .collect()
     }
 

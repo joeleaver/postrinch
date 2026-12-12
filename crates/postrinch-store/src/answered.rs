@@ -31,7 +31,8 @@ impl Store {
         if is_draft(message) {
             return Ok(());
         }
-        let _one_at_a_time = self.thread_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _one_at_a_time =
+            self.unless_batched(|| self.thread_lock.lock().unwrap_or_else(|e| e.into_inner()));
         let at = message.received.as_millis();
         match self.get(THREAD, thread)?.opt_datetime("last_message")? {
             // An older message: the latest still decides.
@@ -45,7 +46,8 @@ impl Store {
     /// Work out again who answered last, after one of the thread's
     /// messages was removed.
     pub(crate) fn thread_answered_again(&self, thread: u64) -> StoreResult<()> {
-        let _one_at_a_time = self.thread_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _one_at_a_time =
+            self.unless_batched(|| self.thread_lock.lock().unwrap_or_else(|e| e.into_inner()));
         self.work_out_answered(thread).map(drop)
     }
 
@@ -58,7 +60,8 @@ impl Store {
             if !matches!(fields.value("replied_last"), Value::Null) {
                 return Ok(true);
             }
-            let _one_at_a_time = self.thread_lock.lock().unwrap_or_else(|e| e.into_inner());
+            let _one_at_a_time =
+                self.unless_batched(|| self.thread_lock.lock().unwrap_or_else(|e| e.into_inner()));
             // Read again under the lock: a message may have filled it.
             if matches!(
                 self.get(THREAD, fields.id())?.value("replied_last"),
@@ -87,8 +90,9 @@ impl Store {
                     let mine = match self.get(THREAD, thread)?.value("replied_last") {
                         Value::Bool(mine) => *mine,
                         _ => {
-                            let _one_at_a_time =
-                                self.thread_lock.lock().unwrap_or_else(|e| e.into_inner());
+                            let _one_at_a_time = self.unless_batched(|| {
+                                self.thread_lock.lock().unwrap_or_else(|e| e.into_inner())
+                            });
                             self.work_out_answered(thread)?
                         }
                     };

@@ -127,7 +127,8 @@ impl Store {
     /// marking counts the message again when it is next stored: once too
     /// often, never lost.
     pub(crate) fn count_written(&self, account: &EmailAddress, id: u64) -> StoreResult<()> {
-        let _one_at_a_time = self.people_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _one_at_a_time =
+            self.unless_batched(|| self.people_lock.lock().unwrap_or_else(|e| e.into_inner()));
         let Some(message) = self
             .get_many_projected(MESSAGE, &[id], &["received", "wrote_counted"])?
             .pop()
@@ -197,7 +198,8 @@ impl Store {
     /// removed; a message stored meanwhile waits, and then counts if this
     /// did not count it.
     pub(crate) fn recount_written(&self) -> StoreResult<()> {
-        let _one_at_a_time = self.people_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _one_at_a_time =
+            self.unless_batched(|| self.people_lock.lock().unwrap_or_else(|e| e.into_inner()));
         let mut wrote: HashMap<u64, Wrote> = HashMap::new();
         for account in self.accounts()? {
             let address = &account.address;

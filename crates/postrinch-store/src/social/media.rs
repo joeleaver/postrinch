@@ -69,7 +69,8 @@ impl Store {
     /// [`DraftMedia::Kept`](super::DraftMedia::Kept). Kept while a draft or
     /// a queued change refers to them (see [`Store::collect_garbage`]).
     pub fn put_social_kept_bytes(&self, bytes: &[u8]) -> StoreResult<String> {
-        let _referring = self.referring.read().unwrap_or_else(|e| e.into_inner());
+        let _referring =
+            self.unless_batched(|| self.referring.read().unwrap_or_else(|e| e.into_inner()));
         let hash = self.blobs.put(bytes)?;
         self.held.hold_for_social(hash.clone());
         Ok(hash)
@@ -81,7 +82,8 @@ impl Store {
     pub fn put_held_social_bytes(&self, bytes: &[u8]) -> StoreResult<KeptHold> {
         // Held before a collection can look, as the hold is taken with
         // the bytes.
-        let _referring = self.referring.read().unwrap_or_else(|e| e.into_inner());
+        let _referring =
+            self.unless_batched(|| self.referring.read().unwrap_or_else(|e| e.into_inner()));
         let hash = self.blobs.put(bytes)?;
         self.held.hold_for_social(hash.clone());
         Ok(self.held.hold_open(hash))

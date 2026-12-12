@@ -63,7 +63,8 @@ impl Store {
     /// A new message is not one write: rhypedb commits one object at a
     /// time, and a message is two (rhypedb#75). Its content is written
     /// last, so a message is there, to every reader, once its content is
-    /// (see written.rs); until then it is still being written.
+    /// (see written.rs); until then it is still being written. Inside
+    /// [`Store::in_one_write`] it is one write with the rest of the batch.
     pub fn put_message(&self, message: &Message, raw: Option<&[u8]>) -> StoreResult<()> {
         let account = &message.account;
         // Headers alone never replace a downloaded message: they would wipe
@@ -78,7 +79,8 @@ impl Store {
         }
         // The people, the file and the account found here stay until the
         // message refers to them.
-        let _referring = self.referring.read().unwrap_or_else(|e| e.into_inner());
+        let _referring =
+            self.unless_batched(|| self.referring.read().unwrap_or_else(|e| e.into_inner()));
         let account_id = self.account_id(account)?;
         let thread_id = self.thread_id(account, account_id, &message.thread)?;
         // Changes made here and not yet forgotten win over what the
@@ -136,7 +138,8 @@ impl Store {
             .relation("message", id);
         {
             // Not while one stored before has its body kept once.
-            let _content = self.content_lock.read().unwrap_or_else(|e| e.into_inner());
+            let _content =
+                self.unless_batched(|| self.content_lock.read().unwrap_or_else(|e| e.into_inner()));
             self.upsert(CONTENT, "key", &key, create.build(), content.build())?;
         }
         // Once its content is in, as both read the thread's written
