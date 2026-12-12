@@ -19,6 +19,13 @@
 //! not move what is compared: the batch may have worked something out from
 //! the first, so the change still refuses the commit.
 //!
+//! A field the batch never read is not compared: when it read only some
+//! fields (a projected read), a writer that changes another field in
+//! between is overwritten if the batch writes that field too. That is
+//! safe only while no batch works a field's value out from anything but
+//! what it read of the object itself, or from the provider; a write that
+//! reads one field to work out another must read both.
+//!
 //! Only the first write to an object carries the guard: the transaction
 //! runs its writes in order, each seeing those before it, so a later one
 //! would see the batch's own. The guard pins what it read until the commit
