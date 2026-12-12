@@ -113,8 +113,13 @@ fn an_update_of_a_created_object_changes_its_fields() {
     let fields = staging.created("Thread", id).unwrap();
     assert_eq!(fields.get("latest"), Some(&Value::DateTime(9)));
     assert!(staging.patch("Thread", id).is_none());
+    // Created as it ends up: one write, with nothing to change after.
     let (ops, _) = staging.close();
-    assert_eq!(ops.len(), 2);
+    let [Op::Create { fields, .. }] = &ops[..] else {
+        panic!("one creation, not {ops:?}");
+    };
+    assert_eq!(fields.get("latest"), Some(&Value::DateTime(9)));
+    assert_eq!(fields.get("key"), Some(&Value::String("t1".into())));
 }
 
 #[test]

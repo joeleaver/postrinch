@@ -137,6 +137,8 @@ pub(crate) struct Staging {
     ops: Vec<Op>,
     /// The scalar fields of each object created.
     created: HashMap<ObjectKey, FieldMap>,
+    /// Where in `ops` each object created is created.
+    create_at: HashMap<ObjectKey, usize>,
     /// The fields changed of each object already stored.
     patched: HashMap<ObjectKey, FieldMap>,
     /// Which object each unique value written names now: `None` for a
@@ -186,6 +188,8 @@ impl Staging {
             self.unique.insert(key, Some(id));
         }
         self.created.insert((type_name.to_owned(), id), scalars);
+        self.create_at
+            .insert((type_name.to_owned(), id), self.ops.len());
         self.ops.push(Op::Create {
             type_name: type_name.to_owned(),
             id,
@@ -231,11 +235,26 @@ impl Staging {
             self.unique.insert(key, Some(id));
         }
         let key = (type_name.to_owned(), id);
-        let target = match self.created.get_mut(&key) {
-            Some(created) => created,
-            None => self.patched.entry(key).or_default(),
-        };
-        target.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
+        // A change of an object the batch creates is made part of its
+        // creation: it is created as it ends up, with nothing to change
+        // after. Every write between them that could see the difference is
+        // of this batch, which sees the object as staged, and the database
+        // copies of it (a relation's covers) made after it is created have
+        // to be refreshed for each change, one commit each, after the
+        // batch's (rhypedb's cover refresh).
+        if let Some(created) = self.created.get_mut(&key) {
+            created.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
+            let at = self.create_at[&key];
+            let Op::Create { fields: made, .. } = &mut self.ops[at] else {
+                unreachable!("create_at names a creation");
+            };
+            made.extend(fields);
+            return Ok(());
+        }
+        self.patched
+            .entry(key)
+            .or_default()
+            .extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
         self.ops.push(Op::Update {
             type_name: type_name.to_owned(),
             id,
