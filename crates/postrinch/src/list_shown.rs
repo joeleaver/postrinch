@@ -26,7 +26,9 @@ pub fn show(
             loading.done();
             if recent::wanted(&key) {
                 match search {
-                    SearchState::Building(_) => crate::search_ready::watch(commands, state),
+                    SearchState::Building(_) => {
+                        crate::search_ready::watch_after_not_ready(commands, state)
+                    }
                     // Failed: said in the same place, and not followed.
                     _ => state.search_ready.send(search),
                 }

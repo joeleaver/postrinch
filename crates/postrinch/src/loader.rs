@@ -284,7 +284,7 @@ fn answer(commands: &Commands, state: State, request: Request) {
                 // of the results, and searches again when it is done.
                 Err(e) if let Some(SearchState::Building(_)) = e.search_unavailable() => {
                     search.done();
-                    crate::search_ready::watch(commands, state);
+                    crate::search_ready::watch_after_not_ready(commands, state);
                     state.search_waits.send(true);
                     state.search_error.send(None);
                     state.results.send(Some(no_results(query)));

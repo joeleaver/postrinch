@@ -38,13 +38,29 @@ pub fn wait_line(search: &SearchState) -> String {
     }
 }
 
-/// Follow the build while there is one: `state.search_ready` says how far
-/// it has come, and once it is done, or has failed, what is shown loads
-/// again. Called at start, and whenever a search finds the index not
-/// ready.
+/// Follow the build while there is one, from the start: `state.search_ready`
+/// says how far it has come, and once it is done, or has failed, what is
+/// shown loads again.
 pub fn watch(commands: &Commands, state: State) {
     let now = commands.search_state();
     state.search_ready.send(now);
+    follow(commands, state, now);
+}
+
+/// [`watch`], after a search found the index not ready: if the build ended
+/// between that answer and this look, nothing would follow it to load
+/// what is shown again, and the window would wait with no end; so it
+/// loads again now, as the watcher would have.
+pub fn watch_after_not_ready(commands: &Commands, state: State) {
+    let now = commands.search_state();
+    if !look(state, now) {
+        return;
+    }
+    follow(commands, state, now);
+}
+
+/// Start the watcher if the build `now` is still going and none runs.
+fn follow(commands: &Commands, state: State, now: SearchState) {
     if !matches!(now, SearchState::Building(_)) || WATCHING.swap(true, Ordering::AcqRel) {
         return;
     }
@@ -124,5 +140,22 @@ mod tests {
             assert_eq!(state.search_ready.get(), end);
             assert_eq!(state.revision.get(), revision + 1);
         }
+    }
+
+    #[test]
+    fn a_build_over_before_it_is_followed_loads_again() {
+        // A search found the index not ready, and the build had ended by
+        // the time it was followed (a new store's is never building): what
+        // is shown loads again, or the window would wait with no end.
+        let dir = tempfile::tempdir().unwrap();
+        let commands = Commands::new(postrinch_store::Store::open(dir.path()).unwrap());
+        let state = State::new();
+        let revision = state.revision.get();
+        watch_after_not_ready(&commands, state);
+        assert_eq!(state.search_ready.get(), SearchState::Ready);
+        assert_eq!(state.revision.get(), revision + 1);
+        // At start, nothing was waiting: nothing loads twice.
+        watch(&commands, state);
+        assert_eq!(state.revision.get(), revision + 1);
     }
 }

@@ -214,7 +214,8 @@ If the rebuild fails, rhypedb leaves the index unfinished and builds it
 again at the next open. The window stops following it and says, in the
 same place, "Search by words is unavailable: building its index failed.
 Postrinch builds it again the next time it starts."; agents and the CLI
-get the same in their words.
+get the same in their words. The views that waited send no desktop notices
+until then.
 
 Without the compaction after the sweep, searches took 0.4–0.65 s of CPU
 and the sidebar's counts 5–6 s, against 0.25–0.4 s and 3.6 s on 0.2.1;

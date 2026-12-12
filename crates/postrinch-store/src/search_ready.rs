@@ -68,7 +68,10 @@ impl Store {
 /// old rows, one at a time, so a failed task while an index is still
 /// building means a build failed: that index stays unfinished until the
 /// next open, and search by words with it. A failed sweep alone leaves
-/// every index built, and search works.
+/// every index built, and search works. rhypedb does not say which build
+/// failed: while one index's build has failed and another's still runs,
+/// a search with the one still running is said to have failed too, until
+/// that build is done.
 fn state_of(status: &[FulltextIndexStatus], failed: usize) -> SearchState {
     let mut building = status
         .iter()
