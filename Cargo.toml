@@ -65,8 +65,8 @@ ofscp-core = { git = "https://github.com/joeleaver/re-ofscp", rev = "0abac08cb91
 # generation-race fix for relation copies (rhypedb#54, #56). The
 # ONNX/fastembed stack stays off until semantic search turns it on
 # deliberately.
-rhypedb-engine = { git = "https://github.com/joeleaver/rhypedb", tag = "v0.2.1", default-features = false }
-rhypedb-schema = { git = "https://github.com/joeleaver/rhypedb", tag = "v0.2.1" }
+rhypedb-engine = { git = "https://github.com/joeleaver/rhypedb", tag = "v0.3.1", default-features = false }
+rhypedb-schema = { git = "https://github.com/joeleaver/rhypedb", tag = "v0.3.1" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
