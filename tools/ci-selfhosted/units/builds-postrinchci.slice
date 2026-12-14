@@ -2,18 +2,18 @@
 # trial, docs/ci-selfhosted-trial.md). Every runner instance
 # (postrinch-runner@N.service) runs in this slice.
 #
-# Sized for beastie (32 threads, ~30 GB RAM, where desktop apps were being
-# OOM-killed under parallel builds until builds.slice was added on
-# 2026-12-08).
+# Sized for joe-laptop (24 threads, 60 GB RAM), where the runners run since
+# 2026-12-14. joe-laptop is a TV media and gaming PC first, and the build
+# machine for beastie second: every build on it runs in builds.slice, which
+# its offload host setup installs (joeleaver/offload, private: host/units):
+# CPUWeight=10 below the couch session, MemoryHigh=32G,
+# MemoryMax=36G for all builds together, and while a game runs a CPU and disk
+# cap on top (couch-yield).
 #
 # Why it nests under builds.slice (the "builds-" prefix makes it a child):
-#   - builds.slice caps the memory that every build on the machine shares
-#     (MemoryHigh=14G, MemoryMax=18G), which is what keeps Joe's desktop
-#     apps alive. As a child, the runners count against that same cap, so
-#     the trial can never take the desktop's memory, however many jobs run.
-#     (That cap covers builds only. On 2026-12-08 the rest of the machine was
-#     short of memory too, and earlyoom, which prefers compilers, killed the
-#     runners' processes: hence the smaller budget below.)
+#   - builds.slice caps the memory that every build on the machine shares, so
+#     the runners can never take a game's or the desktop's memory, however
+#     many jobs run.
 #   - rustc-threads (the rustc wrapper in ~/.cargo/config.toml) moves every
 #     compile into builds.slice unless it is in builds.slice already. Outside
 #     builds.slice, the runners' compiles would leave this slice and escape
@@ -21,27 +21,22 @@
 # On a machine without builds.slice, systemd creates the parent slice with
 # no limits, and only these apply.
 #
-# Within builds.slice, the runner gives way to the agents' own builds
-# (build-jobs.service, default weight 100):
-#   CPUWeight=50: under contention, half the CPU an agent's build gets;
-#   CPUQuota=800%: never more than 8 of the 32 threads, even when idle;
-#   MemoryHigh=6G: past this the kernel reclaims (to zram) and slows it;
-#   MemoryMax=8G, MemorySwapMax=2G: the hard ceiling.
-# Sized for one runner (phase 4, from 2026-12-08). With three runners
-# (phase 3: 16 threads, MemoryHigh 10G, MemoryMax 12G) the slice peaked at
-# 10.7 GiB with up to three jobs at 4 cargo jobs each, and with the machine
-# already short of memory earlyoom killed runner processes and failed five
-# runs. One job at 4 cargo jobs should stay under 6G, and leaves the
-# agents' builds about 8 GiB of builds.slice's 14G before it throttles
-# every build.
-# On the laptop one job peaked at 12 GiB with 12 cargo jobs, so the runner
-# keeps running 4 (postrinch-runner@.service).
+# Within builds.slice, the runners give way to runs offloaded from beastie
+# (builds-offload.slice, default weight 100), which an agent waits on:
+#   CPUWeight=50: under contention, half the CPU an offloaded run gets;
+#   CPUQuota=1600%: never more than 16 of the 24 threads, even when idle;
+#   MemoryHigh=20G: past this the kernel reclaims (to swap) and slows it;
+#   MemoryMax=24G, MemorySwapMax=4G: the hard ceiling.
+# Sized for three runners at 6 cargo jobs each, by extrapolation, not yet
+# measured at this size: on joe-laptop in phase 2, three runners shared 16
+# cores and 32 GB, and one job peaked at 12 GiB with 12 cargo jobs. On beastie (phases 3 and 4, 32 GB RAM) the slice was 8
+# threads and 8G for one runner.
 [Unit]
 Description=Shared CPU and memory budget of the postrinch self-hosted runners
 
 [Slice]
 CPUWeight=50
-CPUQuota=800%
-MemoryHigh=6G
-MemoryMax=8G
-MemorySwapMax=2G
+CPUQuota=1600%
+MemoryHigh=20G
+MemoryMax=24G
+MemorySwapMax=4G

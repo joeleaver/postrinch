@@ -26,7 +26,17 @@ RestartSec=15s
 
 Nice=10
 IOSchedulingClass=idle
-Environment=CARGO_BUILD_JOBS=4
+Environment=CARGO_BUILD_JOBS=6
+
+# The jobs' PATH: the machine's toolchain and kache's C/C++ shims, but not
+# ~/.local/bin, whose `cargo` is another project's wrapper. It has to be set
+# here: run.sh, which this unit starts, gives the runner the user manager's
+# PATH, and only the runner's own service wrapper (runsvc.sh) reads the .path
+# file. The user manager's PATH has ~/.cargo/bin only when a desktop session
+# has imported its environment into it, so every job failed the warm check
+# with "cargo is not on PATH" after the machine restarted (2026-12-08 on
+# joe-laptop, 2026-12-09 on beastie).
+Environment=PATH=%h/.cargo/bin:%h/.local/lib/kache/shims:/usr/local/bin:/usr/bin:/bin
 
 # Jobs get a HOME of their own, like a hosted runner's throwaway one, so
 # tests never read or write Joe's real Postrinch data, config or agent
