@@ -114,10 +114,8 @@ install_runner() {
     chmod 700 "$RUNNER/home/.run"
     ln -sfn "$HOME/.config/kache" "$RUNNER/home/.config/kache"
 
-    # 4. The jobs' PATH: the machine's toolchain and kache's C/C++ shims, but not
-    # ~/.local/bin, whose `cargo` is another project's wrapper. The runner reads
-    # .path and .env when it starts.
-    echo "$HOME/.cargo/bin:$HOME/.local/lib/kache/shims:/usr/local/bin:/usr/bin:/bin" >"$RUNNER/.path"
+    # 4. The jobs' environment. Their PATH is set in the unit
+    # (postrinch-runner@.service says why); the runner reads .env when it starts.
     cat >"$RUNNER/.env" <<ENV
 LANG=C.UTF-8
 CI_TRIAL_DIR=$TRIAL

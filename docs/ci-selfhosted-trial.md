@@ -7,7 +7,7 @@ faster, without changing their results and without slowing the desktop?
 **Status.** Running, shadow only: nothing waits on it. The shadow workflow
 is not a required check, merges and promotion read `ci.yml`'s runs only, and
 no real check runs on the runners. Whether to move any check onto them is
-decided after the trial. Four phases (see "Results"), each kept apart:
+decided after the trial. Five phases (see "Results"), each kept apart:
 
 1. **One runner** on joe-laptop (2026-12-02 to 2026-12-04 01:06 UTC), 12
    cores at most. Data: `~/actions-runner/trial/data-phase1`.
@@ -19,9 +19,15 @@ decided after the trial. Four phases (see "Results"), each kept apart:
    (2026-12-08 19:18 UTC to 22:21 UTC; `compare.py --since
    2026-12-08T19:18:00Z --until 2026-12-08T22:21:02Z`). Data: `data`, up to
    22:21.
-4. **One runner on beastie**, 8 threads (from 2026-12-08 22:21 UTC;
-   `compare.py --since 2026-12-08T22:21:12Z`, and the same `--since` for
-   `summarize.py`). Data: `data`, from 22:21.
+4. **One runner on beastie**, 8 threads (2026-12-08 22:21 UTC to
+   2026-12-14 22:40 UTC; `compare.py --since 2026-12-08T22:21:12Z --until
+   2026-12-14T22:40:00Z`, and the same for `summarize.py`). Data: beastie's
+   `data`, from 22:21. From 2026-12-09 15:50 UTC every job failed the warm
+   check (see "Phase 4").
+5. **Three runners on joe-laptop again**, now a build machine for beastie
+   beside its new job as a TV media and gaming PC, sharing 16 threads below
+   the couch session (from 2026-12-14 22:45 UTC; `compare.py --since
+   2026-12-14T22:45:00Z`). Data: joe-laptop's `data`, from 22:45.
 
 Runs that failed for reasons outside the trial are listed, each with its
 reason, in `tools/ci-selfhosted/excluded-runs.txt`, and not counted.
@@ -110,38 +116,42 @@ one), in user space:
 - Systemd **user** units (`tools/ci-selfhosted/units/`): the template
   `postrinch-runner@.service`, one instance per runner, all in
   `builds-postrinchci.slice`, started together by `postrinch-runners.target`.
-- **The budget, shared by all the runners** (the slice), sized for one
-  runner on beastie (32 threads, ~30 GB RAM): `CPUWeight=50`,
-  `CPUQuota=800%` (8 of 32 threads), `MemoryHigh=6G`, `MemoryMax=8G`,
-  `MemorySwapMax=2G`. Each instance also runs at `Nice=10`,
-  `IOSchedulingClass=idle`, `CARGO_BUILD_JOBS=4`. Phase 3's three runners
-  shared 16 threads, `MemoryHigh=10G`, `MemoryMax=12G` and
-  `MemorySwapMax=4G`; the slice peaked at 10.7 GiB.
-- **Why the slice nests under `builds.slice`.** On beastie, `builds.slice`
-  caps the memory every build shares (`MemoryHigh=14G`, `MemoryMax=18G`);
-  it is what stopped earlyoom killing Joe's desktop apps under parallel
-  builds. As its child, the runners count against that same cap, so the
-  trial can't take the desktop's memory however many jobs run, and they get
-  half the CPU weight of the agents' own builds beside them. Nesting is also
+- **The budget, shared by all the runners** (the slice), sized for three
+  runners on joe-laptop (24 threads, 60 GB RAM): `CPUWeight=50`,
+  `CPUQuota=1600%` (16 of 24 threads), `MemoryHigh=20G`, `MemoryMax=24G`,
+  `MemorySwapMax=4G`. Each instance also runs at `Nice=10`,
+  `IOSchedulingClass=idle`, `CARGO_BUILD_JOBS=6`. Earlier budgets: phase 2
+  on joe-laptop, `postrinch-runners.slice`, 16 cores and 32 GB, 8 cargo
+  jobs per runner; phase 3 on beastie (32 threads, ~30 GB), 16 threads and
+  `MemoryHigh=10G`/`MemoryMax=12G` for three runners (the slice peaked at
+  10.7 GiB); phase 4 on beastie, 8 threads and `MemoryHigh=6G`/`MemoryMax=8G`
+  for one runner at 4 cargo jobs.
+- **Why the slice nests under `builds.slice`.** On joe-laptop, `builds.slice`
+  holds every build on the machine, below the couch session: `CPUWeight=10`
+  and `IOWeight=10` against a game's 100, `MemoryHigh=32G` and
+  `MemoryMax=36G` for all builds together, which leaves a game, Kodi and the
+  desktop 24 GB, and while a game runs a CPU and disk cap on top. That setup
+  is Joe's offload tool's (the private `joeleaver/offload`, which also sends
+  heavy runs from beastie to joe-laptop, in `builds-offload.slice` beside the
+  runners). As a child of `builds.slice`, the runners count against its cap
+  and yield to games with it, and get half the CPU weight of the runs
+  offloaded from beastie, which an agent is waiting on. Nesting is also
   what keeps the limits working at all: the rustc wrapper (`rustc-threads`)
   moves every compile into `builds.slice` unless it is there already, so a
-  slice outside it would lose its compiles to `builds.slice`. With the
-  runner near its 6 GiB, the agents' builds have about 8 GiB before
-  `builds.slice` throttles every build: they slow down, the desktop stays
-  safe. `builds.slice` covers builds only, though: on 2026-12-08 the rest
-  of the machine ran short of memory too, earlyoom (which prefers
-  compilers) killed the runners' processes and failed five runs, and the
-  trial dropped to one runner. On joe-laptop
-  (60 GB) the slice was `postrinch-runners.slice`, 16 cores and 32 GB, with
-  8 cargo jobs per runner.
+  slice outside it would lose its compiles to `builds.slice`. (On beastie,
+  in phases 3 and 4, `builds.slice` capped the memory of every build at
+  `MemoryHigh=14G`, `MemoryMax=18G`, to keep earlyoom off Joe's desktop
+  apps; it covered builds only, and on 2026-12-08 the rest of the machine
+  ran short of memory too, earlyoom killed the runners' processes and
+  failed five runs, and the trial dropped to one runner.)
 - **Isolation:** jobs get a HOME of their own (`~/actions-runner/postrinch-N/home`),
   emptied before every job as a hosted runner's is (keeping only the link to
   kache's config and GreenMail's checked jar), and no `DISPLAY`, Wayland or
   session D-Bus, so tests can't touch Joe's real Postrinch data, config,
   keyring or screen. `CARGO_HOME` and `RUSTUP_HOME`
   are Joe's, and the sandbox's `~/.config/kache` links to Joe's, so the warm
-  caches are shared. The jobs' PATH leaves out `~/.local/bin`, whose `cargo`
-  is another project's wrapper.
+  caches are shared. The jobs' PATH, set in the runner unit, leaves out
+  `~/.local/bin`, whose `cargo` is another project's wrapper.
 - That isolation only keeps honest tests apart; it is no security boundary.
   Jobs run as Joe, and they share the kache store that Joe's own builds link
   from.
@@ -241,6 +251,19 @@ the five runs that failed that way are excluded (`excluded-runs.txt`).
 Written up with phase 4.
 
 ### Phase 4: one runner on beastie
+
+From 2026-12-09 15:50 UTC to its end, every job failed the warm check
+with `cargo is not on PATH`, as phase 2's had on joe-laptop. The cause was
+the runner's PATH, not the machines: the unit starts the runner with
+`run.sh`, which hands it the systemd user manager's PATH, and only the
+runner's own service wrapper (`runsvc.sh`) reads the `.path` file
+`install.sh` wrote. The user manager's PATH includes `~/.cargo/bin` only
+while a desktop session has imported its environment into it, so the
+runners worked until the machine restarted and failed every job after.
+The unit now sets PATH itself. The runs that failed this way are excluded
+(`excluded-runs.txt`). Written up with phase 5.
+
+### Phase 5: three runners on joe-laptop
 
 Collecting: the aim is at least 15 paired runs. This section is filled in
 when the trial ends.
