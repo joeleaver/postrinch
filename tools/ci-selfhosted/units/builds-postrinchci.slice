@@ -6,7 +6,7 @@
 # 2026-12-14. joe-laptop is a TV media and gaming PC first, and the build
 # machine for beastie second: every build on it runs in builds.slice, which
 # its offload host setup installs (joeleaver/offload, private: host/units):
-# CPUWeight=10 and IOWeight=10 below the couch session, MemoryHigh=32G,
+# CPUWeight=10 below the couch session, MemoryHigh=32G,
 # MemoryMax=36G for all builds together, and while a game runs a CPU and disk
 # cap on top (couch-yield).
 #
@@ -27,9 +27,9 @@
 #   CPUQuota=1600%: never more than 16 of the 24 threads, even when idle;
 #   MemoryHigh=20G: past this the kernel reclaims (to swap) and slows it;
 #   MemoryMax=24G, MemorySwapMax=4G: the hard ceiling.
-# Sized for three runners at 6 cargo jobs each. On joe-laptop in phase 2,
-# three runners shared 16 cores and 32 GB, and one job peaked at 12 GiB with
-# 12 cargo jobs. On beastie (phases 3 and 4, 32 GB RAM) the slice was 8
+# Sized for three runners at 6 cargo jobs each, by extrapolation, not yet
+# measured at this size: on joe-laptop in phase 2, three runners shared 16
+# cores and 32 GB, and one job peaked at 12 GiB with 12 cargo jobs. On beastie (phases 3 and 4, 32 GB RAM) the slice was 8
 # threads and 8G for one runner.
 [Unit]
 Description=Shared CPU and memory budget of the postrinch self-hosted runners

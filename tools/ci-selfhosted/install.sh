@@ -116,6 +116,8 @@ install_runner() {
 
     # 4. The jobs' environment. Their PATH is set in the unit
     # (postrinch-runner@.service says why); the runner reads .env when it starts.
+    # An earlier version wrote .path, which nothing reads: drop it, so it can't mislead.
+    rm -f "$RUNNER/.path"
     cat >"$RUNNER/.env" <<ENV
 LANG=C.UTF-8
 CI_TRIAL_DIR=$TRIAL

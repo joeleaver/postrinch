@@ -34,7 +34,7 @@ Environment=CARGO_BUILD_JOBS=6
 # PATH, and only the runner's own service wrapper (runsvc.sh) reads the .path
 # file. The user manager's PATH has ~/.cargo/bin only when a desktop session
 # has imported its environment into it, so every job failed the warm check
-# with "cargo is not on PATH" after the machine restarted (2026-12-04 on
+# with "cargo is not on PATH" after the machine restarted (2026-12-08 on
 # joe-laptop, 2026-12-09 on beastie).
 Environment=PATH=%h/.cargo/bin:%h/.local/lib/kache/shims:/usr/local/bin:/usr/bin:/bin
 

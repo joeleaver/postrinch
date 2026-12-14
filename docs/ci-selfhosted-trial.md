@@ -1,8 +1,12 @@
 # Self-hosted CI trial (shadow only)
 
-**Question.** Does a GitHub self-hosted runner on Joe's desktop, with its
-build caches kept warm between runs, make postrinch's Linux checks much
-faster, without changing their results and without slowing the desktop?
+**Question.** Does a GitHub self-hosted runner on one of Joe's own
+machines, with its build caches kept warm between runs, make postrinch's
+Linux checks much faster, without changing their results and without
+slowing what the machine is for? The runners ran on joe-laptop, then on
+beastie (Joe's desktop), and since phase 5 on joe-laptop again, which is
+now a TV media and gaming PC: there "no noticeable slowdown" means the
+couch session and its games.
 
 **Status.** Running, shadow only: nothing waits on it. The shadow workflow
 is not a required check, merges and promotion read `ci.yml`'s runs only, and
@@ -128,7 +132,7 @@ one), in user space:
   for one runner at 4 cargo jobs.
 - **Why the slice nests under `builds.slice`.** On joe-laptop, `builds.slice`
   holds every build on the machine, below the couch session: `CPUWeight=10`
-  and `IOWeight=10` against a game's 100, `MemoryHigh=32G` and
+  against a game's 100, `MemoryHigh=32G` and
   `MemoryMax=36G` for all builds together, which leaves a game, Kodi and the
   desktop 24 GB, and while a game runs a CPU and disk cap on top. That setup
   is Joe's offload tool's (the private `joeleaver/offload`, which also sends
@@ -267,6 +271,19 @@ The unit now sets PATH itself. The runs that failed this way are excluded
 
 Collecting: the aim is at least 15 paired runs. This section is filled in
 when the trial ends.
+
+Not quite like-for-like with the earlier phases: before the PATH fix, the
+runners worked only when they had a desktop session's PATH, which also had
+`~/.local/bin`. From phase 5 the jobs get only the PATH the unit sets. The
+trial's scripts call every tool from `~/.local/bin` by full path, so this
+changes nothing known, but a step that relies on such a tool by bare name
+now fails rather than silently using it.
+
+First paired run (re-run of shadow run 48994651460, commit of
+2026-12-12): `test (self-hosted)` took 17m19s on a build dir new to
+joe-laptop (kache's store warm), against 18m18s to 25m03s for
+`test (ubuntu-latest)` on the same commit in three `ci.yml` runs. The
+next, on PR #221, took 12m07s.
 
 ## Rollback
 
