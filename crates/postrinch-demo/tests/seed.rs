@@ -1,7 +1,6 @@
 //! Seeding a scratch store, then reading it back through the commands the
 //! window uses.
 
-use jiff::civil::date;
 use jiff::tz::TimeZone;
 use jiff::{ToSpan, Zoned};
 use postrinch_commands::{Commands, ListOrder};
@@ -9,13 +8,27 @@ use postrinch_demo::{DemoError, SAM_HOME, SAM_WORK, seed};
 use postrinch_model::{SavedView, Timestamp};
 use postrinch_store::Store;
 
-/// A Wednesday afternoon, in this machine's time zone (as the window reads
-/// the calendar in).
+/// The latest Wednesday afternoon that has passed, in this machine's time
+/// zone (as the window reads the calendar in). Never a fixed date: views
+/// such as `newer_than:1m` are judged by the real clock when listed, so
+/// mail seeded for a fixed day falls out of them as the weeks go by.
+/// Worked out once, so every test of a run sees the same day.
 fn now() -> Zoned {
-    date(2026, 11, 25)
+    static NOW: std::sync::OnceLock<Zoned> = std::sync::OnceLock::new();
+    NOW.get_or_init(latest_wednesday_afternoon).clone()
+}
+
+fn latest_wednesday_afternoon() -> Zoned {
+    let real = Zoned::now().with_time_zone(TimeZone::system());
+    let back = (i64::from(real.date().weekday().to_monday_zero_offset()) - 2).rem_euclid(7);
+    let mut wednesday = (real.date() - back.days())
         .at(15, 30, 0, 0)
         .to_zoned(TimeZone::system())
-        .unwrap()
+        .unwrap();
+    if wednesday > real {
+        wednesday = wednesday.checked_sub(7.days()).unwrap();
+    }
+    wednesday
 }
 
 fn seeded() -> (tempfile::TempDir, Commands) {
